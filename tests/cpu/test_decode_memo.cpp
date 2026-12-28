@@ -4,13 +4,13 @@
 /// @brief Process-wide decoded-block memo: cross-thread sharing, budget, and
 ///        self-modified-code invalidation.
 ///
-/// The regression these guard is specific and was live in production: the memo
-/// entry held only a weak reference, and `publish_compiled` releases the IR of
-/// a FULLY-NATIVE block, so the memo expired the instant the first thread
-/// finished compiling. Every other guest thread then re-decoded from scratch --
-/// which is why `decode_basic_block` was 30.5% of the execution loop on a
-/// 40-thread CEF guest. `MemoHitsAfterFullyNativePublishOnAnotherThread` fails
-/// if the strong reference is ever removed again.
+/// A memo entry must hold a strong reference. `publish_compiled` releases the
+/// IR of a FULLY-NATIVE block, so an entry with only a weak reference expires
+/// the instant the first thread finishes compiling, and every other guest
+/// thread decodes again from scratch: `decode_basic_block` is then 30.5% of the
+/// execution loop in a program with 40 threads.
+/// `MemoHitsAfterFullyNativePublishOnAnotherThread` fails without the strong
+/// reference.
 
 #include <gtest/gtest.h>
 
@@ -22,6 +22,7 @@
 #include "core/cpu/jit/jit_compiler.hpp"
 #include "core/memory/guest_memory.hpp"
 #include "runtime/execution/block_decoder.hpp"
+#include <vitreo/hash.hpp>
 
 using namespace vitreo;
 using namespace vitreo::cpu;
@@ -32,7 +33,7 @@ namespace {
 constexpr GuestAddr kBase = 0x140200000;
 
 /// `xor eax,eax ; ret` -- decodes to two instructions and compiles fully
-/// native, which is exactly the class of block the weak reference dropped.
+/// native, which is exactly the class of block a weak reference would lose.
 const std::vector<u8> kNativeBlock = {0x31, 0xC0, 0xC3};
 
 class DecodeMemoTest : public ::testing::Test {
@@ -66,9 +67,9 @@ void publish_fully_native(jit::BasicBlock& block) {
 
 }  // namespace
 
-// The bug, stated as a test: after a fully-native publish drops the compiling
-// thread's IR, a second thread decoding the same address must still HIT the
-// memo and receive the same array, not decode it again.
+// After a fully-native publish drops the compiling thread's IR, a second thread
+// decoding the same address must still HIT the memo and receive the same array,
+// not decode it again.
 TEST_F(DecodeMemoTest, MemoHitsAfterFullyNativePublishOnAnotherThread) {
     write(kBase, kNativeBlock);
 
@@ -77,7 +78,7 @@ TEST_F(DecodeMemoTest, MemoHitsAfterFullyNativePublishOnAnotherThread) {
     const DecodedInstruction* shared_array = first.instructions.data();
     ASSERT_NE(shared_array, nullptr);
 
-    // This is what made the weak reference expire in production.
+    // This is what makes a weak reference expire.
     publish_fully_native(first);
     EXPECT_EQ(first.instructions.data(), nullptr);
 
@@ -172,6 +173,65 @@ TEST_F(DecodeMemoTest, SelfModifiedCodeMissesAndReDecodes) {
     // The superseded entry must give its budget back rather than leak it.
     EXPECT_EQ(after.retained_bytes, 2u * sizeof(DecodedInstruction));
     EXPECT_EQ(after.strong_entries, 1u);
+}
+
+// Another thread can write the code between a thread's decode and what follows
+// it. The decode goes by the bytes the reader took, never by what memory holds
+// when the hash is needed.
+TEST_F(DecodeMemoTest, TheReaderHashesWhatItReadNotWhatWasWrittenSince) {
+    ASSERT_TRUE(m_memory.map_region(kBase + 0x1000, 0x1000,
+                                    MemoryProtection::ReadWriteExecute));
+    std::vector<u8> bytes(64);
+    for (usize i = 0; i < bytes.size(); ++i) bytes[i] = static_cast<u8>(i * 7 + 1);
+    // From one page, and across the window's refill at the page boundary.
+    for (const GuestAddr start : {kBase, kBase + 0xFE0}) {
+        write(start, bytes);
+        GuestMappedByteReader reader(m_memory, start);
+        for (const u8 want : bytes) {
+            u8 got = 0;
+            ASSERT_TRUE(reader.read_u8(got));
+            ASSERT_EQ(got, want);
+        }
+        write(start, std::vector<u8>(bytes.size(), 0x90));
+        u64 hash = 0;
+        ASSERT_TRUE(reader.hash_read(bytes.size(), hash));
+        EXPECT_EQ(hash, fnv1a64_bytes(bytes.data(), bytes.size()));
+    }
+    // Bytes that left the window without having been hashed: no answer.
+    GuestMappedByteReader skipping(m_memory, kBase + 0xFE0);
+    ASSERT_TRUE(skipping.skip(0x40));
+    u8 byte = 0;
+    ASSERT_TRUE(skipping.read_u8(byte));
+    u64 hash = 0;
+    EXPECT_FALSE(skipping.hash_read(0x41, hash));
+}
+
+// A block whose bytes are replaced between its decode and its compile must not
+// be filed under the hash of the new bytes: every thread would find its bytes
+// unchanged, adopt the translation, and run the old code until the next rewrite.
+TEST_F(DecodeMemoTest, ReplacedCodeIsNotAdoptedForTheCodeThatReplacedIt) {
+    const auto returning = [](u8 value) {  // mov eax, value ; ret
+        return std::vector<u8>{0xB8, value, 0, 0, 0, 0xC3};
+    };
+    for (const bool wide : {true, false}) {
+        for (const bool replaced : {false, true}) {
+            SCOPED_TRACE(testing::Message() << wide << replaced);
+            jit::JitCompileMemo::clear_compile_memo();
+            jit::JitCompileMemo::enable_compile_memo();
+            write(kBase, returning(1));
+            const jit::BasicBlock block = decode_basic_block(m_memory, kBase, wide);
+            if (replaced) write(kBase, returning(2));
+            jit::JitCompiler compiling(m_memory);
+            EXPECT_NE(compiling.compile(block), nullptr);
+            jit::JitCompiler adopting(m_memory);
+            jit::BlockCache cache;
+            adopting.set_block_cache(&cache);
+            jit::BasicBlock shared;
+            EXPECT_EQ(adopting.try_adopt_shared_block(kBase, wide, shared), !replaced);
+        }
+    }
+    jit::JitCompileMemo::clear_compile_memo();
+    jit::JitCompileMemo::disable_compile_memo();
 }
 
 // The same address decoded in the other mode is a different block. A hit here

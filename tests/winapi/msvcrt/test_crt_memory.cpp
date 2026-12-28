@@ -446,10 +446,10 @@ TEST(CrtMemoryGrowthTest, InitialArenaMovesPastOccupiedPreferredRange) {
 // free list keyed by the capacity it physically owns, and the next request of
 // that capacity reuses it.
 //
-// Default is monotonic (no reuse): recycling addresses exposed live-object
-// UAFs in guests (Battle.net locale facets; Sims 3 EIP=0 shortly after
-// first_present). Opt in for the RSS win measured on tools/stress sc_alloc
-// (4078 MB -> 352 MB peak, checksums identical).
+// Default is monotonic (no reuse): recycling addresses exposes use-after-free
+// bugs in guests, which then read another live object. Opt in for the RSS win
+// measured on tools/stress sc_alloc (4078 MB -> 352 MB peak, checksums
+// identical).
 TEST(CrtMemoryGrowthTest, FreeReturnsTheBlockForReuse) {
     struct Guard {
         Guard() { setenv("VITREO_CRT_HEAP_REUSE", "1", 1); }
@@ -561,8 +561,8 @@ TEST(CrtMemoryGrowthTest, ConcurrentAllocationsReturnUniqueBlocks) {
 }
 
 TEST(CrtMemoryAbiTest, WcstodReturnsViaX87St0OnX86) {
-    // MSVC x86: double returns in ST(0). A prior bug put bits in EAX, so
-    // callers' fstp consumed a stale ST0 (e.g. 768.0) instead of the parse.
+    // MSVC x86: double returns in ST(0). With the bits in EAX instead, the
+    // callers' fstp would consume a stale ST0 (e.g. 768.0) instead of the parse.
     constexpr GuestAddr base = 0x10000;
     GuestMemory memory;
     ASSERT_TRUE(memory

@@ -612,8 +612,8 @@ void for_each(Visitor visit, void* user);
 /// variables are already frozen into the translation store's key at static
 /// initialization, so a later change could not be honoured consistently
 /// anyway; what this removes is a getenv per emission site on the compile
-/// path (~6% of a V8 renderer's main thread while it tiers code up). The
-/// runtime calls it once, right before guest code first runs; a test binary
+/// path (~6% of a guest main thread while its JavaScript engine tiers code up).
+/// The runtime calls it once, right before guest code first runs; a test binary
 /// never does, so tests keep toggling such flags between compiles.
 void freeze_emitter_environment() noexcept;
 [[nodiscard]] bool emitter_environment_frozen() noexcept;

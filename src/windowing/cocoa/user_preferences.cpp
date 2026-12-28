@@ -5,6 +5,7 @@
 
 #include <sys/stat.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <fstream>
@@ -13,6 +14,13 @@
 namespace vitreo::windowing {
 
 namespace {
+
+std::string g_program;
+
+/// @p key for the running program; empty when none is known.
+std::string program_key(const std::string& key) {
+    return g_program.empty() ? std::string() : key + ':' + g_program;
+}
 
 std::string preferences_path() {
     const char* home = std::getenv("HOME");
@@ -55,6 +63,25 @@ void set_preference(const std::string& key, const std::string& value) {
         if (!out) return;
     }
     std::rename(temp.c_str(), path.c_str());
+}
+
+void set_preference_program(const std::string& path) {
+    std::string name = path.substr(path.find_last_of("\\/") + 1);
+    std::ranges::transform(name, name.begin(), [](char c) {
+        if (c >= 'A' && c <= 'Z') return static_cast<char>(c - 'A' + 'a');
+        // What would end the key or the line.
+        return c == '=' || c == '\n' || c == '\r' ? '_' : c;
+    });
+    g_program = std::move(name);
+}
+
+std::string program_preference(const std::string& key) {
+    const std::string own = program_key(key);
+    return own.empty() ? std::string() : preference(own);
+}
+
+void set_program_preference(const std::string& key, const std::string& value) {
+    if (const std::string own = program_key(key); !own.empty()) set_preference(own, value);
 }
 
 }  // namespace vitreo::windowing

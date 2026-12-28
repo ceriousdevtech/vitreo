@@ -4,9 +4,9 @@
 /// @brief Refuse new large allocations before the host runs out of memory.
 ///
 /// macOS does not stop a process that outgrows RAM: it compresses and swaps,
-/// and GPU allocations can do neither. One title's world load drove a 24 GB
-/// Mac from 4 GB available to a frozen WindowServer (and a forced power-off)
-/// in under two seconds, with no jetsam kill and nothing logged.
+/// and GPU allocations can do neither. A game that loads its world can take a
+/// 24 GB Mac from 4 GB available to a frozen WindowServer (and a forced
+/// power-off) in under two seconds, with no jetsam kill and nothing logged.
 ///
 /// Windows has a documented failure for this situation instead: allocations
 /// fail with E_OUTOFMEMORY / ERROR_NOT_ENOUGH_MEMORY / STATUS_NO_MEMORY when
@@ -18,8 +18,9 @@
 ///   RAM + pagefile, not free RAM, and macOS backs it with the compressor and
 ///   swap. It is refused only while the kernel reports critical memory
 ///   pressure AND the commit would take obtainable memory below the floor:
-///   macOS reports critical with gigabytes still reclaimable (Hogwarts Legacy
-///   died on a refused 1 MiB commit with 5 GiB obtainable over a 3 GiB floor).
+///   macOS reports critical with gigabytes still reclaimable (5 GiB obtainable
+///   over a 3 GiB floor, for example), and a program can end on a single
+///   refused commit of 1 MiB.
 /// - Non-pageable GPU memory (Metal resources): refused when the memory the
 ///   kernel can still reclaim minus the request falls below the floor, or
 ///   while pressure is critical. Metal's recommended working set is only the

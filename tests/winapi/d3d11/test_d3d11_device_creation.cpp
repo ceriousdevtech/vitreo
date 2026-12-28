@@ -2,7 +2,7 @@
 //
 // Device entry points, per-entry device locking, format support, feature levels and the CreateDevice parameter rules.
 //
-// Split from the former test_d3d11.cpp; shared fixtures live in d3d11_test_*.hpp.
+// Shared fixtures live in d3d11_test_*.hpp.
 
 #include <gtest/gtest.h>
 
@@ -86,9 +86,9 @@ TEST_F(D3D11ManagerTest, NullClearsUnavailableShaderStages) {
 // when Format is NULL (DXGI_FORMAT_UNKNOWN), E_FAIL when the described format
 // does not exist. A real DXGI format the device cannot use is not an error --
 // it reports S_OK with an empty support mask. Returning E_INVALIDARG for every
-// format Vitreo does not implement made Chrome's DirectComposition probe treat
-// NV12/YUY2/P010 as a hard failure and disable the path that delivers renderer
-// page content to the compositor.
+// format Vitreo does not implement would make a program that probes
+// NV12/YUY2/P010 for DirectComposition take the answer for a hard failure and
+// disable the path that delivers its content to the compositor.
 TEST_F(D3D11ManagerTest, CheckFormatSupportSeparatesUnsupportedFromInvalid) {
     create_default_device();
     const GuestAddr device = memory.read_u64(DEVICE_OUT).value();
@@ -130,7 +130,7 @@ TEST_F(D3D11ManagerTest, CheckFormatSupportSeparatesUnsupportedFromInvalid) {
     check(104u);
     EXPECT_EQ(memory.read_u32(SUPPORT_OUT).value(), 0x0282c320u);
 
-    // Corrected by Windows (d3d11_a01_device_caps_probe64.expected,
+    // Measured on Windows (d3d11_a01_device_caps_probe64.expected,
     // "fmt   0: cfs=00000000/00020001"): DXGI_FORMAT_UNKNOWN is not an
     // argument error but the format of structured and raw buffers, S_OK with
     // BUFFER | CPU_LOCKABLE.
@@ -138,7 +138,7 @@ TEST_F(D3D11ManagerTest, CheckFormatSupportSeparatesUnsupportedFromInvalid) {
     EXPECT_EQ(cpu.gpr.rax, d3d11::S_OK);
     EXPECT_EQ(memory.read_u32(SUPPORT_OUT).value(), 0x00020001u);
 
-    // Corrected by Windows: values the runtime has no entry for -- the
+    // Measured on Windows: values the runtime has no entry for -- the
     // unassigned 116..129 and assigned-but-unsupported R1_UNORM, NV11,
     // P208 -- are E_FAIL, not S_OK with 0.
     for (const u32 format : {66u, 110u, 116u, 129u, 130u, 191u}) {
@@ -181,10 +181,10 @@ TEST_F(D3D11ManagerTest, CheckFormatSupportAdvertisesEveryNativeIaFormat) {
 // [video], x86 = x64, with and without D3D11_CREATE_DEVICE_VIDEO_SUPPORT):
 // the device answers no ID3D11VideoDevice (E_NOINTERFACE), while the
 // immediate context answers ID3D11VideoContext through ID3D11VideoContext3 as
-// one COM object with it. This runtime used to answer ID3D11VideoDevice with
-// no decoder profiles and E_NOTIMPL processors -- a video device Windows'
-// own device does not have, which sends Media Foundation down a video path
-// that then fails instead of falling back.
+// one COM object with it. An ID3D11VideoDevice with no decoder profiles and
+// E_NOTIMPL processors would be a video device Windows' own device does not
+// have; it sends Media Foundation down a video path that then fails instead of
+// falling back.
 TEST_F(D3D11ManagerTest, VideoInterfacesMatchWindowsNoVideoDeviceButAContext) {
     create_default_device();
     const GuestAddr device = memory.read_u64(DEVICE_OUT).value();
@@ -289,11 +289,11 @@ TEST_F(D3D11ManagerTest, EveryGuestEntryHoldsTheDeviceLock) {
     EXPECT_EQ(&d3d11.api_mutex(), &dxgi.api_mutex());
     // Learn: ID3D11Device methods are free-threaded; the runtime serializes
     // them (and the immediate context) with a device lock unless the device
-    // is D3D11_CREATE_DEVICE_SINGLETHREADED. UE creates textures on worker
-    // threads while its render thread drives the context; with no lock a
-    // CreateTexture2D rehashed a map under a concurrent lookup and crashed the
-    // host. The unit tests above call impl_* directly and never see the lock,
-    // so this goes through the export table the guest actually calls.
+    // is D3D11_CREATE_DEVICE_SINGLETHREADED. A program may create textures on
+    // worker threads while its render thread drives the context; without the
+    // lock a CreateTexture2D rehashes a map under a concurrent lookup and
+    // crashes the host. The unit tests above call impl_* directly and never see
+    // the lock, so this goes through the export table the guest actually calls.
     auto exports = create_d3d11_thunks(d3d11);
     const auto find = [&](const std::string& name) {
         const auto it = std::find_if(
@@ -567,7 +567,7 @@ TEST_F(D3D11ManagerTest, DoublesAreReportedFromFeatureLevel11_0) {
     EXPECT_EQ(extended, 0u);
 }
 
-// Chromium's GPU process asks ANGLE for every level from 12_1 down. Only a
+// A program may ask for every feature level from 12_1 down. Only a
 // pre-Windows 10 runtime rejects an array containing 12_x outright; the
 // Direct3D 11.3 runtime skips the levels the device cannot reach.
 TEST_F(D3D11ManagerTest, AcceptsFeatureLevelsAboveTheSupportedContract) {
@@ -646,7 +646,7 @@ TEST_F(D3D11ManagerTest, ExposesDxgiDeviceAndReturnsTheBackingAdapter) {
     dxgi.release_adapter(adapter);
 }
 
-// Corrected by Windows (d3d11_a01_device_caps_probe "out fl" / "out none"):
+// Measured on Windows (d3d11_a01_device_caps_probe "out fl" / "out none"):
 // with ppDevice and ppImmediateContext both NULL the call validates only and
 // returns S_FALSE, not S_OK, after writing *pFeatureLevel.
 TEST_F(D3D11ManagerTest, FeatureProbeDoesNotCreateGuestComObjects) {

@@ -50,21 +50,62 @@ bool DxbcTranslator::translate_ld_typed_buffer(const Sm4Operand& dst,
     const u32 coordinate = m_builder.emit_composite_extract(
         m_type_uint,
         m_builder.emit_bitcast(m_type_uvec4, address_bits), {0u});
-    // A view read as raw memory (kTypedBufferRaw) has no texture.
-    TypedRawSplit raw = typed_raw_begin(false, resource.index0);
+    if (!m_tiled.has_status) {
+        // The draw's record says where the view's texture is.
+        u32 direct = vertex_direct_load(resource.index0, coordinate, return_type,
+                                        result_type, image_type);
+        if (direct != 0) {
+            if (result_type != m_type_vec4) direct = m_builder.emit_bitcast(m_type_vec4, direct);
+            return store_vec4(dst, apply_swizzle(direct, resource.swizzle));
+        }
+    }
+    // A heap window's view of the declared class is read by the hardware.
+    TypedRawSplit window = typed_texture_begin(resource.index0, return_type);
+    if (window.active) {
+        const u32 read = typed_texture_load(resource.index0, coordinate, return_type,
+                                            result_type, image_type);
+        if (read == 0) return false;
+        typed_raw_else(window, read);
+    }
+    u32 loaded = 0;
+    if (typed_view_is_memory(false, resource.index0)) {
+        load_typed_raw_words(false, resource.index0);
+        loaded = typed_raw_load(false, resource.index0, coordinate, return_type, result_type);
+    } else {
+        loaded = load_typed_buffer_view(resource.index0, coordinate, return_type, result_type,
+                                        image_type, buffer_var);
+    }
+    loaded = typed_raw_end(window, result_type, loaded);
+    if (return_type == 4u || return_type == 3u) {
+        loaded = m_builder.emit_bitcast(m_type_vec4, loaded);
+    }
+    loaded = apply_swizzle(loaded, resource.swizzle);
+    if (!store_vec4(dst, loaded)) return false;
+    if (m_tiled.has_status) {
+        // The element's bytes, in the view's own element units.
+        const u32 miss = tiled_buffer_status(false, resource.index0,
+                                             coordinate, coordinate);
+        if (miss == 0 || !store_tiled_status(miss)) return false;
+    }
+    return true;
+}
+
+// The element of a typed buffer SRV outside a heap window: its texture's, or
+// its memory's for a view without one (kTypedBufferRaw).
+u32 DxbcTranslator::load_typed_buffer_view(u32 slot, u32 coordinate, u32 return_type,
+                                           u32 result_type, u32 image_type, u32 buffer_var) {
+    TypedRawSplit raw = typed_raw_begin(false, slot, true);
     if (raw.active) {
-        typed_raw_else(raw, typed_raw_load(false, resource.index0,
-                                           coordinate, return_type,
-                                           result_type));
+        typed_raw_else(raw, typed_raw_load(false, slot, coordinate, return_type, result_type));
     }
     const u32 image = m_builder.emit_load(image_type, buffer_var);
     // The view's size-table entry (typed_buffer_bias, or the
     // per-slot side buffer for a descriptor table): the bound
     // texture starts its element bias in front of FirstElement.
-    const u32 entry = typed_buffer_entry(false, resource.index0);
+    const u32 entry = typed_buffer_entry(false, slot);
     const u32 bias = typed_buffer_bias(entry);
     u32 loaded = 0;
-    if (rgb32_buffer_srv(resource.index0)) {
+    if (rgb32_buffer_srv(slot)) {
         loaded = load_rgb32_buffer_element(image, result_type,
                                            return_type, coordinate,
                                            bias);
@@ -101,19 +142,7 @@ bool DxbcTranslator::translate_ld_typed_buffer(const Sm4Operand& dst,
         loaded = m_builder.emit_image_fetch_plain(result_type, image,
                                                   coordinate);
     }
-    loaded = typed_raw_end(raw, result_type, loaded);
-    if (return_type == 4u || return_type == 3u) {
-        loaded = m_builder.emit_bitcast(m_type_vec4, loaded);
-    }
-    loaded = apply_swizzle(loaded, resource.swizzle);
-    if (!store_vec4(dst, loaded)) return false;
-    if (m_tiled.has_status) {
-        // The element's bytes, in the view's own element units.
-        const u32 miss = tiled_buffer_status(false, resource.index0,
-                                             coordinate, coordinate);
-        if (miss == 0 || !store_tiled_status(miss)) return false;
-    }
-    return true;
+    return typed_raw_end(raw, result_type, loaded);
 }
 
 bool DxbcTranslator::translate_ld(u32 sample_controls) {
@@ -406,24 +435,51 @@ bool DxbcTranslator::translate_ld_uav_typed(u32 opcode_token,
             legacy_atomic_uav_load(uav.index0, found->second, coordinate),
             uav.swizzle));
     }
+    const auto finish = [&](u32 result) {
+        if (m_uav_float_bits_slots.contains(uav.index0)) {
+            // An R32_FLOAT texel read through the R32_UINT view
+            // (typed_uav_uint_views): x is the float's bits; the format's
+            // missing components read (0, 0, 1.0) (D3D11.3 19.1.3.3).
+            const u32 zero = m_builder.emit_constant_float(m_type_float, 0.0f);
+            const u32 one = m_builder.emit_constant_float(m_type_float, 1.0f);
+            const u32 x =
+                m_builder.emit_composite_extract(m_type_float, result, {0u});
+            result = m_builder.emit_composite_construct(m_type_vec4,
+                                                        {x, zero, zero, one});
+        }
+        result = apply_swizzle(result, uav.swizzle);
+        if (!store_vec4(destination, result)) return false;
+        if (m_tiled.has_status) {
+            // A buffer view's element, or the texel of the view's one mip.
+            const u32 miss = buffer_uav
+                ? tiled_buffer_status(true, uav.index0, coordinate, coordinate)
+                : tiled_texel_status(uav, true, view_coordinate,
+                                     three_component_uav ? 3u : 2u, m_const_u0);
+            if (miss == 0 || !store_tiled_status(miss)) return false;
+        }
+        return true;
+    };
+    const auto load_memory = [&] {
+        const auto kind = m_uav_return_types.find(uav.index0);
+        const u32 declared =
+            kind == m_uav_return_types.end() ? 5u : kind->second;
+        const u32 vector = declared == 4u   ? m_type_uvec4
+                           : declared == 3u ? m_type_ivec4
+                                            : m_type_vec4;
+        const u32 value = typed_raw_load(true, uav.index0, coordinate,
+                                         declared, vector);
+        return vector != m_type_vec4 ? m_builder.emit_bitcast(m_type_vec4, value)
+                                     : value;
+    };
+    if (buffer_uav && typed_view_is_memory(true, uav.index0)) {
+        load_typed_raw_words(true, uav.index0);
+        return finish(load_memory());
+    }
     // A buffer view read as raw memory (kTypedBufferRaw) has no texture.
     TypedRawSplit raw{};
     if (buffer_uav) {
-        raw = typed_raw_begin(true, uav.index0);
-        if (raw.active) {
-            const auto kind = m_uav_return_types.find(uav.index0);
-            const u32 declared =
-                kind == m_uav_return_types.end() ? 5u : kind->second;
-            const u32 vector = declared == 4u   ? m_type_uvec4
-                               : declared == 3u ? m_type_ivec4
-                                                : m_type_vec4;
-            u32 value = typed_raw_load(true, uav.index0, coordinate,
-                                       declared, vector);
-            if (vector != m_type_vec4) {
-                value = m_builder.emit_bitcast(m_type_vec4, value);
-            }
-            typed_raw_else(raw, value);
-        }
+        raw = typed_raw_begin(true, uav.index0, true);
+        if (raw.active) typed_raw_else(raw, load_memory());
     }
     u32 image_type = 0;
     u32 texel_type = 0;
@@ -447,7 +503,7 @@ bool DxbcTranslator::translate_ld_uav_typed(u32 opcode_token,
             texel_coordinate =
                 m_builder.emit_iadd(m_type_uint, coordinate, bias);
         }
-    } else {
+    } else if (!m_options.uav_texture_bounds_in_hardware) {
         // OpImageQuerySize on an ARRAYED image returns the layer count
         // as a third component, so the query and the compare have to be
         // three-wide for Texture2DArray as well as Texture3D -- asking a
@@ -462,64 +518,50 @@ bool DxbcTranslator::translate_ld_uav_typed(u32 opcode_token,
         in_range = m_builder.emit_all(m_type_bool, in_range_components);
     }
     if (window_outside != 0) {
-        in_range = m_builder.emit_logical(
-            SpvOp::OpLogicalAnd, m_type_bool, in_range,
-            m_builder.emit_logical_not(m_type_bool, window_outside));
+        const u32 inside =
+            m_builder.emit_logical_not(m_type_bool, window_outside);
+        in_range = in_range == 0
+            ? inside
+            : m_builder.emit_logical(SpvOp::OpLogicalAnd, m_type_bool,
+                                     in_range, inside);
     }
     const u32 read_block = m_builder.allocate_id();
     const u32 zero_block = m_builder.allocate_id();
     const u32 merge_block = m_builder.allocate_id();
-    m_builder.emit_selection_merge(merge_block);
-    m_builder.emit_branch_conditional(in_range, read_block, zero_block);
-    m_builder.emit_label_id(read_block);
+    if (in_range != 0) {
+        m_builder.emit_selection_merge(merge_block);
+        m_builder.emit_branch_conditional(in_range, read_block, zero_block);
+        m_builder.emit_label_id(read_block);
+    }
     u32 loaded =
         m_builder.emit_image_read(texel_type, image, texel_coordinate);
     if (texel_type != m_type_vec4) {
         loaded = m_builder.emit_bitcast(m_type_vec4, loaded);
     }
-    m_builder.emit_branch(merge_block);
-    m_builder.emit_label_id(zero_block);
-    // Learn (ld_uav_typed): out of bounds "is the same as the ld
-    // instruction" -- for a typed buffer view, 0 and the format's default
-    // alpha (typed_buffer_out_of_view); nothing is read.
-    u32 zero = make_vec4_imm(0.0f, 0.0f, 0.0f, 0.0f);
-    if (entry != 0) {
-        const auto kind = m_uav_return_types.find(uav.index0);
-        zero = typed_buffer_out_of_view(
-            texel_type,
-            kind == m_uav_return_types.end() ? 5u : kind->second, entry);
-        if (texel_type != m_type_vec4) {
-            zero = m_builder.emit_bitcast(m_type_vec4, zero);
+    u32 result = loaded;
+    if (in_range != 0) {
+        m_builder.emit_branch(merge_block);
+        m_builder.emit_label_id(zero_block);
+        // Learn (ld_uav_typed): out of bounds "is the same as the ld
+        // instruction" -- for a typed buffer view, 0 and the format's default
+        // alpha (typed_buffer_out_of_view); nothing is read.
+        u32 zero = make_vec4_imm(0.0f, 0.0f, 0.0f, 0.0f);
+        if (entry != 0) {
+            const auto kind = m_uav_return_types.find(uav.index0);
+            zero = typed_buffer_out_of_view(
+                texel_type,
+                kind == m_uav_return_types.end() ? 5u : kind->second, entry);
+            if (texel_type != m_type_vec4) {
+                zero = m_builder.emit_bitcast(m_type_vec4, zero);
+            }
         }
+        m_builder.emit_branch(merge_block);
+        m_builder.emit_label_id(merge_block);
+        result = m_builder.emit_phi(
+            m_type_vec4,
+            {{loaded, read_block}, {zero, zero_block}});
     }
-    m_builder.emit_branch(merge_block);
-    m_builder.emit_label_id(merge_block);
-    u32 result = m_builder.emit_phi(
-        m_type_vec4,
-        {{loaded, read_block}, {zero, zero_block}});
-    result = typed_raw_end(raw, m_type_vec4, result);
-    if (m_uav_float_bits_slots.contains(uav.index0)) {
-        // An R32_FLOAT texel read through the R32_UINT view
-        // (typed_uav_uint_views): x is the float's bits; the format's
-        // missing components read (0, 0, 1.0) (D3D11.3 19.1.3.3).
-        const u32 zero = m_builder.emit_constant_float(m_type_float, 0.0f);
-        const u32 one = m_builder.emit_constant_float(m_type_float, 1.0f);
-        const u32 x =
-            m_builder.emit_composite_extract(m_type_float, result, {0u});
-        result = m_builder.emit_composite_construct(m_type_vec4,
-                                                    {x, zero, zero, one});
-    }
-    result = apply_swizzle(result, uav.swizzle);
-    if (!store_vec4(destination, result)) return false;
-    if (m_tiled.has_status) {
-        // A buffer view's element, or the texel of the view's one mip.
-        const u32 miss = buffer_uav
-            ? tiled_buffer_status(true, uav.index0, coordinate, coordinate)
-            : tiled_texel_status(uav, true, view_coordinate,
-                                 three_component_uav ? 3u : 2u, m_const_u0);
-        if (miss == 0 || !store_tiled_status(miss)) return false;
-    }
-    return true;
+    return finish(typed_raw_end(raw, m_type_vec4, result));
 }
 
 bool DxbcTranslator::translate_store_uav_typed(u32 opcode_token,
@@ -594,6 +636,11 @@ bool DxbcTranslator::translate_store_uav_typed(u32 opcode_token,
                                   coordinate, value, in_view);
         return true;
     }
+    if (buffer_uav && typed_view_is_memory(true, uav.index0)) {
+        typed_raw_store(uav.index0, coordinate,
+                        m_builder.emit_bitcast(m_type_uvec4, texel), 0);
+        return true;
+    }
     // A buffer view read as raw memory (kTypedBufferRaw) has no texture.
     TypedRawSplit raw{};
     if (buffer_uav) {
@@ -612,7 +659,9 @@ bool DxbcTranslator::translate_store_uav_typed(u32 opcode_token,
         texel = m_builder.emit_bitcast(texel_type, texel);
     }
     // D3D's contract makes an out-of-bounds UAV store a no-op. Guard the
-    // SPIR-V write explicitly instead of inheriting backend OOB behavior.
+    // SPIR-V write explicitly instead of inheriting backend OOB behavior,
+    // unless the backend showed that behavior to be D3D's
+    // (uav_texture_bounds_in_hardware).
     // A buffer view's element i is texel i + its element bias
     // (typed_buffer_bias, or the per-slot side buffer for a descriptor
     // table), tested on i as ld_uav_typed does.
@@ -628,7 +677,7 @@ bool DxbcTranslator::translate_store_uav_typed(u32 opcode_token,
             texel_coordinate =
                 m_builder.emit_iadd(m_type_uint, coordinate, bias);
         }
-    } else {
+    } else if (!m_options.uav_texture_bounds_in_hardware) {
         // OpImageQuerySize on an ARRAYED image returns the layer count
         // as a third component, so the query and the compare have to be
         // three-wide for Texture2DArray as well as Texture3D -- asking a
@@ -643,9 +692,16 @@ bool DxbcTranslator::translate_store_uav_typed(u32 opcode_token,
         in_range = m_builder.emit_all(m_type_bool, in_range_components);
     }
     if (window_outside != 0) {
-        in_range = m_builder.emit_logical(
-            SpvOp::OpLogicalAnd, m_type_bool, in_range,
-            m_builder.emit_logical_not(m_type_bool, window_outside));
+        const u32 inside =
+            m_builder.emit_logical_not(m_type_bool, window_outside);
+        in_range = in_range == 0
+            ? inside
+            : m_builder.emit_logical(SpvOp::OpLogicalAnd, m_type_bool,
+                                     in_range, inside);
+    }
+    if (in_range == 0) {
+        m_builder.emit_image_write(image, texel_coordinate, texel);
+        return true;  // a texture: never split for a raw buffer view
     }
     const u32 write_block = m_builder.allocate_id();
     const u32 merge_block = m_builder.allocate_id();

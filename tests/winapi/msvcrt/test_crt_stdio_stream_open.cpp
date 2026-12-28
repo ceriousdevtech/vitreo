@@ -88,8 +88,8 @@ TEST_F(CrtStdioTest, UcrtVfsStreamsExposeMappedBufferCells) {
 // A FILE object comes from crt_malloc, which recycles freed guest blocks. The
 // x64 MSVC STL filebuf reads the ptr/base cells from _get_stream_buffer_pointers
 // as 8-byte pointers and memcpy's into *ptr whenever the count cell is
-// positive, so stale bytes from the block's previous occupant became a wild
-// write into Ark's .text. Poison a same-sized block, free it, and open.
+// positive, so stale bytes from the block's previous occupant would become a
+// wild write. Poison a same-sized block, free it, and open.
 TEST_F(CrtStdioTest, UcrtVfsStreamCellsStartZeroOnRecycledBlock) {
     constexpr GuestAddr stack = 0x10000;
     constexpr GuestAddr path = 0x10200;
@@ -173,8 +173,8 @@ TEST_F(CrtStdioTest, UcrtVfsStreamCellsStartZeroOnRecycledBlock) {
 // a live, free CRITICAL_SECTION even when the stream object recycles a dirty
 // heap block. Expected contents: tests/oracle_data/crt_filex_lock_probe{32,64}
 // .expected ("heap" rows: DebugInfo -1, LockCount -1, RecursionCount 0,
-// OwningThread 0, LockSemaphore 0, SpinCount 0xfa0). VLC's config save hung
-// in EnterCriticalSection on a zeroed lock whose tail overlapped the next block.
+// OwningThread 0, LockSemaphore 0, SpinCount 0xfa0). A zeroed lock whose tail
+// overlaps the next heap block hangs such a program in EnterCriticalSection.
 TEST_F(CrtStdioTest, LegacyStreamsCarryAFreeFilexLockBothBitnesses) {
     for (const bool x64 : {false, true}) {
         SCOPED_TRACE(x64 ? "x64" : "x86");
@@ -232,7 +232,7 @@ TEST_F(CrtStdioTest, LegacyStreamsCarryAFreeFilexLockBothBitnesses) {
         ASSERT_NE(binary_stream, 0u);
         EXPECT_EQ(binary_stream, poisoned) << "expected the dirty block to be recycled";
 
-        // _fdopen (how VLC's vlc_fopen opens its config) builds the same object.
+        // _fdopen builds the same object.
         // A second descriptor on the same file from _open(_O_RDWR); the unit
         // harness has no kernel-handle wiring for _dup.
         constexpr u64 kORdWr = 0x0002;
@@ -521,8 +521,8 @@ TEST_F(CrtStdioTest, FopenAppendSeeksToEofBeforeEveryWrite) {
 // msvcrt: a text stream _fdopen'd over a descriptor _open created with
 // _O_CREAT|_O_WRONLY|_O_TRUNC takes writes; fflush succeeds, ferror stays 0
 // and the file holds the text with LF -> CR LF (Learn: _fdopen, fflush,
-// ferror; _O_TEXT translation). VLC saves vlcrc exactly this way and asks its
-// first-run privacy question again whenever ferror reports a failure.
+// ferror; _O_TEXT translation). A program that saves its settings this way
+// takes a nonzero ferror for a failed save.
 TEST_F(CrtStdioTest, FdopenTextStreamOverCreatedFileWritesAndFlushesBothBitnesses) {
     const auto host_path = tmp_path("fdopen_wt");
     std::filesystem::remove(host_path);
@@ -588,8 +588,8 @@ TEST_F(CrtStdioTest, FdopenTextStreamOverCreatedFileWritesAndFlushesBothBitnesse
 // A 64-bit process's heap lies above 4 GB, so a FILE* and its buffer are
 // 64-bit pointers there: every stream call takes them whole, and the x64
 // struct _iobuf keeps _ptr at 0, _cnt at 8, _base at 16, _flag at 24 and _file
-// at 28 (msvcrt.dll). fopen used to fail with ENOMEM for such a heap, and the
-// Sentry crash reporter of a game recursed on the failure until its stack ended.
+// at 28 (msvcrt.dll). fopen must not fail with ENOMEM for such a heap: a program
+// that logs through stdio could recurse on the failure until its stack ends.
 TEST_F(CrtStdioTest, StreamsOfAHeapAboveFourGigabytes) {
     using crt_stdio_buffer::Layout;
     const std::string host_path = tmp_path("high_heap");

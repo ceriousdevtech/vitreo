@@ -1,0 +1,1300 @@
+== animated skip=0 mode=0 create=00000000 at=208
+container=1f8a5601-7d4d-4cbd-9c821bc8d4eeb9a5 frames=00000000 4 at=208
+palette=00000000 count=8 type=0 alpha=0 colors=ff102030ffff0000ff00ff00ff0000ffffffff00ff00ffffffff00fffff0e0d0
+preview=88982f81 thumbnail=88982f44 contexts=88982f81 77
+metadata=00000000
+ format=00000000 1f8a5601-7d4d-4cbd-9c821bc8d4eeb9a5 null=80070057
+ location[0]=88982f8c '~~' 77 null-text=00000000 2 null-size=80070057
+ location[1]=88982f8c '~~' 77 null-text=00000000 2 null-size=80070057
+ location[2]=00000000 '/' 2 null-text=00000000 2 null-size=80070057
+ location[64]=00000000 '/' 2 null-text=00000000 2 null-size=80070057
+ /logscrdesc/Signature exists=00000000 get=00000000 vt=1011 6:474946383961
+ /logscrdesc/Width exists=00000000 get=00000000 vt=0012 8
+ /logscrdesc/Height exists=00000000 get=00000000 vt=0012 6
+ /logscrdesc/GlobalColorTableFlag exists=00000000 get=00000000 vt=000b 1
+ /logscrdesc/ColorResolution exists=00000000 get=00000000 vt=0011 7
+ /logscrdesc/SortFlag exists=00000000 get=00000000 vt=000b 0
+ /logscrdesc/GlobalColorTableSize exists=00000000 get=00000000 vt=0011 2
+ /logscrdesc/BackgroundColorIndex exists=00000000 get=00000000 vt=0011 3
+ /logscrdesc/PixelAspectRatio exists=00000000 get=00000000 vt=0011 49
+ /imgdesc/Left exists=88982f40 get=88982f40 vt=0000 
+ /imgdesc/Top exists=88982f40 get=88982f40 vt=0000 
+ /imgdesc/Width exists=88982f40 get=88982f40 vt=0000 
+ /imgdesc/Height exists=88982f40 get=88982f40 vt=0000 
+ /imgdesc/LocalColorTableFlag exists=88982f40 get=88982f40 vt=0000 
+ /imgdesc/InterlaceFlag exists=88982f40 get=88982f40 vt=0000 
+ /imgdesc/SortFlag exists=88982f40 get=88982f40 vt=0000 
+ /imgdesc/LocalColorTableSize exists=88982f40 get=88982f40 vt=0000 
+ /grctlext/Disposal exists=88982f40 get=88982f40 vt=0000 
+ /grctlext/UserInputFlag exists=88982f40 get=88982f40 vt=0000 
+ /grctlext/TransparencyFlag exists=88982f40 get=88982f40 vt=0000 
+ /grctlext/Delay exists=88982f40 get=88982f40 vt=0000 
+ /grctlext/TransparentColorIndex exists=88982f40 get=88982f40 vt=0000 
+ /appext/Application exists=00000000 get=00000000 vt=1011 11:4e45545343415045322e30
+ /appext/Data exists=00000000 get=00000000 vt=1011 4:03010500
+ /[0]appext/Application exists=00000000 get=00000000 vt=1011 11:4e45545343415045322e30
+ /[1]appext/Application exists=88982f40 get=88982f40 vt=0000 
+ /[1]appext/Data exists=88982f40 get=88982f40 vt=0000 
+ /[2]appext/Application exists=88982f40 get=88982f40 vt=0000 
+ /commentext/TextEntry exists=00000000 get=00000000 vt=001e 'vitreo probe'
+ /commentext/TextEntry/x exists=88982f91 get=88982f91 vt=0000 
+ /LOGSCRDESC/width exists=00000000 get=00000000 vt=0012 8
+ /IMGDESC/left exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc exists=00000000 get=00000000 vt=000d reader=00000000 location='/logscrdesc' size=12 format=e256031e-6299-4929-b98d5ac884afba92
+ /imgdesc exists=88982f40 get=88982f40 vt=0000 
+ /grctlext exists=88982f40 get=88982f40 vt=0000 
+ /appext exists=00000000 get=00000000 vt=000d reader=00000000 location='/appext' size=8 format=2e043dc2-c967-4e05-875e618bf67e85c3
+ /xmp exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/Nope exists=80070057 get=80070057 vt=0000 
+ /nope/Width exists=88982f90 get=88982f90 vt=0000 
+ /nope exists=88982f90 get=88982f90 vt=0000 
+ logscrdesc/Width exists=88982f41 get=88982f41 vt=0000 
+  exists=88982f41 get=88982f41 vt=0000 
+ / exists=88982f90 get=88982f90 vt=0000 
+ /[0] exists=88982f90 get=88982f90 vt=0000 
+ /logscrdesc/ exists=80070057 get=80070057 vt=0000 
+ /logscrdesc/{str=Width} exists=00000000 get=00000000 vt=0012 8
+ /{str=logscrdesc}/Width exists=88982f90 get=88982f90 vt=0000 
+ /logscrdesc/{ushort=1} exists=00000000 get=00000000 vt=1011 6:474946383961
+ /logscrdesc/[0] exists=80070057 get=80070057 vt=0000 
+ /imgdesc/[0] exists=88982f40 get=88982f40 vt=0000 
+ /grctlext/[1] exists=88982f40 get=88982f40 vt=0000 
+ seeded-miss=80070057 vt=0013
+ null-name=80070057
+ enumerator=00000000 '/logscrdesc' '/appext' '/commentext'
+ enum step5=00000000 got=3 '/logscrdesc' '/appext' '/commentext' step5=00000001 got=0 step0=00000000 got=77 step5=00000000 got=3 '/logscrdesc' '/appext' '/commentext'
+ enum step1=00000000 got=77 step5=00000000 got=2 '/appext' '/commentext'
+ enum step3=00000000 got=77 '/logscrdesc' step5=00000000 got=2 '/appext' '/commentext'
+ enum step4=00000000 got=77 '/logscrdesc' '/appext' step5=00000000 got=1 '/commentext'
+ enum step6=00000000 got=0 step7=80070057 got=77 step5=00000000 got=3 '/logscrdesc' '/appext' '/commentext'
+ nested /logscrdesc enumerator=00000000 '/Signature' '/Width' '/Height' '/GlobalColorTableFlag' '/ColorResolution' '/SortFlag' '/GlobalColorTableSize' '/BackgroundColorIndex' '/PixelAspectRatio'
+  /Width=00000000 vt=0012 8
+  /logscrdesc/Width=88982f40 vt=0000 
+  Width=88982f92 vt=0000 
+  /=80070057 vt=0000 
+  /Nope=80070057 vt=0000 
+ nested /appext enumerator=00000000 '/Application' '/Data'
+  /Application=00000000 vt=1011 11:4e45545343415045322e30
+  /Data=00000000 vt=1011 4:03010500
+ nested /commentext enumerator=00000000 '/TextEntry'
+  /TextEntry=00000000 vt=001e 'vitreo probe'
+ reader interfaces unknown=00000000 query=00000000 writer=80004002 blocks=80004002 decoder=80004002 frame=80004002 source=80004002
+frame[0]=00000000
+ size=00000000 8,6 pixels=00000000 6fddc324-4e03-4bfe-b1853d77768dc904 dpi=00000000 96.000000,96.000000
+ palette=00000000 count=8 type=0 alpha=0 colors=ff102030ffff0000ff00ff00ff0000ffffffff00ff00ffffffff00fffff0e0d0
+ native=00000000 0001020304050607020304050607000104050607000102030607000102030405000102030405060702030405060700015a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a
+ part=00000000 03045a5a
+ converter=00000000 00000000 302010ff0000ffff00ff00ffff0000ff00ffffffffff00ffff00ffffd0e0f0ff00ff00ffff0000ff00ffffffffff00ffff00ffffd0e0f0ff302010ff0000ffff00ffffffffff00ffff00ffffd0e0f0ff302010ff0000ffff00ff00ffff0000ffff00ffffd0e0f0ff302010ff0000ffff00ff00ffff0000ff00ffffffffff00ff302010ff0000ffff00ff00ffff0000ff00ffffffffff00ffff00ffffd0e0f0ff00ff00ffff0000ff00ffffffffff00ffff00ffffd0e0f0ff302010ff0000ffff
+ contexts=88982f81 77 thumbnail=88982f44
+ metadata=00000000
+ format=00000000 1f8a5601-7d4d-4cbd-9c821bc8d4eeb9a5 null=80070057
+ location[0]=88982f8c '~~' 77 null-text=00000000 2 null-size=80070057
+ location[1]=88982f8c '~~' 77 null-text=00000000 2 null-size=80070057
+ location[2]=00000000 '/' 2 null-text=00000000 2 null-size=80070057
+ location[64]=00000000 '/' 2 null-text=00000000 2 null-size=80070057
+ /logscrdesc/Signature exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/Width exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/Height exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/GlobalColorTableFlag exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/ColorResolution exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/SortFlag exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/GlobalColorTableSize exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/BackgroundColorIndex exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/PixelAspectRatio exists=88982f40 get=88982f40 vt=0000 
+ /imgdesc/Left exists=00000000 get=00000000 vt=0012 0
+ /imgdesc/Top exists=00000000 get=00000000 vt=0012 0
+ /imgdesc/Width exists=00000000 get=00000000 vt=0012 8
+ /imgdesc/Height exists=00000000 get=00000000 vt=0012 6
+ /imgdesc/LocalColorTableFlag exists=00000000 get=00000000 vt=000b 0
+ /imgdesc/InterlaceFlag exists=00000000 get=00000000 vt=000b 0
+ /imgdesc/SortFlag exists=00000000 get=00000000 vt=000b 0
+ /imgdesc/LocalColorTableSize exists=00000000 get=00000000 vt=0011 0
+ /grctlext/Disposal exists=00000000 get=00000000 vt=0011 1
+ /grctlext/UserInputFlag exists=00000000 get=00000000 vt=000b 0
+ /grctlext/TransparencyFlag exists=00000000 get=00000000 vt=000b 0
+ /grctlext/Delay exists=00000000 get=00000000 vt=0012 4
+ /grctlext/TransparentColorIndex exists=00000000 get=00000000 vt=0011 0
+ /appext/Application exists=88982f40 get=88982f40 vt=0000 
+ /appext/Data exists=88982f40 get=88982f40 vt=0000 
+ /[0]appext/Application exists=88982f40 get=88982f40 vt=0000 
+ /[1]appext/Application exists=88982f40 get=88982f40 vt=0000 
+ /[1]appext/Data exists=88982f40 get=88982f40 vt=0000 
+ /[2]appext/Application exists=88982f40 get=88982f40 vt=0000 
+ /commentext/TextEntry exists=88982f40 get=88982f40 vt=0000 
+ /commentext/TextEntry/x exists=88982f40 get=88982f40 vt=0000 
+ /LOGSCRDESC/width exists=88982f40 get=88982f40 vt=0000 
+ /IMGDESC/left exists=00000000 get=00000000 vt=0012 0
+ /logscrdesc exists=88982f40 get=88982f40 vt=0000 
+ /imgdesc exists=00000000 get=00000000 vt=000d reader=00000000 location='/imgdesc' size=9 format=bd2bb086-4d52-48dd-9677db483e85ae8f
+ /grctlext exists=00000000 get=00000000 vt=000d reader=00000000 location='/grctlext' size=10 format=2a25cad8-deeb-4c69-a7880ec2266dcafd
+ /appext exists=88982f40 get=88982f40 vt=0000 
+ /xmp exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/Nope exists=88982f40 get=88982f40 vt=0000 
+ /nope/Width exists=88982f90 get=88982f90 vt=0000 
+ /nope exists=88982f90 get=88982f90 vt=0000 
+ logscrdesc/Width exists=88982f41 get=88982f41 vt=0000 
+  exists=88982f41 get=88982f41 vt=0000 
+ / exists=88982f90 get=88982f90 vt=0000 
+ /[0] exists=88982f90 get=88982f90 vt=0000 
+ /logscrdesc/ exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/{str=Width} exists=88982f40 get=88982f40 vt=0000 
+ /{str=logscrdesc}/Width exists=88982f90 get=88982f90 vt=0000 
+ /logscrdesc/{ushort=1} exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/[0] exists=88982f40 get=88982f40 vt=0000 
+ /imgdesc/[0] exists=80070057 get=80070057 vt=0000 
+ /grctlext/[1] exists=80070057 get=80070057 vt=0000 
+ seeded-miss=80070057 vt=0013
+ null-name=80070057
+ enumerator=00000000 '/imgdesc' '/grctlext'
+ enum step5=00000000 got=2 '/imgdesc' '/grctlext' step5=00000001 got=0 step0=00000000 got=77 step5=00000000 got=2 '/imgdesc' '/grctlext'
+ enum step1=00000000 got=77 step5=00000000 got=1 '/grctlext'
+ enum step3=00000000 got=77 '/imgdesc' step5=00000000 got=1 '/grctlext'
+ enum step4=00000000 got=77 '/imgdesc' '/grctlext' step5=00000001 got=0
+ enum step6=00000000 got=0 step7=80070057 got=77 step5=00000000 got=2 '/imgdesc' '/grctlext'
+ nested /imgdesc enumerator=00000000 '/Left' '/Top' '/Width' '/Height' '/LocalColorTableFlag' '/InterlaceFlag' '/SortFlag' '/LocalColorTableSize'
+  /Left=00000000 vt=0012 0
+  /{ushort=3}=00000000 vt=0012 8
+ nested /grctlext enumerator=00000000 '/Disposal' '/UserInputFlag' '/TransparencyFlag' '/Delay' '/TransparentColorIndex'
+  /Delay=00000000 vt=0012 4
+ reader interfaces unknown=00000000 query=00000000 writer=80004002 blocks=80004002 decoder=80004002 frame=80004002 source=80004002
+frame[1]=00000000
+ size=00000000 4,5 pixels=00000000 6fddc324-4e03-4bfe-b1853d77768dc904 dpi=00000000 96.000000,96.000000
+ palette=00000000 count=4 type=0 alpha=1 colors=ff80000000008000ff000080ff808080
+ native=00000000 000302015a5a5a5a010003025a5a5a5a020100035a5a5a5a030201005a5a5a5a000302015a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a
+ part=00000000 00035a5a
+ converter=00000000 00000000 000080ff808080ff800000ff0000000000000000000080ff808080ff800000ff800000ff00000000000080ff808080ff808080ff800000ff00000000000080ff000080ff808080ff800000ff00000000
+ contexts=88982f81 77 thumbnail=88982f44
+ metadata=00000000
+ format=00000000 1f8a5601-7d4d-4cbd-9c821bc8d4eeb9a5 null=80070057
+ location[0]=88982f8c '~~' 77 null-text=00000000 2 null-size=80070057
+ location[1]=88982f8c '~~' 77 null-text=00000000 2 null-size=80070057
+ location[2]=00000000 '/' 2 null-text=00000000 2 null-size=80070057
+ location[64]=00000000 '/' 2 null-text=00000000 2 null-size=80070057
+ /logscrdesc/Signature exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/Width exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/Height exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/GlobalColorTableFlag exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/ColorResolution exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/SortFlag exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/GlobalColorTableSize exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/BackgroundColorIndex exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/PixelAspectRatio exists=88982f40 get=88982f40 vt=0000 
+ /imgdesc/Left exists=00000000 get=00000000 vt=0012 2
+ /imgdesc/Top exists=00000000 get=00000000 vt=0012 1
+ /imgdesc/Width exists=00000000 get=00000000 vt=0012 4
+ /imgdesc/Height exists=00000000 get=00000000 vt=0012 5
+ /imgdesc/LocalColorTableFlag exists=00000000 get=00000000 vt=000b 1
+ /imgdesc/InterlaceFlag exists=00000000 get=00000000 vt=000b 1
+ /imgdesc/SortFlag exists=00000000 get=00000000 vt=000b 0
+ /imgdesc/LocalColorTableSize exists=00000000 get=00000000 vt=0011 1
+ /grctlext/Disposal exists=00000000 get=00000000 vt=0011 2
+ /grctlext/UserInputFlag exists=00000000 get=00000000 vt=000b 0
+ /grctlext/TransparencyFlag exists=00000000 get=00000000 vt=000b 1
+ /grctlext/Delay exists=00000000 get=00000000 vt=0012 7
+ /grctlext/TransparentColorIndex exists=00000000 get=00000000 vt=0011 1
+ /appext/Application exists=88982f40 get=88982f40 vt=0000 
+ /appext/Data exists=88982f40 get=88982f40 vt=0000 
+ /[0]appext/Application exists=88982f40 get=88982f40 vt=0000 
+ /[1]appext/Application exists=88982f40 get=88982f40 vt=0000 
+ /[1]appext/Data exists=88982f40 get=88982f40 vt=0000 
+ /[2]appext/Application exists=88982f40 get=88982f40 vt=0000 
+ /commentext/TextEntry exists=88982f40 get=88982f40 vt=0000 
+ /commentext/TextEntry/x exists=88982f40 get=88982f40 vt=0000 
+ /LOGSCRDESC/width exists=88982f40 get=88982f40 vt=0000 
+ /IMGDESC/left exists=00000000 get=00000000 vt=0012 2
+ /logscrdesc exists=88982f40 get=88982f40 vt=0000 
+ /imgdesc exists=00000000 get=00000000 vt=000d reader=00000000 location='/imgdesc' size=9 format=bd2bb086-4d52-48dd-9677db483e85ae8f
+ /grctlext exists=00000000 get=00000000 vt=000d reader=00000000 location='/grctlext' size=10 format=2a25cad8-deeb-4c69-a7880ec2266dcafd
+ /appext exists=88982f40 get=88982f40 vt=0000 
+ /xmp exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/Nope exists=88982f40 get=88982f40 vt=0000 
+ /nope/Width exists=88982f90 get=88982f90 vt=0000 
+ /nope exists=88982f90 get=88982f90 vt=0000 
+ logscrdesc/Width exists=88982f41 get=88982f41 vt=0000 
+  exists=88982f41 get=88982f41 vt=0000 
+ / exists=88982f90 get=88982f90 vt=0000 
+ /[0] exists=88982f90 get=88982f90 vt=0000 
+ /logscrdesc/ exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/{str=Width} exists=88982f40 get=88982f40 vt=0000 
+ /{str=logscrdesc}/Width exists=88982f90 get=88982f90 vt=0000 
+ /logscrdesc/{ushort=1} exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/[0] exists=88982f40 get=88982f40 vt=0000 
+ /imgdesc/[0] exists=80070057 get=80070057 vt=0000 
+ /grctlext/[1] exists=80070057 get=80070057 vt=0000 
+ seeded-miss=80070057 vt=0013
+ null-name=80070057
+ enumerator=00000000 '/imgdesc' '/grctlext'
+ enum step5=00000000 got=2 '/imgdesc' '/grctlext' step5=00000001 got=0 step0=00000000 got=77 step5=00000000 got=2 '/imgdesc' '/grctlext'
+ enum step1=00000000 got=77 step5=00000000 got=1 '/grctlext'
+ enum step3=00000000 got=77 '/imgdesc' step5=00000000 got=1 '/grctlext'
+ enum step4=00000000 got=77 '/imgdesc' '/grctlext' step5=00000001 got=0
+ enum step6=00000000 got=0 step7=80070057 got=77 step5=00000000 got=2 '/imgdesc' '/grctlext'
+ nested /imgdesc enumerator=00000000 '/Left' '/Top' '/Width' '/Height' '/LocalColorTableFlag' '/InterlaceFlag' '/SortFlag' '/LocalColorTableSize'
+  /Left=00000000 vt=0012 2
+  /{ushort=3}=00000000 vt=0012 4
+ nested /grctlext enumerator=00000000 '/Disposal' '/UserInputFlag' '/TransparencyFlag' '/Delay' '/TransparentColorIndex'
+  /Delay=00000000 vt=0012 7
+ reader interfaces unknown=00000000 query=00000000 writer=80004002 blocks=80004002 decoder=80004002 frame=80004002 source=80004002
+frame[2]=00000000
+ size=00000000 3,2 pixels=00000000 6fddc324-4e03-4bfe-b1853d77768dc904 dpi=00000000 96.000000,96.000000
+ palette=00000000 count=8 type=0 alpha=1 colors=ff102030ffff0000ff00ff00ff0000ffffffff000000ffffffff00fffff0e0d0
+ native=00000000 0501055a5a5a5a5a0205035a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a
+ part=00000000 05035a5a
+ converter=00000000 00000000 000000000000ffff0000000000ff00ff00000000ff0000ff
+ contexts=88982f81 77 thumbnail=88982f44
+ metadata=00000000
+ format=00000000 1f8a5601-7d4d-4cbd-9c821bc8d4eeb9a5 null=80070057
+ location[0]=88982f8c '~~' 77 null-text=00000000 2 null-size=80070057
+ location[1]=88982f8c '~~' 77 null-text=00000000 2 null-size=80070057
+ location[2]=00000000 '/' 2 null-text=00000000 2 null-size=80070057
+ location[64]=00000000 '/' 2 null-text=00000000 2 null-size=80070057
+ /logscrdesc/Signature exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/Width exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/Height exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/GlobalColorTableFlag exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/ColorResolution exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/SortFlag exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/GlobalColorTableSize exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/BackgroundColorIndex exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/PixelAspectRatio exists=88982f40 get=88982f40 vt=0000 
+ /imgdesc/Left exists=00000000 get=00000000 vt=0012 1
+ /imgdesc/Top exists=00000000 get=00000000 vt=0012 2
+ /imgdesc/Width exists=00000000 get=00000000 vt=0012 3
+ /imgdesc/Height exists=00000000 get=00000000 vt=0012 2
+ /imgdesc/LocalColorTableFlag exists=00000000 get=00000000 vt=000b 0
+ /imgdesc/InterlaceFlag exists=00000000 get=00000000 vt=000b 0
+ /imgdesc/SortFlag exists=00000000 get=00000000 vt=000b 0
+ /imgdesc/LocalColorTableSize exists=00000000 get=00000000 vt=0011 0
+ /grctlext/Disposal exists=00000000 get=00000000 vt=0011 3
+ /grctlext/UserInputFlag exists=00000000 get=00000000 vt=000b 1
+ /grctlext/TransparencyFlag exists=00000000 get=00000000 vt=000b 1
+ /grctlext/Delay exists=00000000 get=00000000 vt=0012 0
+ /grctlext/TransparentColorIndex exists=00000000 get=00000000 vt=0011 5
+ /appext/Application exists=88982f40 get=88982f40 vt=0000 
+ /appext/Data exists=88982f40 get=88982f40 vt=0000 
+ /[0]appext/Application exists=88982f40 get=88982f40 vt=0000 
+ /[1]appext/Application exists=88982f40 get=88982f40 vt=0000 
+ /[1]appext/Data exists=88982f40 get=88982f40 vt=0000 
+ /[2]appext/Application exists=88982f40 get=88982f40 vt=0000 
+ /commentext/TextEntry exists=88982f40 get=88982f40 vt=0000 
+ /commentext/TextEntry/x exists=88982f40 get=88982f40 vt=0000 
+ /LOGSCRDESC/width exists=88982f40 get=88982f40 vt=0000 
+ /IMGDESC/left exists=00000000 get=00000000 vt=0012 1
+ /logscrdesc exists=88982f40 get=88982f40 vt=0000 
+ /imgdesc exists=00000000 get=00000000 vt=000d reader=00000000 location='/imgdesc' size=9 format=bd2bb086-4d52-48dd-9677db483e85ae8f
+ /grctlext exists=00000000 get=00000000 vt=000d reader=00000000 location='/grctlext' size=10 format=2a25cad8-deeb-4c69-a7880ec2266dcafd
+ /appext exists=88982f40 get=88982f40 vt=0000 
+ /xmp exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/Nope exists=88982f40 get=88982f40 vt=0000 
+ /nope/Width exists=88982f90 get=88982f90 vt=0000 
+ /nope exists=88982f90 get=88982f90 vt=0000 
+ logscrdesc/Width exists=88982f41 get=88982f41 vt=0000 
+  exists=88982f41 get=88982f41 vt=0000 
+ / exists=88982f90 get=88982f90 vt=0000 
+ /[0] exists=88982f90 get=88982f90 vt=0000 
+ /logscrdesc/ exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/{str=Width} exists=88982f40 get=88982f40 vt=0000 
+ /{str=logscrdesc}/Width exists=88982f90 get=88982f90 vt=0000 
+ /logscrdesc/{ushort=1} exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/[0] exists=88982f40 get=88982f40 vt=0000 
+ /imgdesc/[0] exists=80070057 get=80070057 vt=0000 
+ /grctlext/[1] exists=80070057 get=80070057 vt=0000 
+ seeded-miss=80070057 vt=0013
+ null-name=80070057
+ enumerator=00000000 '/imgdesc' '/grctlext'
+ enum step5=00000000 got=2 '/imgdesc' '/grctlext' step5=00000001 got=0 step0=00000000 got=77 step5=00000000 got=2 '/imgdesc' '/grctlext'
+ enum step1=00000000 got=77 step5=00000000 got=1 '/grctlext'
+ enum step3=00000000 got=77 '/imgdesc' step5=00000000 got=1 '/grctlext'
+ enum step4=00000000 got=77 '/imgdesc' '/grctlext' step5=00000001 got=0
+ enum step6=00000000 got=0 step7=80070057 got=77 step5=00000000 got=2 '/imgdesc' '/grctlext'
+ nested /imgdesc enumerator=00000000 '/Left' '/Top' '/Width' '/Height' '/LocalColorTableFlag' '/InterlaceFlag' '/SortFlag' '/LocalColorTableSize'
+  /Left=00000000 vt=0012 1
+  /{ushort=3}=00000000 vt=0012 3
+ nested /grctlext enumerator=00000000 '/Disposal' '/UserInputFlag' '/TransparencyFlag' '/Delay' '/TransparentColorIndex'
+  /Delay=00000000 vt=0012 0
+ reader interfaces unknown=00000000 query=00000000 writer=80004002 blocks=80004002 decoder=80004002 frame=80004002 source=80004002
+frame[3]=00000000
+ size=00000000 8,6 pixels=00000000 6fddc324-4e03-4bfe-b1853d77768dc904 dpi=00000000 96.000000,96.000000
+ palette=00000000 count=8 type=0 alpha=1 colors=ff102030ffff0000ff00ff00ff0000ffffffff000000ffffffff00fffff0e0d0
+ native=00000000 0100070605040302070605040302010005040302010007060302010007060504010007060504030207060504030201005a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a
+ part=00000000 06055a5a
+ converter=00000000 00000000 0000ffff302010ffd0e0f0ffff00ffff0000000000ffffffff0000ff00ff00ffd0e0f0ffff00ffff0000000000ffffffff0000ff00ff00ff0000ffff302010ff0000000000ffffffff0000ff00ff00ff0000ffff302010ffd0e0f0ffff00ffffff0000ff00ff00ff0000ffff302010ffd0e0f0ffff00ffff0000000000ffffff0000ffff302010ffd0e0f0ffff00ffff0000000000ffffffff0000ff00ff00ffd0e0f0ffff00ffff0000000000ffffffff0000ff00ff00ff0000ffff302010ff
+ contexts=88982f81 77 thumbnail=88982f44
+ metadata=00000000
+ format=00000000 1f8a5601-7d4d-4cbd-9c821bc8d4eeb9a5 null=80070057
+ location[0]=88982f8c '~~' 77 null-text=00000000 2 null-size=80070057
+ location[1]=88982f8c '~~' 77 null-text=00000000 2 null-size=80070057
+ location[2]=00000000 '/' 2 null-text=00000000 2 null-size=80070057
+ location[64]=00000000 '/' 2 null-text=00000000 2 null-size=80070057
+ /logscrdesc/Signature exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/Width exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/Height exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/GlobalColorTableFlag exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/ColorResolution exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/SortFlag exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/GlobalColorTableSize exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/BackgroundColorIndex exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/PixelAspectRatio exists=88982f40 get=88982f40 vt=0000 
+ /imgdesc/Left exists=00000000 get=00000000 vt=0012 0
+ /imgdesc/Top exists=00000000 get=00000000 vt=0012 0
+ /imgdesc/Width exists=00000000 get=00000000 vt=0012 8
+ /imgdesc/Height exists=00000000 get=00000000 vt=0012 6
+ /imgdesc/LocalColorTableFlag exists=00000000 get=00000000 vt=000b 0
+ /imgdesc/InterlaceFlag exists=00000000 get=00000000 vt=000b 0
+ /imgdesc/SortFlag exists=00000000 get=00000000 vt=000b 0
+ /imgdesc/LocalColorTableSize exists=00000000 get=00000000 vt=0011 0
+ /grctlext/Disposal exists=88982f40 get=88982f40 vt=0000 
+ /grctlext/UserInputFlag exists=88982f40 get=88982f40 vt=0000 
+ /grctlext/TransparencyFlag exists=88982f40 get=88982f40 vt=0000 
+ /grctlext/Delay exists=88982f40 get=88982f40 vt=0000 
+ /grctlext/TransparentColorIndex exists=88982f40 get=88982f40 vt=0000 
+ /appext/Application exists=88982f40 get=88982f40 vt=0000 
+ /appext/Data exists=88982f40 get=88982f40 vt=0000 
+ /[0]appext/Application exists=88982f40 get=88982f40 vt=0000 
+ /[1]appext/Application exists=88982f40 get=88982f40 vt=0000 
+ /[1]appext/Data exists=88982f40 get=88982f40 vt=0000 
+ /[2]appext/Application exists=88982f40 get=88982f40 vt=0000 
+ /commentext/TextEntry exists=88982f40 get=88982f40 vt=0000 
+ /commentext/TextEntry/x exists=88982f40 get=88982f40 vt=0000 
+ /LOGSCRDESC/width exists=88982f40 get=88982f40 vt=0000 
+ /IMGDESC/left exists=00000000 get=00000000 vt=0012 0
+ /logscrdesc exists=88982f40 get=88982f40 vt=0000 
+ /imgdesc exists=00000000 get=00000000 vt=000d reader=00000000 location='/imgdesc' size=9 format=bd2bb086-4d52-48dd-9677db483e85ae8f
+ /grctlext exists=88982f40 get=88982f40 vt=0000 
+ /appext exists=88982f40 get=88982f40 vt=0000 
+ /xmp exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/Nope exists=88982f40 get=88982f40 vt=0000 
+ /nope/Width exists=88982f90 get=88982f90 vt=0000 
+ /nope exists=88982f90 get=88982f90 vt=0000 
+ logscrdesc/Width exists=88982f41 get=88982f41 vt=0000 
+  exists=88982f41 get=88982f41 vt=0000 
+ / exists=88982f90 get=88982f90 vt=0000 
+ /[0] exists=88982f90 get=88982f90 vt=0000 
+ /logscrdesc/ exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/{str=Width} exists=88982f40 get=88982f40 vt=0000 
+ /{str=logscrdesc}/Width exists=88982f90 get=88982f90 vt=0000 
+ /logscrdesc/{ushort=1} exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/[0] exists=88982f40 get=88982f40 vt=0000 
+ /imgdesc/[0] exists=80070057 get=80070057 vt=0000 
+ /grctlext/[1] exists=88982f40 get=88982f40 vt=0000 
+ seeded-miss=80070057 vt=0013
+ null-name=80070057
+ enumerator=00000000 '/imgdesc'
+ enum step5=00000000 got=1 '/imgdesc' step5=00000001 got=0 step0=00000000 got=77 step5=00000000 got=1 '/imgdesc'
+ enum step1=00000000 got=77 step5=00000001 got=0
+ enum step3=00000000 got=77 '/imgdesc' step5=00000001 got=0
+ enum step4=00000000 got=77 '/imgdesc' step5=00000001 got=0
+ enum step6=00000000 got=0 step7=80070057 got=77 step5=00000000 got=1 '/imgdesc'
+ nested /imgdesc enumerator=00000000 '/Left' '/Top' '/Width' '/Height' '/LocalColorTableFlag' '/InterlaceFlag' '/SortFlag' '/LocalColorTableSize'
+  /Left=00000000 vt=0012 0
+  /{ushort=3}=00000000 vt=0012 8
+ reader interfaces unknown=00000000 query=00000000 writer=80004002 blocks=80004002 decoder=80004002 frame=80004002 source=80004002
+frame[4]=88982f62
+decoder interfaces unknown=00000000 query=80004002 writer=80004002 blocks=00000000 decoder=00000000 frame=00000000 source=80004002
+after GetFrame=00000000 count=8 type=0 alpha=1 colors=ff102030ffff0000ff00ff00ff0000ffffffff000000ffffffff00fffff0e0d0
+pixels 00000000 then=00000000 count=8 type=0 alpha=1 colors=ff102030ffff0000ff00ff00ff0000ffffffff000000ffffffff00fffff0e0d0
+after GetFrame=00000000 count=8 type=0 alpha=1 colors=ff102030ffff0000ff00ff00ff0000ffffffff000000ffffffff00fffff0e0d0
+pixels 00000000 then=00000000 count=8 type=0 alpha=1 colors=ff10203000ff0000ff00ff00ff0000ffffffff00ff00ffffffff00fffff0e0d0
+after GetFrame=00000000 count=8 type=0 alpha=1 colors=ff10203000ff0000ff00ff00ff0000ffffffff00ff00ffffffff00fffff0e0d0
+pixels 00000000 then=00000000 count=8 type=0 alpha=0 colors=ff102030ffff0000ff00ff00ff0000ffffffff00ff00ffffffff00fffff0e0d0
+after GetFrame=00000000 count=8 type=0 alpha=0 colors=ff102030ffff0000ff00ff00ff0000ffffffff00ff00ffffffff00fffff0e0d0
+pixels 00000000 then=00000000 count=8 type=0 alpha=1 colors=ff102030ffff0000ff00ff00ff0000ffffffff000000ffffffff00fffff0e0d0
+end at=208
+== animated skip=0 mode=1 create=00000000 at=208
+container=1f8a5601-7d4d-4cbd-9c821bc8d4eeb9a5 frames=00000000 4 at=208
+palette=00000000 count=8 type=0 alpha=1 colors=ff102030ffff0000ff00ff00ff0000ffffffff000000ffffffff00fffff0e0d0
+preview=88982f81 thumbnail=88982f44 contexts=88982f81 77
+metadata=00000000
+frame[0]=00000000
+ size=00000000 8,6 pixels=00000000 6fddc324-4e03-4bfe-b1853d77768dc904 dpi=00000000 96.000000,96.000000
+ palette=00000000 count=8 type=0 alpha=0 colors=ff102030ffff0000ff00ff00ff0000ffffffff00ff00ffffffff00fffff0e0d0
+ native=00000000 0001020304050607020304050607000104050607000102030607000102030405000102030405060702030405060700015a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a
+ part=00000000 03045a5a
+ converter=00000000 00000000 302010ff0000ffff00ff00ffff0000ff00ffffffffff00ffff00ffffd0e0f0ff00ff00ffff0000ff00ffffffffff00ffff00ffffd0e0f0ff302010ff0000ffff00ffffffffff00ffff00ffffd0e0f0ff302010ff0000ffff00ff00ffff0000ffff00ffffd0e0f0ff302010ff0000ffff00ff00ffff0000ff00ffffffffff00ff302010ff0000ffff00ff00ffff0000ff00ffffffffff00ffff00ffffd0e0f0ff00ff00ffff0000ff00ffffffffff00ffff00ffffd0e0f0ff302010ff0000ffff
+ contexts=88982f81 77 thumbnail=88982f44
+ metadata=00000000
+frame[1]=00000000
+ size=00000000 4,5 pixels=00000000 6fddc324-4e03-4bfe-b1853d77768dc904 dpi=00000000 96.000000,96.000000
+ palette=00000000 count=4 type=0 alpha=1 colors=ff80000000008000ff000080ff808080
+ native=00000000 000302015a5a5a5a010003025a5a5a5a020100035a5a5a5a030201005a5a5a5a000302015a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a
+ part=00000000 00035a5a
+ converter=00000000 00000000 000080ff808080ff800000ff0000000000000000000080ff808080ff800000ff800000ff00000000000080ff808080ff808080ff800000ff00000000000080ff000080ff808080ff800000ff00000000
+ contexts=88982f81 77 thumbnail=88982f44
+ metadata=00000000
+frame[2]=00000000
+ size=00000000 3,2 pixels=00000000 6fddc324-4e03-4bfe-b1853d77768dc904 dpi=00000000 96.000000,96.000000
+ palette=00000000 count=8 type=0 alpha=1 colors=ff102030ffff0000ff00ff00ff0000ffffffff000000ffffffff00fffff0e0d0
+ native=00000000 0501055a5a5a5a5a0205035a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a
+ part=00000000 05035a5a
+ converter=00000000 00000000 000000000000ffff0000000000ff00ff00000000ff0000ff
+ contexts=88982f81 77 thumbnail=88982f44
+ metadata=00000000
+frame[3]=00000000
+ size=00000000 8,6 pixels=00000000 6fddc324-4e03-4bfe-b1853d77768dc904 dpi=00000000 96.000000,96.000000
+ palette=00000000 count=8 type=0 alpha=1 colors=ff102030ffff0000ff00ff00ff0000ffffffff000000ffffffff00fffff0e0d0
+ native=00000000 0100070605040302070605040302010005040302010007060302010007060504010007060504030207060504030201005a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a
+ part=00000000 06055a5a
+ converter=00000000 00000000 0000ffff302010ffd0e0f0ffff00ffff0000000000ffffffff0000ff00ff00ffd0e0f0ffff00ffff0000000000ffffffff0000ff00ff00ff0000ffff302010ff0000000000ffffffff0000ff00ff00ff0000ffff302010ffd0e0f0ffff00ffffff0000ff00ff00ff0000ffff302010ffd0e0f0ffff00ffff0000000000ffffff0000ffff302010ffd0e0f0ffff00ffff0000000000ffffffff0000ff00ff00ffd0e0f0ffff00ffff0000000000ffffffff0000ff00ff00ff0000ffff302010ff
+ contexts=88982f81 77 thumbnail=88982f44
+ metadata=00000000
+frame[4]=88982f62
+end at=208
+== version87 skip=0 mode=0 create=00000000 at=44
+container=1f8a5601-7d4d-4cbd-9c821bc8d4eeb9a5 frames=00000000 1 at=44
+palette=00000000 count=2 type=0 alpha=0 colors=ff000000ffffffff
+preview=88982f81 thumbnail=88982f44 contexts=88982f81 77
+metadata=00000000
+ format=00000000 1f8a5601-7d4d-4cbd-9c821bc8d4eeb9a5 null=80070057
+ location[0]=88982f8c '~~' 77 null-text=00000000 2 null-size=80070057
+ location[1]=88982f8c '~~' 77 null-text=00000000 2 null-size=80070057
+ location[2]=00000000 '/' 2 null-text=00000000 2 null-size=80070057
+ location[64]=00000000 '/' 2 null-text=00000000 2 null-size=80070057
+ /logscrdesc/Signature exists=00000000 get=00000000 vt=1011 6:474946383761
+ /logscrdesc/Width exists=00000000 get=00000000 vt=0012 4
+ /logscrdesc/Height exists=00000000 get=00000000 vt=0012 3
+ /logscrdesc/GlobalColorTableFlag exists=00000000 get=00000000 vt=000b 0
+ /logscrdesc/ColorResolution exists=00000000 get=00000000 vt=0011 7
+ /logscrdesc/SortFlag exists=00000000 get=00000000 vt=000b 0
+ /logscrdesc/GlobalColorTableSize exists=00000000 get=00000000 vt=0011 0
+ /logscrdesc/BackgroundColorIndex exists=00000000 get=00000000 vt=0011 2
+ /logscrdesc/PixelAspectRatio exists=00000000 get=00000000 vt=0011 0
+ /imgdesc/Left exists=88982f40 get=88982f40 vt=0000 
+ /imgdesc/Top exists=88982f40 get=88982f40 vt=0000 
+ /imgdesc/Width exists=88982f40 get=88982f40 vt=0000 
+ /imgdesc/Height exists=88982f40 get=88982f40 vt=0000 
+ /imgdesc/LocalColorTableFlag exists=88982f40 get=88982f40 vt=0000 
+ /imgdesc/InterlaceFlag exists=88982f40 get=88982f40 vt=0000 
+ /imgdesc/SortFlag exists=88982f40 get=88982f40 vt=0000 
+ /imgdesc/LocalColorTableSize exists=88982f40 get=88982f40 vt=0000 
+ /grctlext/Disposal exists=88982f40 get=88982f40 vt=0000 
+ /grctlext/UserInputFlag exists=88982f40 get=88982f40 vt=0000 
+ /grctlext/TransparencyFlag exists=88982f40 get=88982f40 vt=0000 
+ /grctlext/Delay exists=88982f40 get=88982f40 vt=0000 
+ /grctlext/TransparentColorIndex exists=88982f40 get=88982f40 vt=0000 
+ /appext/Application exists=88982f40 get=88982f40 vt=0000 
+ /appext/Data exists=88982f40 get=88982f40 vt=0000 
+ /[0]appext/Application exists=88982f40 get=88982f40 vt=0000 
+ /[1]appext/Application exists=88982f40 get=88982f40 vt=0000 
+ /[1]appext/Data exists=88982f40 get=88982f40 vt=0000 
+ /[2]appext/Application exists=88982f40 get=88982f40 vt=0000 
+ /commentext/TextEntry exists=88982f40 get=88982f40 vt=0000 
+ /commentext/TextEntry/x exists=88982f40 get=88982f40 vt=0000 
+ /LOGSCRDESC/width exists=00000000 get=00000000 vt=0012 4
+ /IMGDESC/left exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc exists=00000000 get=00000000 vt=000d reader=00000000 location='/logscrdesc' size=12 format=e256031e-6299-4929-b98d5ac884afba92
+ /imgdesc exists=88982f40 get=88982f40 vt=0000 
+ /grctlext exists=88982f40 get=88982f40 vt=0000 
+ /appext exists=88982f40 get=88982f40 vt=0000 
+ /xmp exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/Nope exists=80070057 get=80070057 vt=0000 
+ /nope/Width exists=88982f90 get=88982f90 vt=0000 
+ /nope exists=88982f90 get=88982f90 vt=0000 
+ logscrdesc/Width exists=88982f41 get=88982f41 vt=0000 
+  exists=88982f41 get=88982f41 vt=0000 
+ / exists=88982f90 get=88982f90 vt=0000 
+ /[0] exists=88982f90 get=88982f90 vt=0000 
+ /logscrdesc/ exists=80070057 get=80070057 vt=0000 
+ /logscrdesc/{str=Width} exists=00000000 get=00000000 vt=0012 4
+ /{str=logscrdesc}/Width exists=88982f90 get=88982f90 vt=0000 
+ /logscrdesc/{ushort=1} exists=00000000 get=00000000 vt=1011 6:474946383761
+ /logscrdesc/[0] exists=80070057 get=80070057 vt=0000 
+ /imgdesc/[0] exists=88982f40 get=88982f40 vt=0000 
+ /grctlext/[1] exists=88982f40 get=88982f40 vt=0000 
+ seeded-miss=80070057 vt=0013
+ null-name=80070057
+ enumerator=00000000 '/logscrdesc'
+ enum step5=00000000 got=1 '/logscrdesc' step5=00000001 got=0 step0=00000000 got=77 step5=00000000 got=1 '/logscrdesc'
+ enum step1=00000000 got=77 step5=00000001 got=0
+ enum step3=00000000 got=77 '/logscrdesc' step5=00000001 got=0
+ enum step4=00000000 got=77 '/logscrdesc' step5=00000001 got=0
+ enum step6=00000000 got=0 step7=80070057 got=77 step5=00000000 got=1 '/logscrdesc'
+ nested /logscrdesc enumerator=00000000 '/Signature' '/Width' '/Height' '/GlobalColorTableFlag' '/ColorResolution' '/SortFlag' '/GlobalColorTableSize' '/BackgroundColorIndex' '/PixelAspectRatio'
+  /Width=00000000 vt=0012 4
+  /logscrdesc/Width=88982f40 vt=0000 
+  Width=88982f92 vt=0000 
+  /=80070057 vt=0000 
+  /Nope=80070057 vt=0000 
+ reader interfaces unknown=00000000 query=00000000 writer=80004002 blocks=80004002 decoder=80004002 frame=80004002 source=80004002
+frame[0]=00000000
+ size=00000000 4,3 pixels=00000000 6fddc324-4e03-4bfe-b1853d77768dc904 dpi=00000000 96.000000,96.000000
+ palette=00000000 count=4 type=0 alpha=0 colors=ff800000ff008000ff000080ff808080
+ native=00000000 000102035a5a5a5a000102035a5a5a5a000102035a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a
+ part=00000000 01025a5a
+ converter=00000000 00000000 000080ff008000ff800000ff808080ff000080ff008000ff800000ff808080ff000080ff008000ff800000ff808080ff
+ contexts=88982f81 77 thumbnail=88982f44
+ metadata=00000000
+ format=00000000 1f8a5601-7d4d-4cbd-9c821bc8d4eeb9a5 null=80070057
+ location[0]=88982f8c '~~' 77 null-text=00000000 2 null-size=80070057
+ location[1]=88982f8c '~~' 77 null-text=00000000 2 null-size=80070057
+ location[2]=00000000 '/' 2 null-text=00000000 2 null-size=80070057
+ location[64]=00000000 '/' 2 null-text=00000000 2 null-size=80070057
+ /logscrdesc/Signature exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/Width exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/Height exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/GlobalColorTableFlag exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/ColorResolution exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/SortFlag exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/GlobalColorTableSize exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/BackgroundColorIndex exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/PixelAspectRatio exists=88982f40 get=88982f40 vt=0000 
+ /imgdesc/Left exists=00000000 get=00000000 vt=0012 0
+ /imgdesc/Top exists=00000000 get=00000000 vt=0012 0
+ /imgdesc/Width exists=00000000 get=00000000 vt=0012 4
+ /imgdesc/Height exists=00000000 get=00000000 vt=0012 3
+ /imgdesc/LocalColorTableFlag exists=00000000 get=00000000 vt=000b 1
+ /imgdesc/InterlaceFlag exists=00000000 get=00000000 vt=000b 0
+ /imgdesc/SortFlag exists=00000000 get=00000000 vt=000b 0
+ /imgdesc/LocalColorTableSize exists=00000000 get=00000000 vt=0011 1
+ /grctlext/Disposal exists=88982f40 get=88982f40 vt=0000 
+ /grctlext/UserInputFlag exists=88982f40 get=88982f40 vt=0000 
+ /grctlext/TransparencyFlag exists=88982f40 get=88982f40 vt=0000 
+ /grctlext/Delay exists=88982f40 get=88982f40 vt=0000 
+ /grctlext/TransparentColorIndex exists=88982f40 get=88982f40 vt=0000 
+ /appext/Application exists=88982f40 get=88982f40 vt=0000 
+ /appext/Data exists=88982f40 get=88982f40 vt=0000 
+ /[0]appext/Application exists=88982f40 get=88982f40 vt=0000 
+ /[1]appext/Application exists=88982f40 get=88982f40 vt=0000 
+ /[1]appext/Data exists=88982f40 get=88982f40 vt=0000 
+ /[2]appext/Application exists=88982f40 get=88982f40 vt=0000 
+ /commentext/TextEntry exists=88982f40 get=88982f40 vt=0000 
+ /commentext/TextEntry/x exists=88982f40 get=88982f40 vt=0000 
+ /LOGSCRDESC/width exists=88982f40 get=88982f40 vt=0000 
+ /IMGDESC/left exists=00000000 get=00000000 vt=0012 0
+ /logscrdesc exists=88982f40 get=88982f40 vt=0000 
+ /imgdesc exists=00000000 get=00000000 vt=000d reader=00000000 location='/imgdesc' size=9 format=bd2bb086-4d52-48dd-9677db483e85ae8f
+ /grctlext exists=88982f40 get=88982f40 vt=0000 
+ /appext exists=88982f40 get=88982f40 vt=0000 
+ /xmp exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/Nope exists=88982f40 get=88982f40 vt=0000 
+ /nope/Width exists=88982f90 get=88982f90 vt=0000 
+ /nope exists=88982f90 get=88982f90 vt=0000 
+ logscrdesc/Width exists=88982f41 get=88982f41 vt=0000 
+  exists=88982f41 get=88982f41 vt=0000 
+ / exists=88982f90 get=88982f90 vt=0000 
+ /[0] exists=88982f90 get=88982f90 vt=0000 
+ /logscrdesc/ exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/{str=Width} exists=88982f40 get=88982f40 vt=0000 
+ /{str=logscrdesc}/Width exists=88982f90 get=88982f90 vt=0000 
+ /logscrdesc/{ushort=1} exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/[0] exists=88982f40 get=88982f40 vt=0000 
+ /imgdesc/[0] exists=80070057 get=80070057 vt=0000 
+ /grctlext/[1] exists=88982f40 get=88982f40 vt=0000 
+ seeded-miss=80070057 vt=0013
+ null-name=80070057
+ enumerator=00000000 '/imgdesc'
+ enum step5=00000000 got=1 '/imgdesc' step5=00000001 got=0 step0=00000000 got=77 step5=00000000 got=1 '/imgdesc'
+ enum step1=00000000 got=77 step5=00000001 got=0
+ enum step3=00000000 got=77 '/imgdesc' step5=00000001 got=0
+ enum step4=00000000 got=77 '/imgdesc' step5=00000001 got=0
+ enum step6=00000000 got=0 step7=80070057 got=77 step5=00000000 got=1 '/imgdesc'
+ nested /imgdesc enumerator=00000000 '/Left' '/Top' '/Width' '/Height' '/LocalColorTableFlag' '/InterlaceFlag' '/SortFlag' '/LocalColorTableSize'
+  /Left=00000000 vt=0012 0
+  /{ushort=3}=00000000 vt=0012 4
+ reader interfaces unknown=00000000 query=00000000 writer=80004002 blocks=80004002 decoder=80004002 frame=80004002 source=80004002
+frame[1]=88982f62
+decoder interfaces unknown=00000000 query=80004002 writer=80004002 blocks=00000000 decoder=00000000 frame=00000000 source=80004002
+after GetFrame=00000000 count=2 type=0 alpha=0 colors=ff000000ffffffff
+pixels 00000000 then=00000000 count=2 type=0 alpha=0 colors=ff000000ffffffff
+end at=44
+== no_tables skip=0 mode=0 create=00000000 at=40
+container=1f8a5601-7d4d-4cbd-9c821bc8d4eeb9a5 frames=00000000 1 at=40
+palette=00000000 count=3 type=0 alpha=1 colors=ff000000ffffffff00000000
+preview=88982f81 thumbnail=88982f44 contexts=88982f81 77
+metadata=00000000
+frame[0]=00000000
+ size=00000000 4,3 pixels=00000000 6fddc324-4e03-4bfe-b1853d77768dc904 dpi=00000000 96.000000,96.000000
+ palette=00000000 count=3 type=0 alpha=1 colors=ff000000ffffffff00000000
+ native=00000000 000102035a5a5a5a000102035a5a5a5a000102035a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a
+ part=00000000 01025a5a
+ converter=00000000 00000000 000000ffffffffff00000000000000ff000000ffffffffff00000000000000ff000000ffffffffff00000000000000ff
+ contexts=88982f81 77 thumbnail=88982f44
+ metadata=00000000
+frame[1]=88982f62
+end at=40
+== outside_screen skip=0 mode=0 create=00000000 at=66
+container=1f8a5601-7d4d-4cbd-9c821bc8d4eeb9a5 frames=00000000 1 at=66
+palette=00000000 count=8 type=0 alpha=1 colors=ff102030ffff0000ff00ff00ff0000ff00ffff00ff00ffffffff00fffff0e0d0
+preview=88982f81 thumbnail=88982f44 contexts=88982f81 77
+metadata=00000000
+frame[0]=00000000
+ size=00000000 4,3 pixels=00000000 6fddc324-4e03-4bfe-b1853d77768dc904 dpi=00000000 96.000000,96.000000
+ palette=00000000 count=8 type=0 alpha=1 colors=ff102030ffff0000ff00ff00ff0000ff00ffff00ff00ffffffff00fffff0e0d0
+ native=00000000 000102035a5a5a5a040506075a5a5a5a000102035a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a
+ part=00000000 05065a5a
+ converter=00000000 00000000 302010ff0000ffff00ff00ffff0000ff00000000ffff00ffff00ffffd0e0f0ff302010ff0000ffff00ff00ffff0000ff
+ contexts=88982f81 77 thumbnail=88982f44
+ metadata=00000000
+frame[1]=88982f62
+end at=66
+== no_trailer skip=0 mode=0 create=00000000 at=207
+container=1f8a5601-7d4d-4cbd-9c821bc8d4eeb9a5 frames=00000000 4 at=207
+palette=00000000 count=8 type=0 alpha=0 colors=ff102030ffff0000ff00ff00ff0000ffffffff00ff00ffffffff00fffff0e0d0
+preview=88982f81 thumbnail=88982f44 contexts=88982f81 77
+metadata=00000000
+frame[0]=00000000
+ size=00000000 8,6 pixels=00000000 6fddc324-4e03-4bfe-b1853d77768dc904 dpi=00000000 96.000000,96.000000
+ palette=00000000 count=8 type=0 alpha=0 colors=ff102030ffff0000ff00ff00ff0000ffffffff00ff00ffffffff00fffff0e0d0
+ native=00000000 0001020304050607020304050607000104050607000102030607000102030405000102030405060702030405060700015a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a
+ part=00000000 03045a5a
+ converter=00000000 00000000 302010ff0000ffff00ff00ffff0000ff00ffffffffff00ffff00ffffd0e0f0ff00ff00ffff0000ff00ffffffffff00ffff00ffffd0e0f0ff302010ff0000ffff00ffffffffff00ffff00ffffd0e0f0ff302010ff0000ffff00ff00ffff0000ffff00ffffd0e0f0ff302010ff0000ffff00ff00ffff0000ff00ffffffffff00ff302010ff0000ffff00ff00ffff0000ff00ffffffffff00ffff00ffffd0e0f0ff00ff00ffff0000ff00ffffffffff00ffff00ffffd0e0f0ff302010ff0000ffff
+ contexts=88982f81 77 thumbnail=88982f44
+ metadata=00000000
+frame[1]=00000000
+ size=00000000 4,5 pixels=00000000 6fddc324-4e03-4bfe-b1853d77768dc904 dpi=00000000 96.000000,96.000000
+ palette=00000000 count=4 type=0 alpha=1 colors=ff80000000008000ff000080ff808080
+ native=00000000 000302015a5a5a5a010003025a5a5a5a020100035a5a5a5a030201005a5a5a5a000302015a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a
+ part=00000000 00035a5a
+ converter=00000000 00000000 000080ff808080ff800000ff0000000000000000000080ff808080ff800000ff800000ff00000000000080ff808080ff808080ff800000ff00000000000080ff000080ff808080ff800000ff00000000
+ contexts=88982f81 77 thumbnail=88982f44
+ metadata=00000000
+frame[2]=00000000
+ size=00000000 3,2 pixels=00000000 6fddc324-4e03-4bfe-b1853d77768dc904 dpi=00000000 96.000000,96.000000
+ palette=00000000 count=8 type=0 alpha=1 colors=ff102030ffff0000ff00ff00ff0000ffffffff000000ffffffff00fffff0e0d0
+ native=00000000 0501055a5a5a5a5a0205035a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a
+ part=00000000 05035a5a
+ converter=00000000 00000000 000000000000ffff0000000000ff00ff00000000ff0000ff
+ contexts=88982f81 77 thumbnail=88982f44
+ metadata=00000000
+frame[3]=00000000
+ size=00000000 8,6 pixels=00000000 6fddc324-4e03-4bfe-b1853d77768dc904 dpi=00000000 96.000000,96.000000
+ palette=00000000 count=8 type=0 alpha=1 colors=ff102030ffff0000ff00ff00ff0000ffffffff000000ffffffff00fffff0e0d0
+ native=00000000 0100070605040302070605040302010005040302010007060302010007060504010007060504030207060504030201005a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a
+ part=00000000 06055a5a
+ converter=00000000 00000000 0000ffff302010ffd0e0f0ffff00ffff0000000000ffffffff0000ff00ff00ffd0e0f0ffff00ffff0000000000ffffffff0000ff00ff00ff0000ffff302010ff0000000000ffffffff0000ff00ff00ff0000ffff302010ffd0e0f0ffff00ffffff0000ff00ff00ff0000ffff302010ffd0e0f0ffff00ffff0000000000ffffff0000ffff302010ffd0e0f0ffff00ffff0000000000ffffffff0000ff00ff00ffd0e0f0ffff00ffff0000000000ffffffff0000ff00ff00ff0000ffff302010ff
+ contexts=88982f81 77 thumbnail=88982f44
+ metadata=00000000
+frame[4]=88982f72
+end at=207
+== cut_in_third skip=0 mode=0 create=00000000 at=163
+container=1f8a5601-7d4d-4cbd-9c821bc8d4eeb9a5 frames=00000000 2 at=163
+palette=00000000 count=8 type=0 alpha=0 colors=ff102030ffff0000ff00ff00ff0000ffffffff00ff00ffffffff00fffff0e0d0
+preview=88982f81 thumbnail=88982f44 contexts=88982f81 77
+metadata=00000000
+frame[0]=00000000
+ size=00000000 8,6 pixels=00000000 6fddc324-4e03-4bfe-b1853d77768dc904 dpi=00000000 96.000000,96.000000
+ palette=00000000 count=8 type=0 alpha=0 colors=ff102030ffff0000ff00ff00ff0000ffffffff00ff00ffffffff00fffff0e0d0
+ native=00000000 0001020304050607020304050607000104050607000102030607000102030405000102030405060702030405060700015a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a
+ part=00000000 03045a5a
+ converter=00000000 00000000 302010ff0000ffff00ff00ffff0000ff00ffffffffff00ffff00ffffd0e0f0ff00ff00ffff0000ff00ffffffffff00ffff00ffffd0e0f0ff302010ff0000ffff00ffffffffff00ffff00ffffd0e0f0ff302010ff0000ffff00ff00ffff0000ffff00ffffd0e0f0ff302010ff0000ffff00ff00ffff0000ff00ffffffffff00ff302010ff0000ffff00ff00ffff0000ff00ffffffffff00ffff00ffffd0e0f0ff00ff00ffff0000ff00ffffffffff00ffff00ffffd0e0f0ff302010ff0000ffff
+ contexts=88982f81 77 thumbnail=88982f44
+ metadata=00000000
+frame[1]=00000000
+ size=00000000 4,5 pixels=00000000 6fddc324-4e03-4bfe-b1853d77768dc904 dpi=00000000 96.000000,96.000000
+ palette=00000000 count=4 type=0 alpha=1 colors=ff80000000008000ff000080ff808080
+ native=00000000 000302015a5a5a5a010003025a5a5a5a020100035a5a5a5a030201005a5a5a5a000302015a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a
+ part=00000000 00035a5a
+ converter=00000000 00000000 000080ff808080ff800000ff0000000000000000000080ff808080ff800000ff800000ff00000000000080ff808080ff808080ff800000ff00000000000080ff000080ff808080ff800000ff00000000
+ contexts=88982f81 77 thumbnail=88982f44
+ metadata=00000000
+frame[2]=88982f72
+end at=163
+== cut_in_second_pixels skip=0 mode=0 create=00000000 at=147
+container=1f8a5601-7d4d-4cbd-9c821bc8d4eeb9a5 frames=00000000 2 at=150
+palette=00000000 count=8 type=0 alpha=0 colors=ff102030ffff0000ff00ff00ff0000ffffffff00ff00ffffffff00fffff0e0d0
+preview=88982f81 thumbnail=88982f44 contexts=88982f81 77
+metadata=00000000
+frame[0]=00000000
+ size=00000000 8,6 pixels=00000000 6fddc324-4e03-4bfe-b1853d77768dc904 dpi=00000000 96.000000,96.000000
+ palette=00000000 count=8 type=0 alpha=0 colors=ff102030ffff0000ff00ff00ff0000ffffffff00ff00ffffffff00fffff0e0d0
+ native=00000000 0001020304050607020304050607000104050607000102030607000102030405000102030405060702030405060700015a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a
+ part=00000000 03045a5a
+ converter=00000000 00000000 302010ff0000ffff00ff00ffff0000ff00ffffffffff00ffff00ffffd0e0f0ff00ff00ffff0000ff00ffffffffff00ffff00ffffd0e0f0ff302010ff0000ffff00ffffffffff00ffff00ffffd0e0f0ff302010ff0000ffff00ff00ffff0000ffff00ffffd0e0f0ff302010ff0000ffff00ff00ffff0000ff00ffffffffff00ff302010ff0000ffff00ff00ffff0000ff00ffffffffff00ffff00ffffd0e0f0ff00ff00ffff0000ff00ffffffffff00ffff00ffffd0e0f0ff302010ff0000ffff
+ contexts=88982f81 77 thumbnail=88982f44
+ metadata=00000000
+frame[1]=00000000
+ size=00000000 4,5 pixels=00000000 6fddc324-4e03-4bfe-b1853d77768dc904 dpi=00000000 96.000000,96.000000
+ palette=00000000 count=4 type=0 alpha=1 colors=ff80000000008000ff000080ff808080
+ native=00000000 000000005a5a5a5a000000005a5a5a5a000000005a5a5a5a000000005a5a5a5a000000005a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a
+ part=00000000 00005a5a
+ converter=00000000 00000000 000080ff000080ff000080ff000080ff000080ff000080ff000080ff000080ff000080ff000080ff000080ff000080ff000080ff000080ff000080ff000080ff000080ff000080ff000080ff000080ff
+ contexts=88982f81 77 thumbnail=88982f44
+ metadata=00000000
+frame[2]=88982f72
+end at=150
+== cut_in_second_pixels skip=0 mode=1 create=00000000 at=150
+container=1f8a5601-7d4d-4cbd-9c821bc8d4eeb9a5 frames=00000000 2 at=150
+palette=00000000 count=8 type=0 alpha=1 colors=ff10203000ff0000ff00ff00ff0000ffffffff00ff00ffffffff00fffff0e0d0
+preview=88982f81 thumbnail=88982f44 contexts=88982f81 77
+metadata=00000000
+frame[0]=00000000
+ size=00000000 8,6 pixels=00000000 6fddc324-4e03-4bfe-b1853d77768dc904 dpi=00000000 96.000000,96.000000
+ palette=00000000 count=8 type=0 alpha=0 colors=ff102030ffff0000ff00ff00ff0000ffffffff00ff00ffffffff00fffff0e0d0
+ native=00000000 0001020304050607020304050607000104050607000102030607000102030405000102030405060702030405060700015a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a
+ part=00000000 03045a5a
+ converter=00000000 00000000 302010ff0000ffff00ff00ffff0000ff00ffffffffff00ffff00ffffd0e0f0ff00ff00ffff0000ff00ffffffffff00ffff00ffffd0e0f0ff302010ff0000ffff00ffffffffff00ffff00ffffd0e0f0ff302010ff0000ffff00ff00ffff0000ffff00ffffd0e0f0ff302010ff0000ffff00ff00ffff0000ff00ffffffffff00ff302010ff0000ffff00ff00ffff0000ff00ffffffffff00ffff00ffffd0e0f0ff00ff00ffff0000ff00ffffffffff00ffff00ffffd0e0f0ff302010ff0000ffff
+ contexts=88982f81 77 thumbnail=88982f44
+ metadata=00000000
+frame[1]=00000000
+ size=00000000 4,5 pixels=00000000 6fddc324-4e03-4bfe-b1853d77768dc904 dpi=00000000 96.000000,96.000000
+ palette=00000000 count=4 type=0 alpha=1 colors=ff80000000008000ff000080ff808080
+ native=00000000 000000005a5a5a5a000000005a5a5a5a000000005a5a5a5a000000005a5a5a5a000000005a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a
+ part=00000000 00005a5a
+ converter=00000000 00000000 000080ff000080ff000080ff000080ff000080ff000080ff000080ff000080ff000080ff000080ff000080ff000080ff000080ff000080ff000080ff000080ff000080ff000080ff000080ff000080ff
+ contexts=88982f81 77 thumbnail=88982f44
+ metadata=00000000
+frame[2]=88982f72
+end at=150
+== no_frames skip=0 mode=0 create=88982f62 at=0
+== cut_in_global_table skip=0 mode=0 create=88982f72 at=0
+== signature_only skip=0 mode=0 create=88982f72 at=0
+== after_junk skip=5 mode=0 create=88982f61 at=5
+== after_junk skip=0 mode=0 create=88982f50 at=0
+== xmp skip=0 mode=0 create=00000000 at=99
+container=1f8a5601-7d4d-4cbd-9c821bc8d4eeb9a5 frames=00000000 1 at=99
+palette=00000000 count=4 type=0 alpha=0 colors=ff800000ff008000ff000080ff808080
+preview=88982f81 thumbnail=88982f44 contexts=88982f81 77
+metadata=00000000
+ format=00000000 1f8a5601-7d4d-4cbd-9c821bc8d4eeb9a5 null=80070057
+ location[0]=88982f8c '~~' 77 null-text=00000000 2 null-size=80070057
+ location[1]=88982f8c '~~' 77 null-text=00000000 2 null-size=80070057
+ location[2]=00000000 '/' 2 null-text=00000000 2 null-size=80070057
+ location[64]=00000000 '/' 2 null-text=00000000 2 null-size=80070057
+ /logscrdesc/Signature exists=00000000 get=00000000 vt=1011 6:474946383961
+ /logscrdesc/Width exists=00000000 get=00000000 vt=0012 4
+ /logscrdesc/Height exists=00000000 get=00000000 vt=0012 3
+ /logscrdesc/GlobalColorTableFlag exists=00000000 get=00000000 vt=000b 1
+ /logscrdesc/ColorResolution exists=00000000 get=00000000 vt=0011 1
+ /logscrdesc/SortFlag exists=00000000 get=00000000 vt=000b 0
+ /logscrdesc/GlobalColorTableSize exists=00000000 get=00000000 vt=0011 1
+ /logscrdesc/BackgroundColorIndex exists=00000000 get=00000000 vt=0011 1
+ /logscrdesc/PixelAspectRatio exists=00000000 get=00000000 vt=0011 0
+ /imgdesc/Left exists=88982f40 get=88982f40 vt=0000 
+ /imgdesc/Top exists=88982f40 get=88982f40 vt=0000 
+ /imgdesc/Width exists=88982f40 get=88982f40 vt=0000 
+ /imgdesc/Height exists=88982f40 get=88982f40 vt=0000 
+ /imgdesc/LocalColorTableFlag exists=88982f40 get=88982f40 vt=0000 
+ /imgdesc/InterlaceFlag exists=88982f40 get=88982f40 vt=0000 
+ /imgdesc/SortFlag exists=88982f40 get=88982f40 vt=0000 
+ /imgdesc/LocalColorTableSize exists=88982f40 get=88982f40 vt=0000 
+ /grctlext/Disposal exists=88982f40 get=88982f40 vt=0000 
+ /grctlext/UserInputFlag exists=88982f40 get=88982f40 vt=0000 
+ /grctlext/TransparencyFlag exists=88982f40 get=88982f40 vt=0000 
+ /grctlext/Delay exists=88982f40 get=88982f40 vt=0000 
+ /grctlext/TransparentColorIndex exists=88982f40 get=88982f40 vt=0000 
+ /appext/Application exists=00000000 get=00000000 vt=1011 11:584d502044617461584d50
+ /appext/Data exists=00000000 get=00000000 vt=1011 13:0c3c783a786d706d6574612f3e
+ /[0]appext/Application exists=00000000 get=00000000 vt=1011 11:584d502044617461584d50
+ /[1]appext/Application exists=00000000 get=00000000 vt=1011 11:4e45545343415045322e30
+ /[1]appext/Data exists=00000000 get=00000000 vt=1011 4:03010000
+ /[2]appext/Application exists=88982f40 get=88982f40 vt=0000 
+ /commentext/TextEntry exists=88982f40 get=88982f40 vt=0000 
+ /commentext/TextEntry/x exists=88982f40 get=88982f40 vt=0000 
+ /LOGSCRDESC/width exists=00000000 get=00000000 vt=0012 4
+ /IMGDESC/left exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc exists=00000000 get=00000000 vt=000d reader=00000000 location='/logscrdesc' size=12 format=e256031e-6299-4929-b98d5ac884afba92
+ /imgdesc exists=88982f40 get=88982f40 vt=0000 
+ /grctlext exists=88982f40 get=88982f40 vt=0000 
+ /appext exists=00000000 get=00000000 vt=000d reader=00000000 location='/appext' size=8 format=2e043dc2-c967-4e05-875e618bf67e85c3
+ /xmp exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/Nope exists=80070057 get=80070057 vt=0000 
+ /nope/Width exists=88982f90 get=88982f90 vt=0000 
+ /nope exists=88982f90 get=88982f90 vt=0000 
+ logscrdesc/Width exists=88982f41 get=88982f41 vt=0000 
+  exists=88982f41 get=88982f41 vt=0000 
+ / exists=88982f90 get=88982f90 vt=0000 
+ /[0] exists=88982f90 get=88982f90 vt=0000 
+ /logscrdesc/ exists=80070057 get=80070057 vt=0000 
+ /logscrdesc/{str=Width} exists=00000000 get=00000000 vt=0012 4
+ /{str=logscrdesc}/Width exists=88982f90 get=88982f90 vt=0000 
+ /logscrdesc/{ushort=1} exists=00000000 get=00000000 vt=1011 6:474946383961
+ /logscrdesc/[0] exists=80070057 get=80070057 vt=0000 
+ /imgdesc/[0] exists=88982f40 get=88982f40 vt=0000 
+ /grctlext/[1] exists=88982f40 get=88982f40 vt=0000 
+ seeded-miss=80070057 vt=0013
+ null-name=80070057
+ enumerator=00000000 '/logscrdesc' '/appext' '/[1]appext'
+ enum step5=00000000 got=3 '/logscrdesc' '/appext' '/[1]appext' step5=00000001 got=0 step0=00000000 got=77 step5=00000000 got=3 '/logscrdesc' '/appext' '/[1]appext'
+ enum step1=00000000 got=77 step5=00000000 got=2 '/appext' '/[1]appext'
+ enum step3=00000000 got=77 '/logscrdesc' step5=00000000 got=2 '/appext' '/[1]appext'
+ enum step4=00000000 got=77 '/logscrdesc' '/appext' step5=00000000 got=1 '/[1]appext'
+ enum step6=00000000 got=0 step7=80070057 got=77 step5=00000000 got=3 '/logscrdesc' '/appext' '/[1]appext'
+ nested /logscrdesc enumerator=00000000 '/Signature' '/Width' '/Height' '/GlobalColorTableFlag' '/ColorResolution' '/SortFlag' '/GlobalColorTableSize' '/BackgroundColorIndex' '/PixelAspectRatio'
+  /Width=00000000 vt=0012 4
+  /logscrdesc/Width=88982f40 vt=0000 
+  Width=88982f92 vt=0000 
+  /=80070057 vt=0000 
+  /Nope=80070057 vt=0000 
+ nested /appext enumerator=00000000 '/Application' '/Data'
+  /Application=00000000 vt=1011 11:584d502044617461584d50
+  /Data=00000000 vt=1011 13:0c3c783a786d706d6574612f3e
+ nested /[1]appext enumerator=00000000 '/Application' '/Data'
+  /Application=00000000 vt=1011 11:4e45545343415045322e30
+ reader interfaces unknown=00000000 query=00000000 writer=80004002 blocks=80004002 decoder=80004002 frame=80004002 source=80004002
+frame[0]=00000000
+ size=00000000 4,3 pixels=00000000 6fddc324-4e03-4bfe-b1853d77768dc904 dpi=00000000 96.000000,96.000000
+ palette=00000000 count=4 type=0 alpha=0 colors=ff800000ff008000ff000080ff808080
+ native=00000000 000102035a5a5a5a000102035a5a5a5a000102035a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a5a
+ part=00000000 01025a5a
+ converter=00000000 00000000 000080ff008000ff800000ff808080ff000080ff008000ff800000ff808080ff000080ff008000ff800000ff808080ff
+ contexts=88982f81 77 thumbnail=88982f44
+ metadata=00000000
+ format=00000000 1f8a5601-7d4d-4cbd-9c821bc8d4eeb9a5 null=80070057
+ location[0]=88982f8c '~~' 77 null-text=00000000 2 null-size=80070057
+ location[1]=88982f8c '~~' 77 null-text=00000000 2 null-size=80070057
+ location[2]=00000000 '/' 2 null-text=00000000 2 null-size=80070057
+ location[64]=00000000 '/' 2 null-text=00000000 2 null-size=80070057
+ /logscrdesc/Signature exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/Width exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/Height exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/GlobalColorTableFlag exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/ColorResolution exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/SortFlag exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/GlobalColorTableSize exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/BackgroundColorIndex exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/PixelAspectRatio exists=88982f40 get=88982f40 vt=0000 
+ /imgdesc/Left exists=00000000 get=00000000 vt=0012 0
+ /imgdesc/Top exists=00000000 get=00000000 vt=0012 0
+ /imgdesc/Width exists=00000000 get=00000000 vt=0012 4
+ /imgdesc/Height exists=00000000 get=00000000 vt=0012 3
+ /imgdesc/LocalColorTableFlag exists=00000000 get=00000000 vt=000b 0
+ /imgdesc/InterlaceFlag exists=00000000 get=00000000 vt=000b 0
+ /imgdesc/SortFlag exists=00000000 get=00000000 vt=000b 0
+ /imgdesc/LocalColorTableSize exists=00000000 get=00000000 vt=0011 0
+ /grctlext/Disposal exists=00000000 get=00000000 vt=0011 1
+ /grctlext/UserInputFlag exists=00000000 get=00000000 vt=000b 0
+ /grctlext/TransparencyFlag exists=00000000 get=00000000 vt=000b 0
+ /grctlext/Delay exists=00000000 get=00000000 vt=0012 3
+ /grctlext/TransparentColorIndex exists=00000000 get=00000000 vt=0011 0
+ /appext/Application exists=88982f40 get=88982f40 vt=0000 
+ /appext/Data exists=88982f40 get=88982f40 vt=0000 
+ /[0]appext/Application exists=88982f40 get=88982f40 vt=0000 
+ /[1]appext/Application exists=88982f40 get=88982f40 vt=0000 
+ /[1]appext/Data exists=88982f40 get=88982f40 vt=0000 
+ /[2]appext/Application exists=88982f40 get=88982f40 vt=0000 
+ /commentext/TextEntry exists=88982f40 get=88982f40 vt=0000 
+ /commentext/TextEntry/x exists=88982f40 get=88982f40 vt=0000 
+ /LOGSCRDESC/width exists=88982f40 get=88982f40 vt=0000 
+ /IMGDESC/left exists=00000000 get=00000000 vt=0012 0
+ /logscrdesc exists=88982f40 get=88982f40 vt=0000 
+ /imgdesc exists=00000000 get=00000000 vt=000d reader=00000000 location='/imgdesc' size=9 format=bd2bb086-4d52-48dd-9677db483e85ae8f
+ /grctlext exists=00000000 get=00000000 vt=000d reader=00000000 location='/grctlext' size=10 format=2a25cad8-deeb-4c69-a7880ec2266dcafd
+ /appext exists=88982f40 get=88982f40 vt=0000 
+ /xmp exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/Nope exists=88982f40 get=88982f40 vt=0000 
+ /nope/Width exists=88982f90 get=88982f90 vt=0000 
+ /nope exists=88982f90 get=88982f90 vt=0000 
+ logscrdesc/Width exists=88982f41 get=88982f41 vt=0000 
+  exists=88982f41 get=88982f41 vt=0000 
+ / exists=88982f90 get=88982f90 vt=0000 
+ /[0] exists=88982f90 get=88982f90 vt=0000 
+ /logscrdesc/ exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/{str=Width} exists=88982f40 get=88982f40 vt=0000 
+ /{str=logscrdesc}/Width exists=88982f90 get=88982f90 vt=0000 
+ /logscrdesc/{ushort=1} exists=88982f40 get=88982f40 vt=0000 
+ /logscrdesc/[0] exists=88982f40 get=88982f40 vt=0000 
+ /imgdesc/[0] exists=80070057 get=80070057 vt=0000 
+ /grctlext/[1] exists=80070057 get=80070057 vt=0000 
+ seeded-miss=80070057 vt=0013
+ null-name=80070057
+ enumerator=00000000 '/imgdesc' '/grctlext'
+ enum step5=00000000 got=2 '/imgdesc' '/grctlext' step5=00000001 got=0 step0=00000000 got=77 step5=00000000 got=2 '/imgdesc' '/grctlext'
+ enum step1=00000000 got=77 step5=00000000 got=1 '/grctlext'
+ enum step3=00000000 got=77 '/imgdesc' step5=00000000 got=1 '/grctlext'
+ enum step4=00000000 got=77 '/imgdesc' '/grctlext' step5=00000001 got=0
+ enum step6=00000000 got=0 step7=80070057 got=77 step5=00000000 got=2 '/imgdesc' '/grctlext'
+ nested /imgdesc enumerator=00000000 '/Left' '/Top' '/Width' '/Height' '/LocalColorTableFlag' '/InterlaceFlag' '/SortFlag' '/LocalColorTableSize'
+  /Left=00000000 vt=0012 0
+  /{ushort=3}=00000000 vt=0012 4
+ nested /grctlext enumerator=00000000 '/Disposal' '/UserInputFlag' '/TransparencyFlag' '/Delay' '/TransparentColorIndex'
+  /Delay=00000000 vt=0012 3
+ reader interfaces unknown=00000000 query=00000000 writer=80004002 blocks=80004002 decoder=80004002 frame=80004002 source=80004002
+frame[1]=88982f62
+decoder interfaces unknown=00000000 query=80004002 writer=80004002 blocks=00000000 decoder=00000000 frame=00000000 source=80004002
+after GetFrame=00000000 count=4 type=0 alpha=0 colors=ff800000ff008000ff000080ff808080
+pixels 00000000 then=00000000 count=4 type=0 alpha=0 colors=ff800000ff008000ff000080ff808080
+end at=99
+== between create=00000000 at=161 size=161
+frames=00000000 3
+ enumerator=00000000 '/logscrdesc' '/commentext'
+frame[0]=00000000
+ enumerator=00000000 '/imgdesc' '/grctlext'
+  /grctlext/Delay=00000000 vt=0012 3
+  /grctlext/Disposal=00000000 vt=0011 1
+  /commentext/TextEntry=88982f40 vt=0000 
+  /[1]commentext/TextEntry=88982f40 vt=0000 
+  /appext/Data=88982f40 vt=0000 
+  /[1]grctlext/Delay=88982f40 vt=0000 
+ palette=00000000 count=4 type=0 alpha=0 colors=ff800000ff008000ff000080ff808080
+ 4x3 pixels=00000000 000102030001020300010203
+frame[1]=00000000
+ enumerator=00000000 '/imgdesc' '/commentext' '/appext' '/grctlext'
+  /grctlext/Delay=00000000 vt=0012 6
+  /grctlext/Disposal=00000000 vt=0011 2
+  /commentext/TextEntry=00000000 vt=001e 'two'
+  /[1]commentext/TextEntry=88982f40 vt=0000 
+  /appext/Data=00000000 vt=1011 7:02616203636465
+  /[1]grctlext/Delay=88982f40 vt=0000 
+ palette=00000000 count=4 type=0 alpha=1 colors=ff800000ff008000ff00008000808080
+ 4x3 pixels=00000000 000102030001020300010203
+frame[2]=00000000
+ enumerator=00000000 '/imgdesc' '/grctlext' '/commentext'
+  /grctlext/Delay=00000000 vt=0012 9
+  /grctlext/Disposal=00000000 vt=0011 0
+  /commentext/TextEntry=00000000 vt=001e 'three'
+  /[1]commentext/TextEntry=88982f40 vt=0000 
+  /appext/Data=88982f40 vt=0000 
+  /[1]grctlext/Delay=88982f40 vt=0000 
+ palette=00000000 count=4 type=0 alpha=1 colors=00800000ff008000ff000080ff808080
+ 4x3 pixels=00000000 000102030001020300010203
+frame[3]=88982f62
+== two_controls create=00000000 at=60 size=60
+frames=00000000 1
+ enumerator=00000000 '/logscrdesc'
+frame[0]=00000000
+ enumerator=00000000 '/imgdesc' '/grctlext' '/[1]grctlext'
+  /grctlext/Delay=00000000 vt=0012 3
+  /grctlext/Disposal=00000000 vt=0011 1
+  /commentext/TextEntry=88982f40 vt=0000 
+  /[1]commentext/TextEntry=88982f40 vt=0000 
+  /appext/Data=88982f40 vt=0000 
+  /[1]grctlext/Delay=00000000 vt=0012 6
+ palette=00000000 count=4 type=0 alpha=1 colors=ff800000ff00800000000080ff808080
+ 4x3 pixels=00000000 000102030001020300010203
+frame[1]=88982f62
+== text create=00000000 at=71 size=71
+frames=00000000 1
+ enumerator=00000000 '/logscrdesc' '/unknown'
+frame[0]=00000000
+ enumerator=00000000 '/imgdesc' '/grctlext'
+  /grctlext/Delay=00000000 vt=0012 3
+  /grctlext/Disposal=00000000 vt=0011 1
+  /commentext/TextEntry=88982f40 vt=0000 
+  /[1]commentext/TextEntry=88982f40 vt=0000 
+  /appext/Data=88982f40 vt=0000 
+  /[1]grctlext/Delay=88982f40 vt=0000 
+ palette=00000000 count=4 type=0 alpha=1 colors=ff80000000008000ff000080ff808080
+ 4x3 pixels=00000000 000102030001020300010203
+frame[1]=88982f62
+== far_transparent create=00000000 at=40 size=40
+frames=00000000 1
+ enumerator=00000000 '/logscrdesc'
+frame[0]=00000000
+ enumerator=00000000 '/imgdesc' '/grctlext'
+  /grctlext/Delay=00000000 vt=0012 1
+  /grctlext/Disposal=00000000 vt=0011 0
+  /commentext/TextEntry=88982f40 vt=0000 
+  /[1]commentext/TextEntry=88982f40 vt=0000 
+  /appext/Data=88982f40 vt=0000 
+  /[1]grctlext/Delay=88982f40 vt=0000 
+ palette=00000000 count=6 type=0 alpha=1 colors=ff000000ffffffffff000000ff000000ff00000000000000
+ 4x3 pixels=00000000 000102030001020300010203
+frame[1]=88982f62
+== cut_after_separator create=00000000 at=44 size=44
+frames=00000000 1
+ enumerator=00000000 '/logscrdesc'
+frame[0]=00000000
+ enumerator=00000000 '/imgdesc'
+  /grctlext/Delay=88982f40 vt=0000 
+  /grctlext/Disposal=88982f40 vt=0000 
+  /commentext/TextEntry=88982f40 vt=0000 
+  /[1]commentext/TextEntry=88982f40 vt=0000 
+  /appext/Data=88982f40 vt=0000 
+  /[1]grctlext/Delay=88982f40 vt=0000 
+ palette=00000000 count=4 type=0 alpha=0 colors=ff800000ff008000ff000080ff808080
+ 4x3 pixels=00000000 000102030001020300010203
+frame[1]=88982f72
+== cut_in_descriptor create=00000000 at=52 size=52
+frames=00000000 1
+ enumerator=00000000 '/logscrdesc'
+frame[0]=00000000
+ enumerator=00000000 '/imgdesc'
+  /grctlext/Delay=88982f40 vt=0000 
+  /grctlext/Disposal=88982f40 vt=0000 
+  /commentext/TextEntry=88982f40 vt=0000 
+  /[1]commentext/TextEntry=88982f40 vt=0000 
+  /appext/Data=88982f40 vt=0000 
+  /[1]grctlext/Delay=88982f40 vt=0000 
+ palette=00000000 count=4 type=0 alpha=0 colors=ff800000ff008000ff000080ff808080
+ 4x3 pixels=00000000 000102030001020300010203
+frame[1]=88982f72
+== cut_after_descriptor create=00000000 at=53 size=53
+frames=00000000 1
+ enumerator=00000000 '/logscrdesc'
+frame[0]=00000000
+ enumerator=00000000 '/imgdesc'
+  /grctlext/Delay=88982f40 vt=0000 
+  /grctlext/Disposal=88982f40 vt=0000 
+  /commentext/TextEntry=88982f40 vt=0000 
+  /[1]commentext/TextEntry=88982f40 vt=0000 
+  /appext/Data=88982f40 vt=0000 
+  /[1]grctlext/Delay=88982f40 vt=0000 
+ palette=00000000 count=4 type=0 alpha=0 colors=ff800000ff008000ff000080ff808080
+ 4x3 pixels=00000000 000102030001020300010203
+frame[1]=80070057
+== cut_in_local_table create=00000000 at=58 size=58
+frames=00000000 1
+ enumerator=00000000 '/logscrdesc'
+frame[0]=00000000
+ enumerator=00000000 '/imgdesc'
+  /grctlext/Delay=88982f40 vt=0000 
+  /grctlext/Disposal=88982f40 vt=0000 
+  /commentext/TextEntry=88982f40 vt=0000 
+  /[1]commentext/TextEntry=88982f40 vt=0000 
+  /appext/Data=88982f40 vt=0000 
+  /[1]grctlext/Delay=88982f40 vt=0000 
+ palette=00000000 count=4 type=0 alpha=0 colors=ff800000ff008000ff000080ff808080
+ 4x3 pixels=00000000 000102030001020300010203
+frame[1]=80070057
+== cut_after_code_size create=00000000 at=54 size=54
+frames=00000000 2
+ enumerator=00000000 '/logscrdesc'
+frame[0]=00000000
+ enumerator=00000000 '/imgdesc'
+  /grctlext/Delay=88982f40 vt=0000 
+  /grctlext/Disposal=88982f40 vt=0000 
+  /commentext/TextEntry=88982f40 vt=0000 
+  /[1]commentext/TextEntry=88982f40 vt=0000 
+  /appext/Data=88982f40 vt=0000 
+  /[1]grctlext/Delay=88982f40 vt=0000 
+ palette=00000000 count=4 type=0 alpha=0 colors=ff800000ff008000ff000080ff808080
+ 4x3 pixels=00000000 000102030001020300010203
+frame[1]=00000000
+ enumerator=00000000 '/imgdesc'
+  /grctlext/Delay=88982f40 vt=0000 
+  /grctlext/Disposal=88982f40 vt=0000 
+  /commentext/TextEntry=88982f40 vt=0000 
+  /[1]commentext/TextEntry=88982f40 vt=0000 
+  /appext/Data=88982f40 vt=0000 
+  /[1]grctlext/Delay=88982f40 vt=0000 
+ palette=00000000 count=4 type=0 alpha=0 colors=ff800000ff008000ff000080ff808080
+ 4x3 pixels=00000000 000000000000000000000000
+frame[2]=88982f72
+== cut_first_descriptor create=88982f72 at=0 size=31
+== cut_first_control create=88982f72 at=0 size=30
+== unknown_block create=00000000 at=63 size=63
+frames=00000000 1
+ enumerator=00000000 '/logscrdesc'
+frame[0]=00000000
+ enumerator=00000000 '/imgdesc'
+  /grctlext/Delay=88982f40 vt=0000 
+  /grctlext/Disposal=88982f40 vt=0000 
+  /commentext/TextEntry=88982f40 vt=0000 
+  /[1]commentext/TextEntry=88982f40 vt=0000 
+  /appext/Data=88982f40 vt=0000 
+  /[1]grctlext/Delay=88982f40 vt=0000 
+ palette=00000000 count=4 type=0 alpha=0 colors=ff800000ff008000ff000080ff808080
+ 4x3 pixels=00000000 000102030001020300010203
+frame[1]=88982f62
+== unknown_first_block create=88982f62 at=0 size=45
+== bad_code_size create=80070057 at=0 size=40
+== bad_code create=00000000 at=41 size=41
+frames=00000000 1
+ enumerator=00000000 '/logscrdesc'
+frame[0]=00000000
+ enumerator=00000000 '/imgdesc'
+  /grctlext/Delay=88982f40 vt=0000 
+  /grctlext/Disposal=88982f40 vt=0000 
+  /commentext/TextEntry=88982f40 vt=0000 
+  /[1]commentext/TextEntry=88982f40 vt=0000 
+  /appext/Data=88982f40 vt=0000 
+  /[1]grctlext/Delay=88982f40 vt=0000 
+ palette=00000000 count=4 type=0 alpha=0 colors=ff800000ff008000ff000080ff808080
+ 4x3 pixels=00000000 000000000000000000000000
+frame[1]=88982f62
+== code_size0 create=00000000 at=40 size=40
+frames=00000000 1
+ enumerator=00000000 '/logscrdesc'
+frame[0]=00000000
+ enumerator=00000000 '/imgdesc'
+  /grctlext/Delay=88982f40 vt=0000 
+  /grctlext/Disposal=88982f40 vt=0000 
+  /commentext/TextEntry=88982f40 vt=0000 
+  /[1]commentext/TextEntry=88982f40 vt=0000 
+  /appext/Data=88982f40 vt=0000 
+  /[1]grctlext/Delay=88982f40 vt=0000 
+ palette=00000000 count=4 type=0 alpha=0 colors=ff800000ff008000ff000080ff808080
+ 4x3 pixels=00000000 000000000000000000000000
+frame[1]=88982f62
+== code_size1 create=00000000 at=43 size=43
+frames=00000000 1
+ enumerator=00000000 '/logscrdesc'
+frame[0]=00000000
+ enumerator=00000000 '/imgdesc'
+  /grctlext/Delay=88982f40 vt=0000 
+  /grctlext/Disposal=88982f40 vt=0000 
+  /commentext/TextEntry=88982f40 vt=0000 
+  /[1]commentext/TextEntry=88982f40 vt=0000 
+  /appext/Data=88982f40 vt=0000 
+  /[1]grctlext/Delay=88982f40 vt=0000 
+ palette=00000000 count=4 type=0 alpha=0 colors=ff800000ff008000ff000080ff808080
+ 4x3 pixels=00000000 000000000000000000000000
+frame[1]=88982f62
+== code_size8 create=00000000 at=51 size=51
+frames=00000000 1
+ enumerator=00000000 '/logscrdesc'
+frame[0]=00000000
+ enumerator=00000000 '/imgdesc'
+  /grctlext/Delay=88982f40 vt=0000 
+  /grctlext/Disposal=88982f40 vt=0000 
+  /commentext/TextEntry=88982f40 vt=0000 
+  /[1]commentext/TextEntry=88982f40 vt=0000 
+  /appext/Data=88982f40 vt=0000 
+  /[1]grctlext/Delay=88982f40 vt=0000 
+ palette=00000000 count=4 type=0 alpha=0 colors=ff800000ff008000ff000080ff808080
+ 4x3 pixels=00000000 000102030001020300010203
+frame[1]=88982f62
+== code_size9 create=80070057 at=0 size=40
+== bad_code_later create=00000000 at=76 size=76
+frames=00000000 1
+ enumerator=00000000 '/logscrdesc'
+frame[0]=00000000
+ enumerator=00000000 '/imgdesc'
+  /grctlext/Delay=88982f40 vt=0000 
+  /grctlext/Disposal=88982f40 vt=0000 
+  /commentext/TextEntry=88982f40 vt=0000 
+  /[1]commentext/TextEntry=88982f40 vt=0000 
+  /appext/Data=88982f40 vt=0000 
+  /[1]grctlext/Delay=88982f40 vt=0000 
+ palette=00000000 count=4 type=0 alpha=0 colors=ff800000ff008000ff000080ff808080
+ 4x3 pixels=00000000 000102030001020300010203
+frame[1]=80070057
+== zero_size_later create=00000000 at=74 size=74
+frames=00000000 3
+ enumerator=00000000 '/logscrdesc'
+frame[0]=00000000
+ enumerator=00000000 '/imgdesc'
+  /grctlext/Delay=88982f40 vt=0000 
+  /grctlext/Disposal=88982f40 vt=0000 
+  /commentext/TextEntry=88982f40 vt=0000 
+  /[1]commentext/TextEntry=88982f40 vt=0000 
+  /appext/Data=88982f40 vt=0000 
+  /[1]grctlext/Delay=88982f40 vt=0000 
+ palette=00000000 count=4 type=0 alpha=0 colors=ff800000ff008000ff000080ff808080
+ 4x3 pixels=00000000 000102030001020300010203
+frame[1]=00000000
+ enumerator=00000000
+  /grctlext/Delay=88982f60 vt=0000 
+  /grctlext/Disposal=88982f60 vt=0000 
+  /commentext/TextEntry=88982f60 vt=0000 
+  /[1]commentext/TextEntry=88982f60 vt=0000 
+  /appext/Data=88982f60 vt=0000 
+  /[1]grctlext/Delay=88982f60 vt=0000 
+ palette=88982f60
+ 0x0 pixels=88982f60 
+frame[2]=00000000
+ enumerator=00000000 '/imgdesc'
+  /grctlext/Delay=88982f40 vt=0000 
+  /grctlext/Disposal=88982f40 vt=0000 
+  /commentext/TextEntry=88982f40 vt=0000 
+  /[1]commentext/TextEntry=88982f40 vt=0000 
+  /appext/Data=88982f40 vt=0000 
+  /[1]grctlext/Delay=88982f40 vt=0000 
+ palette=00000000 count=4 type=0 alpha=0 colors=ff800000ff008000ff000080ff808080
+ 4x3 pixels=00000000 000102030001020300010203
+frame[3]=88982f62
+== early_end create=00000000 at=42 size=42
+frames=00000000 1
+ enumerator=00000000 '/logscrdesc'
+frame[0]=00000000
+ enumerator=00000000 '/imgdesc'
+  /grctlext/Delay=88982f40 vt=0000 
+  /grctlext/Disposal=88982f40 vt=0000 
+  /commentext/TextEntry=88982f40 vt=0000 
+  /[1]commentext/TextEntry=88982f40 vt=0000 
+  /appext/Data=88982f40 vt=0000 
+  /[1]grctlext/Delay=88982f40 vt=0000 
+ palette=00000000 count=4 type=0 alpha=0 colors=ff800000ff008000ff000080ff808080
+ 4x3 pixels=00000000 000102030000000000000000
+frame[1]=88982f62
+== zero_size create=88982f60 at=0 size=56
+== version88 create=88982f50 at=0 size=44
+== long create=00000000 at=465 size=465
+frames=00000000 1
+ enumerator=00000000 '/logscrdesc'
+frame[0]=00000000
+ enumerator=00000000 '/imgdesc'
+  /grctlext/Delay=88982f40 vt=0000 
+  /grctlext/Disposal=88982f40 vt=0000 
+  /commentext/TextEntry=88982f40 vt=0000 
+  /[1]commentext/TextEntry=88982f40 vt=0000 
+  /appext/Data=88982f40 vt=0000 
+  /[1]grctlext/Delay=88982f40 vt=0000 
+ palette=00000000 count=8 type=0 alpha=0 colors=ff102030ffff0000ff00ff00ff0000ffffffff00ff00ffffffff00fffff0e0d0
+ 32x32 pixels=00000000 00030702040700020304040403020107050300040105000306000204050606060605040200060300040004070204060001020303020201070503000502060205000305070001010202010007050300050206020500030507010203030302020007050207040004000306000204050606070605040301060401050105000306000203040404040403010705020704000400030507010304040505040302000604010502060104070103050607070707060503010704010501050003060001030404040403020107040207030703070204060001020303030302000604020703000407020507010304040505040302010604010602060205000204060700010100000605030106030703070205000204050607070706050302070502060307020500020405060707070706040301060300040004070204060001020202020100060402070400040003060003040606070707060504020705020602060205070103050606060606050302000502070307020600030406070000000007060402000502060206010406000203040404040302010704020703070306010406000102020302020107060301060207030601040600010203030303020107050207040004000306000204050606060605040200060300050104000205070102030404030302000604010603070306010406000102030303030200070402070400040702050001030405050505040301070502070307030601030507000101010100070604020704000500040701030506070000000706050301060300040004070104050700010101000006050300050206020601040600020304040404030200060401060307020601030507000102020201000605020005010501050002040600010102020100070503000502060206010406000203030404030301000603010502060105070204060700000000070605030106030703070306000204050607070706050402000503070307030601030506070000000007060402070501060205000306000102030404030301000604010602060205000305070001010201010006040200040105010500020406000101020101000705030005020702060104060002030404040403020006040106020602050002040607000101000007050301060300040003060103050607000000070605030106030004000407010406070001010101000705030006020703060104070102040405050404030107050207030003070204060001020303030201000604010603070306010406000102030303030200070502070400040003060002030505060605050302000503000400040702040600010203030202010705030005020602050003050700010202020100070503010602070206010406000103030404030201070503000501050104070103050607
+frame[1]=88982f62
+== long_cut create=00000000 at=444 size=444
+frames=00000000 1
+ enumerator=00000000 '/logscrdesc'
+frame[0]=00000000
+ enumerator=00000000 '/imgdesc'
+  /grctlext/Delay=88982f40 vt=0000 
+  /grctlext/Disposal=88982f40 vt=0000 
+  /commentext/TextEntry=88982f40 vt=0000 
+  /[1]commentext/TextEntry=88982f40 vt=0000 
+  /appext/Data=88982f40 vt=0000 
+  /[1]grctlext/Delay=88982f40 vt=0000 
+ palette=00000000 count=8 type=0 alpha=0 colors=ff102030ffff0000ff00ff00ff0000ffffffff00ff00ffffffff00fffff0e0d0
+ 32x32 pixels=00000000 00000000000000000000000000000000000000000000000000000000000000000003070204070002030404040302010705030004010500030600020405060606060504020006030004000407020406000102030302020107050300050206020500030507000101020201000705030005020602050003050701020303030202000705020704000400030600020405060607060504030106040105010500030600020304040404040301070502070400040003050701030404050504030200060401050206010407010305060707070706050301070401050105000306000103040404040302010704020703070307020406000102030303030200060402070300040702050701030404050504030201060401060206020500020406070001010000060503010603070307020500020405060707070605030207050206030702050002040506070707070604030106030004000407020406000102020202010006040207040004000306000304060607070706050402070502060206020507010305060606060605030200050207030702060003040607000000000706040200050206020601040600020304040404030201070402070307030601040600010202030202010706030106020703060104060001020303030302010705020704000400030600020405060606060504020006030005010400020507010203040403030200060401060307030601040600010203030303020007040207040004070205000103040505050504030107050207030703060103050700010101010007060402070400050004070103050607000000070605030106030004000407010405070001010100000605030005020602000000000000000000000000000000000000000306000606060506010306010306060103060600070605070206000104040404040302030302040004060504020204050204050202040502020204050202020402070102010201030201050701070501070501010705010105070001040003060003050701030003060003050100010001030702030702030307020100060505050004000407010304050106040507010207070604000707070707070706060605040606060504060303020402070307030207030703020102010404030101050207040505040305020304040503040405030403010704010505040306070402060606050606060506030406070000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000000707070207040504050206020206020207050300070503000703050701000207
+frame[1]=88982f72
+== names
+ /app0=88982f40 vt=0000 
+ /app1=88982f40 vt=0000 
+ /app2=88982f90 vt=0000 
+ /app13=88982f40 vt=0000 
+ /com=88982f40 vt=0000 
+ /ifd=88982f40 vt=0000 
+ /exif=88982f40 vt=0000 
+ /gps=88982f40 vt=0000 
+ /interop=88982f40 vt=0000 
+ /thumb=88982f40 vt=0000 
+ /xmp=88982f40 vt=0000 
+ /xmpstruct=88982f40 vt=0000 
+ /xmpbag=88982f40 vt=0000 
+ /xmpseq=88982f40 vt=0000 
+ /xmpalt=88982f40 vt=0000 
+ /iptc=88982f40 vt=0000 
+ /irb=88982f40 vt=0000 
+ /8bimiptc=88982f40 vt=0000 
+ /8bimresinfo=88982f40 vt=0000 
+ /8bimiptcdigest=88982f40 vt=0000 
+ /tEXt=88982f40 vt=0000 
+ /text=88982f40 vt=0000 
+ /gAMA=88982f40 vt=0000 
+ /bKGD=88982f40 vt=0000 
+ /iTXt=88982f40 vt=0000 
+ /cHRM=88982f40 vt=0000 
+ /hIST=88982f40 vt=0000 
+ /iCCP=88982f40 vt=0000 
+ /sRGB=88982f40 vt=0000 
+ /tIME=88982f40 vt=0000 
+ /chrominance=88982f40 vt=0000 
+ /luminance=88982f40 vt=0000 
+ /logscrdesc=00000000 vt=000d reader=00000000 location='/logscrdesc' size=12 format=e256031e-6299-4929-b98d5ac884afba92
+ /imgdesc=88982f40 vt=0000 
+ /grctlext=88982f40 vt=0000 
+ /appext=00000000 vt=000d reader=00000000 location='/appext' size=8 format=2e043dc2-c967-4e05-875e618bf67e85c3
+ /commentext=00000000 vt=000d reader=00000000 location='/commentext' size=12 format=c4b6e0e0-cfb4-4ad3-ab339aad2355a34a
+ /unknown=88982f40 vt=0000 
+ /dds=88982f40 vt=0000 
+ /heif=88982f40 vt=0000 
+ /heifprops=88982f40 vt=0000 
+ /anim=88982f40 vt=0000 
+ /anmf=88982f40 vt=0000 
+ /plaintext=88982f90 vt=0000 
+ /pltxtext=88982f90 vt=0000 
+ /subifd=88982f90 vt=0000 
+ /x=88982f90 vt=0000 
+ /[3]xmp=88982f40 vt=0000 
+ /[x]xmp=88982f93 vt=0000 
+ /[]xmp=88982f93 vt=0000 
+ /[*]appext=80070057 vt=0000 
+ /[0=88982f93 vt=0000 
+ /{=88982f04 vt=0000 
+ /{ushort=1}=88982f90 vt=0000 
+ /{guid=x}=80070057 vt=0000 
+ /appext[1]=88982f40 vt=0000 
+ / logscrdesc=88982f90 vt=0000 
+ /logscrdesc /Width=88982f90 vt=0000 
+ /logscrdesc//Width=80070057 vt=0000 
+ /logscrdesc/ Width=80070057 vt=0000 
+ /logscrdesc/{ushort=77}=80070057 vt=0000 
+ /logscrdesc/{uint=2}=00000000 vt=0012 8
+ /logscrdesc/{foo=2}=88982f04 vt=0000 
+ /logscrdesc/{ushort=2=88982f90 vt=0000 
+ /logscrdesc/[2]Width=80070057 vt=0000 
+ /logscrdesc/[0]Width=80070057 vt=0000 
+ /logscrdesc/{str=width}=00000000 vt=0012 8
+ /logscrdesc/{wstr=Width}=00000000 vt=0012 8
+ /logscrdesc/Width/=88982f91 vt=0000 
+ /logscrdesc/Width/x=88982f91 vt=0000 
+ /[00]logscrdesc/Width=00000000 vt=0012 8

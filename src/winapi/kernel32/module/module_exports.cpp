@@ -42,11 +42,11 @@ namespace {
 
 /// A failed dynamic export lookup is a loader event, not an IPC one.
 ///
-/// These misses used to be logged through `ipc::ipc_log`, i.e. gated on
-/// VITREO_IPC_TRACE. Nobody enabling an *IPC* trace is looking for a missing
-/// export, so a real defect stayed invisible: Mono's P/Invoke fallback calls
-/// GetProcAddress on every loaded module, and the miss that mattered was never
-/// printed. Give it its own gate so it can be asked for by name.
+/// It has its own gate, not VITREO_IPC_TRACE: nobody enabling an *IPC* trace is
+/// looking for a missing export, so a real defect would stay invisible there.
+/// A managed runtime's P/Invoke fallback, for example, calls GetProcAddress on
+/// every loaded module, and the one miss that matters has to be found among
+/// those.
 ///
 /// Not unconditional on purpose: probing for an optional export and handling
 /// NULL is normal, documented Windows practice, so a miss is suspicious rather
@@ -207,8 +207,9 @@ void impl_GetProcAddress(Marshaler& m, ModuleManager& mm) {
                 // A null return here is the seed of a later null indirect call
                 // if the guest skips its own null-check. Log misses so missing
                 // Windows exports the guest dynamically resolves are visible.
-                // Rate-limit: RCT3 hammered DebugSetMute misses thousands of
-                // times per menu frame and the IPC log I/O starved the UI.
+                // Rate-limit: a program may look up the same missing export
+                // thousands of times per frame, and the IPC log I/O would
+                // starve its UI.
                 static thread_local std::string s_last_miss;
                 static thread_local u32 s_miss_repeat = 0;
                 const std::string& miss_name = str_result.value();

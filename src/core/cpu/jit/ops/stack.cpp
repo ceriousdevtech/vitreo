@@ -45,6 +45,7 @@ bool JitCompiler::compile_stack(const DecodedInstruction& instr,
         // already-decremented one. Re-loading op0.reg after the RSP store
         // pushes ESP-4 and silently shifts every stack-relative value the
         // callee derives from it.
+        if (op0.reg < 8 && direct32_possible() && emit_direct32_push(m_pin_arm[op0.reg])) break;
         emit_load_gpr32(REG_SCRATCH1, op0.reg);
         emit_load_gpr32(REG_CALL_TMP, static_cast<u8>(RegIndex::RSP));
         emit(arm64::sub_x_imm(REG_CALL_TMP, REG_CALL_TMP, 4));
@@ -56,6 +57,11 @@ bool JitCompiler::compile_stack(const DecodedInstruction& instr,
     // ---- PUSH imm32 / imm8 ----
     case Opcode::PUSH_IMM32:
     case Opcode::PUSH_IMM8: {
+        if (direct32_possible()) {
+            const u32 imm = static_cast<u32>(op0.imm);
+            if (imm != 0) emit_mov_imm32(REG_SCRATCH1, imm);
+            if (emit_direct32_push(imm != 0 ? REG_SCRATCH1 : u8{31})) break;
+        }
         emit_load_gpr32(REG_CALL_TMP, static_cast<u8>(RegIndex::RSP));
         emit(arm64::sub_x_imm(REG_CALL_TMP, REG_CALL_TMP, 4));
         emit_mov_imm32(REG_SCRATCH1, static_cast<u32>(op0.imm));
@@ -72,6 +78,7 @@ bool JitCompiler::compile_stack(const DecodedInstruction& instr,
             emit_compute_ea(REG_SCRATCH2, op0.mem, next_rip);
             emit_guest_load32(REG_SCRATCH1, REG_SCRATCH2);
         }
+        if (emit_direct32_push(REG_SCRATCH1)) break;
         // The W9 stash the old sequence needed is gone with the ESP reload it
         // protected: REG_CALL_TMP is callee-saved, so the source value in
         // REG_SCRATCH1 is the only thing that has to reach the store.
@@ -88,6 +95,10 @@ bool JitCompiler::compile_stack(const DecodedInstruction& instr,
         // holding the popped value rather than value+4. Mirrors POP_R64.
         // REG_CALL_TMP (callee-saved) holds the old RSP across the BLR that
         // emit_guest_load32 may emit.
+        if (op0.reg < 8 && direct32_possible() &&
+            emit_direct32_pop(m_pin_arm[op0.reg], 4)) {
+            break;
+        }
         emit_load_gpr32(REG_CALL_TMP, static_cast<u8>(RegIndex::RSP));
         emit_guest_load32(REG_SCRATCH1, REG_CALL_TMP);
         emit(arm64::add_x_imm(REG_CALL_TMP, REG_CALL_TMP, 4));

@@ -146,6 +146,12 @@ void crypt32_CertGetIssuerCertificateFromStore(Marshaler& m, Crypt32Manager& mgr
             m.set_return(mgr.cert_get_issuer_certificate_from_store(m));
         }
 
+// BOOL CertVerifySubjectCertificateContext(PCCERT_CONTEXT pSubject,
+//   PCCERT_CONTEXT pIssuer, DWORD* pdwFlags)
+void crypt32_CertVerifySubjectCertificateContext(Marshaler& m, Crypt32Manager& mgr) {
+            m.set_return(mgr.cert_verify_subject_certificate_context(m));
+        }
+
 // HCRYPTOIDFUNCSET CryptInitOIDFunctionSet(LPCSTR pszFuncName, DWORD)
 void crypt32_CryptInitOIDFunctionSet(Marshaler& m, Crypt32Manager& mgr) { m.set_return(mgr.crypt_init_oid_function_set(m)); }
 
@@ -169,6 +175,13 @@ void crypt32_CertSetEnhancedKeyUsage(Marshaler& m, Crypt32Manager& mgr) {
 // BOOL CryptHashCertificate2(LPCWSTR pwszCNGHashAlgid, DWORD dwFlags,
 //     void* pvReserved, const BYTE* pbEncoded, DWORD cbEncoded,
 //     BYTE* pbComputedHash, DWORD* pcbComputedHash) -- 7 args, 28 bytes.
+void crypt32_CryptHashCertificate(Marshaler& m, Crypt32Manager& mgr) { m.set_return(mgr.crypt_hash_certificate(m)); }
+void crypt32_CertSerializeCertificateStoreElement(Marshaler& m, Crypt32Manager& mgr) {
+    m.set_return(mgr.cert_serialize_certificate_store_element(m));
+}
+void crypt32_CertAddSerializedElementToStore(Marshaler& m, Crypt32Manager& mgr) {
+    m.set_return(mgr.cert_add_serialized_element_to_store(m));
+}
 void crypt32_CryptHashCertificate2(Marshaler& m, Crypt32Manager& mgr) { m.set_return(mgr.crypt_hash_certificate2(m)); }
 
 // BOOL CertStrToNameA(DWORD dwCertEncodingType, LPCSTR pszX500,
@@ -456,6 +469,7 @@ constexpr ExportRow<Crypt32Manager> kCrypt32Exports[] = {
     row<Crypt32Manager, impl_CertOpenSystemStoreW>("CertOpenSystemStoreW", 17, 8),
     row<Crypt32Manager, impl_CertEnumCertificatesInStore>("CertEnumCertificatesInStore", 18, 8),
     row<Crypt32Manager, crypt32_CertGetIssuerCertificateFromStore>("CertGetIssuerCertificateFromStore", 0, 16),
+    row<Crypt32Manager, crypt32_CertVerifySubjectCertificateContext>("CertVerifySubjectCertificateContext", 0, 12),
     row<Crypt32Manager, impl_CertComparePublicKeyInfo>("CertComparePublicKeyInfo", 0, 12),
     row<Crypt32Manager, crypt32_CryptInitOIDFunctionSet>("CryptInitOIDFunctionSet", 0, 8),
     row<Crypt32Manager, crypt32_CryptGetOIDFunctionAddress>("CryptGetOIDFunctionAddress", 0, 24),
@@ -468,6 +482,12 @@ constexpr ExportRow<Crypt32Manager> kCrypt32Exports[] = {
     row<Crypt32Manager, crypt32_CertSetCertificateContextProperty>("CertSetCertificateContextProperty", 0, 16),
     row<Crypt32Manager, crypt32_CertSetEnhancedKeyUsage>("CertSetEnhancedKeyUsage", 0, 8),
     row<Crypt32Manager, crypt32_CryptHashCertificate2>("CryptHashCertificate2", 0, 28),
+    row<Crypt32Manager, crypt32_CryptHashCertificate>("CryptHashCertificate", 0, 28),
+    row<Crypt32Manager, impl_CertGetPublicKeyLength>("CertGetPublicKeyLength", 0, 8),
+    row<Crypt32Manager, impl_CertRDNValueToStrA>("CertRDNValueToStrA", 0, 16),
+    row<Crypt32Manager, impl_CertRDNValueToStrW>("CertRDNValueToStrW", 0, 16),
+    row<Crypt32Manager, crypt32_CertSerializeCertificateStoreElement>("CertSerializeCertificateStoreElement", 0, 16),
+    row<Crypt32Manager, crypt32_CertAddSerializedElementToStore>("CertAddSerializedElementToStore", 0, 32),
     row<Crypt32Manager, crypt32_CertStrToNameA>("CertStrToNameA", 0, 28),
     row<Crypt32Manager, crypt32_CertCreateSelfSignCertificate>("CertCreateSelfSignCertificate", 0, 32),
 

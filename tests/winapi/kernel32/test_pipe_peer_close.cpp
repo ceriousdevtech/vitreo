@@ -15,6 +15,7 @@
 /// worker over the AF_UNIX backing used for cross-process pipes, delivered
 /// through Kernel32ExtManager's real completion routing and API thunks.
 
+#include <algorithm>
 #include <gtest/gtest.h>
 #include <vitreo/common.hpp>
 
@@ -93,9 +94,12 @@ protected:
     }
 
     std::string pipe_name(const char* tag) const {
+        // The server is made below the path rules, so without the '/' of a
+        // parameterised test, which CreateFile would turn into '\\'.
+        std::string test = ::testing::UnitTest::GetInstance()->current_test_info()->name();
+        std::ranges::replace(test, '/', '_');
         return std::string("\\\\.\\pipe\\vitreo_peer_close_") + tag + "_" +
-               std::to_string(::getpid()) + "_" +
-               ::testing::UnitTest::GetInstance()->current_test_info()->name();
+               std::to_string(::getpid()) + "_" + test;
     }
 
     NamedPipeConfig config() const {
@@ -239,7 +243,7 @@ TEST_P(PipePeerCloseTest, InProcessPeerCloseCompletesPendingRead) {
     EXPECT_TRUE(files.close_file(reader));
 }
 
-/// The peer is another host process, as in a Chromium browser/renderer pair:
+/// The peer is another host process, as with a browser and its renderer process:
 /// the pending read must complete when that process closes its end or exits.
 TEST_P(PipePeerCloseTest, CrossProcessPeerExitCompletesPendingRead) {
     const std::string name = pipe_name("xproc");

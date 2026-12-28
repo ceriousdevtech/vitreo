@@ -86,28 +86,30 @@ GuestAddr D3D11Manager::create_texture_2d(
         backend_desc.array_size = desc.array_size;
         backend_desc.pixel_format =
             backend_texture_format(desc.format, desc.bind_flags);
-        // A shader view that swizzles (d3d11_format_caps.hpp,
-        // view_swizzle_for) is a texture view like a format cast.
-        const bool swizzled_reads =
-            (desc.bind_flags & D3D11_BIND_SHADER_RESOURCE) != 0 &&
-            d3d11::view_swizzle_for(
-                desc.format,
-                ::vitreo::graphics::format_table(backend_desc.pixel_format).is_depth) !=
-                d3d11::ViewSwizzle::Identity;
-        // A packed video texture is read and written through its element
-        // views, UNORM, UINT and R32_UINT alike (dxgi_video_view_plane).
-        // A one-plane depth format (D16, D32, their TYPELESS) is viewed only
-        // in its storage format: an SRV reads the depth plane through an
-        // (d, 0, 0, 1) swizzle of the same format (d3d11_resource_binding
-        // .cpp), which Metal makes without PixelFormatView -- the flag would
-        // turn the depth buffer's lossless compression off.
+        // Metal makes a view in the stored format or its sRGB twin, whatever
+        // it swizzles (d3d11_format_caps.hpp, view_swizzle_for), without
+        // PixelFormatView, and the flag turns a colour texture's lossless
+        // compression off. Two typeless kinds have no other view: a
+        // one-plane depth format (R16, R32 as a depth buffer), whose SRV
+        // reads the depth plane through an (d, 0, 0, 1) swizzle
+        // (d3d11_resource_binding.cpp), and UNORM with its sRGB twin, unless
+        // a UAV may name R32_UINT. An SRV of a packed depth-stencil format,
+        // typeless or not (X24_TYPELESS_G8_UINT), may read its stencil plane,
+        // a view in another format.
         const bool depth_only =
             ::vitreo::graphics::format_table(backend_desc.pixel_format).is_depth &&
             dxgi_plane_count(desc.format) == 1;
+        const bool unorm_srgb =
+            dxgi_typeless_unorm_srgb(desc.format) &&
+            (desc.bind_flags & D3D11_BIND_UNORDERED_ACCESS) == 0;
+        const bool stencil_reads =
+            dxgi_packed_depth_stencil(desc.format) &&
+            (desc.bind_flags & D3D11_BIND_SHADER_RESOURCE) != 0;
+        // A packed video texture is read and written through its element
+        // views, UNORM, UINT and R32_UINT alike (dxgi_video_view_plane).
         backend_desc.pixel_format_view =
-            (!depth_only &&
-             (dxgi_format_is_typeless(desc.format) || swizzled_reads)) ||
-            swap_chain_owner != 0 ||
+            (dxgi_format_is_typeless(desc.format) && !depth_only && !unorm_srgb) ||
+            stencil_reads || swap_chain_owner != 0 ||
             (dxgi_format_has_video_views(desc.format) &&
              !dxgi_format_is_planar(desc.format));
         backend_desc.render_target =

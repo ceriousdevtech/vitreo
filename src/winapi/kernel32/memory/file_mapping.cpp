@@ -17,6 +17,8 @@
 
 #include <algorithm>
 #include <atomic>
+#include "winapi/kernel32/synchronization/sync_exports.hpp"
+
 #include <array>
 #include <charconv>
 #include <cstdio>
@@ -70,7 +72,8 @@ void kernel32_CreateFileMappingW(Marshaler& m, FileMappingManager& mgr) {
 
     Handle result = mgr.create_file_mapping(
         static_cast<Handle>(h_file),
-        protect, max_size, name, inheritable);
+        protect, max_size, name, inheritable, nullptr,
+        sync_security_attributes_factory(m, security_attributes));
     // Same gate as the ReadFile load-path trace: a guest that maps a
     // package instead of streaming it takes a completely different
     // path, so the two must be readable in one ordered log.
@@ -166,7 +169,8 @@ void kernel32_CreateFileMappingA(Marshaler& m, FileMappingManager& mgr) {
 
     Handle result = mgr.create_file_mapping(
         static_cast<Handle>(h_file),
-        protect, max_size, name, inheritable);
+        protect, max_size, name, inheritable, nullptr,
+        sync_security_attributes_factory(m, security_attributes));
     // TS3.exe imports the ANSI variant, so this is the one that
     // decides whether the guest maps its packages or falls back to
     // streaming them through ReadFile.

@@ -82,17 +82,6 @@ void k32ext_CreateIoCompletionPort(Marshaler& m, Kernel32ExtManager& mgr) {
             mgr.impl_CreateIoCompletionPort(m);
 }
 
-// IsBadReadPtr(const void* lp, UINT_PTR ucb) -- Vitreo guest pointers passed
-// by real apps are valid; report readable (FALSE). (2 args)
-void k32ext_IsBadReadPtr(Marshaler& m) { (void)m.arg_ptr(0); (void)m.arg(1); m.set_return(0); }
-
-// IsBadCodePtr(FARPROC lpfn) -- report executable (FALSE). (1 arg)
-void k32ext_IsBadCodePtr(Marshaler& m) { (void)m.arg_ptr(0); m.set_return(0); }
-
-// IsBadStringPtrA/W(lpsz, ucchMax) -- report valid string (FALSE). (2 args)
-void k32ext_IsBadStringPtrA(Marshaler& m) { (void)m.arg_ptr(0); (void)m.arg(1); m.set_return(0); }
-void k32ext_IsBadStringPtrW(Marshaler& m) { (void)m.arg_ptr(0); (void)m.arg(1); m.set_return(0); }
-
 // VirtualLock(lpAddress, dwSize) -- pages are always resident here. TRUE. (2 args)
 void k32ext_VirtualLock(Marshaler& m) { (void)m.arg_ptr(0); (void)m.arg(1); m.set_return(1); }
 
@@ -159,10 +148,12 @@ constexpr ExportRow<K> kHandleResourceExports[] = {
     row<K, &K::impl_GetModuleHandleExA>("GetModuleHandleExA", 0, 12),         // 3 args
     row<K, &K::impl_GetModuleHandleExW>("GetModuleHandleExW", 0, 12),         // 3 args
     row<K, &K::impl_IsBadWritePtr>("IsBadWritePtr", 0, 8),                    // 2 args
-    row<K, k32ext_IsBadReadPtr>("IsBadReadPtr", 0, 8),
-    row<K, k32ext_IsBadCodePtr>("IsBadCodePtr", 0, 4),
-    row<K, k32ext_IsBadStringPtrA>("IsBadStringPtrA", 0, 8),
-    row<K, k32ext_IsBadStringPtrW>("IsBadStringPtrW", 0, 8),
+    row<K, &K::impl_IsBadReadPtr>("IsBadReadPtr", 0, 8),
+    row<K, &K::impl_IsBadReadPtr>("IsBadHugeReadPtr", 0, 8),
+    row<K, &K::impl_IsBadWritePtr>("IsBadHugeWritePtr", 0, 8),
+    row<K, &K::impl_IsBadCodePtr>("IsBadCodePtr", 0, 4),
+    row<K, &K::impl_IsBadStringPtrA>("IsBadStringPtrA", 0, 8),
+    row<K, &K::impl_IsBadStringPtrW>("IsBadStringPtrW", 0, 8),
     row<K, k32ext_VirtualLock>("VirtualLock", 0, 8),
     row<K, k32ext_VirtualUnlock>("VirtualUnlock", 0, 8),
     row<K, k32ext_SetVolumeLabelA>("SetVolumeLabelA", 0, 8),

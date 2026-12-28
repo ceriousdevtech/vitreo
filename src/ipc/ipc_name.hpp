@@ -10,6 +10,7 @@
 
 #pragma once
 
+#include <vitreo/case_fold.hpp>
 #include <vitreo/hash.hpp>
 
 #include <cctype>
@@ -78,9 +79,41 @@ namespace vitreo::ipc {
     return std::string(buf);
 }
 
+/// A name with the case of its letters folded as the object manager and the
+/// pipe file system compare names (RtlUpcaseUnicodeChar). Only good as a key:
+/// folded characters outside ASCII come out as two raw bytes.
+[[nodiscard]] inline std::string case_folded_key(const std::string& utf8) {
+    std::string out;
+    out.reserve(utf8.size());
+    const auto at = [&utf8](std::size_t i) { return static_cast<unsigned char>(utf8[i]); };
+    for (std::size_t i = 0; i < utf8.size();) {
+        const unsigned char lead = at(i);
+        unsigned unit = 0;
+        std::size_t length = 1;
+        if (lead >= 0xC2 && lead < 0xE0 && i + 1 < utf8.size()) {
+            unit = (lead & 0x1Fu) << 6 | (at(i + 1) & 0x3Fu);
+            length = 2;
+        } else if (lead >= 0xE0 && lead < 0xF0 && i + 2 < utf8.size()) {
+            unit = (lead & 0x0Fu) << 12 | (at(i + 1) & 0x3Fu) << 6 | (at(i + 2) & 0x3Fu);
+            length = 3;
+        }
+        if (length == 1) {
+            // ASCII, or a byte of a character outside the BMP (no case pairs there).
+            out.push_back(static_cast<char>(ascii_upper(utf8[i])));
+        } else {
+            const auto folded = static_cast<unsigned>(rtl_upcase(static_cast<char16_t>(unit)));
+            out.push_back(static_cast<char>(folded & 0xFF));
+            out.push_back(static_cast<char>(folded >> 8));
+        }
+        i += length;
+    }
+    return out;
+}
+
 /// Deterministic AF_UNIX socket path for a Windows pipe name ("\\.\pipe\X").
 /// Both server and client pass the same full name, so hashing the whole string
-/// agrees. Kept short to stay under the 104-byte sun_path limit; per-uid.
+/// agrees; names that differ in case alone are one pipe. Kept short to stay
+/// under the 104-byte sun_path limit; per-uid.
 [[nodiscard]] inline std::string posix_pipe_path(const std::string& win_name) {
     // Win32's extended prefix and device prefix address the same pipe.
     // Canonicalize before hashing so either spelling reaches one listener
@@ -89,7 +122,7 @@ namespace vitreo::ipc {
     if (canonical.size() >= 4 && canonical.compare(0, 4, "\\\\?\\") == 0) {
         canonical[2] = '.';
     }
-    std::uint64_t h = fnv1a64(scoped_ipc_name(canonical));
+    std::uint64_t h = fnv1a64(scoped_ipc_name(case_folded_key(canonical)));
     char buf[64];
     std::snprintf(buf, sizeof(buf), "/tmp/vtmp%u_%016llx",
                   static_cast<unsigned>(::getuid()),

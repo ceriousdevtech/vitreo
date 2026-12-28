@@ -4,9 +4,10 @@
 #include "cocoa_bridge_test_fixture.hpp"
 
 TEST_F(CocoaBridgeTest, ForeignPresentHostsMetalOnNegativelyPositionedChild) {
-    // Learn: WS_CHILD is clipped to the parent client. CEF DComp children are
-    // often placed with a negative Y under custom title chrome; the Metal
-    // surface must stay parented to that child so it cannot cover chrome.
+    // Learn: WS_CHILD is clipped to the parent client. A browser engine often
+    // places its DirectComposition child at a negative Y under a custom title
+    // bar; the Metal surface must stay parented to that child so it cannot
+    // cover the title bar.
     WindowData parent;
     parent.handle = 93;
     parent.rect = {0, 0, 362, 719};
@@ -28,12 +29,12 @@ TEST_F(CocoaBridgeTest, ForeignPresentHostsMetalOnNegativelyPositionedChild) {
 }
 
 TEST_F(CocoaBridgeTest, HostedPeerChildGoesOnTopLikeSetParent) {
-    // Cross-process SetParent cannot move the GPU process's NSView, so the
-    // browser hosts a peer child under the CEF parent. SetParent puts the
-    // moved window at the TOP of its new parent's child z-order
-    // (tools/oracle_probe/setparent_zorder_probe.expected). This test used to
-    // pin the host BELOW local siblings, which let Chrome's Legacy window
-    // bury every popup's GPU content under its unpainted plate.
+    // Cross-process SetParent cannot move another process's NSView, so the
+    // process that owns the parent hosts a peer child under it. SetParent puts
+    // the moved window at the TOP of its new parent's child z-order
+    // (tools/oracle_probe/setparent_zorder_probe.expected). A host below the
+    // local siblings would leave the peer's GPU content buried under a
+    // sibling that paints nothing.
     WindowData parent;
     parent.handle = 95;
     parent.rect = {0, 0, 348, 646};
@@ -62,7 +63,7 @@ TEST_F(CocoaBridgeTest, TransparentChildComposesBeneathItsSiblings) {
     // A WS_EX_TRANSPARENT child never covers a sibling, even at HWND_TOP and
     // even when it erases or fills its whole area. That holds for GDI, layered
     // and DirectComposition siblings. A non-transparent sibling at HWND_TOP
-    // does cover. Chrome raises its WS_EX_TRANSPARENT "Legacy Window" with
+    // does cover. A browser engine raises a WS_EX_TRANSPARENT child with
     // SetWindowPos(HWND_TOP, SWP_NOREDRAW) on every resize.
     WindowData parent;
     parent.handle = 230;
@@ -202,7 +203,7 @@ TEST_F(CocoaBridgeTest, ShowSurvivesPresentationViewRecreation) {
 
 TEST_F(CocoaBridgeTest, HostedPeerPresentDoesNotStealMouseTarget) {
     // Peer compositor HWNDs have no local wndproc. Retargeting clicks there
-    // makes MessageLoop drop them -- Chrome UI looks painted but dead.
+    // makes the message loop drop them: the UI is painted but does not respond.
     WindowData parent;
     parent.handle = 103;
     parent.rect = {0, 0, 800, 600};

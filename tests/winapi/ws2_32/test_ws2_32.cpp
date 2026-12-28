@@ -57,9 +57,9 @@ TEST(WsaErrorCodesTest, StandardCodesHaveCorrectValues) {
 //
 // wsock32.dll and ws2_32.dll share the same BSD-socket implementation but
 // export it under different ordinals for inet_addr / inet_ntoa / ioctlsocket.
-// StarCraft's battle.snp imports wsock32 purely by ordinal, so serving it the
-// ws2_32 ordinal table mis-resolves inet_addr (wsock32 #10) to ioctlsocket
-// (ws2_32 #10) -- a stdcall arg-count mismatch that corrupts the guest stack.
+// For a module that imports wsock32 purely by ordinal, the ws2_32 ordinal table
+// would mis-resolve inet_addr (wsock32 #10) to ioctlsocket (ws2_32 #10) -- a
+// stdcall arg-count mismatch that corrupts the guest stack.
 
 TEST(Wsock32OrdinalTest, CoreOrdinalsMatchWsock32Convention) {
     Ws2Manager mgr;
@@ -92,7 +92,7 @@ TEST(Wsock32OrdinalTest, CoreOrdinalsMatchWsock32Convention) {
     EXPECT_EQ(name_at(52), "gethostbyname");
     EXPECT_EQ(name_at(115), "WSAStartup");
     EXPECT_EQ(name_at(116), "WSACleanup");
-    // Forwarded to mswsock on Windows; steamui imports AcceptEx by ordinal.
+    // Forwarded to mswsock on Windows; a program may import AcceptEx by ordinal.
     EXPECT_EQ(name_at(1141), "AcceptEx");
     EXPECT_EQ(name_at(1142), "GetAcceptExSockaddrs");
     EXPECT_EQ(bytes_at(1141), 32u);
@@ -383,7 +383,7 @@ TEST(SockaddrLayoutTest, WindowsSockaddrInSize) {
     constexpr size_t WIN_SOCKADDR_IN_SIZE = 16;
     EXPECT_EQ(WIN_SOCKADDR_IN_SIZE, 16u);
     
-    // BSD sockaddr_in has sin_len prefix, but we handle the conversion
+    // BSD sockaddr_in has a sin_len prefix; the address conversion handles it
 }
 
 // =============================================================================
@@ -413,7 +413,7 @@ TEST(Ws2ThunksTest, CreatesAllRequiredExports) {
     Ws2Manager mgr;
     DllExports exports = create_ws2_thunks(mgr);
     
-    // Check that we have a reasonable number of exports
+    // The table must hold a reasonable number of exports
     EXPECT_GE(exports.entries.size(), 40u);
     
     // Verify critical exports exist by name
@@ -629,9 +629,9 @@ TEST(WsaDataLayoutTest, WindowsWsaDataFormat) {
     //   offset 261: char[129] szSystemStatus
     //   offset 390: unsigned short iMaxSockets
     //   offset 392: unsigned short iMaxUdpDg
-    //   offset 394: char* lpVendorInfo
+    //   offset 396: char* lpVendorInfo (aligned)
     
-    // We zero the structure and fill in version fields
+    // WSAStartup fills in a structure of this size that the caller provides
     constexpr size_t WIN_WSADATA_SIZE = 400;
     EXPECT_EQ(WIN_WSADATA_SIZE, 400u);
 }
@@ -771,7 +771,7 @@ TEST(WsaIoctlCodesTest, ExtensionFunctionGuids) {
 }
 
 // =============================================================================
-// Phase 7: Contract Conformance Tests -- errno-to-WSA Completeness
+// Contract Conformance Tests -- errno-to-WSA Completeness
 // =============================================================================
 
 TEST(WsaErrorCodesTest, NetworkErrorCodeMapping) {
@@ -798,7 +798,7 @@ TEST(WsaErrorCodesTest, SocketStateErrorMapping) {
 
 TEST(WsaErrorCodesTest, EwouldblockMapsToWsaewouldblock) {
     // Windows maps both EAGAIN and EWOULDBLOCK to WSAEWOULDBLOCK (10035)
-    // On macOS/BSD, EWOULDBLOCK == EAGAIN, but we verify the contract.
+    // On macOS/BSD, EWOULDBLOCK == EAGAIN; the contract is checked for both.
     EXPECT_EQ(Ws2Manager::errno_to_wsa(EAGAIN), 10035u);
 #if EWOULDBLOCK != EAGAIN
     EXPECT_EQ(Ws2Manager::errno_to_wsa(EWOULDBLOCK), 10035u);
@@ -807,21 +807,20 @@ TEST(WsaErrorCodesTest, EwouldblockMapsToWsaewouldblock) {
 
 TEST(WsaErrorCodesTest, EinprogressMapsToWsaeinprogress) {
     // Non-blocking connect returns EINPROGRESS → WSAEINPROGRESS (10036)
-    // But our connect() maps EINPROGRESS to WSAEWOULDBLOCK as Windows does
+    // But connect() maps EINPROGRESS to WSAEWOULDBLOCK as Windows does
     // The errno_to_wsa mapping itself returns WSAEINPROGRESS.
     EXPECT_EQ(Ws2Manager::errno_to_wsa(EINPROGRESS), 10036u);
 }
 
 TEST(WsaErrorCodesTest, UnknownErrnoFallsThrough) {
     // A Darwin errno with no Winsock counterpart must not leak through as a
-    // "Winsock error" (a raw 45 is not a WSA code: ws2_opts_probe
-    // tcp_TCP_FASTOPEN showed err=45 before this); it reports WSAEINVAL.
+    // "Winsock error" (a raw 45 is not a WSA code); it reports WSAEINVAL.
     int unknown_errno = 9999;
     EXPECT_EQ(Ws2Manager::errno_to_wsa(unknown_errno), 10022u);
 }
 
 // =============================================================================
-// Phase 7: Socket Handle Lifecycle Conformance
+// Socket Handle Lifecycle Conformance
 // =============================================================================
 
 TEST_F(Ws2ManagerTest, InvalidHandleReturnsNegativeOne) {

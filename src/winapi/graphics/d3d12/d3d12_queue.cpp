@@ -4,24 +4,26 @@
 /// @brief ID3D12CommandQueue and ID3D12Fence: submission, queue-ordered
 /// signals and waits, CPU signals and completion events.
 ///
-/// PLAN decision 7: every queue shares the backend's one command stream, and
-/// ExecuteCommandLists replays the lists into it in submission order. One
-/// stream makes a cross-queue wait a hazard D3D12 does not have: recording a
-/// GPU wait for a value whose signal has not been submitted yet would park the
-/// stream in front of the very signal that releases it. So a queue that waits
-/// on a value no signal has been submitted for holds everything submitted to
-/// it after the wait (CommandQueue::pending) until one is -- which is exactly
-/// the D3D12 ordering: the queue's later work may not start before the wait
-/// is satisfied, and other queues are unaffected.
+/// All queues but those of HIGH priority (CommandQueue::independent) share one
+/// command stream of the backend, and ExecuteCommandLists replays the lists
+/// into it in submission order. One stream makes a cross-queue wait a hazard
+/// D3D12 does not have: recording a GPU wait for a value whose signal has not
+/// been submitted yet would park the stream in front of the very signal that
+/// releases it. So a queue that waits on a value no signal has been submitted
+/// for holds everything submitted to it after the wait (CommandQueue::pending)
+/// until one is -- which is exactly the D3D12 ordering: the queue's later work
+/// may not start before the wait is satisfied, and other queues are unaffected.
 
 #include "winapi/graphics/d3d12/d3d12_internal.hpp"
 #include "winapi/graphics/d3d12/d3d12_switches.hpp"
 #include "winapi/graphics/d3d12/d3d12_layout.hpp"
+#include "graphics/common/autorelease_scope.hpp"
 #include "winapi/graphics/common/gpu_event_signaler.hpp"
 #include "winapi/graphics/common/gpu_fence_wait.hpp"
 #include "winapi/graphics/dxgi/dxgi.hpp"
 #include "core/memory/guest_memory.hpp"
 #include "vitreo/virtual_tsc.hpp"
+#include "vitreo/wait_trace.hpp"
 #include <vitreo/ab_cycle.hpp>
 
 #include <algorithm>
@@ -96,6 +98,13 @@ void Frontend::create_command_queue(Marshaler& m, Device& device,
         m.set_return(E_FAIL);
         return;
     }
+    // The first use of an independent queue's stream waits for all work
+    // submitted before it. Use it once here, so that no frame has that wait.
+    if (queue->independent()) {
+        std::optional<ReplayLock> replaying;
+        if (m_lock.mode() == FrontendRwLock::Mode::Shared) replaying.emplace(*this);
+        const QueueWork start(*this, queue.get());
+    }
     m.set_return(
         return_new_object(std::move(queue), m.arg_ptr(riid_index), out));
 }
@@ -143,12 +152,36 @@ FenceTimeline::~FenceTimeline() {
     if (backend) GpuEventSignaler::instance().cancel(backend.get());
 }
 
+Frontend::QueueWork::QueueWork(Frontend& frontend, const CommandQueue* queue)
+    : m_frontend(frontend), m_outer(frontend.m_independent_work) {
+    using Backend = ::vitreo::graphics::GraphicsBackendDevice;
+    const bool independent = queue != nullptr && queue->independent();
+    // Query values are written once the stream that resolved them is done.
+    if (independent != m_outer && !frontend.m_deferred_resolves.empty()) {
+        frontend.finish_resolves(frontend.m_backend.flush_completion());
+    }
+    m_scope.emplace(frontend.m_backend, independent ? Backend::QueueWork::Independent
+                                                    : Backend::QueueWork::Shared);
+    frontend.m_independent_work = independent;
+}
+
+Frontend::QueueWork::~QueueWork() {
+    if (m_frontend.m_independent_work != m_outer && !m_frontend.m_deferred_resolves.empty()) {
+        m_frontend.finish_resolves(m_frontend.m_backend.flush_completion());
+    }
+    m_frontend.m_independent_work = m_outer;
+}
+
 bool Frontend::queue_signal(Fence& fence, u64 value) {
     // The CPU writes deferred query values before the fence says the work
-    // before this signal is done.
-    const bool resolves = resolves_unfinished();
+    // before this signal is done. The GPU reads none of them: a queue that
+    // waits for the signal goes on at once.
+    const bool resolves = signal_follows_resolves();
     std::shared_ptr<::vitreo::graphics::GpuCompletion> submitted;
-    if (resolves) submitted = m_backend.flush_completion();
+    if (resolves) {
+        (void)fence.timeline->backend->signal_gpu(value);
+        submitted = m_backend.flush_completion();
+    }
     {
         // A raising CPU Signal may run beside replay (cpu_signal_raise):
         // decide and publish under the lock it publishes under.
@@ -162,6 +195,8 @@ bool Frontend::queue_signal(Fence& fence, u64 value) {
                 return false;
             }
             t.in_stream = value;
+            t.in_stream_independent = m_independent_work;
+            t.in_stream_resolves = resolves ? m_resolves_handed : 0u;
             if (value > t.submitted.load(std::memory_order_relaxed)) {
                 t.submitted.store(value, std::memory_order_relaxed);
             }
@@ -213,6 +248,7 @@ bool Frontend::cpu_signal(Fence& fence, u64 value) {
     const u64 in_flight = submitted > completed ? submitted : 0;
     fence.timeline->retired.push_back(old);
     fence.timeline->in_stream = 0;
+    fence.timeline->in_stream_resolves = 0;
     fence.timeline->backend = next;
     // A thread blocked on the old timeline re-reads the fence and arms the
     // new one (wait_timelines).
@@ -221,6 +257,9 @@ bool Frontend::cpu_signal(Fence& fence, u64 value) {
     if (in_flight != 0) {
         fence.timeline->submitted.store(in_flight, std::memory_order_relaxed);
         std::weak_ptr<::vitreo::graphics::BackendFence> target = next;
+        // Whichever queue signals it.
+        using Backend = ::vitreo::graphics::GraphicsBackendDevice;
+        const Backend::QueueWorkScope any_queue(m_backend, Backend::QueueWork::None);
         GpuEventSignaler::instance().run_after(
             m_backend.flush_completion(), [target, in_flight] {
                 if (auto live = target.lock();
@@ -255,6 +294,26 @@ Frontend::CpuSignalFast Frontend::cpu_signal_raise(Fence& fence, u64 value) {
         t.submitted.store(value, std::memory_order_relaxed);
     }
     return CpuSignalFast::Done;
+}
+
+bool Frontend::signal_and_pump(Fence& fence, u64 value) {
+    const bool shared = m_lock.mode() == FrontendRwLock::Mode::Shared;
+    if (shared && switches::d3d12::d3d12_cpu_signal_fast.enabled() &&
+        cpu_signal_raise(fence, value) == CpuSignalFast::Done) {
+        m_cpu_signals_fast.fetch_add(1, std::memory_order_relaxed);
+        if (::vitreo::graphics::frame_profile::enabled()) [[unlikely]] {
+            ::vitreo::graphics::frame_profile::note_internal("d3d12-cpu-signal-fast");
+        }
+        return true;
+    }
+    std::optional<ReplayLock> replaying;
+    if (shared) {
+        replaying.emplace(*this);
+        m_cpu_signals_replayed.fetch_add(1, std::memory_order_relaxed);
+    }
+    if (!cpu_signal(fence, value)) return false;
+    pump_all_queues();
+    return true;
 }
 
 void Frontend::order_everything() {
@@ -303,6 +362,7 @@ void Frontend::execute(
     namespace fp = ::vitreo::graphics::frame_profile;
     const bool profile = fp::enabled();
     const u64 start = profile ? fp::now_ns() : 0;
+    const QueueWork work(*this, &queue);
     // Direct replay consumes resolved native draws now, while the frontend's
     // replay ownership and immutable recording references are still held.
     // Opt-in until the same-workload performance gate has passed.
@@ -413,12 +473,12 @@ bool Frontend::async_submit() const {
     return switches::d3d12::d3d12_async_submit.enabled();
 }
 
-void Frontend::submit_async(std::function<void()> op, bool exclusive) {
+void Frontend::submit_async(std::function<void()> op, std::function<bool()> needs_exclusive) {
     std::lock_guard<std::mutex> lock(m_submit_mutex);
     if (!m_submit_thread.joinable()) {
         m_submit_thread = std::thread([this] { submission_main(); });
     }
-    m_submit_ops.push_back({std::move(op), exclusive});
+    m_submit_ops.push_back({std::move(op), std::move(needs_exclusive)});
     m_submit_pending.store(true, std::memory_order_release);
     m_submit_work.notify_one();
 }
@@ -433,7 +493,8 @@ void Frontend::drain_submission_prefix() {
     if (!m_submit_pending.load(std::memory_order_acquire)) return;
     struct Completion {
         std::mutex mutex;
-        std::condition_variable changed;
+        diagnostics::wait_trace::Condition<std::condition_variable> changed{
+            diagnostics::wait_trace::Kind::D3d12Queue};
         bool done{false};
     };
     auto completion = std::make_shared<Completion>();
@@ -444,6 +505,34 @@ void Frontend::drain_submission_prefix() {
     });
     std::unique_lock<std::mutex> lock(completion->mutex);
     completion->changed.wait(lock, [&] { return completion->done; });
+}
+
+bool Frontend::tidy_due() {
+    const bool waiting = m_has_staged_objects.load(std::memory_order_acquire) ||
+                         m_has_retired_spans.load(std::memory_order_acquire) ||
+                         m_has_deferred_releases.load(std::memory_order_acquire);
+    m_presents_untidied = waiting ? m_presents_untidied + 1 : 0;
+    return m_presents_untidied >= kTidyPresents;
+}
+
+void Frontend::tidy() {
+    m_presents_untidied = 0;
+    merge_staged_objects();
+    {
+        // A device that ends with its last resource runs guest callbacks,
+        // which this thread cannot: the next exclusive guest call does it.
+        std::lock_guard hold(m_deferred_release_mutex);
+        for (const GuestAddr address : m_deferred_releases) {
+            const Object* object = find_object(address);
+            if (object == nullptr) continue;
+            const Object* device = find_object(object->device);
+            if (device == nullptr ||
+                device->ref_count.load(std::memory_order_acquire) <= m_deferred_releases.size()) {
+                return;
+            }
+        }
+    }
+    reap_deferred_releases();
 }
 
 void Frontend::submission_main() {
@@ -465,22 +554,22 @@ void Frontend::submission_main() {
         m_submit_busy = true;
         lock.unlock();
         {
+            const ::vitreo::graphics::AutoreleaseScope pool;
             // As Frontend::method: shared, unless a Present or tile mapping
             // was queued behind a wait since (those own exclusive state).
-            FrontendRwLock::Mode mode = op.exclusive || m_exclusive_queue_ops.load() != 0
-                                            ? FrontendRwLock::Mode::Exclusive
-                                            : FrontendRwLock::Mode::Shared;
             std::optional<FrontendLock> held;
-            held.emplace(*this, mode);
-            // An exclusive presenter may have queued work behind a fence
-            // while this worker waited for its shared frontend hold.
-            if (mode == FrontendRwLock::Mode::Shared && m_exclusive_queue_ops.load() != 0) {
-                held.reset();
-                mode = FrontendRwLock::Mode::Exclusive;
-                held.emplace(*this, mode);
-            }
             std::optional<ReplayLock> replaying;
-            if (mode == FrontendRwLock::Mode::Shared) replaying.emplace(*this);
+            if (m_exclusive_queue_ops.load() == 0) {
+                held.emplace(*this, FrontendRwLock::Mode::Shared);
+                // An exclusive presenter may have queued work behind a fence
+                // while this worker waited for its shared frontend hold.
+                if (m_exclusive_queue_ops.load() == 0) replaying.emplace(*this);
+                if (!replaying || (op.needs_exclusive && op.needs_exclusive())) {
+                    replaying.reset();
+                    held.reset();
+                }
+            }
+            if (!held) held.emplace(*this, FrontendRwLock::Mode::Exclusive);
             op.run();
         }
         lock.lock();
@@ -506,6 +595,8 @@ void Frontend::push_pending_fence_op(CommandQueue& queue, const CommandQueue::Pe
 }
 
 void Frontend::pump_queue(CommandQueue& queue) {
+    if (queue.pending.empty()) return;
+    const QueueWork work(*this, &queue);
     while (!queue.pending.empty()) {
         CommandQueue::Pending& op = queue.pending.front();
         Fence* fence = op.fence != 0 ? find_serial<Fence>(op.fence,
@@ -519,12 +610,20 @@ void Frontend::pump_queue(CommandQueue& queue) {
                 fence->timeline->backend->completed_value() < op.value) {
                 return;  // still blocked
             }
-            if (const FenceTimeline& t = *fence->timeline; op.value <= t.in_stream) {
+            if (const FenceTimeline& t = *fence->timeline;
+                op.value <= t.in_stream && t.in_stream_independent == queue.independent()) {
                 // The work before the signal is ahead of this wait in the one
                 // backend queue: a barrier orders the two. An event would make
                 // the GPU finish everything first.
                 if (t.backend->completed_value() < op.value) order_everything();
             } else {
+                // The CPU sees the signal waited for only after the deferred
+                // query values up to in_stream_resolves are written. This
+                // queue's own signals follow those values too from now on.
+                if (m_independent_work) {
+                    m_independent_resolves_handed =
+                        std::max(m_independent_resolves_handed, t.in_stream_resolves);
+                }
                 (void)t.backend->wait_gpu(op.value);
             }
             fence->timeline->queued_waits.fetch_sub(1, std::memory_order_relaxed);
@@ -865,27 +964,7 @@ void Frontend::fence_method(Marshaler& m, Fence& fence, usize slot) {
         // signals only): the fence timeline, the queues' pending work and
         // the replays a signal releases are the replay lock's, as for a
         // queue Signal. Under the exclusive lock no replay runs beside this.
-        if (m_lock.mode() == FrontendRwLock::Mode::Shared &&
-            switches::d3d12::d3d12_cpu_signal_fast.enabled() &&
-            cpu_signal_raise(fence, value) == CpuSignalFast::Done) {
-            m_cpu_signals_fast.fetch_add(1, std::memory_order_relaxed);
-            if (::vitreo::graphics::frame_profile::enabled()) [[unlikely]] {
-                ::vitreo::graphics::frame_profile::note_internal("d3d12-cpu-signal-fast");
-            }
-            m.set_return(S_OK);
-            return;
-        }
-        std::optional<ReplayLock> replaying;
-        if (m_lock.mode() == FrontendRwLock::Mode::Shared) {
-            replaying.emplace(*this);
-            m_cpu_signals_replayed.fetch_add(1, std::memory_order_relaxed);
-        }
-        if (!cpu_signal(fence, value)) {
-            m.set_return(E_OUTOFMEMORY);
-            return;
-        }
-        pump_all_queues();
-        m.set_return(S_OK);
+        m.set_return(signal_and_pump(fence, value) ? S_OK : E_OUTOFMEMORY);
         return;
     }
     case S::GetCreationFlags:
@@ -1555,7 +1634,13 @@ void Frontend::apply_tile_changes(CommandQueue& queue, Resource& resource,
     }
     auto run = [this, address, serial, groups = std::move(groups), self_aliased,
                 residency = std::move(residency), bits = tiles.resident,
-                total = tiles.total_tiles]() {
+                total = tiles.total_tiles, independent = queue.independent()]() {
+        // Mappings change in the shared stream; the work of an independent
+        // queue around the call is ordered with it.
+        using Backend = ::vitreo::graphics::GraphicsBackendDevice;
+        if (independent) m_backend.join_independent_work();
+        const Backend::QueueWorkScope work(
+            m_backend, independent ? Backend::QueueWork::None : Backend::QueueWork::Shared);
         if (bits) {
             bits->resize((static_cast<usize>(total) + 31u) / 32u, 0u);
             for (const auto& [index, mapped] : residency) {

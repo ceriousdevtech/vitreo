@@ -774,6 +774,10 @@ u32 query_to_enum(ComCoreManager& mgr, Marshaler& m, WmiState& st, const Service
                 unimplemented_once(std::string("instances of ") + narrow(cls->name) +
                                    " (queries find none)");
             }
+            if (const auto missing = wmi_class_null_properties(cls->name);
+                !missing.empty() && ascii_iequals(cls->name, from)) {
+                unimplemented_once(narrow(cls->name) + ": " + std::string(missing) + " (NULL)");
+            }
         }
         WmiSnapshot snap;
         if (!snapshot(mgr, m, sv.ns, snap)) {
@@ -1575,9 +1579,17 @@ u32 security_method(ComCoreManager& mgr, Marshaler& m, WmiState& st, u32 slot) {
 
 } // namespace
 
+bool is_wbem_locator_class(const Guid& clsid) noexcept {
+    constexpr Guid kAdministrative{0xCB8555CCu, 0x9128u, 0x11D1u, {0xAD, 0x9B, 0x00, 0xC0, 0x4F, 0xD8, 0xFD, 0xFF}};
+    constexpr Guid kAuthenticated{0xCD184336u, 0x9128u, 0x11D1u, {0xAD, 0x9B, 0x00, 0xC0, 0x4F, 0xD8, 0xFD, 0xFF}};
+    constexpr Guid kUnauthenticated{0x443E7B79u, 0xDE31u, 0x11D2u, {0xB3, 0x40, 0x00, 0x10, 0x4B, 0xCC, 0x4B, 0x4A}};
+    return guid_equal(clsid, kClsidWbemLocator) || guid_equal(clsid, kAdministrative) ||
+           guid_equal(clsid, kAuthenticated) || guid_equal(clsid, kUnauthenticated);
+}
+
 u32 wmi_co_create_instance(ComCoreManager& mgr, Marshaler& m, const Guid& clsid, const Guid& iid,
                            GuestAddr outer, GuestAddr ppv, bool& claimed) {
-    claimed = guid_equal(clsid, kClsidWbemLocator);
+    claimed = is_wbem_locator_class(clsid);
     if (!claimed) return kE_NOINTERFACE;
     if (outer != 0) return kCLASS_E_NOAGGREGATION;
     if (!guid_equal(iid, IID_IUNKNOWN) && !guid_equal(iid, kIidWbemLocator)) return kE_NOINTERFACE;

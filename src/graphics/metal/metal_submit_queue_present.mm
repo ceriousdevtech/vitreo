@@ -19,6 +19,7 @@
 #include "graphics/metal/metal_shared_resource.hpp"
 #include "graphics/metal/metal_command.hpp"
 #include "graphics/metal/metal_device.hpp"
+#include "graphics/metal/metal_frame_pacer.hpp"
 #include "graphics/metal/metal_swapchain.hpp"
 #include "graphics/metal/metal_texture.hpp"
 
@@ -92,13 +93,13 @@ void MetalSubmitQueue::forget_swapchain(const MetalSwapchain* swapchain) {
     // chain's staging textures.
     wait_until_present_idle();
     std::lock_guard<std::mutex> lock(m_mu);
-    if (m_staging_current != nullptr) {
-        const auto it = m_staging_by_chain.find(swapchain);
-        if (it != m_staging_by_chain.end() && &it->second == m_staging_current) {
-            m_staging_current = nullptr;
-        }
+    for (MetalSubmitQueue* queue : {this, m_independent}) {
+        if (queue == nullptr) continue;
+        const auto it = queue->m_staging_by_chain.find(swapchain);
+        if (it == queue->m_staging_by_chain.end()) continue;
+        if (&it->second == queue->m_staging_current) queue->m_staging_current = nullptr;
+        queue->m_staging_by_chain.erase(it);
     }
-    m_staging_by_chain.erase(swapchain);
 }
 
 bool MetalSubmitQueue::ensure_staging(const MetalSwapchain* chain, void* src,
@@ -151,7 +152,7 @@ bool MetalSubmitQueue::ensure_staging(const MetalSwapchain* chain, void* src,
     return true;
 }
 
-bool MetalSubmitQueue::present_from_list(OpList& ops) {
+const MetalSubmitQueue::Op* MetalSubmitQueue::present_of(const OpList& ops) {
     const Op* present = nullptr;
     for (const Op& op : ops) {
         if (op.kind == OpKind::Present) {
@@ -160,46 +161,198 @@ bool MetalSubmitQueue::present_from_list(OpList& ops) {
     }
     if (present == nullptr || present->swapchain == nullptr ||
         present->present_src == nullptr) {
-        return false;
+        return nullptr;
     }
-    {
-        std::lock_guard<std::mutex> lock(m_mu);
-        ++m_presents_inflight;
-        m_cv.notify_all();
+    return present;
+}
+
+namespace {
+
+[[nodiscard]] bool gamma_wanted() {
+    auto& metal = MetalDevice::instance();
+    return metal.present_gamma_active() && metal.present_gamma_lut() != nullptr &&
+           metal.present_gamma_compute_pso() != nullptr;
+}
+
+}  // namespace
+
+void MetalSubmitQueue::encode_present_gamma(void* from, void* to, u32 width, u32 height) {
+    auto& metal = MetalDevice::instance();
+    m_recorder->ensure_begun();
+    const MarkedWrites host_only_texture(*this, nothing_marked());
+    m_recorder->begin_compute();
+    m_recorder->set_compute_pipeline(metal.present_gamma_compute_pso());
+    m_recorder->set_compute_texture(from, 0);
+    m_recorder->set_compute_texture(to, 1);
+    m_recorder->set_compute_texture(metal.present_gamma_lut(), 2);
+    constexpr u32 kTx = 16;
+    constexpr u32 kTy = 16;
+    const u32 gx = (width + kTx - 1u) / kTx;
+    const u32 gy = (height + kTy - 1u) / kTy;
+    m_recorder->dispatch(gx, gy, 1, kTx, kTy, 1);
+    m_recorder->end_compute();
+}
+
+void MetalSubmitQueue::copy_present_source(const Op& present, void* to) {
+    m_recorder->ensure_begun();
+    const MarkedWrites host_only_texture(*this, nothing_marked());
+    m_recorder->blit_copy_texture_region(
+        present.present_src, present.present_src_x, present.present_src_y, to,
+        0, 0, present.width, present.height, 0, 0, 0, 0);
+}
+
+void MetalSubmitQueue::stage_present(const Op& present) {
+    m_present_paced = false;
+    if (present.present_src == nullptr) return;
+    if (present.swapchain != nullptr && present.width != 0 && present.height != 0) {
+        const u32 format =
+            static_cast<u32>(((__bridge id<MTLTexture>)present.present_src).pixelFormat);
+        if (const auto pacer = present.swapchain->frame_pacer(format)) {
+            m_present_paced = true;
+            stage_for_pacer(*pacer, present);
+            return;
+        }
+    }
+    if (!ensure_staging(present.swapchain, present.present_src, present.width, present.height)) {
+        return;
+    }
+    if (present.swapchain != nullptr) {
+        present.swapchain->claim_staging(
+            &m_staging_current->held[m_staging_current->slot]);
+    }
+    copy_present_source(present, m_staging_current->textures[m_staging_current->slot]->handle());
+}
+
+void MetalSubmitQueue::stage_for_pacer(MetalFramePacer& pacer, const Op& present) {
+    const bool gamma = gamma_wanted();
+    void* const texture =
+        pacer.claim(present.width, present.height, present.vsync ? present.sync_interval : 0, gamma);
+    if (texture == nullptr) return;  // not shown
+    void* copy = texture;
+    if (gamma) {
+        // The ramp reads one texture and writes another.
+        if (!ensure_staging(present.swapchain, present.present_src, present.width, present.height)) {
+            return;
+        }
+        copy = m_staging_current->textures[m_staging_current->slot]->handle();
+    } else if (m_staging_by_chain.erase(present.swapchain) != 0) {
+        m_staging_current = nullptr;  // the pacer has its own
+    }
+    copy_present_source(present, copy);
+    if (gamma) encode_present_gamma(copy, texture, present.width, present.height);
+    pacer.submit(m_recorder->command_buffer());
+}
+
+void MetalSubmitQueue::log_present_rate(const MetalSwapchain* swapchain) {
+    // VITREO_PRESENT_RATE=1: presents actually completed, per second,
+    // total and for the busiest chain. This is the number that separates
+    // "each surface is correctly capped at the display refresh" from
+    // "N surfaces are sharing one refresh between them" -- the two look
+    // identical from CPU usage alone, and only the second is a pacing bug.
+    static const bool rate_on = switches::profile::present_rate.enabled();
+    if (rate_on) {
+        static std::mutex rate_mu;
+        static std::unordered_map<const MetalSwapchain*, u64> per_chain;
+        static std::unordered_map<const MetalSwapchain*, double> chain_last_ms;
+        static u64 total = 0;
+        static double last = 0.0;
+        static double max_gap_ms = 0.0;
+        static double max_gap_at_ms = 0.0;
+        const double now_ms = diagnostics::present_cpu::host_mono_ms();
+        const double now = now_ms / 1000.0;
+        std::lock_guard<std::mutex> lock(rate_mu);
+        ++per_chain[swapchain];
+        ++total;
+        // Longest interval between two presents of one chain in this
+        // window, and the host time it ended: a long frame to correlate
+        // with other meters' t_ms.
+        double& chain_last = chain_last_ms[swapchain];
+        if (chain_last != 0.0 && now_ms - chain_last > max_gap_ms) {
+            max_gap_ms = now_ms - chain_last;
+            max_gap_at_ms = now_ms;
+        }
+        chain_last = now_ms;
+        if (last == 0.0) last = now;
+        if (now - last >= 1.0) {
+            u64 best = 0;
+            for (const auto& [chain, n] : per_chain) best = std::max(best, n);
+            const double seconds = now - last;
+            const double busiest =
+                static_cast<double>(best) / seconds;
+            const auto gpu = recent_gpu_busy(gpu_busy_clock_s());
+            const double gpu_ms = busiest > 0.0 ? gpu.busy_ms / busiest : 0.0;
+            const auto shader_counts = compile_profile::snapshot();
+            const DisplayWaits waits = display_waits();
+            static DisplayWaits waits_before{};
+            // Metal command buffers: ~0.1 ms of kernel time each.
+            const u64 commits = gpu_watch::commits();
+            static u64 commits_before = 0;
+            // What frame generation shows; both 0 while it is off.
+            const ShownPictures shown = shown_pictures(present_clock_ns());
+            std::fprintf(stderr,
+                "[present-rate] %.1f/s total over %zu chains, busiest %.1f/s "
+                "t_ms=%.1f max_gap_ms=%.2f max_gap_at_ms=%.1f "
+                "gpu_ms=%.1f gpu_busy_ms=%.1f minmax=%u "
+                "sampler_minmax=%llu static_minmax=%llu border_records=%llu "
+                "features=%u non_norm_records=%llu "
+                "pso_builds=%llu pso_hits=%llu pso_misses=%llu ab=%s "
+                "sampler_buf_hits=%llu sampler_buf_misses=%llu "
+                "display_waits=%llu display_wait_ms=%.2f replaced=%llu "
+                "commits=%.1f/s shown=%u generated=%u\n",
+                static_cast<double>(total) / seconds, per_chain.size(),
+                busiest, now_ms, max_gap_ms, max_gap_at_ms, gpu_ms,
+                gpu.busy_ms, minmax_reduction_enabled() ? 1u : 0u,
+                static_cast<unsigned long long>(shader_counts.samplers[compile_profile::SamplerMinMax]),
+                static_cast<unsigned long long>(shader_counts.samplers[compile_profile::StaticSamplerMinMax]),
+                static_cast<unsigned long long>(shader_counts.samplers[compile_profile::SamplerRecordBorderTwin]),
+                enabled_sampler_features(),
+                static_cast<unsigned long long>(shader_counts.samplers[compile_profile::SamplerRecordNonNormalized]),
+                static_cast<unsigned long long>(shader_counts.count[compile_profile::MetalRenderState]),
+                static_cast<unsigned long long>(shader_counts.cache[compile_profile::MetalRenderHit]),
+                static_cast<unsigned long long>(shader_counts.cache[compile_profile::MetalRenderMiss]),
+                diagnostics::ab_cycle_arm_name(),
+                static_cast<unsigned long long>(shader_counts.cache[compile_profile::SamplerBufferHit]),
+                static_cast<unsigned long long>(shader_counts.cache[compile_profile::SamplerBufferMiss]),
+                static_cast<unsigned long long>(waits.count - waits_before.count),
+                static_cast<double>(waits.ns - waits_before.ns) / 1e6,
+                static_cast<unsigned long long>(waits.replaced - waits_before.replaced),
+                static_cast<double>(commits - commits_before) / seconds, shown.all, shown.generated);
+            waits_before = waits;
+            commits_before = commits;
+            per_chain.clear();
+            if (chain_last_ms.size() > 64) chain_last_ms.clear();
+            total = 0;
+            last = now;
+            max_gap_ms = 0.0;
+            max_gap_at_ms = 0.0;
+        }
+    }
+}
+
+void MetalSubmitQueue::show_present(const Op* present) {
+    if (m_present_paced) {
+        log_present_rate(present->swapchain);
+        present->swapchain->request_layer_refit();
+        present->swapchain->note_frame(present->width, present->height);
+        return;
     }
     @autoreleasepool {
         if (!m_recorder) {
-            m_recorder = std::make_unique<MetalCommandRecorder>(
-                MetalDevice::instance().command_queue_ptr());
+            m_recorder = std::make_unique<MetalCommandRecorder>(native_queue());
         }
         if (!ensure_staging(present->swapchain, present->present_src,
                             present->width, present->height)) {
-            return true;
+            return;
         }
         PresentStaging& staging_set = *m_staging_current;
         const u32 written_slot = staging_set.slot;
         void* staging = staging_set.textures[written_slot]->handle();
         void* present_src = staging;
-        u32 present_src_x{0};
-        u32 present_src_y{0};
-        auto& metal = MetalDevice::instance();
-        if (metal.present_gamma_active() && metal.present_gamma_lut() != nullptr &&
-            metal.present_gamma_compute_pso() != nullptr) {
+        if (gamma_wanted()) {
             present->swapchain->claim_staging(
                 &staging_set.held[written_slot ^ 1u]);
             void* dest = staging_set.textures[written_slot ^ 1u]->handle();
-            m_recorder->ensure_begun();
-            m_recorder->begin_compute();
-            m_recorder->set_compute_pipeline(metal.present_gamma_compute_pso());
-            m_recorder->set_compute_texture(staging, 0);
-            m_recorder->set_compute_texture(dest, 1);
-            m_recorder->set_compute_texture(metal.present_gamma_lut(), 2);
-            constexpr u32 kTx = 16;
-            constexpr u32 kTy = 16;
-            const u32 gx = (present->width + kTx - 1u) / kTx;
-            const u32 gy = (present->height + kTy - 1u) / kTy;
-            m_recorder->dispatch(gx, gy, 1, kTx, kTy, 1);
-            m_recorder->end_compute();
+            encode_present_gamma(staging, dest, present->width, present->height);
             present_src = dest;
         }
         const u32 image_slot =
@@ -211,87 +364,7 @@ bool MetalSubmitQueue::present_from_list(OpList& ops) {
         // drawable skips only the layer blit; draws and the staging copy already
         // ran. INTERVAL_ONE still waits. This is not Present-skip (that dropped
         // Draw/Clear for 8 ms and flickered).
-        // VITREO_PRESENT_RATE=1: presents actually completed, per second,
-        // total and for the busiest chain. This is the number that separates
-        // "each surface is correctly capped at the display refresh" from
-        // "N surfaces are sharing one refresh between them" -- the two look
-        // identical from CPU usage alone, and only the second is a pacing bug.
-        static const bool rate_on = switches::profile::present_rate.enabled();
-        if (rate_on) {
-            static std::mutex rate_mu;
-            static std::unordered_map<const MetalSwapchain*, u64> per_chain;
-            static std::unordered_map<const MetalSwapchain*, double> chain_last_ms;
-            static u64 total = 0;
-            static double last = 0.0;
-            static double max_gap_ms = 0.0;
-            static double max_gap_at_ms = 0.0;
-            const double now_ms = diagnostics::present_cpu::host_mono_ms();
-            const double now = now_ms / 1000.0;
-            std::lock_guard<std::mutex> lock(rate_mu);
-            ++per_chain[present->swapchain];
-            ++total;
-            // Longest interval between two presents of one chain in this
-            // window, and the host time it ended: a long frame to correlate
-            // with other meters' t_ms.
-            double& chain_last = chain_last_ms[present->swapchain];
-            if (chain_last != 0.0 && now_ms - chain_last > max_gap_ms) {
-                max_gap_ms = now_ms - chain_last;
-                max_gap_at_ms = now_ms;
-            }
-            chain_last = now_ms;
-            if (last == 0.0) last = now;
-            if (now - last >= 1.0) {
-                u64 best = 0;
-                for (const auto& [chain, n] : per_chain) best = std::max(best, n);
-                const double seconds = now - last;
-                const double busiest =
-                    static_cast<double>(best) / seconds;
-                const auto gpu = recent_gpu_busy(gpu_busy_clock_s());
-                const double gpu_ms = busiest > 0.0 ? gpu.busy_ms / busiest : 0.0;
-                const auto shader_counts = compile_profile::snapshot();
-                const DisplayWaits waits = display_waits();
-                static DisplayWaits waits_before{};
-                // Metal command buffers: ~0.1 ms of kernel time each.
-                const u64 commits = gpu_watch::commits();
-                static u64 commits_before = 0;
-                std::fprintf(stderr,
-                    "[present-rate] %.1f/s total over %zu chains, busiest %.1f/s "
-                    "t_ms=%.1f max_gap_ms=%.2f max_gap_at_ms=%.1f "
-                    "gpu_ms=%.1f gpu_busy_ms=%.1f minmax=%u "
-                    "sampler_minmax=%llu static_minmax=%llu border_records=%llu "
-                    "features=%u non_norm_records=%llu "
-                    "pso_builds=%llu pso_hits=%llu pso_misses=%llu ab=%s "
-                    "sampler_buf_hits=%llu sampler_buf_misses=%llu "
-                    "display_waits=%llu display_wait_ms=%.2f replaced=%llu "
-                    "commits=%.1f/s\n",
-                    static_cast<double>(total) / seconds, per_chain.size(),
-                    busiest, now_ms, max_gap_ms, max_gap_at_ms, gpu_ms,
-                    gpu.busy_ms, minmax_reduction_enabled() ? 1u : 0u,
-                    static_cast<unsigned long long>(shader_counts.samplers[compile_profile::SamplerMinMax]),
-                    static_cast<unsigned long long>(shader_counts.samplers[compile_profile::StaticSamplerMinMax]),
-                    static_cast<unsigned long long>(shader_counts.samplers[compile_profile::SamplerRecordBorderTwin]),
-                    enabled_sampler_features(),
-                    static_cast<unsigned long long>(shader_counts.samplers[compile_profile::SamplerRecordNonNormalized]),
-                    static_cast<unsigned long long>(shader_counts.count[compile_profile::MetalRenderState]),
-                    static_cast<unsigned long long>(shader_counts.cache[compile_profile::MetalRenderHit]),
-                    static_cast<unsigned long long>(shader_counts.cache[compile_profile::MetalRenderMiss]),
-                    diagnostics::ab_cycle_arm_name(),
-                    static_cast<unsigned long long>(shader_counts.cache[compile_profile::SamplerBufferHit]),
-                    static_cast<unsigned long long>(shader_counts.cache[compile_profile::SamplerBufferMiss]),
-                    static_cast<unsigned long long>(waits.count - waits_before.count),
-                    static_cast<double>(waits.ns - waits_before.ns) / 1e6,
-                    static_cast<unsigned long long>(waits.replaced - waits_before.replaced),
-                    static_cast<double>(commits - commits_before) / seconds);
-                waits_before = waits;
-                commits_before = commits;
-                per_chain.clear();
-                if (chain_last_ms.size() > 64) chain_last_ms.clear();
-                total = 0;
-                last = now;
-                max_gap_ms = 0.0;
-                max_gap_at_ms = 0.0;
-            }
-        }
+        log_present_rate(present->swapchain);
         present->swapchain->request_layer_refit();
         // The submit WORKER never parks in drawable acquisition, whatever
         // interval the guest asked for.
@@ -355,12 +428,11 @@ bool MetalSubmitQueue::present_from_list(OpList& ops) {
             // race. An immediate one replaces the frame that waits.
             while (!present->swapchain->enqueue_layer_blit(
                 present_src, present->width, present->height,
-                present->sync_interval, &staging_set.held[image_slot])) {
+                present->sync_interval, &staging_set.held[image_slot], native_queue())) {
                 present->swapchain->wait_for_blit_slot();
             }
         }
     }
-    return true;
 }
 
 } // namespace vitreo::graphics

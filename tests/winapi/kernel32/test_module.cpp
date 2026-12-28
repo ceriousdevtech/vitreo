@@ -10,11 +10,11 @@
 // The module tables are the loader's LdrpModuleDatatableLock domain: a
 // LoadLibrary on one thread inserts (and rehashes modules_by_name_) while
 // every other thread's GetModuleHandle / GetProcAddress / RtlPcToFileHeader
-// walks it. Chromium does exactly this on every DLL it delay-loads. 24k
-// registrations across 8 threads force dozens of rehashes under concurrent
-// lookups; with no table lock this is a torn bucket walk (host SIGSEGV, the
-// FileMappingManager shape). free_library never erases a thunk-backed module,
-// so this covers growth, the shape that crashes.
+// walks it. A program with many threads does exactly this on every DLL it
+// delay-loads. 24k registrations across 8 threads force dozens of rehashes
+// under concurrent lookups; with no table lock this is a torn bucket walk (host
+// SIGSEGV). free_library never erases a thunk-backed module, so this covers
+// growth, the case that crashes.
 TEST_F(ModuleManagerTest, TablesSurviveConcurrentRegisterAndLookup) {
     constexpr int kThreads = 8;
     constexpr int kRounds = 3000;

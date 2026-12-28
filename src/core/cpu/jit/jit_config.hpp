@@ -118,7 +118,8 @@ struct JitConfig {
     // VITREO_JIT_SHADOW_CALL_IND (only with shadow_ret_enabled): x64 CALL
     // r/m inline-cache tails push a ring entry and BLR into the callee.
     bool shadow_call_ind_enabled{false};
-    // VITREO_JIT_SHADOW_RSPIDX (only with shadow_ret_enabled): guest-RSP
+    // VITREO_JIT_SHADOW_RSPIDX (only with shadow_ret_enabled; x64 blocks need
+    // linear64, 32-bit ones linear_jit without it): guest-RSP
     // indexed table (JitContext::shadow_tab) instead of the ring + pads.
     bool shadow_rspidx_enabled{false};
     // VITREO_JIT_CALL_CONT_INLINE (only with shadow_rspidx_enabled): a
@@ -213,6 +214,13 @@ struct JitConfig {
     // hardware protection, ordered crossing-by-fault and a registered view.
     // Default off; VITREO_JIT_VIEW=1 enables it.
     bool linear64_jit_view{false};
+    // The same for a 32-bit guest (GuestMemory::enable_linear32_jit_view):
+    // its scalar accesses go through a view at a base of its own, which X15
+    // holds (jit_memory_emit_direct32.cpp). VITREO_JIT_VIEW, too.
+    bool linear32_jit_view{false};
+    [[nodiscard]] bool jit_view() const noexcept {
+        return linear64_jit_view || linear32_jit_view;
+    }
 
     // Block-local write-through XMM register cache in V16-V30
     // (JitCompiler::m_xmm_cache). VITREO_JIT_XMM_CACHE=0 disables it.
@@ -223,7 +231,7 @@ struct JitConfig {
     // VITREO_JIT_NATIVE_CVTSI2SD: x64 CVTSI2SD as SCVTF (ops/sse64.cpp).
     bool native_cvtsi2sd{false};
     // VITREO_JIT_TSO_VECTOR_NT / _STACK (jit_memory_emit_vec128.cpp).
-    bool tso_vector_nt{false};
+    bool tso_vector_nt{true};
     bool tso_vector_stack{true};
     // VITREO_JIT_TSO_SCALAR_STACK (JitCompiler::scalar_stack_plain).
     bool tso_scalar_stack{true};

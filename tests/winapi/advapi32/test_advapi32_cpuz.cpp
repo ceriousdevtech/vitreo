@@ -1054,7 +1054,8 @@ TEST_F(Advapi32CpuzTest, SetEntriesInAclRevokesMatchingExplicitAces) {
     const auto& sid_bytes = SecurityStubs::synthetic_sid();
     ASSERT_TRUE(memory.write_bytes(sid, sid_bytes.data(), sid_bytes.size()).is_ok());
 
-    // Chromium's lockdown DACL update combines a revoke entry with grants.
+    // A browser engine's sandbox combines a revoke entry with grants when it
+    // locks a DACL down.
     ASSERT_TRUE(memory.write_u32(entries, 0).is_ok());
     ASSERT_TRUE(memory.write_u32(entries + 4, 4).is_ok()); // REVOKE_ACCESS
     ASSERT_TRUE(memory.write_u32(entries + 8, 0).is_ok());

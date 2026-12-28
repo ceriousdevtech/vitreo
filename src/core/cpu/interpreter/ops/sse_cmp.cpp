@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// SSE comparison instruction execution (CPU-036)
+// SSE comparison instruction execution
 
 #include "exec_ops.hpp"
 #include "helpers.hpp"

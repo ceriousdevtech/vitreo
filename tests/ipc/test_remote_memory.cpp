@@ -71,9 +71,9 @@ TEST(RemoteMemory, ReadsAndWritesActualGuestMemory) {
 
 // A worker spawn inherits every descriptor not marked close-on-exec. A child
 // holding a copy of this process's listener keeps the endpoint accepting
-// after this process exits, and a peer's request then waits forever (an
-// InstallShield engine hung in SelectClipRgn's window-scene snapshot of its
-// exited launcher). The listener must not reach a spawned child.
+// after this process exits, and a peer's request then waits forever (for
+// example SelectClipRgn's window-scene snapshot of a launcher that has
+// exited). The listener must not reach a spawned child.
 TEST(RemoteMemory, ListenerDoesNotLeakIntoSpawnedChildren) {
     GuestMemory memory;
     winapi::VirtualMemoryManager virtual_memory(memory);
@@ -247,8 +247,8 @@ TEST(RemoteMemory, MaterializesPeerComInterfaceThroughEndpoint) {
 }
 
 TEST(RemoteMemory, SuspendedProcessAllowsPebShimWriteBeforeResume) {
-    // Chromium ApplyZeroAppShimToSuspendedProcess zeros PEB.pShimData
-    // (x86 +0x1e8) via WriteProcessMemory while CREATE_SUSPENDED. The PEB
+    // A sandbox parent may zero a child's PEB.pShimData (x86 +0x1e8) with
+    // WriteProcessMemory while the child is CREATE_SUSPENDED. The PEB
     // page must already be mapped when the remote-memory endpoint is live.
     constexpr GuestAddr kPeb = 0x7FFE2000;
     constexpr u32 kShimDataOffset = 0x1e8;
@@ -498,7 +498,7 @@ TEST(RemoteMemory, ImportsRuntimeDuplicatedFileWithSharedOffset) {
 
     int transferred_fd = -1;
     const auto descriptor = source_files.prepare_transferred_handle(
-        source, winapi::HandleAccess::All, /*inheritable=*/false,
+        source, source_handles.get_access(source), /*inheritable=*/false,
         transferred_fd);
     ASSERT_TRUE(descriptor.has_value());
     ASSERT_GE(transferred_fd, 0);
@@ -618,7 +618,7 @@ TEST(RemoteMemory, ImportsRuntimeDuplicatedAnonymousPipeWithSharedBytes) {
 
     int transferred_fd = -1;
     const auto descriptor = source_files.prepare_transferred_handle(
-        write_handle, winapi::HandleAccess::All, /*inheritable=*/false,
+        write_handle, source_handles.get_access(write_handle), /*inheritable=*/false,
         transferred_fd);
     ASSERT_TRUE(descriptor.has_value());
     ASSERT_GE(transferred_fd, 0);
@@ -641,10 +641,10 @@ TEST(RemoteMemory, ImportsRuntimeDuplicatedAnonymousPipeWithSharedBytes) {
 }
 
 TEST(RemoteMemory, ExportImportCloseSourceSectionWithoutViews) {
-    // Mojo IPCz DecodeHandle(kSender) issues:
+    // A receiver that takes a handle out of its sender's process issues:
     //   DuplicateHandle(remote, section, GetCurrentProcess(), ...,
     //                   SAME_ACCESS | CLOSE_SOURCE)
-    // GPU SharedBuffers often encode a section that was never MapViewOfFile'd.
+    // The sender may transfer a section of which it never mapped a view.
     // Closing the last remote handle before import must not unlink SharedMemory.
 
     GuestMemory source_memory;
@@ -677,7 +677,7 @@ TEST(RemoteMemory, ExportImportCloseSourceSectionWithoutViews) {
         source_mappings.create_file_mapping(
             winapi::FILE_MAPPING_INVALID_FILE, kPageReadWrite, 0x10000, "");
     ASSERT_NE(source_section, winapi::NULL_HANDLE);
-    // Intentionally no MapViewOfFile -- matches GPU SharedBuffer encode.
+    // Intentionally no MapViewOfFile: the sender never mapped a view.
 
     auto descriptor = ipc::remote_export_handle(
         ::getpid(), static_cast<u32>(source_section), 0,
@@ -923,7 +923,7 @@ TEST(RemoteMemory, WindowSceneSnapshotOwnsBytesAndDistinguishesEmptyFailure) {
 }
 
 TEST(RemoteMemory, WindowSceneSnapshotEnforcesTransferCap) {
-    constexpr usize limit=1024*1024; // Existing transport/user-specified cap.
+    constexpr usize limit=1024*1024; // The transport's cap.
     GuestMemory memory;
     winapi::VirtualMemoryManager virtual_memory(memory);
     ipc::RemoteMemoryServer server(memory,virtual_memory);

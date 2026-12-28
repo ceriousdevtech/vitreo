@@ -5,6 +5,7 @@
 
 #include "winapi/graphics/gdiplus/gdiplus_codec_formats.hpp"
 #include "graphics/common/png_decode.hpp"
+#include "graphics/common/gif_lzw.hpp"
 
 #include <algorithm>
 #include <cmath>
@@ -577,50 +578,6 @@ struct GifFile {
     std::vector<GifFrame> frames;
 };
 
-bool lzw_decode(std::span<const u8> data, u8 min_size, usize count, std::vector<u8>& out) {
-    if (min_size < 2 || min_size > 11) return false;
-    const u32 clear = 1u << min_size, eoi = clear + 1;
-    std::vector<u16> prefix(4096);
-    std::vector<u8> suffix(4096), stack;
-    u32 size = min_size + 1, next = eoi + 1, prev = 0xFFFF;
-    u8 first = 0;
-    u32 acc = 0, nbits = 0;
-    out.clear();
-    for (usize i = 0; i < data.size() && out.size() < count; ++i) {
-        acc |= u32{data[i]} << nbits;
-        nbits += 8;
-        while (nbits >= size && out.size() < count) {
-            u32 code = acc & ((1u << size) - 1);
-            acc >>= size;
-            nbits -= size;
-            if (code == clear) { size = min_size + 1; next = eoi + 1; prev = 0xFFFF; continue; }
-            if (code == eoi) return true;
-            if (prev == 0xFFFF) {
-                if (code >= clear) return false;
-                out.push_back(static_cast<u8>(code));
-                first = static_cast<u8>(code);
-                prev = code;
-                continue;
-            }
-            u32 c = code;
-            stack.clear();
-            if (code >= next) { stack.push_back(first); c = prev; }
-            while (c >= clear) { if (c >= 4096) return false; stack.push_back(suffix[c]); c = prefix[c]; }
-            stack.push_back(static_cast<u8>(c));
-            first = static_cast<u8>(c);
-            for (auto it = stack.rbegin(); it != stack.rend(); ++it) out.push_back(*it);
-            if (next < 4096) {
-                prefix[next] = static_cast<u16>(prev);
-                suffix[next] = first;
-                ++next;
-                if (next == (1u << size) && size < 12) ++size;
-            }
-            prev = code;
-        }
-    }
-    return true;
-}
-
 bool parse_gif(std::span<const u8> b, GifFile& g) {
     if (b.size() < 13) return false;
     g.width = le16(b, 6);
@@ -692,17 +649,10 @@ bool parse_gif(std::span<const u8> b, GifFile& g) {
             at += n;
         }
         std::vector<u8> idx;
-        (void)lzw_decode(data, min, static_cast<usize>(f.w) * f.h, idx);
+        (void)::vitreo::graphics::gif_lzw_decode(data, min, static_cast<usize>(f.w) * f.h, idx);
         idx.resize(static_cast<usize>(f.w) * f.h, 0);
         if (f.interlaced) {
-            std::vector<u8> d(idx.size());
-            usize src = 0;
-            for (int pass = 0; pass < 4; ++pass) {
-                static const int start[4] = {0, 4, 2, 1}, step[4] = {8, 8, 4, 2};
-                for (usize y = start[pass]; y < f.h; y += step[pass], ++src)
-                    std::memcpy(d.data() + y * f.w, idx.data() + src * f.w, f.w);
-            }
-            idx.swap(d);
+            ::vitreo::graphics::gif_deinterlace(idx, f.w, f.h);
         }
         f.indices = std::move(idx);
         g.frames.push_back(std::move(f));

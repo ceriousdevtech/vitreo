@@ -36,7 +36,13 @@ TEST_F(D3D9ManagerTest, DepthBiasRenderStatesReachBackendDraw) {
               D3D_OK);
 
     ASSERT_EQ(backend_.record.draw_calls.size(), 1u);
-    EXPECT_FLOAT_EQ(backend_.record.draw_calls[0].depth_bias, constant_bias);
+    // A depth, added by the vertex shader; Metal's bias counts format steps.
+    EXPECT_FLOAT_EQ(backend_.record.draw_calls[0].depth_bias, 0.0f);
+    const std::vector<u8>& constants = backend_.record.draw_vertex_constants[0];
+    ASSERT_GE(constants.size(), 16u);
+    float shader_bias = 0.0f;
+    std::memcpy(&shader_bias, constants.data() + constants.size() - 16, 4);
+    EXPECT_FLOAT_EQ(shader_bias, constant_bias);
     EXPECT_FLOAT_EQ(backend_.record.draw_calls[0].depth_bias_slope_scale,
                     slope_bias);
 }

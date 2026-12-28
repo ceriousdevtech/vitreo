@@ -147,6 +147,93 @@ bool layout_of(u32 format, Layout& out) {
 
 }  // namespace
 
+namespace {
+
+/// The class of a format whose elements a Metal texture buffer decodes as
+/// D3D12 does, component for component; 0 for the others.
+u32 texture_buffer_class(u32 format) {
+    namespace gfx = ::vitreo::graphics;
+    switch (format) {
+    case DXGI_FORMAT_R32G32B32A32_FLOAT:
+    case DXGI_FORMAT_R16G16B16A16_FLOAT:
+    case DXGI_FORMAT_R16G16B16A16_UNORM:
+    case DXGI_FORMAT_R16G16B16A16_SNORM:
+    case DXGI_FORMAT_R32G32_FLOAT:
+    case DXGI_FORMAT_R10G10B10A2_UNORM:
+    case DXGI_FORMAT_R11G11B10_FLOAT:
+    case DXGI_FORMAT_R8G8B8A8_UNORM:
+    case DXGI_FORMAT_R8G8B8A8_SNORM:
+    case DXGI_FORMAT_R16G16_FLOAT:
+    case DXGI_FORMAT_R16G16_UNORM:
+    case DXGI_FORMAT_R16G16_SNORM:
+    case DXGI_FORMAT_R32_FLOAT:
+    case DXGI_FORMAT_R8G8_UNORM:
+    case DXGI_FORMAT_R8G8_SNORM:
+    case DXGI_FORMAT_R16_FLOAT:
+    case DXGI_FORMAT_R16_UNORM:
+    case DXGI_FORMAT_R16_SNORM:
+    case DXGI_FORMAT_R8_UNORM:
+    case DXGI_FORMAT_R8_SNORM:
+    case DXGI_FORMAT_A8_UNORM:
+    case DXGI_FORMAT_B8G8R8A8_UNORM: return gfx::kTypedBufferTextureFloat;
+    case DXGI_FORMAT_R32G32B32A32_UINT:
+    case DXGI_FORMAT_R16G16B16A16_UINT:
+    case DXGI_FORMAT_R32G32_UINT:
+    case DXGI_FORMAT_R10G10B10A2_UINT:
+    case DXGI_FORMAT_R8G8B8A8_UINT:
+    case DXGI_FORMAT_R16G16_UINT:
+    case DXGI_FORMAT_R32_UINT:
+    case DXGI_FORMAT_R8G8_UINT:
+    case DXGI_FORMAT_R16_UINT:
+    case DXGI_FORMAT_R8_UINT: return gfx::kTypedBufferTextureUint;
+    case DXGI_FORMAT_R32G32B32A32_SINT:
+    case DXGI_FORMAT_R16G16B16A16_SINT:
+    case DXGI_FORMAT_R32G32_SINT:
+    case DXGI_FORMAT_R8G8B8A8_SINT:
+    case DXGI_FORMAT_R16G16_SINT:
+    case DXGI_FORMAT_R32_SINT:
+    case DXGI_FORMAT_R8G8_SINT:
+    case DXGI_FORMAT_R16_SINT:
+    case DXGI_FORMAT_R8_SINT: return gfx::kTypedBufferTextureSint;
+    default: return 0;
+    }
+}
+
+}  // namespace
+
+u32 typed_class_index(u32 texture_class) {
+    namespace gfx = ::vitreo::graphics;
+    return texture_class == gfx::kTypedBufferTextureFloat  ? 2u
+           : texture_class == gfx::kTypedBufferTextureUint ? 1u
+                                                           : 0u;
+}
+
+u32 typed_texture_class(const Descriptor& view, const Resource& resource) {
+    const u32 mapping = view.component_mapping & 0x1FFFu;
+    if (view.type != DescriptorType::Srv || view.dimension != D3D12_SRV_DIMENSION_BUFFER ||
+        (view.flags & D3D12_BUFFER_SRV_FLAG_RAW) != 0 || view.structure_stride != 0 ||
+        !resource.is_buffer() || resource.reserved || view.num_elements == 0 ||
+        (mapping != 0 && mapping != D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING)) {
+        return 0;
+    }
+    const u32 texel = dxgi_element_bytes(view.format);
+    if (texel == 0 || resource.offset % texel != 0) return 0;
+    const u64 elements = resource.desc.width / texel;
+    if (view.first_element > elements || view.num_elements > elements - view.first_element) return 0;
+    return texture_buffer_class(view.format);
+}
+
+u8 untextured_classes(const Descriptor& view, const Resource* resource) {
+    // A null view and one without elements read the same through any.
+    if (resource == nullptr || !resource->is_buffer() || view.type != DescriptorType::Srv ||
+        view.dimension != D3D12_SRV_DIMENSION_BUFFER || view.num_elements == 0) {
+        return 0;
+    }
+    constexpr u32 all = (1u << kTypedClasses) - 1u;
+    const u32 has = typed_texture_class(view, *resource);
+    return static_cast<u8>(has == 0 ? all : all & ~(1u << typed_class_index(has)));
+}
+
 u32 typed_raw_element_bytes(u32 dxgi_format) {
     Layout layout;
     if (!layout_of(dxgi_format, layout)) return 0;

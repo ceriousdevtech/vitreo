@@ -31,6 +31,7 @@ namespace vitreo::cpu::jit {
             if (!try_esp_disp_load32(REG_SCRATCH0, op0.mem)) {                  \
                 mem_addr = emit_addr32(REG_CALL_TMP, op0.mem, next_rip);       \
                 emit_guest_load32(REG_SCRATCH0, mem_addr);                     \
+                if (direct32_possible()) mem_addr = 0xFF;                      \
             }                                                                  \
         } else {                                                               \
             emit_load_gpr32(REG_SCRATCH0, op0.reg);                            \

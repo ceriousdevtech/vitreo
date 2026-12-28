@@ -6,9 +6,9 @@
 
 #include "jit_parity_fixture.hpp"
 
-// ---- ROL r/m32, 1 (D1 /0) -- the implicit-count rotate that dominates one of
-// Steam's decompression checksum loops. OF is defined for a 1-bit rotate
-// (OF = MSB(result) XOR CF), so flags must match the interpreter exactly. ----
+// ---- ROL r/m32, 1 (D1 /0) -- the implicit-count rotate that can dominate a
+// decompression checksum loop. OF is defined for a 1-bit rotate (OF =
+// MSB(result) XOR CF), so flags must match the interpreter exactly. ----
 
 TEST_F(JitParityTest, RolRm32By1_NoCarryOut) {
     // ROL EAX, 1 with a value whose top bit is 0: CF=0, OF=0.

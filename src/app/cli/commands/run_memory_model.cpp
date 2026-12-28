@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// CLI-002: guest memory model selection (identity, 32-bit linear, x64 linear window)
+// Guest memory model selection (identity, 32-bit linear, x64 linear window)
 
 #include "run_internal.hpp"
 #include "core/cpu/jit/direct_access.hpp"
@@ -135,27 +135,12 @@ void configure_guest_memory_model(
             // the JIT's inline linear store -- which tests only the check byte,
             // and the check byte carries no protection -- writes straight
             // through a read-only guest page that the interpreter refuses.
-            // Measured divergence.
             //
-            // DEFAULT OFF. Enabling it is a correctness improvement in
-            // principle -- without it the JIT's inline store writes straight
-            // through a read-only guest page that the interpreter refuses --
-            // but it demonstrably makes a real guest worse.
-            //
-            // Measured: with it ON the guest takes three unhandled access
-            // violations whose faulting addresses are 0x311c309d, 0x311c3101,
-            // 0x311c3165 -- a HOST pointer (linear_base 0x300000000 plus a
-            // guest offset) walking through guest memory -- plus two "callback
-            // stack not writable" failures. With it OFF there is one AV and
-            // the guest gets further, reaching CreateCubeTexture. Disabling
-            // the ESP-frame cache does not change it, so X15 is not the leak.
-            //
-            // No guest was ever observed depending on the permissive
-            // behaviour, so this trade is: a theoretical improvement with no
-            // known beneficiary against a measured regression in a real title.
-            // The machinery, the knob and the tests stay; only the default
-            // moves. VITREO_JIT_LINEAR32_HWPROT=1 re-enables it, which is how
-            // to reproduce the leak.
+            // Off by default. Known problem with it on: a host address
+            // (linear_base plus a guest offset) can end up in guest memory, and
+            // the guest then faults on it. It does not come from the ESP-frame
+            // cache (X15): the fault stays with that cache disabled.
+            // VITREO_JIT_LINEAR32_HWPROT=1 turns it on.
             if (switches::app_cli::jit_linear32_hwprot.read_now()) {
                 if (memory.enable_linear_hardware_protection()) {
                     VITREO_LOG(
@@ -168,10 +153,38 @@ void configure_guest_memory_model(
                                  "NOT enforced on the JIT store fast path\n");
                 }
             }
+            // Before any mapping, like the reservation. When the view refused
+            // many accesses in an earlier run of a program, that program keeps
+            // the checked stores (jit_view_refusal_memo).
+            if (switches::runtime_shared::jit_view.read_now() &&
+                !memory.linear_hardware_protection()) {
+                const std::string memo = jit_view_refusal_memo(pe);
+                if (!memo.empty() && ::access(memo.c_str(), F_OK) == 0) {
+                    VITREO_LOG("[linear] the JIT view refused much of this "
+                               "program's memory before; checked stores stay\n");
+                } else if (memory.enable_linear32_jit_view()) {
+                    cpu::jit::remember_direct_refusals_in(memo);
+                } else {
+                    std::fprintf(stderr,
+                                 "[linear] JIT view unavailable; "
+                                 "checked stores stay\n");
+                }
+            }
             if (linear_fault_registration.acquire(memory.linear_base(), k4GiB)) {
                 VITREO_LOG("[linear] guest-base memory ENABLED "
                              "(base=%p, 4 GiB)\n",
                              static_cast<void*>(memory.linear_base()));
+                if (const usize view = memory.linear_jit_view_base(); view != 0) {
+                    if (linear_fault_registration.acquire_jit_view32(view)) {
+                        VITREO_LOG("[linear] JIT view at 0x%llx\n",
+                                   static_cast<unsigned long long>(view));
+                    } else {
+                        // Unregistered, the JIT cannot use it.
+                        std::fprintf(stderr,
+                                     "[linear] JIT view registration failed; "
+                                     "checked stores stay\n");
+                    }
+                }
             } else {
                 std::fprintf(stderr,
                              "[linear] recoverable fault registration failed; "
@@ -225,12 +238,9 @@ void configure_guest_memory_model(
             // gateways and its synthetic system modules -- are placed inside the
             // window instead. Windows assigns no contract to where a relocated DLL
             // loads, and outside the window every access to a DLL's globals, vtables
-            // and constants took the checked helper: on a 64-bit title's main thread
-            // that was ~11% of busy time. The earlier capped-VA experiment that also
-            // moved DLLs to 0x3ffa... was blamed for a browser-guest wedge, but that
-            // crash loop was later traced to linear64 JIT wrong-results, not to the
-            // address shape. VITREO_X64_HIGH_ARENA_IN_WINDOW=0 restores the
-            // host-probed 0x7FFA placement.
+            // and constants takes the checked helper: ~11% of the busy time of a
+            // 64-bit program's main thread. VITREO_X64_HIGH_ARENA_IN_WINDOW=0
+            // restores the host-probed 0x7FFA placement.
             if (switches::app_cli::x64_high_arena_in_window.read_now()) {
                 ::vitreo::memory::set_x64_high_arena_window(reserved);
             }
@@ -247,13 +257,15 @@ void configure_guest_memory_model(
                     // Before any mapping, like the two calls above. Without
                     // the view the process keeps the layout made for it, which
                     // other processes derive from the file.
+                    const pe::UnmovableImageRange image = pe::unmovable_image_range(pe);
                     const std::string memo =
                         want_jit_view ? jit_view_refusal_memo(pe) : std::string();
                     if (!memo.empty() && ::access(memo.c_str(), F_OK) == 0) {
                         VITREO_LOG("[linear64] the JIT view refused much of this "
                                    "program's memory before; check-map probes stay\n");
                         memory.confine_to_linear_window();
-                    } else if (want_jit_view && memory.enable_linear_jit_view()) {
+                    } else if (want_jit_view &&
+                               memory.enable_linear_jit_view(image.low, image.high)) {
                         cpu::jit::remember_direct_refusals_in(memo);
                     } else if (want_jit_view) {
                         std::fprintf(stderr,
@@ -285,7 +297,9 @@ void configure_guest_memory_model(
                                                   memory.linear_size())) {
                 if (memory.linear_jit_view_enabled()) {
                     if (linear_fault_registration.acquire_jit_view(
-                            memory.linear_jit_view_low(), memory.linear_size())) {
+                            memory.linear_jit_view_low(), memory.linear_size(),
+                            memory.linear_jit_view_image_low(),
+                            memory.linear_jit_view_image_high())) {
                         VITREO_LOG(
                                      "[linear64] JIT view at the guest addresses "
                                      "(2^%d to 2^%d)\n",

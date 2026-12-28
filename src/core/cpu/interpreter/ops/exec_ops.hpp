@@ -256,22 +256,22 @@ namespace vitreo::cpu::ops {
 /// Execute SSE conversion instructions
 [[nodiscard]] ExecResult exec_sse_conv(ExecContext& ctx, const DecodedInstruction& instr) noexcept;
 
-/// Execute SSE comparison instructions (CPU-036)
+/// Execute SSE comparison instructions
 [[nodiscard]] ExecResult exec_sse_cmp(ExecContext& ctx, const DecodedInstruction& instr) noexcept;
 
-/// Execute SSE2 integer arithmetic instructions (CPU-037)
+/// Execute SSE2 integer arithmetic instructions
 [[nodiscard]] ExecResult exec_sse_int(ExecContext& ctx, const DecodedInstruction& instr) noexcept;
 
-/// Execute SSE shuffle & unpack instructions (CPU-038)
+/// Execute SSE shuffle & unpack instructions
 [[nodiscard]] ExecResult exec_sse_shuffle(ExecContext& ctx, const DecodedInstruction& instr) noexcept;
 
 /// Execute SSSE3/SSE4.1/AES-NI/SHA/PCLMULQDQ instructions (three-byte escapes)
 [[nodiscard]] ExecResult exec_crypto_ops(ExecContext& ctx, const DecodedInstruction& instr) noexcept;
 
-/// Execute SSE4.1/SSE4.2 instructions (CPU-041)
+/// Execute SSE4.1/SSE4.2 instructions
 [[nodiscard]] ExecResult exec_sse4_ops(ExecContext& ctx, const DecodedInstruction& instr) noexcept;
 
-/// Execute MMX instructions (CPU-045)
+/// Execute MMX instructions
 [[nodiscard]] ExecResult exec_mmx(ExecContext& ctx, const DecodedInstruction& instr) noexcept;
 
 [[nodiscard]] ExecResult exec_legacy_usermode(ExecContext& ctx, const DecodedInstruction& instr) noexcept;

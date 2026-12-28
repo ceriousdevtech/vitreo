@@ -7,12 +7,13 @@
 
 #include "ws2_loopback_fixture.hpp"
 
-// Chromium TCPSocketWin::DoConnect: WSAEventSelect(FD_CONNECT) then connect().
+// The call sequence is WSAEventSelect(FD_CONNECT), then connect().
 // MSDN: nonblocking connect returns SOCKET_ERROR + WSAEWOULDBLOCK, never 0.
-// Vitreo's Steam poll-wait must not convert EINPROGRESS→0 when FD_CONNECT is
-// registered -- that trips Chromium's NOTREACHED and kills NetworkService.
+// connect() must not wait and turn EINPROGRESS into 0 when FD_CONNECT is
+// registered: a browser engine asserts that this cannot happen, and the
+// assertion ends its network process.
 // Learn WSAEventSelect: the provider signals the event when connect completes;
-// Chromium ObjectWatcher uses RegisterWaitForSingleObject (not
+// a program may wait for it with RegisterWaitForSingleObject (not
 // WSAWaitForMultipleEvents), so SetEvent must happen asynchronously.
 TEST_F(Ws2LoopbackTest, WsaEventSelectConnectReturnsWouldBlock) {
     LoopbackServer srv(std::vector<uint8_t>{'x'}, /*max_chunk=*/1);
@@ -60,8 +61,8 @@ TEST_F(Ws2LoopbackTest, WsaEventSelectConnectReturnsWouldBlock) {
 }
 
 TEST_F(Ws2LoopbackTest, WsaEnumReportsFdWriteWithConnect) {
-    // Windows records FD_WRITE when a socket first connects. Chromium's
-    // NetworkService ObjectWatcher waits for that bit before send().
+    // Windows records FD_WRITE when a socket first connects. A program may
+    // wait for that bit before its first send().
     LoopbackServer srv(std::vector<uint8_t>{'x'}, /*max_chunk=*/1);
     ASSERT_GT(srv.port(), 0);
 
@@ -103,7 +104,7 @@ TEST_F(Ws2LoopbackTest, WsaEnumReportsFdWriteWithConnect) {
 }
 
 TEST_F(Ws2LoopbackTest, WsaEventSelectFdWriteAfterConnect) {
-    // Chromium: WSAEventSelect(FD_CONNECT) → connect → enum → then
+    // The call sequence is WSAEventSelect(FD_CONNECT) → connect → enum →
     // WSAEventSelect(FD_READ|FD_WRITE|FD_CLOSE). FD_WRITE must fire then.
     LoopbackServer srv(std::vector<uint8_t>{'x'}, /*max_chunk=*/1);
     ASSERT_GT(srv.port(), 0);
@@ -155,7 +156,7 @@ TEST_F(Ws2LoopbackTest, WsaEventSelectFdWriteAfterConnect) {
 // records FD_CONNECT with iErrorCode[FD_CONNECT_BIT] = WSAECONNREFUSED, and no
 // FD_WRITE (never connected) or FD_CLOSE (no circuit). The wait's provider
 // refresh runs before WSAEnumNetworkEvents and must not consume the error;
-// Chromium falls back from ::1 to 127.0.0.1 only on that error.
+// a program may fall back from ::1 to 127.0.0.1 only on that error.
 TEST_F(Ws2LoopbackTest, RefusedConnectReportsErrorAfterEventRefresh) {
     int probe_fd = ::socket(AF_INET, SOCK_STREAM, 0);
     ASSERT_GE(probe_fd, 0);

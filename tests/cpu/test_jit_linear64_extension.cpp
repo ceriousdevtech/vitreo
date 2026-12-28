@@ -23,8 +23,8 @@ class JitLinear64ExtensionTest : public ::testing::Test {
 protected:
     static constexpr usize kCore = usize{1} << 46;  // production x64 core
     static constexpr GuestAddr kCode64 = 0x0000000140000000ull;
-    // Above the 2^46 core: a hinted pool in the high half (Steam renderer
-    // pools land at 0x4087... to 0x7e7f...).
+    // Above the 2^46 core: a hinted pool in the high half (the pools of a
+    // browser engine's renderer land at 0x4087... to 0x7e7f...).
     static constexpr GuestAddr kHigh = 0x00005A1040000000ull;
     static constexpr GuestAddr kHighCode = 0x00006B0000000000ull;
 

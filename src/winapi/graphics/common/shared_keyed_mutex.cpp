@@ -83,7 +83,7 @@ private:
 void wake(SharedKeyedMutex::Block& block) {
     block.wake_gen.fetch_add(1u, std::memory_order_acq_rel);
     (void)::vitreo::platform::address_wake_all(&block.wake_gen, sizeof(u32),
-                                      OS_SYNC_WAKE_BY_ADDRESS_SHARED);
+                                      ::vitreo::platform::kAddressWakeShared);
 }
 
 /// Waits for released GPU work off the guest threads, then publishes it to
@@ -209,8 +209,8 @@ SharedKeyedMutex::Result SharedKeyedMutex::acquire(u32 opening, u64 key,
         }
         (void)::vitreo::platform::address_wait_with_timeout(
             &block.wake_gen, seen, sizeof(u32),
-            m_shm != nullptr ? OS_SYNC_WAIT_ON_ADDRESS_SHARED
-                             : OS_SYNC_WAIT_ON_ADDRESS_NONE,
+            m_shm != nullptr ? ::vitreo::platform::kAddressWaitShared
+                             : ::vitreo::platform::kAddressWaitNone,
             OS_CLOCK_MACH_ABSOLUTE_TIME, park_ns);
     }
 }

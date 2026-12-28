@@ -17,7 +17,7 @@
 /// This catches contract bugs that a Windows replay of the calls cannot
 /// reach, because socket I/O (recv/send/select/connect) is skipped.
 ///
-/// The patterns exercised mirror Steam's bootstrap downloader:
+/// The patterns exercised are those of a non-blocking HTTP downloader:
 ///   socket → ioctlsocket(FIONBIO=1) → connect → select(write) → send
 ///        → repeat[ select(read) → recv ] until EOF.
 ///
@@ -291,7 +291,7 @@ protected:
         handles_.reset();
     }
 
-    /// Drive the full Steam-style download pattern.
+    /// Drive the full download pattern described at the top of this file.
     /// Returns the exact bytes the guest received.
     std::vector<uint8_t> download_via_thunks(uint16_t server_port,
                                              size_t expected_total,

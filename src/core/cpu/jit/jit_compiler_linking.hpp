@@ -15,38 +15,23 @@ public:
 
 
 
-    /// Drop all cached compile records (and the process-wide SMC demotion
-    /// set). Useful for arena reset paths and test isolation.
     /// Constant-successor edge classes eligible for a patchable direct-link
-    /// slot. Enabling every class at once regressed the UI from ~1000
-    /// presented frames to ZERO (reverted in 5be713ad) while process, window
-    /// and draw counts all stayed healthy, and the cause was never isolated.
-    /// The classes are therefore re-landed and measured ONE AT A TIME, with
-    /// tools/jit_bench/analyze_app_ab_logs.py's presents column as the gate.
+    /// slot.
     ///
-    /// `VITREO_JIT_LINK_EDGES` is a decimal bitmask of these bits. The default
-    /// is every class except CallRel, so 31 turns CALL rel links on; native
-    /// CALL/RET (VITREO_JIT_NATIVE_CALLRET) needs them.
+    /// `VITREO_JIT_LINK_EDGES` is a bitmask of these bits, decimal or 0x hex.
+    /// The default is every class (kDefaultLinkEdges); native CALL/RET in arena
+    /// code (VITREO_JIT_NATIVE_CALLRET) needs CallRel. Judge a change of the
+    /// default by the frames a program presents, one class at a time: process,
+    /// window and draw counts can stay healthy while nothing is presented.
     ///
-    /// The August regression reproduced as a launcher UI presenting
-    /// ~30 s late with CallRel on, graded by how many call sites were linked:
-    /// publishing a caller re-patched every recorded site into each target,
-    /// quadratic in a callee's caller count. try_patch_direct_link now resolves
-    /// only the new source's sites and skips current ones; with that, CallRel
-    /// starts the UI on time and runs the x64 call kernel 11-13% faster.
-    ///
-    /// Menu-frame losses first blamed on CallRel (-9.7%, -6.2%) compared two
-    /// different binaries; one binary A/B'd by this mask alone
-    /// (runs gated on swap growth, both run orders pooled) shows nothing like
-    /// it. Two generic link defects turned up on the way and are fixed: a
-    /// mid-block Jcc exit lost its slot to any terminal slot (see
-    /// emit_flush_mid_jcc_exits), and a site beyond B's +-128 MiB reach was
-    /// never patched -- most CALL rel sites in a 1.5 GB arena, which then ran
-    /// their slot's guard AND the probe -- until JitCodeArena::alloc_far_branch.
-    /// CallRel on vs off with the first fix only: -1.1% (95% CI -2.1..-0.0%).
-    /// With both, on an idle machine (16 runs, both orders): -0.70% (CI
-    /// -1.6..+0.2%), its two halves -1.35% and -0.05%. Not shown >= off, so
-    /// the default stays off; the residual's mechanism is not identified.
+    /// try_patch_direct_link resolves only the new source's sites and skips
+    /// current ones: re-patching every recorded site into each target is
+    /// quadratic in a callee's caller count and can delay a program's first
+    /// present by ~30 s with CallRel on. A site beyond B's +-128 MiB reach is
+    /// patched through JitCodeArena::alloc_far_branch: most CALL rel sites of a
+    /// 1.5 GB arena are that far away, and unpatched they run their slot's guard
+    /// and the probe. A mid-block Jcc exit keeps its own slot beside a terminal
+    /// slot (emit_flush_mid_jcc_exits).
     enum class LinkEdge : u32 {
         None     = 0,
         MidJcc   = 1u << 0,  ///< mid-block Jcc taken edge (cold-exit flush)
@@ -60,12 +45,10 @@ public:
     /// environment once; a class that is not set emits no slot and keeps the
     /// unchanged L1 probe tail, so the mask can only remove patched edges.
     ///
-    /// CallRel is on by default (lane-boundary): sf_mix, same exe, 9
-    /// interleaved launches on a quiet machine, LINK_EDGES=31 vs 15: callret
-    /// -8.6% (9/9), bigskew -6.1% (7/9), bigcode -4.9% (7/9), crtcall -1.2%,
-    /// vcall flat (lane-ret reproduced: -9%/-7%/-5.5%). The earlier "worse"
-    /// bigcode reading was a single launch inside a 17-37% spread.
-    /// `VITREO_JIT_LINK_EDGES=15` restores the old mask.
+    /// CallRel is on by default: sf_mix, same exe, 9 interleaved launches on a
+    /// quiet machine, LINK_EDGES=31 vs 15: callret -8.6% (9/9), bigskew -6.1%
+    /// (7/9), bigcode -4.9% (7/9), crtcall -1.2%, vcall flat.
+    /// `VITREO_JIT_LINK_EDGES=15` turns it off.
     static constexpr u32 kDefaultLinkEdges =
         static_cast<u32>(LinkEdge::MidJcc) |
         static_cast<u32>(LinkEdge::TermJcc) |
@@ -119,9 +102,9 @@ public:
                                 BasicBlock& out);
 
     /// Cold-path adoption gate. VITREO_JIT_SHARED_ADOPT=0 turns it off for
-    /// bisection (the table is still consulted by compile(), exactly the
-    /// pre-Phase-2 behaviour). Tests flip it to measure the two arms in one
-    /// process: -1 = re-read the environment, 0 = off, 1 = on.
+    /// bisection (the table is still consulted by compile()). Tests flip it to
+    /// measure the two arms in one process: -1 = re-read the environment,
+    /// 0 = off, 1 = on.
     static void set_shared_adoption_for_test(int policy) noexcept {
         shared_adoption_slot().store(policy, std::memory_order_relaxed);
     }
@@ -202,8 +185,11 @@ public:
         return live;
     }
     /// Tests only: entry (guest RIP, continuation) a RET at @p rsp reads.
-    [[nodiscard]] std::pair<u64, u64> shadow_tab_entry_for_test(u64 rsp) const noexcept {
-        const u64* const entry = shadow_tab_entry(m_jit_ctx.shadow_tab, rsp - 8);
+    /// (@p slot_bytes: 8 in long mode, 4 in 32-bit code).
+    [[nodiscard]] std::pair<u64, u64> shadow_tab_entry_for_test(
+        u64 rsp, u32 slot_bytes = 8) const noexcept {
+        const u64* const entry =
+            shadow_tab_entry(m_jit_ctx.shadow_tab, rsp - slot_bytes, slot_bytes);
         return {entry[0], entry[1]};
     }
     /// Tests only: drop every return prediction as a dispatcher event would.
@@ -228,7 +214,7 @@ public:
 
 
 
-    /// Stage B1: enable JIT-emitted inline block-link tails.
+    /// Enable JIT-emitted inline block-link tails.
     /// Default OFF.  Tests must not enable this (they intentionally execute
     /// blocks at the same guest VA across cases for different code, which
     /// could chain into stale cached entries).  The runtime turns it on
@@ -258,8 +244,8 @@ private:
     /// Patch only @p own_sites into `block`: a newly published or re-adopted
     /// source resolves its own edges, not every other caller of the target.
     /// The caller builds them from the source's edge list. Searching the
-    /// target's recorded sites instead cost a walk over every caller each
-    /// time a source recorded long ago was re-adopted, which is quadratic
+    /// target's recorded sites instead would cost a walk over every caller each
+    /// time a source recorded long ago is re-adopted, which is quadratic
     /// once a thread runs more blocks than its cache holds.
     void try_patch_direct_link(const CompiledBlock& block,
                                std::span<const DirectPatchSite> own_sites);
@@ -289,13 +275,13 @@ private:
     /// the return-predictor epoch. Every other patched edge in the process
     /// keeps working.
     ///
-    /// This is what an executable write used to do with bump_link_generation,
-    /// which failed every patched edge in the process closed: they then ran
-    /// the L1 probe tail on every hop until their source or target happened
-    /// to be republished. A JS engine writes code continuously, so in a CEF
-    /// renderer that meant hardly any edge of the (never rewritten) browser
-    /// engine code stayed linked, and the 16-bit generation horizon below
-    /// was soon crossed, after which nothing was patched at all.
+    /// An executable write must not call bump_link_generation for this: that
+    /// fails every patched edge in the process closed, and they then run
+    /// the L1 probe tail on every hop until their source or target happens
+    /// to be republished. A JavaScript engine writes code continuously, so in
+    /// a browser's renderer process hardly any edge of the (never rewritten)
+    /// browser engine code would stay linked, and the 16-bit generation horizon
+    /// below would soon be crossed, after which nothing is patched at all.
     ///
     /// `writer` is the writing thread's observer, which also records the
     /// unlink for patchers that have not consumed the write yet and advances
@@ -320,7 +306,7 @@ private:
                                   std::vector<GuestAddr>& removed);
     /// This compiler is going away and releases the target retains its
     /// sites rely on: fail exactly those sites (and their B.cond retargets)
-    /// closed, where it used to bump the link generation for everyone.
+    /// closed. A link-generation bump would fail the sites of every compiler.
     void unlink_own_direct_sites() noexcept;
     /// VITREO_JIT_LINK_AUDIT diagnostic (teardown only).
     void audit_direct_links() noexcept;
@@ -328,7 +314,7 @@ private:
     [[nodiscard]] static u64 unlink_sequence() noexcept;
     /// Advanced by every bump_link_generation and every unlink. execute()
     /// drops this thread's return predictors (RSB + sticky rings) when it
-    /// moves, exactly as it used to on every link-generation bump.
+    /// moves.
     static std::atomic<u32> s_predictor_epoch;
     /// s_unlink_seq as read when this thread last began consuming
     /// executable-write events: an unlink with a later sequence may concern

@@ -183,7 +183,7 @@ TEST_F(Ws2LoopbackTest, EightMbDownloadIsByteExactWithTinyChunks) {
 TEST_F(Ws2LoopbackTest, ServerEofMidBodyIsReportedAsZeroByteRecv) {
     // Server promises 1 MB but only sends 64 KB then closes -- a pattern
     // similar to a CDN that drops the connection mid-stream. The recv()
-    // contract requires we eventually return 0 (EOF), not a stale error.
+    // contract requires an eventual return of 0 (EOF), not a stale error.
     constexpr size_t kPromised = 1024 * 1024;
     constexpr size_t kActual = 65536;
 
@@ -203,16 +203,16 @@ TEST_F(Ws2LoopbackTest, ServerEofMidBodyIsReportedAsZeroByteRecv) {
         wire.size(),
         "GET / HTTP/1.1\r\nHost: 127.0.0.1\r\nConnection: close\r\n\r\n");
 
-    // We must have received at least the head + truncated body.
+    // At least the head + truncated body must arrive.
     EXPECT_GE(got.size(), head.size() + kActual);
-    // And the bytes we DID receive must be byte-exact.
+    // And the bytes that DID arrive must be byte-exact.
     EXPECT_EQ(0, std::memcmp(got.data(), wire.data(), got.size()));
 }
 
 TEST_F(Ws2LoopbackTest, ManySmallSelectPollsDoNotLoseData) {
-    // Steam hammers select with timeout=0 between every recv. Replicate that
-    // shape: many zero-timeout selects per chunk. This catches the
-    // "zero-poll cache short-circuit returns idle when data is actually
+    // A download client may call select with timeout=0 between every recv.
+    // Replicate that shape: many zero-timeout selects per chunk. This catches
+    // the "zero-poll cache short-circuit returns idle when data is actually
     // arriving" bug class.
     auto body = make_payload(512 * 1024, 0xDEADC0DE);
     std::string head = "HTTP/1.1 200 OK\r\nContent-Length: " +
@@ -289,7 +289,7 @@ TEST_F(Ws2LoopbackTest, ZeroTimeoutSelectObservesReadinessOnEveryCall) {
 }
 
 // Windows AF_INET6 is 23 and SOCKADDR_IN6 is 28 bytes (Learn: SOCKADDR_IN6_LH).
-// Parsing that buffer as sockaddr_in used to treat flowinfo as sin_addr →
+// Parsing that buffer as sockaddr_in would treat flowinfo as sin_addr →
 // connect(0.0.0.0) with family still 23 (macOS EINVAL).
 TEST_F(Ws2LoopbackTest, Ipv6SockaddrIn6BindGetsocknameRoundTrip) {
     constexpr u32 kWinAfInet6 = 23;
@@ -313,7 +313,7 @@ TEST_F(Ws2LoopbackTest, Ipv6SockaddrIn6BindGetsocknameRoundTrip) {
 
     // namelen in/out
     ASSERT_TRUE(mem_.write_u32(OUT_ADDR, kSockaddrIn6Bytes).is_ok());
-    // Clear destination buffer so we detect writes.
+    // Clear the destination buffer so that writes show.
     uint8_t zeros[kSockaddrIn6Bytes]{};
     ASSERT_TRUE(mem_.write_bytes(ADDR_ADDR, zeros, kSockaddrIn6Bytes).is_ok());
 

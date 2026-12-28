@@ -1079,7 +1079,7 @@ VoidResult native64_prepare(GuestMemory& memory,
     emit_teb_last_error("SetLastError", false);
 
     // GetCurrentThreadId and the uncontended exclusive SRW lock operations are
-    // likewise served inside the guest thread. Measured on an idle Chromium
+    // likewise served inside the guest thread. Measured on an idle browser
     // renderer: TryAcquire/ReleaseSRWLockExclusive ~24,000 and
     // GetCurrentThreadId ~2,900 of ~34,000 calls/s, each otherwise a full
     // guest<->host thread round trip. The SRW bodies implement srw_word's

@@ -54,6 +54,7 @@ enum class Kind : u8 {
     MetalQueue,         ///< the encode thread, or a thread waiting for room
     GpuDone,            ///< object: the submission waited for
     Drawable,           ///< the display returning a drawable
+    D3d12Queue,         ///< the Direct3D 12 layer's threads: submission, close, replay
     // Marks: began == ended, except GpuRun.
     Present = 32,       ///< the guest's Present call
     Submit,             ///< vkQueueSubmit; object: its fence

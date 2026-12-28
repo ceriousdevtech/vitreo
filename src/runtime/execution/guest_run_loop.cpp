@@ -102,8 +102,8 @@ bool host_runloop_service_active() noexcept {
 
 namespace {
 
-// DIAGNOSTIC (VITREO_THUNK_MISS_BYTES=1): 19.7M chain-thunk misses per
-// One load, topped by memset, EnterCriticalSection,
+// DIAGNOSTIC (VITREO_THUNK_MISS_BYTES=1): the load of one large program can
+// take 19.7M chain-thunk misses, topped by memset, EnterCriticalSection,
 // LeaveCriticalSection, and _setjmp3, all of which guest_accel.cpp patches
 // with `jmp rel32`. Report what is actually at the RIP, once per distinct
 // address.
@@ -219,8 +219,8 @@ enum class RunLoopFlow : u8 {
 
 // Threshold-based event pump and milestone -- avoids modulo per iteration
 constexpr u64 MILESTONE_INTERVAL = 10000000;  // every 10M instructions
-// Also keep an instruction-count gate so we don't call mach_absolute_time
-// on every single iteration -- check the clock at most every 5000 insns
+// An instruction-count gate keeps mach_absolute_time out of every single
+// iteration -- check the clock at most every 5000 insns
 constexpr u64 PUMP_CHECK_INTERVAL = 5000;
 
 // Ring buffer for last N instruction RIPs (crash debugging)
@@ -566,11 +566,11 @@ void print_cpu_stack_sample(const RunLoopEnv& env, RunLoopState& st) {
 // Hostcall ring buffer for crash debugging
 //
 // Records each dispatched API call (name + caller RIP + key arg/return
-// registers) so that when a guest STATUS_ACCESS_VIOLATION fires we can
-// dump the last N hostcalls leading up to it. This is how we
-// root-cause "API returned wrong success state" contract bugs: the
-// crash deref is just the symptom -- the cause is usually a Win32 API
-// we returned the wrong value from a few calls earlier.
+// registers) so that a guest STATUS_ACCESS_VIOLATION can dump the last N
+// hostcalls leading up to it. That finds the root cause of "API returned
+// wrong success state" contract bugs: the crash deref is just the
+// symptom -- the cause is usually a Win32 API that returned the wrong
+// value a few calls earlier.
 //
 // File-static so the run_guest_callback path (which has its own
 // dispatch loop and is where DllMain crashes are surfaced) writes
@@ -812,6 +812,14 @@ void log_pc_watch_hit(cpu::CpuState& cpu, GuestMemory& memory,
 // Breakpoint context dump, shared by the pending-raise paths and the
 // interpreter Interrupt path.
 void dump_int3_context(cpu::CpuState& cpu, GuestMemory& memory) {
+    // A program may trap and handle it thousands of times: three dumps for each
+    // place, then none.
+    {
+        static std::mutex mutex;
+        static std::unordered_map<u64, u32> dumps;
+        const std::lock_guard<std::mutex> lock(mutex);
+        if (++dumps[cpu.rip] > 3) return;
+    }
     auto dump_ascii = [&](const char* label, u64 address) {
         if (address < 0x10000 || address >= 0x0000800000000000ull) {
             return;
@@ -1046,7 +1054,7 @@ RunLoopFlow dispatch_thunk_pending_raise_32(const RunLoopEnv& env,
     // simulate RET from the thunk so cpu.rip/sp reflect the caller.
     // For raises from JIT slow-path helpers (e.g. STATUS_ACCESS_VIOLATION
     // from an unmapped guest read), cpu.rip/sp already point at the
-    // faulting block so we MUST NOT pop the return address.
+    // faulting block, so the return address MUST NOT be popped.
     if (!raise_from_helper) {
         auto thunk_addr_re = cpu.rip;
         auto ret_re = memory.read_u32(cpu.sp());
@@ -1086,8 +1094,8 @@ RunLoopFlow dispatch_thunk_pending_raise_32(const RunLoopEnv& env,
     // Learn: VEH is first-chance -- it runs before any frame
     // handler, and it runs even when the thread has no
     // registration record at all. Both facts matter: gating this
-    // on a non-empty fs:[0] chain would reproduce the bug it
-    // fixes.
+    // on a non-empty fs:[0] chain would skip the handlers of a
+    // thread without one.
     if (cli::invoke_vectored_handlers_32(
             cpu, memory, thunk_registry, process_mgr,
             raise_code, raise_flags, raise_nargs, raise_args,
@@ -1325,7 +1333,7 @@ RunLoopFlow dispatch_thunk_pending_raise_64(const RunLoopEnv& env,
         trace_idx++;
     }
 
-    // Stage B2: fast-path for hot kernel32 thunks. Bypasses
+    // Fast path for hot kernel32 thunks. Bypasses
     // resolve_handler, std::function dispatch, callee-saved
     // save/restore, TLS dump check, and pre/post TEB sync.
     if (maybe_fast_thunk_call(cpu, memory, fast_thunks)) {
@@ -1613,7 +1621,7 @@ void report_jit_results(const GuestMemory& memory, const RunLoopState& state) {
         bp.jit_compiled = true;
     }
 
-    // L3: an in-chain API crossing ran and must leave the
+    // An in-chain API crossing ran and must leave the
     // chain -- what try_chain_thunk_inline answers with
     // BreakOuter (raise, unwind, transfer, lost lease,
     // guest code run inside the export) or Fatal, and
@@ -1709,14 +1717,14 @@ void report_jit_results(const GuestMemory& memory, const RunLoopState& state) {
         if (now - last_pump_time
                 >= pump_interval_ticks) {
             // DF/status flags are not needed by AppKit.
-            // Settling here used to force a full FlagOp
+            // Settling here would force a full FlagOp
             // materialize on every ~60Hz pump. The pump
             // is a safepoint like any host call: it can
             // re-enter this dispatcher and reclaim the
             // arena, so park the chain lease around it.
             // Not taken while the AppKit thread is already
-            // pumping: parking here dropped the chain
-            // lease and blocked this thread on that pump.
+            // pumping: parking here would drop the chain
+            // lease and block this thread on that pump.
             cpu::jit::JitCodeArena::HostCallSafepoint
                 pump_safepoint{&chain_lease};
             pump_safepoint.park();
@@ -1902,7 +1910,7 @@ void report_jit_results(const GuestMemory& memory, const RunLoopState& state) {
     } else {
     bool jit_deopt = false;
     const bool pctrace_on = pctrace_enabled();
-    // L3: this chain's lease is the one an in-chain crossing
+    // This chain's lease is the one an in-chain crossing
     // parks, exactly as try_chain_thunk_inline parks it.
     inchain_env.chain_lease = &chain_lease;
     struct InChainLeaseLend {
@@ -1938,7 +1946,7 @@ void report_jit_results(const GuestMemory& memory, const RunLoopState& state) {
         ++chain_len;
         // A peer thread is in SuspendThread waiting for this
         // one. Leave the chain -- releasing its arena lease --
-        // so the loop's checkpoint() parks us. Without this a
+        // so the loop's checkpoint() parks it. Without this a
         // hot guest loop chains forever, never parks, and the
         // suspender (a garbage collector stopping the world,
         // a sampling profiler) hangs with no timeout.
@@ -1986,9 +1994,8 @@ void report_jit_results(const GuestMemory& memory, const RunLoopState& state) {
 
     // Leave pending FlagOp intact across JIT→JIT. Interpreter
     // flag-readers and try_lazy settle on demand. Host thunks
-    // settle at dispatch entry (below). This post-chain settle
-    // was the dominant exclusive materialize call on
-    // GoogleUpdater after M5v3 made the body itself cheap.
+    // settle at dispatch entry (below). A settle here as well
+    // would cost one materialize call at every chain exit.
     jit_handled = !jit_deopt;
     }
 }
@@ -2152,8 +2159,8 @@ void report_jit_results(const GuestMemory& memory, const RunLoopState& state) {
         if (profiling) {
             ++interp_single_insn_count;
             // A zero-length block decode (or an explicitly forced
-            // interpreter path) used to disappear from the block profile,
-            // making the hottest single-step RIP impossible to identify.
+            // interpreter path) has no block of its own, and without an
+            // entry the hottest single-step RIP is impossible to identify.
             // Account it as a one-instruction interpreter block; this is
             // diagnostic state only and does not affect dispatch.
             auto& bp = block_profiles[single_step_rip];
@@ -2201,10 +2208,10 @@ void handle_interrupt_exit(const RunLoopEnv& env, RunLoopState& st) {
             // x64: give guest SEH a chance (a debugger-style
             // handler may continue), otherwise match Windows --
             // an unhandled breakpoint kills the process with
-            // STATUS_BREAKPOINT. Treating it as a NOP (the old
-            // behavior, VITREO_INT3_NOP=1 to restore) turned
-            // guest abort breakpoints into invisible 100%-CPU
-            // spins instead of diagnosable crashes.
+            // STATUS_BREAKPOINT. Treating it as a NOP
+            // (VITREO_INT3_NOP=1 does) turns guest abort
+            // breakpoints into invisible 100%-CPU spins
+            // instead of diagnosable crashes.
             dump_int3_context(cpu, memory);
             bool handled = dispatch_x64_exception(
                 cpu, memory, thunk_registry, process_mgr,
@@ -2232,8 +2239,8 @@ void handle_interrupt_exit(const RunLoopEnv& env, RunLoopState& st) {
         // x86 follows Windows' order: VEH first-chance, the
         // fs:[0] chain, then the process's unhandled-exception
         // filter; an unhandled breakpoint ends the process with
-        // STATUS_BREAKPOINT, as on x64 (VITREO_INT3_NOP=1 keeps
-        // the old skip). Handlers see the breakpoint address
+        // STATUS_BREAKPOINT, as on x64 (VITREO_INT3_NOP=1 skips
+        // it instead). Handlers see the breakpoint address
         // (instruction end - 1) as EIP and one parameter, 0
         // (int3_record_probe.x86.expected).
         const u32 bp_addr = static_cast<u32>(breakpoint_addr);
@@ -2517,8 +2524,8 @@ void terminate_unhandled_x86_fault(const RunLoopEnv& env, RunLoopState& st,
     // SEH chain exhausted or empty -- mimic Windows behavior:
     // When UnhandledExceptionFilter has no custom filter, the OS
     // terminates the process with the exception code.  This avoids
-    // a fatal crash dump for expected guest failures (e.g. protobuf
-    // CHECK failures that dereference NULL during error handling).
+    // a fatal crash dump for expected guest failures (e.g. a failed
+    // assertion that dereferences NULL during error handling).
     dump_trace(memory, thunk_registry, st.trace_idx);
     std::fprintf(stderr,
         "[vitreo] Unhandled %s at EIP=0x%08x fault_addr=0x%08x "
@@ -2844,9 +2851,9 @@ void handle_cpu_exception(const RunLoopEnv& env, RunLoopState& st) {
         return;
     }
 
-    // Interpreter AVs used to be silent unless VITREO_SEH_DIAG was
-    // set, so a guest filter that then ExitProcess(0xC0000005)
-    // left no faulting RIP. Always log access / GP faults.
+    // Always log access / GP faults, with or without VITREO_SEH_DIAG:
+    // a guest filter that then calls ExitProcess(0xC0000005) would
+    // otherwise leave no faulting RIP.
     if (ectx.exception == cpu::CpuException::PageFault ||
         ectx.exception == cpu::CpuException::GeneralProtection ||
         switches::runtime_execution::seh_diag.read_now()) {
@@ -2927,13 +2934,11 @@ void print_profile_report(const RunLoopEnv& env, RunLoopState& st) {
     // Why code is not running natively.
     //
     // The percentages above say HOW MUCH ran interpreted. They do not say
-    // WHY, and every large application slowdown measured so far has come
-    // down to a why: the arena filled and the gate refused every native
-    // entry; a block was evicted from the per-thread LRU before it was
-    // seen a second time; twelve threads each compiled their own copy of
-    // the same code. Those counters existed, but in three different
-    // reports behind three different environment variables, so nobody
-    // ever read them together. One run, one attribution.
+    // WHY, and a large slowdown usually comes down to a why: the arena is
+    // full and the gate refuses every native entry; a block is evicted
+    // from the per-thread LRU before it is seen a second time; several
+    // threads each compile their own copy of the same code. These counters
+    // are printed together so that one run gives one attribution.
     // ----------------------------------------------------------------
     const auto memo = cpu::jit::JitCompileMemo::compile_memo_stats();
     fprintf(stderr, "\nWhy not native:\n");
@@ -3101,10 +3106,9 @@ void print_profile_report(const RunLoopEnv& env, RunLoopState& st) {
 
         // x64 pending raise from a JIT helper (AV / INT3 surfaced by the
         // interpreter-delegate): consume it HERE, at the top of the loop.
-        // The pre-existing check further down only runs on the thunk-call
-        // path, so helper raises set mid-JIT-chain were never dispatched --
-        // the chain re-entered the faulting block forever (observed: 3.4B
-        // int3 iterations in a browser helper's abort).
+        // The check further down only runs on the thunk-call path, so a helper
+        // raise set inside a JIT chain would never be dispatched there: the
+        // chain would re-enter the faulting block forever.
         // Also consume RaiseException after in-chain slow thunk inline, which
         // RETs to the caller before breaking the chain (rip is no longer a
         // dispatch address).
@@ -3122,11 +3126,11 @@ void print_profile_report(const RunLoopEnv& env, RunLoopState& st) {
         // 8-byte NOP entry stub that precedes the internal dispatch gateway.
         // The thunk region is never JIT-compiled, so executing the stub means
         // single-stepping every NOP through the interpreter. A hot inner loop
-        // calling one import ~18M times (RCT3 terrain load) turned that into
-        // hundreds of millions of interpreter steps -- the dominant loader
-        // stall. When the sled is still all NOPs (no hook engine has patched
-        // it), advance rip straight to the dispatch gateway: skipping NOPs is
-        // architecturally identical to running them (no flags/stack effect).
+        // calling one import ~18M times turns that into hundreds of millions
+        // of interpreter steps. When the sled is still all NOPs (no hook
+        // engine has patched it), advance rip straight to the dispatch
+        // gateway: skipping NOPs is architecturally identical to running them
+        // (no flags/stack effect).
         maybe_skip_thunk_nop_sled(cpu, memory, thunk_registry);
 
         // Dispatch only the exact internal gateway. The preceding entry stub
@@ -3154,7 +3158,7 @@ void print_profile_report(const RunLoopEnv& env, RunLoopState& st) {
         }
 
         bool jit_handled = false;
-        // L3-K: an in-chain crossing saw the process exit (below).
+        // An in-chain crossing saw the process exit (below).
         bool inchain_exited = false;
         cpu::jit::BasicBlock* block = nullptr;
         run_jit_dispatch(env, st, have_pctrace_result, block, jit_handled,
@@ -3286,7 +3290,7 @@ RunResult run_execution_loop(cpu::CpuState& cpu,
     jit_compiler.set_thunk_region(thunk_registry.thunk_base(),
                                   thunk_registry.thunk_region_end());
     jit_compiler.set_inchain_slot_map(thunk_registry.in_chain_slot_map());
-    // L3 codegen only where something could be served in-chain at all
+    // In-chain codegen only where something could be served in-chain at all
     // (thunk_inchain.hpp): an arm without the direct crossing, or with a
     // diagnostic that needs the full path, emits no in-chain stub.
     cpu::jit::JitCompiler::set_inchain_thunks_runtime_gate(
@@ -3295,7 +3299,7 @@ RunResult run_execution_loop(cpu::CpuState& cpu,
                        && !(cpu.is_64bit()
                             && std::getenv("VITREO_JIT_64BIT_DISABLE") != nullptr);
 
-    // Stage A2: enable the process-wide compile memo.  Worker threads
+    // Enable the process-wide compile memo.  Worker threads
     // spawned via CreateThread share this map and skip re-codegening
     // already-compiled guest VAs.  Enabled for every guest run unless
     // VITREO_JIT_MEMO=0; unit tests that drive the JIT directly enable it
@@ -3345,7 +3349,7 @@ RunResult run_execution_loop(cpu::CpuState& cpu,
     winapi::Marshaler marshaler(memory);
     marshaler.attach_cpu(cpu);
 
-    // Hot-thunk fast-path address cache (Stage B2).
+    // Hot-thunk fast-path address cache.
     FastThunkAddrs fast_thunks;
     resolve_fast_thunks(fast_thunks, thunk_registry);
 
@@ -3401,11 +3405,11 @@ RunResult run_execution_loop(cpu::CpuState& cpu,
     auto suspend_guard = winapi::ThreadSuspendRegistry::instance().publish(
         winapi::ThreadManager::get_current_thread_id_static(), &cpu);
 
-    // L3: what an in-chain API crossing (thunk_inchain.hpp) borrows from this
+    // What an in-chain API crossing (thunk_inchain.hpp) borrows from this
     // loop while its chains run translated code. Each chain sets its lease.
     InChainThunkEnv inchain_env{&thunk_registry, &memory, &marshaler,
                                 &suspend_guard, nullptr, slow_hostcall_diag};
-    // L3-K: the fast-thunk bodies its kernel32 exports run, as here.
+    // The fast-thunk bodies its kernel32 exports run, as here.
     inchain_env.fast_thunks = &fast_thunks;
     // The crossing observes ExitProcess as this loop does after a thunk.
     inchain_env.process = &process_mgr;
@@ -3479,15 +3483,12 @@ RunResult run_execution_loop(cpu::CpuState& cpu,
 
     if (g_stop_requested) {
         // Close the measurement window at the instant guest execution ended.
-        // Nothing called perf_window_stop() on this path, so the window stayed
-        // OPEN from SIGTERM until the report was built: every counter kept
-        // accumulating across shutdown, and "Window" reported that span as run
-        // time. Measured consequence -- a sled-JIT A/B (since removed)
-        // recorded 48.5 s for one arm and 60.5 s for the other from an
-        // identical run duration, because the second arm's guest took longer
-        // to NOTICE the signal, and
-        // the extra dispatcher entries it booked while shutting down read as a
-        // 3% regression that was really just a longer window.
+        // Left open, it runs from SIGTERM until the report is built: every
+        // counter keeps accumulating across shutdown, and "Window" reports that
+        // span as run time. How long it is depends on when the guest notices the
+        // signal, so two runs of the same length can report 48.5 s and 60.5 s,
+        // and the extra dispatcher entries of the longer one read as a
+        // regression.
         diagnostics::perf_window_stop();
         // Host SIGTERM (often from peer TerminateProcess → kill(SIGTERM)).
         // 143 = 128+SIGTERM; not a guest ExitProcess code. Parent

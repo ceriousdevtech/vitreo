@@ -64,6 +64,11 @@ void CocoaBridge::on_native_space_transition_failed(HWND hwnd) {
     if (it == m_windows.end()) return;
     it->second.space_transition = false;
     it->second.space_toggle_ours = false;
+    // A style changed meanwhile was only noted (apply_window_chrome).
+    if (!it->second.fullscreen && it->second.ns_window &&
+        [reinterpret_cast<NSWindow*>(it->second.ns_window) isKindOfClass:[VtrWindow class]]) {
+        apply_window_chrome(hwnd);
+    }
     VITREO_TRACE("[cocoa] space transition failed hwnd=0x%x\n", hwnd);
     retry_waiting_spaces();
 }
@@ -74,6 +79,10 @@ bool CocoaBridge::in_own_space_transition(const NativeWindowState& state) noexce
     // AppKit chooses, and ends at the guest rectangle set_frame kept.
     return state.space_waiting ||
            (state.space_transition && state.space_toggle_ours);
+}
+
+bool CocoaBridge::appkit_owns_frame(const NativeWindowState& state) noexcept {
+    return state.fullscreen || in_own_space_transition(state);
 }
 
 bool CocoaBridge::other_space_transition_running(HWND hwnd) const {
@@ -134,6 +143,8 @@ void CocoaBridge::on_native_did_enter_space_fullscreen(HWND hwnd) {
         static_cast<i32>(fr.origin.y),
         static_cast<i32>(fr.origin.x + fr.size.width),
         static_cast<i32>(fr.origin.y + fr.size.height)};
+    if (diag::window_log())
+        diag::window_log_line("0x%x in its Space, native %.0fx%.0f", hwnd, fr.size.width, fr.size.height);
     VITREO_TRACE("[cocoa] space fullscreen entered hwnd=0x%x "
                  "%.0fx%.0f%+.0f%+.0f\n",
                  hwnd, fr.size.width, fr.size.height,
@@ -153,12 +164,15 @@ void CocoaBridge::on_native_did_exit_space_fullscreen(HWND hwnd) {
     it->second.space_transition = false;
     it->second.space_toggle_ours = false;
     auto* win = reinterpret_cast<NSWindow*>(it->second.ns_window);
+    // AppKit first puts the window back where it was before the Space, moved
+    // to fit the screen. That is no move or resize by the user: a guest told
+    // of it finds its window at a place it never chose. The guest rectangle
+    // is applied below.
+    set_suppress_resize_notify(true);
     if (!it->second.fullscreen && it->second.saved_style_mask != 0) {
-        // The guest rectangle is applied below; the size this leaves the
-        // window at in between is not a resize by the user.
-        set_suppress_resize_notify(true);
-        [win setStyleMask:static_cast<NSUInteger>(it->second.saved_style_mask)];
-        set_suppress_resize_notify(false);
+        // The guest may have changed the window's style in the Space.
+        if ([win isKindOfClass:[VtrWindow class]]) apply_window_chrome(hwnd);
+        else [win setStyleMask:static_cast<NSUInteger>(it->second.saved_style_mask)];
     }
     VITREO_TRACE("[cocoa] space fullscreen exited hwnd=0x%x exclusive=%d\n",
                  hwnd, it->second.fullscreen ? 1 : 0);
@@ -173,6 +187,13 @@ void CocoaBridge::on_native_did_exit_space_fullscreen(HWND hwnd) {
     // set_frame kept while AppKit owned the frame.
     if (!it->second.fullscreen && !window_is_space_fullscreen(win)) {
         set_frame(hwnd, it->second.frame);
+    }
+    set_suppress_resize_notify(false);
+    if (diag::window_log()) {
+        const NSRect now = [win frame];
+        diag::window_log_line("0x%x out of its Space, native %.0f,%.0f %.0fx%.0f wanted again=%d", hwnd,
+                              now.origin.x, now.origin.y, now.size.width, now.size.height,
+                              it->second.fullscreen ? 1 : 0);
     }
     retry_waiting_spaces();
 }
@@ -369,18 +390,55 @@ void CocoaBridge::set_client_drawn_frame(HWND hwnd, bool client_drawn) {
         return;
     }
     it->second.client_drawn_frame = client_drawn;
-    const u32 guest_style = it->second.guest_style;
     vtr_run_on_main_sync(^{
-        if (!it->second.ns_window) return;
+        apply_window_chrome(hwnd);
+        sync_borderless_fullscreen(hwnd);
+    });
+}
+
+void CocoaBridge::set_frame_style(HWND hwnd, u32 style) {
+    // The bits a frame is drawn from. The others have their own paths.
+    constexpr u32 kFrameBits = WS::POPUP | WS::CAPTION | WS::SYSMENU | WS::THICKFRAME |
+                               WS::MINIMIZEBOX | WS::MAXIMIZEBOX;
+    auto it = m_windows.find(hwnd);
+    if (it == m_windows.end() || ((it->second.guest_style ^ style) & kFrameBits) == 0) return;
+    it->second.guest_style = (it->second.guest_style & ~kFrameBits) | (style & kFrameBits);
+    vtr_run_on_main_sync(^{
+        // A panel was made for what the window is, not for its frame.
+        if (it->second.ns_window &&
+            [reinterpret_cast<NSWindow*>(it->second.ns_window) isKindOfClass:[VtrWindow class]]) {
+            apply_window_chrome(hwnd);
+        }
+        sync_borderless_fullscreen(hwnd);
+    });
+}
+
+u64 CocoaBridge::chrome_style_mask(const NativeWindowState& state) noexcept {
+    const auto rec = make_presentation_recipe(make_presentation_signals(
+        state.guest_style, state.guest_ex_style, state.is_dialog, state.client_drawn_frame,
+        state.owner != NULL_HWND, false, state.fullscreen));
+    return rec.chrome == PresentationChrome::Native ? map_style_to_cocoa(state.guest_style)
+                                                    : guest_chrome_style_mask(state.guest_style);
+}
+
+void CocoaBridge::apply_window_chrome(HWND hwnd) {
+    const auto it = m_windows.find(hwnd);
+    if (it == m_windows.end() || !it->second.ns_window) return;
+    {
+        // The style mask is AppKit's while a Space forms or goes; the end of
+        // the transition comes back here (on_native_did_exit_space_fullscreen).
+        if (it->second.space_transition) return;
+        const u32 guest_style = it->second.guest_style;
         auto* win = reinterpret_cast<NSWindow*>(it->second.ns_window);
         const auto rec = make_presentation_recipe(make_presentation_signals(
             guest_style, it->second.guest_ex_style, it->second.is_dialog,
-            client_drawn, it->second.owner != NULL_HWND, false,
+            it->second.client_drawn_frame, it->second.owner != NULL_HWND, false,
             it->second.fullscreen));
-        NSUInteger mask = static_cast<NSUInteger>(
-            rec.chrome == PresentationChrome::Native
-                ? map_style_to_cocoa(guest_style)
-                : guest_chrome_style_mask(guest_style));
+        NSUInteger mask = static_cast<NSUInteger>(chrome_style_mask(it->second));
+        if ([win isKindOfClass:[VtrWindow class]]) {
+            static_cast<VtrWindow*>(win).allowOffscreenFrame =
+                keeps_guest_place(guest_style, it->second.frame);
+        }
         // AppKit owns NSWindowStyleMaskFullScreen: it sets and clears that bit
         // only as part of a fullscreen transition, and clearing it from a
         // plain -setStyleMask: raises NSGenericException ("cleared on a window
@@ -396,6 +454,8 @@ void CocoaBridge::set_client_drawn_frame(HWND hwnd, bool client_drawn) {
         if (window_is_space_fullscreen(win)) {
             mask |= static_cast<NSUInteger>(NSWindowStyleMaskFullScreen);
         }
+        // set_window_fullscreen gave it the bit AppKit wants for a Space.
+        if (it->second.fullscreen) mask |= static_cast<NSUInteger>(NSWindowStyleMaskResizable);
         set_suppress_resize_notify(true);
         [win setStyleMask:mask];
         set_suppress_resize_notify(false);
@@ -426,11 +486,34 @@ void CocoaBridge::set_client_drawn_frame(HWND hwnd, bool client_drawn) {
             [win setBackgroundColor:[NSColor clearColor]];
             [win setHasShadow:NO];
         }
-        sync_borderless_fullscreen(hwnd);
         VITREO_TRACE("[cocoa] hwnd=0x%x non-client owner=%s styleMask=0x%llx\n",
-                     hwnd, client_drawn ? "guest" : "native",
+                     hwnd, it->second.client_drawn_frame ? "guest" : "native",
                      static_cast<unsigned long long>(mask));
+    }
+}
+
+bool CocoaBridge::keeps_guest_place(u32 guest_style, const Rect& rect) const {
+    if (!guest_rect_intersects_any_monitor(rect)) return true;
+    return std::ranges::any_of(get_all_monitor_info(), [&](const auto& monitor) {
+        return presentation_is_placed_on_screen(
+            guest_style, rect, Rect{monitor.left, monitor.top, monitor.right, monitor.bottom});
     });
+}
+
+void CocoaBridge::set_guest_screen(HWND hwnd, bool covers) {
+    if (const auto it = m_windows.find(hwnd); it != m_windows.end())
+        it->second.guest_screen_ended = !covers;
+}
+
+Point CocoaBridge::guest_client_origin(HWND hwnd) const {
+    const auto it = m_windows.find(hwnd);
+    if (it == m_windows.end()) return {0, 0};
+    const NativeWindowState& state = it->second;
+    // An exclusive owner's window is the guest's screen, whatever rectangle
+    // the guest gave it; one that only covers a monitor keeps its own place.
+    if (state.fullscreen && !state.borderless_fullscreen && !state.guest_screen_ended)
+        return {0, 0};
+    return {state.frame.left, state.frame.top};
 }
 
 void CocoaBridge::set_window_fullscreen(HWND hwnd, bool enable) {
@@ -438,6 +521,7 @@ void CocoaBridge::set_window_fullscreen(HWND hwnd, bool enable) {
         auto it = m_windows.find(hwnd);
         if (it == m_windows.end() || !it->second.ns_window) return;
         auto* win = reinterpret_cast<NSWindow*>(it->second.ns_window);
+        it->second.guest_screen_ended = false;
 
         if (enable) {
             // A GPU swap chain presenting into a window that takes a whole
@@ -508,9 +592,10 @@ void CocoaBridge::set_window_fullscreen(HWND hwnd, bool enable) {
             if (foreground_request_allowed(
                     [NSApp isActive] == YES,
                     m_holds_start_grant.load(std::memory_order_acquire))) {
-                [NSApp activateIgnoringOtherApps:YES];
+                request_app_activation();
                 [win makeKeyAndOrderFront:nil];
             }
+            if (lost_foreground() && [win isVisible]) [win orderBack:nil];
             // Set before toggleFullScreen: so willUseFullScreenPresentationOptions
             // sees exclusive Hide (not document AutoHide).
             it->second.fullscreen = true;
@@ -581,21 +666,24 @@ void CocoaBridge::sync_borderless_fullscreen(HWND hwnd) {
     for (NSView* view in [[window contentView] subviews]) {
         has_gpu_surface |= [view isKindOfClass:[VtrMetalView class]];
     }
+    const bool enable = borderless_over_monitor(state, has_gpu_surface);
+    if (enable == state.borderless_fullscreen) return;
+    state.borderless_fullscreen = enable;
+    set_window_fullscreen(hwnd, enable);
+}
+
+bool CocoaBridge::borderless_over_monitor(const NativeWindowState& state,
+                                          bool has_gpu_surface) const {
+    if (!state.visible || state.empty_window_rgn) return false;
     const auto signals = make_presentation_signals(
         state.guest_style, state.guest_ex_style, state.is_dialog,
         state.client_drawn_frame, state.owner != NULL_HWND,
         composition_host_defers_to_owned(state), false);
-    bool enable = false;
-    if (state.visible && !state.empty_window_rgn) {
-        for (const auto& monitor : get_all_monitor_info()) {
-            enable |= presentation_is_borderless_fullscreen(
-                signals, has_gpu_surface, state.frame,
-                Rect{monitor.left, monitor.top, monitor.right, monitor.bottom});
-        }
-    }
-    if (enable == state.borderless_fullscreen) return;
-    state.borderless_fullscreen = enable;
-    set_window_fullscreen(hwnd, enable);
+    return std::ranges::any_of(get_all_monitor_info(), [&](const MonitorInfo& monitor) {
+        return presentation_is_borderless_fullscreen(
+            signals, has_gpu_surface, state.frame,
+            Rect{monitor.left, monitor.top, monitor.right, monitor.bottom});
+    });
 }
 
 } // namespace vitreo::windowing

@@ -27,9 +27,9 @@ constexpr usize kMinFileBackedImage = usize{1} << 20;
 
 /// Windows maps each section to align_up(max(VirtualSize, SizeOfRawData),
 /// SectionAlignment) when VirtualSize is non-zero; a zero VirtualSize falls
-/// back to SizeOfRawData. Packers (Petite, UPX, …) often set SizeOfRawData >
+/// back to SizeOfRawData. Packed executables often set SizeOfRawData >
 /// VirtualSize for the stub section -- truncating the copy leaves zeros that
-/// make their CRC fail with "Corrupt Data!".
+/// make the stub's own CRC check of its data fail.
 [[nodiscard]] u32 section_map_size(const ParsedSection& section,
                                    u32 section_alignment) noexcept {
     u32 virtual_size = section.virtual_size;
@@ -182,7 +182,7 @@ Result<MappedImage, MapError> SectionMapper::map(
     // Windows maps a PE as one contiguous SizeOfImage MEM_IMAGE reservation.
     // Mapping headers and each section as separate GuestMemory regions breaks
     // dword/byte accesses that straddle section VAs -- a common pattern in
-    // packer stubs (Petite, UPX, …) during in-place expand/decompress.
+    // the stubs of packed executables during in-place expand/decompress.
     if (pe.size_of_image == 0) {
         return Result<MappedImage, MapError>::err(MapError::InvalidPe);
     }
@@ -307,8 +307,9 @@ Result<MappedImage, MapError> SectionMapper::map(
             mapped.guest_address, mapped.size, mapped.protection);
     }
 
-    // PE headers are PAGE_READONLY on Windows. Packers (Petite) store through
-    // ImageBase to raise ACCESS_VIOLATION and enter SEH unpack.
+    // PE headers are PAGE_READONLY on Windows. The stub of a packed executable
+    // may store through ImageBase to raise ACCESS_VIOLATION and unpack from its
+    // SEH handler.
     image.header_size = pe_header_span(pe);
     if (image.header_size > 0 && image.header_size <= image_aligned) {
         (void)m_memory.protect_region(

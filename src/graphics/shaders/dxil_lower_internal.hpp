@@ -150,4 +150,19 @@ private:
     bool m_last_jump{false};
 };
 
+/// A natural loop of a function's control flow graph.
+struct DxilLoop {
+    u32 header{0};
+    /// Per block: whether it is in the loop.
+    const std::vector<bool>* body{nullptr};
+    std::vector<u32> latches;              ///< The blocks that branch back to the header
+    const std::vector<u32>* idom{nullptr}; ///< The function's immediate dominators
+};
+
+/// How often @p loop's header runs at most before the loop is left, when a
+/// test that every iteration passes is certain to leave it by then; 0 when
+/// that is not known or takes more than @p most runs.
+[[nodiscard]] u32 dxil_loop_count(const DxilModule& m, const DxilFunction& fn, const DxilLoop& loop,
+                                  u32 most);
+
 }  // namespace vitreo::graphics::dxil_lower

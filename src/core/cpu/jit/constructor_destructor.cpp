@@ -9,7 +9,7 @@
 /// attachment and revalidation, and synchronization of compiled code with
 /// guest writes to executable pages and with the arena generation.
 ///
-/// Part of the copy-and-patch JIT compiler (CPU-040), which compiles decoded
+/// Part of the copy-and-patch JIT compiler, which compiles decoded
 /// x86 BasicBlocks into ARM64 machine code using direct instruction encoding
 /// and lazy flag evaluation.
 ///
@@ -23,6 +23,7 @@
 ///   X30 = LR (saved/restored in prologue/epilogue for BLR calls)
 
 #include "stack_window_jit.hpp"
+#include "jit_memory_emit_internal.hpp"
 #include "jit_compiler.hpp"
 #include "jit_host_helpers.hpp"
 #include "stencils.hpp"
@@ -114,7 +115,7 @@ bool configure_linear32_memory_model(JitConfig& cfg,
                                       memory.linear_size());
     cfg.linear_jit = switches::runtime_shared::jit_linear.read_now() &&
                    recoverable_linear;
-    // Same fold the x64 store got (see the measurement below): the code-span
+    // Same fold as in the x64 store (see the measurement below): the code-span
     // compare, the 2 MiB chunk table, the 4 KiB code-page map and the inline
     // write-watch mark are all one LDRB of the per-host-page check byte. The
     // emitted index is a bare UBFX with no bound test, so the map must cover
@@ -153,45 +154,33 @@ bool configure_linear32_memory_model(JitConfig& cfg,
 void configure_linear64_memory_model(JitConfig& cfg, GuestMemory& memory,
                                      JitContext& ctx,
                                      bool recoverable_linear) noexcept {
-    // x64 guest-base is the production default now that guest protection is
+    // x64 guest-base is the production default: guest protection is
     // enforced by hardware inside the reservation. VITREO_JIT_LINEAR64=0 keeps
     // the region-cache path available for compatibility bisection; an absent or
     // unregistered reservation can never reach the direct emitter regardless.
-    // It was once default off, for a recorded reason that was later measured
-    // and found wrong, so do not reason from it. The record said the ~70% launcher
-    // splash-to-window regression (73s/71s on versus 41s/43s off) was
-    // "suspected mprotect traffic" from hardware-enforced protection. It was
-    // not measured, and the real cost was in the emitted store:
     //
-    //   MOV r/m32,r32   region 22.43 ARM/x86   guest-base 30.00 ARM/x86
-    //   MOV r32,r/m32   region 20.86 ARM/x86   guest-base 18.86 ARM/x86
+    // The emitted store must stay short: an application stores constantly, and a
+    // store-light microbenchmark does not show the cost. A code-span compare per
+    // store (two LDR+LDAR+SUBS+B.cond pairs through ACQUIRE loads) would cost
+    // 7.6 more ARM words, to re-derive a fact that only changes when a new code
+    // page is first translated. So that fact is one bit of the per-host-page
+    // check byte (kLinearCheckHoldsCode), and the write watch is another
+    // (kLinearCheckWatched), which leaves x15 free to hold the check-map base.
+    // The store is 13 emitted instructions with one dependent load, no acquire
+    // load and no NZCV clobber. Emitted ARM/x86:
     //
-    // The +7.6 per store was the per-store code-span compare -- two LDR+LDAR
-    // +SUBS+B.cond pairs re-deriving, through ACQUIRE loads, a fact that only
-    // changes when a new code page is first translated. A store-light
-    // microbenchmark cannot see it; an application stores constantly. That
-    // compare is now one bit of the per-host-page check byte
-    // (kLinearCheckHoldsCode). A second per-store test of global state went the
-    // same way: the write-watch published-map slot became kLinearCheckWatched,
-    // which freed the pinned x15 to hold the check-map base and removed that
-    // reload too. The store is now 13 emitted instructions with one dependent
-    // load, no acquire load and no NZCV clobber:
+    //   MOV r/m32,r32   region 22.43   guest-base 19.91
+    //   MOV r32,r/m32   region 20.86   guest-base 17.86
     //
-    //   MOV r/m32,r32   region 22.43   guest-base 30.00 -> 22.43 -> 19.91
-    //   MOV r32,r/m32   region 20.86   guest-base 18.86 -> 17.86
+    // Measured on the bench kernels, normalised to the `alu` control (without
+    // the write-watch bit, so they understate guest-base):
     //
-    // Both directions are now cheaper than the region path. Measured on the
-    // bench kernels, normalised to the untouched `alu` control (these predate
-    // the write-watch fold, so they understate it):
+    //   storemem     region 0.780   guest-base 0.766
+    //   submem_jcc   region 1.743   guest-base 1.691
+    //   load_chain   region 2.440   guest-base 1.104
     //
-    //   storemem     region 0.780   guest-base 0.913 before -> 0.766 after
-    //   submem_jcc   region 1.743   guest-base 2.303 before -> 1.691 after
-    //   load_chain   region 2.440   guest-base 1.151 before -> 1.104 after
-    //
-    // Post-fix application A/B reached a launcher's first window/device/draw with
-    // hardware enforcement and stayed alive through the bounded run. The
-    // software-only mode instead deterministically exposed an uncaught guest
-    // exception, so it remains available only through explicit opt-in.
+    // Without hardware enforcement a program can take a guest exception that it
+    // does not catch, so the software-only mode needs an explicit opt-in.
     // The check-page map is not optional: a direct store learns that its host
     // page holds translated code from that byte and from nothing else, so
     // without the map there is no safe direct store to emit.
@@ -216,8 +205,10 @@ void configure_linear64_memory_model(JitConfig& cfg, GuestMemory& memory,
     cfg.shadow_call_ind_enabled =
         cfg.shadow_ret_enabled &&
         switches::core_jit::jit_shadow_call_ind.read_now();
-    // Its code needs the pinned RSP of a linear64 block; elsewhere the ring.
-    cfg.shadow_rspidx_enabled = cfg.shadow_ret_enabled && cfg.linear64 &&
+    // Its code needs the pinned RSP of a linear64 block or, in a 32-bit
+    // program, the pinned ESP of a linear one; elsewhere the ring.
+    cfg.shadow_rspidx_enabled = cfg.shadow_ret_enabled &&
+                                (cfg.linear64 || cfg.linear_jit) &&
                                 switches::core_jit::jit_shadow_rspidx.read_now();
     cfg.call_cont_inline_enabled =
         cfg.shadow_rspidx_enabled &&
@@ -225,8 +216,8 @@ void configure_linear64_memory_model(JitConfig& cfg, GuestMemory& memory,
     cfg.call_cont_inline_ind_enabled =
         cfg.call_cont_inline_enabled && cfg.shadow_call_ind_enabled &&
         switches::core_jit::jit_call_cont_inline_ind.read_now();
-    // On by default: +1.8..4.3% title-menu FPS over 8 interleaved runs.
-    // VITREO_JIT_SPLIT_COLD=0 places every block contiguously, as before.
+    // On by default: 1.8 to 4.3% more frames per second in a CPU-bound program
+    // (8 interleaved runs). VITREO_JIT_SPLIT_COLD=0 places every block contiguously.
     cfg.split_cold = switches::core_jit::jit_split_cold.read_now();
     cfg.hot_arena = switches::core_jit::jit_hot_arena.read_now();
     {
@@ -271,7 +262,7 @@ void configure_linear64_memory_model(JitConfig& cfg, GuestMemory& memory,
         // (GuestMemory::linear_check_map_span_bits) the bound is that span:
         // a page of the extension above the power-of-two core takes the
         // inline path, and a page past the window reads all-ones and takes
-        // the helper. Bounding by the core sent every such access (block
+        // the helper. Bounding by the core would send every such access (block
         // stack proofs, PUSH/POP runs, vector pairs, LOCK) to the helper for
         // any allocation in the upper half of the guest's address space,
         // where an allocator with random 47-bit hints puts half its heaps.
@@ -302,7 +293,7 @@ void configure_tso_policy(JitConfig& cfg, GuestMemory& memory,
     // addresses, but raise an Alignment fault when an access straddles a
     // 16-byte granule -- which x86 permits. The fault handler backpatches the
     // two-word site to [plain, DMB] / [DMB, plain] outside signal context.
-    // Without that handler we fail closed to Fence.
+    // Without that handler the policy fails closed to Fence.
     //
     // Fence (VITREO_JIT_STRICT_TSO=1 or VITREO_JIT_TSO_ORDERED=0): DMB ISH.
     // Off (VITREO_JIT_NO_TSO=1): plain LDR/STR for cost measurement.
@@ -324,13 +315,13 @@ void configure_tso_policy(JitConfig& cfg, GuestMemory& memory,
         cfg.strict_tso = true;
         cfg.tso_fault_patch = false;
     }
-    // Fence mode used to bracket every 32-bit guest store with TWO DMB ISHs.
-    // Only the leading one is x86-TSO: the trailing one adds the store->load
+    // Fence mode puts one DMB ISH before a 32-bit guest store, not one on each side.
+    // Only the leading one is x86-TSO: a trailing one would add the store->load
     // edge, which is precisely the reordering x86 permits (Intel SDM Vol. 3A
     // 9.2.2 -- "loads may be reordered with older stores to different
     // locations"). store->store is already ordered by the NEXT store's
     // leading barrier, and older-load->store by that load's trailing barrier.
-    // VITREO_JIT_TSO_STORE_TAIL=1 restores the second fence for bisection.
+    // VITREO_JIT_TSO_STORE_TAIL=1 adds the trailing fence for bisection.
     cfg.tso_store_tail_fence =
         switches::core_jit::jit_tso_store_tail.read_now();
     cfg.tso_crossing_fault =
@@ -343,6 +334,14 @@ void configure_tso_policy(JitConfig& cfg, GuestMemory& memory,
         memory.linear_jit_view_enabled() &&
         linear_jit_view_registered(memory.linear_jit_view_low(),
                                    memory.linear_size());
+    cfg.linear32_jit_view =
+        switches::runtime_shared::jit_view.read_now() && cfg.linear_jit &&
+        cfg.linear32_check_map && cfg.tso_mode == TsoMode::Ordered &&
+        cfg.tso_crossing_fault && cfg.tso_use_ldapr && have_lrcpc2() &&
+        !switches::core_jit::jit_esp_frame.enabled() &&
+        !switches::core_jit::jit_probe_scalar_plain.enabled() &&
+        memory.linear_jit_view_base() != 0 &&
+        linear32_jit_view_registered(memory.linear_jit_view_base());
     // Intel SDM Vol. 3A section 9.2 requires ordinary WB stores, including
     // temporal SSE stores, to become visible in program order. ARM64 LDR/STR Q
     // provide no acquire/release form, so vector accesses need the DMB fences
@@ -351,9 +350,9 @@ void configure_tso_policy(JitConfig& cfg, GuestMemory& memory,
     // publishes. VITREO_JIT_TSO_VECTOR=0 remains a performance/bisection
     // override, but the correctness default must preserve x86 TSO.
     cfg.tso_vector = switches::core_jit::jit_tso_vector.read_now();
-    // Print after every field above is resolved -- a dump taken before TSO
-    // install reported Ordered with fault_patch=0 (struct defaults) and was
-    // actively misleading.
+    // Print after every field above is resolved: a dump taken before the TSO
+    // policy is set would report the struct defaults (Ordered with
+    // fault_patch=0), not the policy in use.
     if (switches::core_jit::jit_config.read_now()) {
         static std::once_flag once;
         std::call_once(once, [&cfg] {
@@ -923,7 +922,7 @@ bool JitCompiler::synchronize_executable_writes() {
     }
     // Only a write that reaches one of those targets has anything to replay.
     // Every thread wakes to the same events; walking the link registry for
-    // each of them, on each thread, queued them all on its lock.
+    // each of them, on each thread, would queue them all on its lock.
     merge_targets_into_pages(patched_targets);
     const auto patched_in = [&patched_targets](GuestAddr addr, usize size) {
         const GuestAddr end = addr + size < addr ? ~GuestAddr{0} : addr + size;
@@ -935,8 +934,8 @@ bool JitCompiler::synchronize_executable_writes() {
 
     // Foreign-thread FlushInstructionCache / executable stores bump the
     // process-wide generation. Apply the retained ranged log instead of
-    // wiping the entire block cache -- GPU-process self-modifying code made the
-    // old clear()+bzero path dominate the main thread.
+    // wiping the entire block cache: with self-modifying code in a process, a
+    // clear()+bzero per event would dominate the main thread.
     const auto events =
         m_memory.collect_executable_writes_after(m_executable_generation);
     // No guest code runs between the events: the L1 and the predictors are
@@ -981,7 +980,7 @@ bool JitCompiler::synchronize_executable_writes() {
         // The writer's observer already purged the shared table when the
         // writer had a JIT; a foreign writer (host-side FlushInstructionCache)
         // has none, so the purge must also run here. Replaying an already
-        // purged write on every thread serialised them all on the memo lock.
+        // purged write on every thread would serialise them all on the memo lock.
         if (!event.writer_purged) {
             (void)JitCompileMemo::purge_shared_records_overlapping(
                 event.addr, event.size, event.generation,
@@ -1002,7 +1001,7 @@ bool JitCompiler::synchronize_executable_writes() {
         if (invalidated == 0) {
             // The writer's observer only reports a write that touched JIT
             // code, and already unlinked the edges into it. Re-scanning (a
-            // shared lock for high pages) on every thread serialised them.
+            // shared lock for high pages) on every thread would serialise them.
             if (event.writer_purged) {
                 drop_predictors = true;
                 if (patched_in(event.addr, event.size)) {
@@ -1084,9 +1083,8 @@ bool JitCompiler::synchronize_arena_generation() {
     }
     {
         std::lock_guard<std::mutex> lock(m_compile_mutex);
-        // Erase only retired records. A surviving record may own the decoded
-        // array whose element addresses live generated code baked in, so
-        // clearing wholesale would free memory that mapped code still reads.
+        // Erase only retired records: compile()'s caller may still hold the
+        // last one.
         std::erase_if(m_compiled_blocks, [](const CompiledBlock& block) {
             return !JitCodeArena::arena_code_live(block.code, block.arena_generation);
         });
@@ -1113,7 +1111,7 @@ bool JitCompiler::synchronize_arena_generation() {
     return true;
 }
 
-// Inline block-link tail enable flag (Stage B1).  Default OFF.
+// Inline block-link tail enable flag.  Default OFF.
 std::atomic<bool>                                              JitCompiler::s_jit_link_enabled{false};
 std::atomic<u32>                                               JitCompiler::s_link_generation{1};
 std::atomic<u32>                                               JitCompiler::s_predictor_epoch{1};

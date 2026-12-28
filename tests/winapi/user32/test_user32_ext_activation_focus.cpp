@@ -226,6 +226,93 @@ TEST_F(User32ExtThunkTest,
     EXPECT_FALSE(bridge_.exchange_app_active(false));
 }
 
+// background_activation_probe{64,32}.expected, parts 2 and 3: a process whose
+// foreground another one has taken activates its windows for their thread
+// only. The caption stays inactive until the foreground comes back. The active
+// window then hears of that, and of its place on top
+// (dxgi_fullscreen_refused_probe.expected, "the foreground comes back").
+TEST_F(User32ExtThunkTest, ActivationWithoutTheForegroundFollowsOracleSequence) {
+    WindowData data{};
+    data.parent = HWND_DESKTOP;
+    data.wndproc = 0x401000;
+    data.style = WS::VISIBLE;
+    data.visible = true;
+    data.enabled = true;
+    const HWND a = hwnd_mgr_.create(data);
+    DefWindowProcManager dwp(hwnd_mgr_, queue_, memory_);
+    dwp.set_focus_window([&](HWND hwnd) { (void)mgr_->set_keyboard_focus(hwnd, true); });
+    using Sent = std::tuple<HWND, u32, u64, u64>;
+    std::vector<Sent> sent;
+    MessageSendManager message_send(hwnd_mgr_, queue_, bridge_);
+    message_send.set_wndproc_callback(
+        [&](HWND target, u32 message, u64 wparam, u64 lparam, u64) -> u64 {
+            // WINDOWPOS.flags stands for the structure's address (x86).
+            const bool position =
+                message == WM::WINDOWPOSCHANGING || message == WM::WINDOWPOSCHANGED;
+            sent.emplace_back(target, message, wparam,
+                              position ? memory_.read_u32(lparam + 24).value_or(0) : lparam);
+            return message == WM::ACTIVATE ? dwp.def_window_proc(target, message, wparam, lparam) : 0;
+        });
+    mgr_->set_message_send_manager(&message_send);
+    cpu_.mode = cpu::CpuMode::Long;
+    Marshaler m(memory_);
+    m.attach_cpu(cpu_);
+    const auto active_window = [&] {
+        mgr_->impl_GetActiveWindow(m);
+        return static_cast<HWND>(cpu_.gpr.rax);
+    };
+    const auto told = [&] { return std::exchange(sent, {}); };
+
+    ASSERT_TRUE(mgr_->activate_application(a));
+    EXPECT_TRUE(mgr_->application_active());
+    EXPECT_EQ(bridge_.active_hwnd(), a);
+    (void)told();
+
+    bridge_.on_app_did_resign_active();
+    ASSERT_TRUE(mgr_->set_application_active(a, false));
+    bridge_.clear_active_hwnd(a);
+    EXPECT_EQ(told(), (std::vector<Sent>{{a, WM::NCACTIVATE, 0, 0},
+                                         {a, WM::ACTIVATE, WA::INACTIVE, 0},
+                                         {a, WM::ACTIVATEAPP, 0, 0},
+                                         {a, WM::KILLFOCUS, 0, 0}}));
+
+    const HWND b = hwnd_mgr_.create(data);
+    ASSERT_TRUE(mgr_->activate_application(b));
+    EXPECT_EQ(told(), (std::vector<Sent>{{b, WM::ACTIVATEAPP, 1, 0},
+                                         {a, WM::ACTIVATEAPP, 1, 0},
+                                         {b, WM::NCACTIVATE, 0, 0},
+                                         {b, WM::ACTIVATE, WA::ACTIVE, 0},
+                                         {b, WM::SETFOCUS, 0, 0}}));
+    EXPECT_EQ(active_window(), b);
+    EXPECT_FALSE(mgr_->application_active()) << "another application is in front";
+    EXPECT_EQ(bridge_.active_hwnd(), NULL_HWND);
+    EXPECT_FALSE(mgr_->activate_application(b));
+    EXPECT_FALSE(mgr_->set_application_active(b, false)) << "it never was in front";
+    EXPECT_TRUE(told().empty());
+
+    ASSERT_TRUE(mgr_->activate_application(a));
+    EXPECT_EQ(told(), (std::vector<Sent>{{b, WM::NCACTIVATE, 0, a},
+                                         {b, WM::ACTIVATE, WA::INACTIVE, a},
+                                         {a, WM::NCACTIVATE, 0, b},
+                                         {a, WM::ACTIVATE, WA::ACTIVE, b},
+                                         {b, WM::KILLFOCUS, a, 0},
+                                         {a, WM::SETFOCUS, b, 0}}));
+    EXPECT_FALSE(mgr_->application_active());
+
+    bridge_.on_app_did_become_active();
+    ASSERT_TRUE(mgr_->set_application_active(a, true));
+    EXPECT_EQ(told(), (std::vector<Sent>{{a, WM::NCACTIVATE, 1, 0},
+                                         {a, WM::WINDOWPOSCHANGING, 0, 0x0003},
+                                         {a, WM::WINDOWPOSCHANGED, 0, 0x1803}}));
+    EXPECT_TRUE(mgr_->application_active());
+    EXPECT_EQ(bridge_.active_hwnd(), a);
+    EXPECT_FALSE(mgr_->set_application_active(a, true));
+    EXPECT_TRUE(told().empty());
+
+    mgr_->set_message_send_manager(nullptr);
+    (void)bridge_.exchange_app_active(false);
+}
+
 // An AppKit-originated activation change is delivered from the host main
 // thread, which must never block on a guest thread: the guest thread may be in
 // WaitForSingleObject and not pumping (a deactivation during Satisfactory's
@@ -277,6 +364,107 @@ TEST_F(User32ExtThunkTest, NativeActivationQueuesSentMessagesForAnotherThread) {
 
     mgr_->set_message_send_manager(nullptr);
     (void)bridge_.exchange_app_active(false);
+    ThreadManager::set_current_thread_id(previous_tid);
+}
+
+// Two threads each bring a window of their own to the front. The one that
+// comes second sends to its window at once, while what the first change has for
+// that window is still queued: the window must end as the active one.
+TEST_F(User32ExtThunkTest, AnOlderActivationChangeIsNotDeliveredAfterANewerOne) {
+    const u32 previous_tid = ThreadManager::get_current_thread_id_static();
+    WindowData data{};
+    data.parent = HWND_DESKTOP;
+    data.wndproc = 0x401000;
+    data.enabled = true;
+    data.visible = true;
+    data.owner_thread_id = 5;
+    const HWND main = hwnd_mgr_.create(data);
+    data.owner_thread_id = 7;
+    const HWND splash = hwnd_mgr_.create(data);
+
+    MessageSendManager message_send(hwnd_mgr_, queue_, bridge_);
+    std::vector<std::tuple<HWND, u32, u64>> received;
+    message_send.set_wndproc_callback(
+        [&](HWND target, u32 message, u64 wparam, u64, u64) {
+            EXPECT_EQ(ThreadManager::get_current_thread_id_static(),
+                      target == main ? 5u : 7u);
+            if (message == WM::ACTIVATE) received.emplace_back(target, message, wparam);
+            return 1u;
+        });
+    mgr_->set_message_send_manager(&message_send);
+
+    ThreadManager::set_current_thread_id(5);
+    ASSERT_TRUE(mgr_->activate_application(main));
+    ThreadManager::set_current_thread_id(7);
+    ASSERT_TRUE(mgr_->activate_application(splash));
+    EXPECT_EQ(received, (std::vector<std::tuple<HWND, u32, u64>>{
+                            {main, WM::ACTIVATE, WA::ACTIVE},
+                            {splash, WM::ACTIVATE, WA::ACTIVE}}))
+        << "one thread's activation waited for the other's";
+    received.clear();
+    ThreadManager::set_current_thread_id(5);
+    ASSERT_TRUE(mgr_->activate_application(main));
+    (void)queue_.dispatch_sent_messages(5);
+    ThreadManager::set_current_thread_id(7);
+    (void)queue_.dispatch_sent_messages(7);
+    EXPECT_EQ(received, (std::vector<std::tuple<HWND, u32, u64>>{
+                            {main, WM::ACTIVATE, WA::ACTIVE},
+                            {splash, WM::ACTIVATE, WA::INACTIVE}}));
+
+    mgr_->set_message_send_manager(nullptr);
+    ThreadManager::set_current_thread_id(previous_tid);
+}
+
+// tools/oracle_probe/thread_exit_windows_probe: the ending thread's windows
+// receive nothing; the window that follows is another thread's, which must not
+// be waited for either.
+TEST_F(User32ExtThunkTest, ActivationLeavesTheWindowsOfAnEndingThread) {
+    const u32 previous_tid = ThreadManager::get_current_thread_id_static();
+    WindowData data{};
+    data.parent = HWND_DESKTOP;
+    data.wndproc = 0x401000;
+    data.enabled = true;
+    data.visible = true;
+    data.owner_thread_id = 5;
+    const HWND main = hwnd_mgr_.create(data);
+    data.owner_thread_id = 7;
+    const HWND splash = hwnd_mgr_.create(data);
+    const HWND second = hwnd_mgr_.create(data);
+
+    MessageSendManager message_send(hwnd_mgr_, queue_, bridge_);
+    std::vector<std::tuple<HWND, u32, u64>> received;
+    message_send.set_wndproc_callback(
+        [&](HWND target, u32 message, u64 wparam, u64, u64) {
+            received.emplace_back(target, message, wparam);
+            return 1u;
+        });
+    mgr_->set_message_send_manager(&message_send);
+    ThreadManager::set_current_thread_id(7);
+    ASSERT_TRUE(mgr_->activate_application(splash));
+    ASSERT_TRUE(mgr_->set_keyboard_focus(splash, true));
+    ThreadManager::set_current_thread_id(5);
+    (void)queue_.dispatch_sent_messages(5);
+    received.clear();
+
+    ThreadManager::set_current_thread_id(7);
+    mgr_->release_thread_activation({second, splash});
+    EXPECT_TRUE(received.empty());
+    hwnd_mgr_.destroy(second);
+    hwnd_mgr_.destroy(splash);
+    ThreadManager::set_current_thread_id(5);
+    (void)queue_.dispatch_sent_messages(5);
+    EXPECT_EQ(received, (std::vector<std::tuple<HWND, u32, u64>>{
+                            {main, WM::NCACTIVATE, 1},
+                            {main, WM::ACTIVATE, WA::ACTIVE}}));
+    EXPECT_TRUE(mgr_->application_active());
+
+    // The last window's thread: nothing is active any more.
+    received.clear();
+    mgr_->release_thread_activation({main});
+    EXPECT_TRUE(received.empty());
+    EXPECT_FALSE(mgr_->application_active());
+
+    mgr_->set_message_send_manager(nullptr);
     ThreadManager::set_current_thread_id(previous_tid);
 }
 

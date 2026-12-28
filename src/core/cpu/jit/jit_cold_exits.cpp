@@ -80,6 +80,7 @@ void JitCompiler::queue_mid_block_jcc_exit(int fused_arm, u8 x86_cc,
         exit.arm_cond = static_cast<u8>(fused_arm);
         exit.fused = true;
         emit(0);  // B.cond taken-stub
+        view_past_exit(exit.branch_pos);
         m_flags.nzcv = m_flags.incoming_nzcv;
         diagnostics::perf_note_jcc_emit_fused();
     } else {
@@ -100,6 +101,7 @@ void JitCompiler::queue_mid_block_jcc_exit(int fused_arm, u8 x86_cc,
         exit.fused = false;
         diagnostics::perf_note_jcc_emit_helper();
         emit(0);  // CBNZ W0, taken-stub
+        view_past_exit(exit.branch_pos);
     }
     m_cold_jcc_exits.push_back(exit);
 }
@@ -122,7 +124,7 @@ bool JitCompiler::find_in_block_loop_pos(u64 target, u32& arm_pos) const {
     // direct backedge can safely enter them. Until that metadata exists, keep
     // long-mode mid-block targets on the dispatcher path.
     if (m_block_is_64bit) return false;
-    for (u32 i = 0; i < m_insn_pos_count; ++i) {
+    for (u32 i = m_part_first_insn; i < m_insn_pos_count; ++i) {
         if (m_insn_rips[i] == target) {
             arm_pos = m_insn_arm_pos[i];
             return true;

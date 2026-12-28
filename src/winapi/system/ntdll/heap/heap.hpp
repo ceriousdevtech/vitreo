@@ -8,6 +8,7 @@
 #include <vitreo/common.hpp>
 #include "winapi/system/ntdll/vm/memory.hpp"
 #include "winapi/system/ntdll/object/handle.hpp"
+#include "winapi/system/ntdll/heap/heap_slabs.hpp"
 
 #include <memory>
 #include <mutex>
@@ -100,12 +101,12 @@ private:
     GuestAddr m_identity = 0;
     u32 m_identity_flags = 0;
     bool m_identity_is_64bit = true;
-    struct AllocationInfo {
+    /// A block with a VirtualAlloc region of its own.
+    struct LargeBlock {
         u64 requested_size{0};
         u64 committed_size{0};
         bool in_use{false};
-        bool from_slab{false};  ///< true if sub-allocated from a slab
-        u64 region_base{0};     ///< VirtualAlloc base when !from_slab
+        u64 region_base{0};     ///< VirtualAlloc base
     };
 
     // Slab sub-allocator: blocks below the NT default VirtualMemoryThreshold
@@ -117,15 +118,13 @@ private:
     static constexpr u64 SLAB_ALIGN     = 16;                // 16-byte sub-allocation alignment
     static constexpr u64 LARGE_FREE_THRESHOLD = 1024 * 1024; // >= 1 MB → free immediately, never pool
 
-    struct Slab {
-        u64 base;    ///< Guest address (from VirtualAlloc)
-        u64 size;    ///< Total committed size
-        u64 offset;  ///< Next free byte (bump pointer)
-    };
+    static_assert(SLAB_ALIGN == HeapSlabs::kUnit);
 
     /// Try bump-allocating @p aligned_size bytes from the current slab,
     /// creating a new slab if needed.  Returns 0 on failure.
-    u64 slab_bump_alloc(u64 aligned_size);
+    u64 slab_bump_alloc(u64 aligned_size, u64 requested_size);
+    /// Give back the region of a large block, and its record.
+    void release_large(std::unordered_map<u64, LargeBlock>::iterator block);
 
     /// Win32 PAGE_* for heap backing: PAGE_EXECUTE_READWRITE when created with
     /// HEAP_CREATE_ENABLE_EXECUTE (heap_contract_probe block_exec_*).
@@ -143,14 +142,14 @@ private:
     /// Bytes reserved/committed toward m_max_size (slabs + large regions).
     u64 m_committed_bytes{0};
 
-    /// Protects m_allocations and m_free_pool for concurrent thread access.
+    /// Protects the blocks and the free lists for concurrent thread access.
     mutable std::recursive_mutex m_mutex;
     unsigned m_explicit_lock_depth = 0;
     bool m_destroyed = false;
 
-    /// Tracks every mapped allocation, including freed blocks that remain
-    /// reserved for later reuse.
-    std::unordered_map<u64, AllocationInfo> m_allocations;
+    /// Large blocks by address, including freed ones that remain reserved
+    /// for later reuse.
+    std::unordered_map<u64, LargeBlock> m_large;
 
     /// Free-block pool keyed by committed_size (direct VirtualAlloc blocks).
     std::unordered_map<u64, std::vector<u64>> m_free_pool;
@@ -158,8 +157,9 @@ private:
     /// Slab free lists keyed by aligned sub-allocation size.
     std::unordered_map<u64, std::vector<u64>> m_slab_free_lists;
 
-    /// Active slabs (the last one is the current bump-allocation target).
-    std::vector<Slab> m_slabs;
+    /// The slabs (the last one is the current bump-allocation target) and
+    /// the blocks in them, freed ones included.
+    HeapSlabs m_slabs;
 };
 
 // =============================================================================

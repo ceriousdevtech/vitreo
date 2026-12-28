@@ -752,7 +752,7 @@ enum class Opcode : u16 {
     SETNLE_RM8,
     
     // ========================================================================
-    // x87 FPU Instructions (CPU-030)
+    // x87 FPU Instructions
     // ========================================================================
     
     // FPU Control
@@ -959,7 +959,7 @@ enum class Opcode : u16 {
     MOVDDUP_XMM_XMMM64,
 
     // ========================================================================
-    // SSE Data Transfer (CPU-031)
+    // SSE Data Transfer
     // ========================================================================
     MOVAPS_XMM_XMMM128, MOVAPS_XMMM128_XMM,
     MOVUPS_XMM_XMMM128, MOVUPS_XMMM128_XMM,
@@ -987,7 +987,7 @@ enum class Opcode : u16 {
     FXSAVE_M512, LDMXCSR_M32, STMXCSR_M32, EMMS,
 
     // ========================================================================
-    // MMX instructions (CPU-045).
+    // MMX instructions.
     // ========================================================================
     // Data movement
     MOVQ_MM_MMM64,         // 0F 6F /r -- MOVQ mm, mm/m64
@@ -1097,7 +1097,7 @@ enum class Opcode : u16 {
     CLFLUSH_M8,            // 0F AE /7 mem
 
     // ========================================================================
-    // SSE Conversion Instructions (CPU-033)
+    // SSE Conversion Instructions
     // ========================================================================
     CVTSI2SS_XMM_RM32, CVTSI2SS_XMM_RM64,
     CVTSI2SD_XMM_RM32, CVTSI2SD_XMM_RM64,
@@ -1119,7 +1119,7 @@ enum class Opcode : u16 {
     CVTTPD2PI_MM_XMMM128,  // 66 0F 2C /r
 
     // ========================================================================
-    // SSE Comparison Instructions (CPU-036)
+    // SSE Comparison Instructions
     // ========================================================================
     CMPPS_XMM_XMMM128_IMM8, CMPSS_XMM_XMMM32_IMM8,
     CMPPD_XMM_XMMM128_IMM8, CMPSD_XMM_XMMM64_IMM8,
@@ -1127,7 +1127,7 @@ enum class Opcode : u16 {
     PCMPGTB_XMM_XMMM128, PCMPGTW_XMM_XMMM128, PCMPGTD_XMM_XMMM128,
 
     // ========================================================================
-    // SSE2 Integer Arithmetic (CPU-037)
+    // SSE2 Integer Arithmetic
     // ========================================================================
     PADDB_XMM_XMMM128, PADDW_XMM_XMMM128, PADDD_XMM_XMMM128, PADDQ_XMM_XMMM128,
     PSUBB_XMM_XMMM128, PSUBW_XMM_XMMM128, PSUBD_XMM_XMMM128, PSUBQ_XMM_XMMM128,
@@ -1157,7 +1157,7 @@ enum class Opcode : u16 {
     PSLLW_XMM_XMMM128, PSLLD_XMM_XMMM128, PSLLQ_XMM_XMMM128,  // 0F F1/F2/F3
 
     // ========================================================================
-    // SSE Shuffle & Unpack Instructions (CPU-038)
+    // SSE Shuffle & Unpack Instructions
     // ========================================================================
     SHUFPS_XMM_XMMM128_IMM8, SHUFPD_XMM_XMMM128_IMM8,
     PSHUFD_XMM_XMMM128_IMM8, PSHUFLW_XMM_XMMM128_IMM8, PSHUFHW_XMM_XMMM128_IMM8,
@@ -1630,5 +1630,11 @@ constexpr usize opcode_count() { return static_cast<usize>(Opcode::_COUNT); }
 /// (Intel SDM Vol. 2, LOCK). The prefix additionally requires a MEMORY
 /// destination, which the decoder checks separately.
 [[nodiscard]] bool lock_prefix_is_legal(Opcode op) noexcept;
+
+/// True when the instruction reads AND writes operand 0. For a memory operand
+/// the processor asks for write access before it reads, so an address it cannot
+/// use faults as a write, whatever the count or the comparison would have done
+/// (tools/oracle_probe/rmw_divide_fault_probe.expected).
+[[nodiscard]] bool opcode_rewrites_destination(Opcode op) noexcept;
 
 } // namespace vitreo::cpu

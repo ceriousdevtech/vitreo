@@ -57,15 +57,12 @@ namespace vitreo::cpu::jit {
 
 using namespace jit_detail;
 
-// ---- Process-wide compile-memo retained-IR budget ----
 namespace {
-std::atomic<usize> g_memo_ir_bytes{0};
 std::atomic<u64> g_memo_delegate_publishes{0};
-std::atomic<u64> g_memo_delegate_rejects{0};
+std::atomic<u64> g_memo_native_publishes{0};
 }  // namespace
 
 std::atomic<u64> g_memo_delegate_reuses{0};
-std::atomic<u64> g_memo_native_publishes{0};
 std::atomic<u64> g_memo_native_reuses{0};
 
 // Shared-table duplication counters (JitCompileMemo::compile_memo_stats).
@@ -79,9 +76,7 @@ std::atomic<u64> g_cold_hash_mismatches{0};
 std::atomic<u64> g_cold_demoted{0};
 
 /// VITREO_JIT_MEMO_STATS=1: report what the process-wide compile memo actually
-/// shared, split by block class. Without the split, a run cannot tell whether
-/// delegate-bearing blocks are a large enough share of compiles to be worth
-/// sharing at all.
+/// shared, split by block class.
 bool memo_stats_enabled() noexcept {
     static const bool on = switches::core_jit::jit_memo_stats.enabled();
     return on;
@@ -92,8 +87,7 @@ void memo_stats_write(std::FILE* out) noexcept {
     if (out == nullptr) return;
     std::fprintf(out,
         "[jit-memo] native: published=%llu reused=%llu | delegate: "
-        "published=%llu reused=%llu rejected_over_budget=%llu | "
-        "retained IR=%.1f MB\n",
+        "published=%llu reused=%llu\n",
         static_cast<unsigned long long>(
             g_memo_native_publishes.load(std::memory_order_relaxed)),
         static_cast<unsigned long long>(
@@ -101,11 +95,7 @@ void memo_stats_write(std::FILE* out) noexcept {
         static_cast<unsigned long long>(
             g_memo_delegate_publishes.load(std::memory_order_relaxed)),
         static_cast<unsigned long long>(
-            g_memo_delegate_reuses.load(std::memory_order_relaxed)),
-        static_cast<unsigned long long>(
-            g_memo_delegate_rejects.load(std::memory_order_relaxed)),
-        static_cast<double>(g_memo_ir_bytes.load(std::memory_order_relaxed)) /
-            (1024.0 * 1024.0));
+            g_memo_delegate_reuses.load(std::memory_order_relaxed)));
     std::fprintf(out,
         "[jit-memo] fresh_emits=%llu compile_probes=%llu compile_hits=%llu | "
         "cold_probes=%llu cold_adoptions=%llu cold_hash_mismatch=%llu "
@@ -133,6 +123,18 @@ void memo_stats_dump() noexcept { memo_stats_write(stderr); }
 void memo_stats_arm_atexit() noexcept {
     static std::once_flag once;
     std::call_once(once, [] { std::atexit(memo_stats_dump); });
+}
+
+void note_memo_publish(bool has_delegate) noexcept {
+    if (!has_delegate) {
+        g_memo_native_publishes.fetch_add(1, std::memory_order_relaxed);
+        return;
+    }
+    const u64 n = g_memo_delegate_publishes.fetch_add(
+                      1, std::memory_order_relaxed) + 1;
+    // Periodic, not only atexit: a guest process that is SIGKILLed (or never
+    // exits) still leaves its last line in the log.
+    if (memo_stats_enabled() && (n % 10000u) == 0u) memo_stats_dump();
 }
 
 /// Exported wrapper: the counters live in this file's anonymous namespace, but
@@ -254,58 +256,8 @@ void record_stack_proof_outcome(StackProofOutcome outcome,
     }
 }
 
-namespace {
-usize memo_ir_cap() noexcept {
-    static const usize cap = [] () -> usize {
-        const char* e = switches::core_jit::jit_memo_ir_mb.c_str();
-        usize mb = 192;
-        if (e && *e) {
-            char* end = nullptr;
-            const unsigned long long v = std::strtoull(e, &end, 10);
-            if (end != e) mb = static_cast<usize>(v);
-        }
-        return mb << 20;
-    }();
-    return cap;
-}
-}  // namespace
-
 void dump_stack_proof_stats() noexcept {
     stack_proof_stats_dump();
-}
-
-bool memo_ir_admit(usize bytes) noexcept {
-    const usize cap = memo_ir_cap();
-    usize cur = g_memo_ir_bytes.load(std::memory_order_relaxed);
-    for (;;) {
-        if (cur + bytes > cap) {
-            g_memo_delegate_rejects.fetch_add(1, std::memory_order_relaxed);
-            return false;
-        }
-        if (g_memo_ir_bytes.compare_exchange_weak(cur, cur + bytes,
-                                                  std::memory_order_relaxed)) {
-            const u64 n = g_memo_delegate_publishes.fetch_add(
-                              1, std::memory_order_relaxed) + 1;
-            // Periodic, not only atexit: a guest process that is SIGKILLed
-            // (or never exits) still leaves its last line in the log.
-            if (memo_stats_enabled() && (n % 10000u) == 0u) {
-                memo_stats_dump();
-            }
-            return true;
-        }
-    }
-}
-
-void memo_ir_release(usize bytes) noexcept {
-    g_memo_ir_bytes.fetch_sub(bytes, std::memory_order_relaxed);
-}
-
-void memo_ir_reset() noexcept {
-    g_memo_ir_bytes.store(0, std::memory_order_relaxed);
-}
-
-usize memo_ir_bytes() noexcept {
-    return g_memo_ir_bytes.load(std::memory_order_relaxed);
 }
 
 JitCompileMemo::CompileMemoStats JitCompileMemo::compile_memo_stats() noexcept {

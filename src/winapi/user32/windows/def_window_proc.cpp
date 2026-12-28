@@ -25,6 +25,7 @@
 #include "winapi/graphics/gdi32/gdi32.hpp"
 #include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
+#include <algorithm>
 
 namespace vitreo::winapi::inline user32 {
 
@@ -288,12 +289,15 @@ u64 DefWindowProcManager::handle_windowposchanging(HWND hwnd, u64 lParam) {
     const WindowData* desktop = m_hwnd_mgr.find(HWND_DESKTOP);
     const i32 screen_w = desktop ? desktop->rect.width() : 1920;
     const i32 screen_h = desktop ? desktop->rect.height() : 1080;
+    // Learn (GetSystemMetrics, SM_CXMAXTRACK): the maximum "refers to the
+    // entire desktop". A window may fill a display larger than the primary.
+    const windowing::Rect all = m_virtual_screen ? m_virtual_screen() : windowing::Rect{};
     i32 min_track_w = 0, min_track_h = 0;
     default_min_track_size(win->style, win->ex_style, min_track_w, min_track_h);
     const i32 defaults[10] = {
         0, 0, screen_w, screen_h, 0, 0,
         min_track_w, min_track_h,
-        screen_w + 12, screen_h + 12};
+        std::max(screen_w, all.width()) + 12, std::max(screen_h, all.height()) + 12};
     for (u32 i = 0; i < 10; ++i) {
         (void)m_memory.write_u32(mmi + i * 4, static_cast<u32>(defaults[i]));
     }

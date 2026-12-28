@@ -19,8 +19,8 @@
 ///    the 2^m x 2^m group of decoded texels its mip-m region covers. The
 ///    spec permits exactly that ("the "01" may appear in the top left group
 ///    of decoded texels, or in the top left texel only"), and it is what the
-///    RTX 4080 SUPER decodes (tools/oracle_probe/d3d12_a41_feedback_probe,
-///    winoracle-gpu); WARP keeps per-texel values instead.
+///    RTX 4080 SUPER decodes (tools/oracle_probe/d3d12_a41_feedback_probe);
+///    WARP keeps per-texel values instead.
 ///
 /// The backing is a buffer bound as a raw UAV. Word layout:
 ///  [0, kHeaderWords)  the header below, written at creation and never

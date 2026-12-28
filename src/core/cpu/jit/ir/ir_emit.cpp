@@ -65,11 +65,28 @@ struct JitCompiler::Ir32EmitState {
     std::vector<u8> pool_reg;
     std::vector<u8> survivor_mask;
     ir::ValueId prev_survivor = ir::kInvalidValue;
+    /// Value -> the op of its Lea, which has not been emitted (ir32_defer_lea).
+    std::vector<u32> deferred;
+    /// The flag record the block's exits store unless they are linked
+    /// (ir32_leave_record_to_exits).
+    LinkMissFlags link_miss{};
+    /// The one that `exit_flags` names and the side exits store
+    /// (ir32_leave_record_to_exits).
+    LinkMissFlags exit_record{};
+    ir::ValueId exit_flags = ir::kInvalidValue;
+    /// The taken edges of the CondExits so far, emitted behind the body.
+    std::vector<IrSideExit> side_exits;
+    /// The guest instruction being emitted.
+    const DecodedInstruction* insn = nullptr;
 
     bool block_pool = false;
 };
 
 namespace {
+
+[[nodiscard]] int ir32_access_bytes(const ir::Inst& in) noexcept {
+    return in.mem.width == ir::Type::I8 ? 1 : in.mem.width == ir::Type::I16 ? 2 : 4;
+}
 
 /// True when the value defined at `d` is the RESULT operand of a flag
 /// definition the residency pass marked. Only then is the S-form worth
@@ -146,6 +163,7 @@ void JitCompiler::ir_emit_block(const BasicBlock& block) {
         m_diagnostic_instruction_rip = rip;
         const DecodedInstruction& instr = block.instructions[i];
         m_diagnostic_instruction_len = instr.length;
+        st.insn = &instr;
 
         const u32 arm_before = static_cast<u32>(m_code_buf.size());
         const bool recorded = m_insn_pos_count < kMaxInsnArmPos;
@@ -173,6 +191,11 @@ void JitCompiler::ir_emit_block(const BasicBlock& block) {
     ir32_publish_flag_recovery();
 
     ir32_emit_block_tail(rip);
+
+    for (const IrSideExit& e : st.side_exits) {
+        if (m_mixed_active || !m_cont_segs.empty()) m_trace_exits.push_back(e);
+        else ir_snap_emit_side_exit(e);
+    }
 }
 
 /// Everything `ir_emit_block` sets up before its first guest instruction:
@@ -258,6 +281,7 @@ void JitCompiler::ir32_prepare_state(Ir32EmitState& st) {
     st.pool_reg.assign(ir_block.next_value, 0xFF);
     st.survivor_mask.assign(ir_block.next_value, 0);
     st.prev_survivor = ir::kInvalidValue;
+    st.deferred.assign(ir_block.next_value, ~0u);
 
     st.block_pool = ir::scalar_block_allocatable(ir_block);
     if (st.block_pool) {
@@ -298,23 +322,24 @@ void JitCompiler::ir32_emit_const_op(u8 dst, const ir::Inst& in) {
 
 void JitCompiler::ir32_emit_lea_op(const Ir32EmitState& st, u8 dst,
                                    const ir::Inst& in) {
-    const u8 base = st.loc[in.operands[0].as_value()];
+    u8 base = st.loc[in.operands[0].as_value()];
+    const i64 disp = static_cast<i64>(in.operands[3].payload);
     if (in.operands[1].kind == ir::OperandKind::Value) {
         emit(arm64::add_w_lsl(dst, base, st.loc[in.operands[1].as_value()],
                               scale_shift(in.operands[2].payload)));
-    } else if (dst != base) {
+        base = dst;
+    } else if (disp == 0 && dst != base) {
         emit(arm64::mov_w(dst, base));
     }
-    const i64 disp = static_cast<i64>(in.operands[3].payload);
     if (disp > 0 && fits_uimm12(static_cast<u64>(disp))) {
-        emit(arm64::add_w_imm(dst, dst, static_cast<u32>(disp)));
+        emit(arm64::add_w_imm(dst, base, static_cast<u32>(disp)));
     } else if (disp < 0 && fits_uimm12(static_cast<u64>(-disp))) {
-        emit(arm64::sub_w_imm(dst, dst, static_cast<u32>(-disp)));
+        emit(arm64::sub_w_imm(dst, base, static_cast<u32>(-disp)));
     } else if (disp != 0) {
         // REG_SCRATCH3 is outside the value pool, so materializing here
         // cannot evict a live value.
         emit_mov_imm32(REG_SCRATCH3, static_cast<u32>(disp));
-        emit(arm64::add_w(dst, dst, REG_SCRATCH3));
+        emit(arm64::add_w(dst, base, REG_SCRATCH3));
     }
 }
 
@@ -572,7 +597,7 @@ void JitCompiler::ir32_emit_op(Ir32EmitState& st, usize op, usize range_end) {
         ir32_emit_neg(st, in);
         break;
     case ir::Op::Lea:
-        ir32_emit_lea(st, in);
+        ir32_emit_lea(st, in, op, range_end);
         break;
     case ir::Op::Shl:
     case ir::Op::Shr:
@@ -590,13 +615,16 @@ void JitCompiler::ir32_emit_op(Ir32EmitState& st, usize op, usize range_end) {
         ir32_emit_store(st, in, op, range_end);
         break;
     case ir::Op::Jcc:
-        ir32_emit_jcc(in);
+        ir32_emit_jcc(st, in);
+        break;
+    case ir::Op::CondExit:
+        ir32_emit_cond_exit(st, in);
         break;
     case ir::Op::JmpIndirect:
         ir32_emit_jmp_indirect(st, in);
         break;
     case ir::Op::Jmp:
-        ir32_emit_jmp(in);
+        ir32_emit_jmp(st, in);
         break;
     case ir::Op::GprWrite:
         ir32_emit_gpr_write(st, in);
@@ -625,7 +653,7 @@ void JitCompiler::ir32_emit_op(Ir32EmitState& st, usize op, usize range_end) {
         ir32_emit_vlow32(st, in);
         break;
     case ir::Op::DefFlags:
-        ir32_emit_def_flags(st, in);
+        ir32_emit_def_flags(st, in, op);
         break;
     default:
         break;  // unreachable: ir_emit_feasible rejected it
@@ -717,7 +745,86 @@ void JitCompiler::ir32_emit_neg(Ir32EmitState& st, const ir::Inst& in) {
     st.loc[in.result] = dst;
 }
 
-void JitCompiler::ir32_emit_lea(Ir32EmitState& st, const ir::Inst& in) {
+/// Whether the sum @p in need not be formed: `[pin + disp]` whose uses are the
+/// addresses of this instruction's direct accesses, which take the base and the
+/// displacement themselves, and at the end a write to a pin, which forms it
+/// there. That is a PUSH: ESP moves once its store has retired.
+bool JitCompiler::ir32_defer_lea(Ir32EmitState& st, const ir::Inst& in, usize op,
+                                 usize range_end) {
+    if (!direct32_possible() || in.op != ir::Op::Lea ||
+        in.operands[1].kind == ir::OperandKind::Value) {
+        return false;
+    }
+    const i64 disp = static_cast<i64>(in.operands[3].payload);
+    const ir::ValueId base = in.operands[0].as_value();
+    if (disp < -256 || disp > 255 || st.home_pin[base] == 0xFF ||
+        st.inplace[in.result] != 0xFF) {
+        return false;
+    }
+    const ir::IrBlock& block = m_ir_block;
+    bool written = false;     // a write to a pin has taken it
+    bool base_gone = false;   // the base's register has been written
+    for (usize j = op + 1; j < block.insts.size(); ++j) {
+        const ir::Inst& use = block.insts[j];
+        for (u32 k = 0; k < use.operand_count; ++k) {
+            if (use.operands[k].kind != ir::OperandKind::Value ||
+                use.operands[k].as_value() != in.result) {
+                continue;
+            }
+            if (written) continue;  // it lives in that register now
+            if (j >= range_end || base_gone) return false;
+            const bool address = k == 0 && (use.op == ir::Op::Load || use.op == ir::Op::Store);
+            written = use.op == ir::Op::GprWrite && k == 1 &&
+                      use.operands[0].type == ir::Type::I32 &&
+                      pinned_gpr32(use.operands[0].reg_index) != 0xFF;
+            if (!address && !written) return false;
+        }
+        if (j < range_end && use.op == ir::Op::GprWrite &&
+            ir::architectural_gpr(use.operands[0].type, use.operands[0].reg_index) ==
+                st.home_pin[base]) {
+            base_gone = true;
+        }
+    }
+    st.deferred[in.result] = static_cast<u32>(op);
+    return true;
+}
+
+/// A load or store of @p width bytes through a 32-bit guest's view. It leaves
+/// every register of the value pool alone.
+bool JitCompiler::ir32_emit_direct(Ir32EmitState& st, u8 value, const ir::Inst& in, usize op,
+                                   int width, bool store) {
+    if (!direct32_possible()) return false;
+    const ir::ValueId address = in.operands[0].as_value();
+    if (store) publish_pending_stub_store();
+    m_field.straight = true;
+    m_field.only_use = true;
+    bool done = false;
+    if (const u32 at = st.deferred[address]; at != ~0u) {
+        const ir::Inst& sum = m_ir_block.insts[at];
+        done = emit_direct32_at(value, st.loc[sum.operands[0].as_value()],
+                                static_cast<i32>(static_cast<i64>(sum.operands[3].payload)),
+                                width, store);
+    } else {
+        // Nothing may read the address later if its words are to go.
+        for (usize j = 0; j < m_ir_block.insts.size() && m_field.only_use; ++j) {
+            const ir::Inst& use = m_ir_block.insts[j];
+            for (u32 k = 0; k < use.operand_count; ++k) {
+                if ((j > op || (j == op && k != 0)) &&
+                    use.operands[k].kind == ir::OperandKind::Value &&
+                    use.operands[k].as_value() == address) {
+                    m_field.only_use = false;
+                }
+            }
+        }
+        done = emit_direct32(value, st.loc[address], width, store);
+    }
+    m_field.straight = m_field.only_use = false;
+    return done;
+}
+
+void JitCompiler::ir32_emit_lea(Ir32EmitState& st, const ir::Inst& in, usize op,
+                                usize range_end) {
+    if (ir32_defer_lea(st, in, op, range_end)) return;
     const u8 dst = ir32_alloc_for(st, in.result);
     ir32_emit_lea_op(st, dst, in);
     st.loc[in.result] = dst;
@@ -749,8 +856,12 @@ void JitCompiler::ir32_emit_extend(Ir32EmitState& st, const ir::Inst& in) {
 
 void JitCompiler::ir32_emit_load(Ir32EmitState& st, const ir::Inst& in,
                                  usize op, usize range_end) {
-    const u8 addr = ir32_reg_of(st, in.operands[0]);
     const u8 dst = ir32_alloc_for(st, in.result);
+    if (ir32_emit_direct(st, dst, in, op, ir32_access_bytes(in), /*store=*/false)) {
+        st.loc[in.result] = dst;
+        return;
+    }
+    const u8 addr = ir32_reg_of(st, in.operands[0]);
     if (in.mem.width == ir::Type::I8 ||
         in.mem.width == ir::Type::I16) {
         // Both primitives zero-extend into the destination W
@@ -778,8 +889,9 @@ void JitCompiler::ir32_emit_load(Ir32EmitState& st, const ir::Inst& in,
 
 void JitCompiler::ir32_emit_store(Ir32EmitState& st, const ir::Inst& in,
                                   usize op, usize range_end) {
-    const u8 addr = ir32_reg_of(st, in.operands[0]);
     const u8 value = ir32_reg_of(st, in.operands[1]);
+    if (ir32_emit_direct(st, value, in, op, ir32_access_bytes(in), /*store=*/true)) return;
+    const u8 addr = ir32_reg_of(st, in.operands[0]);
     if (in.mem.width == ir::Type::I8 ||
         in.mem.width == ir::Type::I16) {
         if (in.mem.width == ir::Type::I8) {
@@ -799,8 +911,131 @@ void JitCompiler::ir32_emit_store(Ir32EmitState& st, const ir::Inst& in,
     ir32_remat_after_access(st, op, range_end);
 }
 
-void JitCompiler::ir32_emit_jcc(const ir::Inst& in) {
-    const ir::IrBlock& ir_block = m_ir_block;
+int JitCompiler::ir32_fused_condition(const ir::Inst& jcc) const {
+    const auto& insts = m_ir_block.insts;
+    for (usize i = static_cast<usize>(&jcc - insts.data()); i-- > 0;) {
+        const ir::Inst& d = insts[i];
+        if (d.op == ir::Op::DefFlags && d.result == jcc.operands[0].as_value()) {
+            if (d.flags.nzcv == ir::NzcvKind::None) return -1;
+            return fused_arm_cond(static_cast<NzcvState>(d.flags.nzcv), jcc.branch.cond);
+        }
+        // The claim was proven up to the first branch on these flags. One
+        // that is fused leaves them as they are for the next.
+        if (d.op == ir::Op::CondExit ? ir32_fused_condition(d) < 0 : ir::clobbers_nzcv(d)) {
+            return -1;
+        }
+    }
+    return -1;
+}
+
+/// A record that the way on overwrites unread: only the ways out store it. A
+/// side exit does so whenever it is taken (FlagDef::exit_deferred, and one the
+/// block ends with), the block's end when it is not linked
+/// (FlagDef::link_miss_only), and a linked hop stores nothing.
+///
+/// Up to the last of these exits there are only branches on the host's flags
+/// and commits to guest registers, so the operands stay where they are unless
+/// such a commit goes to one of them.
+bool JitCompiler::ir32_leave_record_to_exits(Ir32EmitState& st,
+                                             const ir::Inst& in, usize op) {
+    const auto& insts = m_ir_block.insts;
+    const bool at_end = in.flags.link_miss_only;
+    if ((!at_end && !in.flags.exit_deferred) || in.flags.shift_count != 0 ||
+        in.operand_count != 2) {
+        return false;
+    }
+    usize last = insts.size() - 1;
+    if (!at_end) {
+        while (last > op && (insts[last].op != ir::Op::CondExit ||
+                             insts[last].operands[0].as_value() != in.result)) {
+            --last;
+        }
+    }
+    if (last <= op) return false;
+    u8 src = ir32_reg_of(st, in.operands[0]);
+    u8 dst = ir32_reg_of(st, in.operands[1]);
+    for (usize i = op + 1; i <= last; ++i) {
+        const ir::Inst& next = insts[i];
+        switch (next.op) {
+        case ir::Op::CondExit:
+        case ir::Op::Jcc:
+            // The evaluator of an unfused branch reads the record.
+            if (next.operands[0].as_value() != in.result || ir32_fused_condition(next) < 0) {
+                return false;
+            }
+            break;
+        case ir::Op::Jmp:
+            // A jump into the next part of a trace has no exit to store it.
+            if (next.branch.return_site != ir::kInvalidRip ||
+                part_next(PartEntry::Jump, next.branch.target)) {
+                return false;
+            }
+            break;
+        case ir::Op::GprWrite: {
+            const ir::ValueId value = next.operands[1].as_value();
+            const u8 home = pinned_gpr32(ir::architectural_gpr(next.operands[0].type,
+                                                               next.operands[0].reg_index));
+            const bool there = next.operands[0].type == ir::Type::I32 &&
+                               st.deferred[value] == ~0u && st.loc[value] == home;
+            if (!there && (home == src || home == dst)) return false;
+            break;
+        }
+        default:
+            return false;
+        }
+    }
+    st.exit_record = {.armed = true, .op = in.flags.record, .src = src, .dst = dst};
+    st.exit_flags = in.result;
+    if (!at_end) return true;
+    const u32 move = relocate_x0_operand(src, dst);
+    for (const u8 reg : {src, dst}) {
+        // What an exit writes before its store.
+        if (reg == 0 || reg == 3 || reg == 4 || reg == 16 || reg == 17 || reg > 28) {
+            st.exit_record = {};
+            st.exit_flags = ir::kInvalidValue;
+            return false;
+        }
+    }
+    if (move != 0) emit(move);
+    st.link_miss = {.armed = true, .op = in.flags.record, .src = src, .dst = dst};
+    return true;
+}
+
+/// A branch out of the middle of the block. Every guest register is in its pin
+/// between two instructions, so the taken edge is a stub behind the body, and
+/// the way on is one branch not taken.
+void JitCompiler::ir32_emit_cond_exit(Ir32EmitState& st, const ir::Inst& in) {
+    IrSideExit e;
+    e.arm = ir32_fused_condition(in);
+    if (e.arm < 0) emit_eval_lazy_condition(in.branch.cond);
+    e.branch_pos = m_code_buf.size();
+    e.target = in.branch.target;
+    if (st.exit_record.armed && st.exit_flags == in.operands[0].as_value()) {
+        e.has_record = true;
+        e.op = st.exit_record.op;
+        e.src = st.exit_record.src;
+        e.dst = st.exit_record.dst;
+    }
+    e.part_start = m_block_start_addr;
+    e.part = m_trace_part;
+    emit(0);  // patched where the exit is emitted
+    view_past_exit(e.branch_pos);
+    st.side_exits.push_back(e);
+}
+
+void JitCompiler::ir32_exit_to(const Ir32EmitState& st, u64 target, LinkEdge edge) {
+    m_link_miss_flags = st.link_miss;
+    emit_update_rip(target);
+    if (!emit_linked_tail_continue(target, edge)) {
+        emit_link_miss_flags();
+        emit(arm64::str_w_uoff(REG_LOOP_CTR, REG_CPU_STATE,
+                               jit_iters_offset() >> 2));
+        emit_epilogue(JitExecResult::Continue);
+    }
+    m_link_miss_flags.armed = false;
+}
+
+void JitCompiler::ir32_emit_jcc(Ir32EmitState& st, const ir::Inst& in) {
     // FUSED when the residency pass proved this condition's
     // producer also leaves its result in host PSTATE, and the
     // backend can read this particular x86 condition out of that
@@ -811,17 +1046,9 @@ void JitCompiler::ir32_emit_jcc(const ir::Inst& in) {
     // Fusion is purely an ADDITIONAL fast path. The lazy record is
     // still published -- a fault, or the next block, still needs the
     // architectural home -- which is exactly what the two-homes
-    // lattice (`InCpuStateRecord` + a kind) is for.
-    int fused = -1;
-    for (const ir::Inst& d : ir_block.insts) {
-        if (d.op != ir::Op::DefFlags) continue;
-        if (d.result != in.operands[0].as_value()) continue;
-        if (d.flags.nzcv == ir::NzcvKind::None) break;
-        fused = fused_arm_cond(
-            static_cast<NzcvState>(d.flags.nzcv),
-            in.branch.cond);
-        break;
-    }
+    // lattice (`InCpuStateRecord` + a kind) is for. The one exception
+    // is a record nobody can see (ir32_leave_record_to_exits).
+    const int fused = ir32_fused_condition(in);
 
     if (fused < 0) {
         // `emit_eval_lazy_condition` clobbers W0-W4 and NZCV,
@@ -879,12 +1106,7 @@ void JitCompiler::ir32_emit_jcc(const ir::Inst& in) {
     }
 
     // Taken edge.
-    emit_update_rip(in.branch.target);
-    if (!emit_linked_tail_continue(in.branch.target)) {
-        emit(arm64::str_w_uoff(REG_LOOP_CTR, REG_CPU_STATE,
-                               jit_iters_offset() >> 2));
-        emit_epilogue(JitExecResult::Continue);
-    }
+    ir32_exit_to(st, in.branch.target, LinkEdge::TermJcc);
 
     const usize nt_pos = m_code_buf.size();
     const i32 skip_off = static_cast<i32>(nt_pos - skip_pos) * 4;
@@ -894,12 +1116,7 @@ void JitCompiler::ir32_emit_jcc(const ir::Inst& in) {
             : arm64::cbz_w(0, skip_off);
 
     // Fall-through edge.
-    emit_update_rip(in.branch.fallthrough);
-    if (!emit_linked_tail_continue(in.branch.fallthrough)) {
-        emit(arm64::str_w_uoff(REG_LOOP_CTR, REG_CPU_STATE,
-                               jit_iters_offset() >> 2));
-        emit_epilogue(JitExecResult::Continue);
-    }
+    ir32_exit_to(st, in.branch.fallthrough, LinkEdge::TermFall);
 }
 
 void JitCompiler::ir32_emit_jmp_indirect(Ir32EmitState& st,
@@ -916,6 +1133,28 @@ void JitCompiler::ir32_emit_jmp_indirect(Ir32EmitState& st,
     // the upper half.
     const u8 target = ir32_reg_of(st, in.operands[0]);
     emit(arm64::mov_w(REG_SCRATCH0, target));
+    if (shadow_rspidx_active()) {
+        // As the stencils lower RET, CALL r/m and JMP r/m (ops/control.cpp):
+        // the callee comes back right behind the inline cache's BLR, and RIP
+        // is published where the tail leaves the chain.
+        m_rip_reg_pos = static_cast<usize>(-1);
+        const bool is_ret = in.branch.is_return;
+        const bool op16 = st.insn->prefixes.operand_size;
+        const u32 args = st.insn->opcode == Opcode::RET_NEAR_IMM16
+            ? static_cast<u16>(st.insn->operands[0].imm) : 0u;
+        m_ret_release = is_ret && !op16 ? 4u + args : 0u;
+        if (in.branch.return_site != ir::kInvalidRip && shadow_call_ind_enabled()) {
+            m_shadow_call_ret_rip = in.branch.return_site;
+        }
+        m_ic_emit_ir = true;
+        const bool tail = emit_linked_tail_reg(
+            REG_SCRATCH0, /*try_rsb_first=*/false,
+            /*native_ret=*/is_ret && !op16, /*api_call_tail=*/!is_ret,
+            /*ic_site=*/in.guest_rip);
+        m_ic_emit_ir = false;
+        m_shadow_call_ret_rip = 0;
+        if (tail) return;
+    }
     // Preserve the target before the predictor clobbers X2.
     if (in.branch.return_site != ir::kInvalidRip) {
         emit_rsb_push(in.branch.return_site);
@@ -945,7 +1184,13 @@ void JitCompiler::ir32_emit_jmp_indirect(Ir32EmitState& st,
     }
 }
 
-void JitCompiler::ir32_emit_jmp(const ir::Inst& in) {
+void JitCompiler::ir32_emit_jmp(const Ir32EmitState& st, const ir::Inst& in) {
+    const bool is_call = in.branch.return_site != ir::kInvalidRip;
+    if (is_call ? shadow_rspidx_active() &&
+                      emit_linked_call_continue(in.branch.target, in.branch.return_site)
+                : emit_inlined_jump(in.branch.target)) {
+        return;
+    }
     // Prime the return-address predictor before linking to the
     // callee. Without this every matching RET misses its RSB slot,
     // which is half of the 7.7x call/ret regression above.
@@ -953,15 +1198,8 @@ void JitCompiler::ir32_emit_jmp(const ir::Inst& in) {
     // Emitted BEFORE `emit_update_rip`, because `emit_rsb_push`
     // clobbers X2/X16/X17/W3/W4 and `emit_update_rip` leaves the
     // target in X0 for the tail that follows it.
-    if (in.branch.return_site != ir::kInvalidRip) {
-        emit_rsb_push(in.branch.return_site);
-    }
-    emit_update_rip(in.branch.target);
-    if (!emit_linked_tail_continue(in.branch.target)) {
-        emit(arm64::str_w_uoff(REG_LOOP_CTR, REG_CPU_STATE,
-                               jit_iters_offset() >> 2));
-        emit_epilogue(JitExecResult::Continue);
-    }
+    if (is_call && !shadow_rspidx_active()) emit_rsb_push(in.branch.return_site);
+    ir32_exit_to(st, in.branch.target, is_call ? LinkEdge::CallRel : LinkEdge::JmpRel);
 }
 
 void JitCompiler::ir32_emit_gpr_write(Ir32EmitState& st, const ir::Inst& in) {
@@ -982,6 +1220,13 @@ void JitCompiler::ir32_emit_gpr_write(Ir32EmitState& st, const ir::Inst& in) {
             ir::subregister_lsb(wt, in.operands[0].reg_index),
             wt == ir::Type::I8 ? 8 : 16);
         return;
+    }
+    if (const u32 at = st.deferred[in.operands[1].as_value()]; at != ~0u) {
+        // `add` or `sub` of a constant, straight into the register.
+        const u8 home = pinned_gpr32(in.operands[0].reg_index);
+        ir32_emit_lea_op(st, home, m_ir_block.insts[at]);
+        st.loc[in.operands[1].as_value()] = home;
+        st.deferred[in.operands[1].as_value()] = ~0u;
     }
     // Elides to nothing when the value already lives in that pin.
     emit_store_gpr32(ir32_reg_of(st, in.operands[1]),
@@ -1062,13 +1307,14 @@ void JitCompiler::ir32_emit_vlow32(Ir32EmitState& st, const ir::Inst& in) {
         d, st.vloc[in.operands[0].as_value()]));
 }
 
-void JitCompiler::ir32_emit_def_flags(Ir32EmitState& st, const ir::Inst& in) {
+void JitCompiler::ir32_emit_def_flags(Ir32EmitState& st, const ir::Inst& in, usize op) {
     // A definition the flag-demand pass proved dead emits nothing.
     // This is the pass's entire payoff: `emit_set_lazy_flags`
     // publishes an op byte plus two 64-bit words, and on a run of
     // ALU instructions all but the last of those stores is written
     // and immediately overwritten.
     if (in.flags.repr == ir::FlagRepr::Dead) return;
+    if (ir32_leave_record_to_exits(st, in, op)) return;
     // The IR's FlagDef is the authority on whether this record is
     // published, so Tier 0's liveness side table must not also get
     // a vote: `emit_set_lazy_flags` silently emits nothing when
@@ -1223,7 +1469,7 @@ void JitCompiler::ir32_emit_block_tail(u64 rip) {
     }
 
     emit_update_rip(rip);
-    if (!emit_linked_tail_continue(rip)) {
+    if (!emit_linked_tail_continue(rip, LinkEdge::TermFall)) {
         emit(arm64::str_w_uoff(REG_LOOP_CTR, REG_CPU_STATE,
                                jit_iters_offset() >> 2));
         emit_epilogue(JitExecResult::Continue);

@@ -475,7 +475,8 @@ TEST_F(Seh32Test, NestedExecutionFrame_NextIsEstablisher) {
     EXPECT_EQ(nested.previous_head, establisher);
 
     // During handler execution FS:[0] names the nested record, and
-    // Nested.Next is the establisher -- the recovery idiom used by Petite etc.
+    // Nested.Next is the establisher: the handler in a packed executable's stub
+    // finds its own frame that way.
     auto head = read_seh_chain_head(m_memory, m_cpu);
     ASSERT_TRUE(head.is_ok());
     EXPECT_EQ(head.value(), nested_addr);
@@ -566,10 +567,10 @@ TEST_F(Seh32Test, NestedExecutionFrame_ReusedScratchStaysAcyclic) {
 }
 
 // ---------------------------------------------------------------------------
-// The protector stub itself, executed. The record-layout tests above never ran
-// it, which is how its unwind branch shipped jumping one byte short of `ret`
-// (into the mov imm32 before it) -- dead until RtlUnwind began calling the
-// handlers it passes, then an access violation on the first C++ throw.
+// The protector stub itself, executed: the record-layout tests above do not run
+// it. Its unwind branch must land on `ret`, not in the mov imm32 before it:
+// RtlUnwind calls the handlers it passes, so a wrong target is an access
+// violation on the first C++ throw.
 // ---------------------------------------------------------------------------
 namespace {
 

@@ -30,7 +30,7 @@
 
 #pragma once
 
-#include "../contracts/backend_device.hpp"
+#include "../contracts/backend_bindings.hpp"
 #include "gs_passthrough.hpp"
 #include "ia_cut_rewrite.hpp"
 #include "stream_out_repack.hpp"

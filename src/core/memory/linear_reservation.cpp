@@ -290,8 +290,8 @@ bool GuestMemory::enable_linear_reservation(usize size, bool extend_to_va_limit)
         // faulting on the map load. The fault was cheap only where the
         // handler could rewrite the site to its range variant once; a site
         // in a shared translation image is never rewritten (its pages are
-        // signed), so it faulted on every access -- measured: up to 1e7
-        // faults per renderer thread on V8 heaps a browser placed there.
+        // signed), so it would fault on every access -- measured: up to 1e7
+        // faults per thread of a browser engine with script heaps there.
         // An EA at or above 2^47 still indexes past the VA limit and faults.
         const usize index_pages =
             extend_to_va_limit &&
@@ -889,15 +889,14 @@ void GuestMemory::linear_plan_host_runs(const std::vector<LinearSpan>& spans,
 
         // Every host page that falls entirely inside one span reaches the
         // identical decision, so the run they form can be emitted in a
-        // single step. Stepping them 16 KiB at a time is what made this
-        // loop the single largest CPU cost on both critical-path threads
-        // during startup (~18% of the renderer's main thread): V8 reserves
-        // its pointer cage at 2x and releases the padding, so one
-        // VirtualFree hands this function a ~1 TB range = 68 million
-        // iterations that all agree. linear_collect_spans already
-        // coalesces, so a span boundary is the only place the decision can
-        // change.
-        // A/B gate: VITREO_LINEAR_RECONCILE_PAGE_STEP=1 restores the old
+        // single step. Stepping them 16 KiB at a time would make this loop
+        // the largest CPU cost in the startup of a browser engine's renderer
+        // (~18% of its main thread): a script engine may reserve its pointer
+        // cage at 2x and release the padding, so one VirtualFree hands this
+        // function a ~1 TB range = 68 million iterations that all agree.
+        // linear_collect_spans already coalesces, so a span boundary is the
+        // only place the decision can change.
+        // A/B gate: VITREO_LINEAR_RECONCILE_PAGE_STEP=1 selects the
         // one-page-at-a-time walk so the same binary can measure both.
         const bool page_step =
             switches::core_memory::linear_reconcile_page_step.enabled();

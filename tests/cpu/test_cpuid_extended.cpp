@@ -1,5 +1,5 @@
 /// @file test_cpuid_extended.cpp
-/// @brief Tests for CPUID extended leaves (CPU-034)
+/// @brief Tests for CPUID extended leaves
 
 #include <gtest/gtest.h>
 #include <chrono>

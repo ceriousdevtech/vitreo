@@ -36,7 +36,7 @@ TEST_F(JitParityTest, MovRegToMem) {
 }
 
 TEST_F(JitParityTest, SteamLikeMovzxXorScatterBytes) {
-    // Pattern from Steam block 0x006c4816:
+    // Two steps of an unrolled loop that XORs two byte arrays onto the stack:
     // mov ecx,[esp+2c]; add esp,0xc; mov edx,[esp+14]
     // movzx eax,[ecx+i]; xor al,[esi+edx+i]; mov [esp+esi+48+i],al
     const u32 ecx_base = 0x3000;
@@ -120,7 +120,8 @@ TEST_F(JitParityTest, SubRm8R8MemParity) {
 
 TEST_F(JitParityTest, MovEaxFsMoffs32) {
     // 64 A1 imm32 => MOV EAX, FS:[moffs32]
-    // Matches TLS-style absolute FS references seen in Steam callback code.
+    // An absolute FS reference, as code that reads its thread-local storage
+    // has it (FS:[0x2C] is the TEB's ThreadLocalStoragePointer).
     const u32 fs_base = 0x3000;
     const u32 moffs = 0x002c;
     const u32 val = 0xA1B2C3D4;
@@ -144,7 +145,7 @@ TEST_F(JitParityTest, MovFsMoffs32Eax) {
 
 TEST_F(JitParityTest, MovEcxFsDisp32) {
     // 64 8B 0D imm32 => MOV ECX, FS:[disp32]
-    // This exact addressing form appears at 0x46abf8 in Steam traces.
+    // The same thread-local storage read through a ModRM operand (disp32 only).
     const u32 fs_base = 0x5000;
     const u32 disp = 0x002c;
     const u32 val = 0x11223344;

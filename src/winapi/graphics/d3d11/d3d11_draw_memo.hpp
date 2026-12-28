@@ -5,11 +5,11 @@
 /// @brief draw-state memos keyed by binding stamps, one switch for its parts,
 ///        default ON.
 ///
-/// A D3D11 draw re-derived everything it binds from the context's GuestAddr
-/// arrays: per stage, a 1 KB compare of the 128 t# addresses and of the 16
-/// s# addresses against the last draw's (the stage summaries), and 2 x 8
-/// sampler lookups plus their desc translation. R4 keys those derivations on
-/// a stamp instead.
+/// Deriving everything a D3D11 draw binds from the context's GuestAddr arrays
+/// costs, per stage, a 1 KB compare of the 128 t# addresses and of the 16 s#
+/// addresses against the last draw's (the stage summaries), and 2 x 8 sampler
+/// lookups plus their desc translation. A stamp is the key of those
+/// derivations instead.
 ///
 /// StampedSlots: a binding array whose every mutation takes a process-unique
 /// stamp. Equal stamps therefore mean equal contents, whichever context or

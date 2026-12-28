@@ -326,6 +326,7 @@ bool MetalSubmitQueue::submit_command_list(CommandListId id, bool once) {
     std::vector<Op> copies;
     // The operations read their push blocks from it until they are encoded.
     std::shared_ptr<CaptureArena> arena;
+    std::shared_ptr<const JoinedPasses> joined;
     {
         std::lock_guard<std::mutex> lock(m_lists_mutex);
         const auto found = m_command_lists.find(id);
@@ -342,9 +343,11 @@ bool MetalSubmitQueue::submit_command_list(CommandListId id, bool once) {
             // them: a list that is never recorded again keeps nothing alive.
             copies.swap(found->second->ops);
             arena = std::move(found->second->arena);
+            joined = std::move(found->second->joined);
         } else {
             copies = found->second->ops;
             arena = found->second->arena;
+            joined = found->second->joined;
         }
     }
     // The list stays replayable, so every handle the copies reference gains a
@@ -374,7 +377,8 @@ bool MetalSubmitQueue::submit_command_list(CommandListId id, bool once) {
         return true;
     }
     {
-        std::lock_guard<std::mutex> lock(m_mu);
+        std::unique_lock<std::mutex> lock(m_mu);
+        join_work_locked(lock);
         if (arena) m_recording_arena.keep.push_back(arena);
         if (appends_in_place()) {
             // The list joins the stream as its passes would have been
@@ -382,7 +386,8 @@ bool MetalSubmitQueue::submit_command_list(CommandListId id, bool once) {
             // captured draw began a pass of its own. A replayable list's
             // copies are its own payloads with their own references.
             if (!copies.empty()) note_recorded_locked();
-            append_folded_locked(copies);
+            if (joined) append_joined_locked(copies, *joined);
+            else append_folded_locked(copies);
         } else {
             fold_settle_locked();
             break_delta_chain_locked();
@@ -600,7 +605,7 @@ bool MetalSubmitQueue::splice_captured(CommandListId id, usize begin,
     // stream recorded before it is submitted first, so the relocations
     // below stamp the generation the block will have, and nothing it reads
     // is reclaimed before it has run.
-    const bool lanes = encode_lanes_enabled() && appends_in_place();
+    const bool lanes = encode_lanes_enabled() && appends_in_place() && t_work != Work::Independent;
     u64 lane_base = 0;
     if (lanes) {
         lane_base = submit();
@@ -616,7 +621,7 @@ bool MetalSubmitQueue::splice_captured(CommandListId id, usize begin,
         const auto found = m_command_lists.find(id);
         if (found == m_command_lists.end()) return false;
         CommandListStore& store = *found->second;
-        if (begin > end || end > store.ops.size()) return false;
+        if (begin > end || end > store.ops.size() || store.joined) return false;
         store.spliced = true;
         keep = store.arena;
         const bool whole = begin == 0 && end == store.ops.size();
@@ -802,10 +807,15 @@ bool MetalSubmitQueue::splice_captured(CommandListId id, usize begin,
                 stats.since = now;
             }
         }
+        join_work_locked(lock);
+        // A block's list holds the block alone, so it cannot carry the
+        // independent stream's order (order_recording_locked).
+        const bool ordered = m_independent != nullptr &&
+                             (m_recording_unordered || order_pending(m_independent_order));
         // Only when nothing was recorded or submitted since: then the block
         // is the generation its relocations stamped. Otherwise it joins the
         // stream below, as without lanes.
-        if (m_running.load(std::memory_order_acquire) &&
+        if (!ordered && m_running.load(std::memory_order_acquire) &&
             m_submit_gen == lane_base && m_recording.empty() &&
             m_prologue.empty()) {
             ++m_submit_gen;
@@ -832,7 +842,8 @@ bool MetalSubmitQueue::splice_captured(CommandListId id, usize begin,
         }
     }
     {
-        std::lock_guard<std::mutex> lock(m_mu);
+        std::unique_lock<std::mutex> lock(m_mu);
+        join_work_locked(lock);
         if (!spliced.empty()) note_recorded_locked();
         if (keep) m_recording_arena.keep.push_back(keep);
         if (!appends_in_place()) {
@@ -853,47 +864,50 @@ void MetalSubmitQueue::append_folded_locked(std::vector<Op>& ops) {
     // and EndPass recorded here now follow (pass-fold, pass-continue,
     // trailing clears): each captured draw began a pass of its own, and
     // appended as they are, every one became an encoder that loads and
-    // stores its attachments. A pass keeps the captured id until the
-    // stream gives it one; its draws and EndPass follow it.
-    std::vector<std::pair<u64, u64>> ids;
+    // stores its attachments.
+    PassIds ids;
+    for (Op& op : ops) join_op_locked(op, ids);
+}
+
+void MetalSubmitQueue::join_op_locked(Op& op, PassIds& ids) {
+    // A pass keeps the captured id until the stream gives it one; its draws
+    // and EndPass follow it.
     const auto stream_id = [&](u64 captured) {
         for (auto it = ids.rbegin(); it != ids.rend(); ++it) {
             if (it->first == captured) return it->second;
         }
         return captured;
     };
-    for (Op& op : ops) {
-        switch (op.kind) {
-        case OpKind::BeginPass:
-            if (op.begin) {
-                const u64 captured = op.pass_id;
-                const u64 id = begin_pass_locked(std::move(*op.begin),
-                                                 /*retained=*/true);
-                ids.emplace_back(captured, id);
-                break;
-            }
-            [[fallthrough]];
-        default:
-            fold_settle_locked();
-            if (op.pass_id != 0) op.pass_id = stream_id(op.pass_id);
-            m_recording.push_back(std::move(op));
-            break;
-        case OpKind::Draw:
-            if (op.draw) {
-                materialize_end_locked();
-                break_delta_chain_locked();
-                const u64 id = stream_id(op.pass_id);
-                if (op.resumed) resume_pass_locked(id);
-                draw_locked(std::move(op.draw), id);
-                break;
-            }
-            fold_settle_locked();
-            m_recording.push_back(std::move(op));
-            break;
-        case OpKind::EndPass:
-            (void)end_pass_locked(stream_id(op.pass_id));
+    switch (op.kind) {
+    case OpKind::BeginPass:
+        if (op.begin) {
+            const u64 captured = op.pass_id;
+            const u64 id = begin_pass_locked(std::move(*op.begin),
+                                             /*retained=*/true);
+            ids.emplace_back(captured, id);
             break;
         }
+        [[fallthrough]];
+    default:
+        fold_settle_locked();
+        if (op.pass_id != 0) op.pass_id = stream_id(op.pass_id);
+        m_recording.push_back(std::move(op));
+        break;
+    case OpKind::Draw:
+        if (op.draw) {
+            materialize_end_locked();
+            break_delta_chain_locked();
+            const u64 id = stream_id(op.pass_id);
+            if (op.resumed) resume_pass_locked(id);
+            draw_locked(std::move(op.draw), id);
+            break;
+        }
+        fold_settle_locked();
+        m_recording.push_back(std::move(op));
+        break;
+    case OpKind::EndPass:
+        (void)end_pass_locked(stream_id(op.pass_id));
+        break;
     }
 }
 
@@ -1203,6 +1217,7 @@ void MetalSubmitQueue::reset_command_list(CommandListId id) {
         found->second->spliced = false;
         // Spliced ops still being encoded hold their own reference.
         found->second->arena.reset();
+        found->second->joined.reset();
     }
     for (Op& op : discarded) {
         release_op(op);

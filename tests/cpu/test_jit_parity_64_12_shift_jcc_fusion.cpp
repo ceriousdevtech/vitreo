@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT vs Interpreter parity tests -- 64-bit long mode (CPU-048): shift/Jcc
-// fusion.
+// JIT vs Interpreter parity tests -- 64-bit long mode: shift/Jcc fusion.
 
 #include "jit_parity_64_fixture.hpp"
 #include "ir_tier1_first_compile.hpp"
@@ -189,8 +188,8 @@ TEST_F(JitParity64Test, CmpThenSetccReadsFlagsAfterFusion) {
 
 TEST_F(JitParity64Test, PcmpeqwMemUsesFull64BitAddress) {
     // EMIT_SSE_NEON_RR loads m128 as two guest qwords. A 32-bit ADD for the
-    // high half truncates PartitionAlloc pointers (Chrome setup PCMPEQW AV:
-    // [0x73a8…80090] → READ 0x80098). SetUp already maps [0x1000,0x11000).
+    // high half truncates a pointer above 4 GiB (PCMPEQW from [0x73a8…80090]
+    // then reads 0x80098). SetUp already maps [0x1000,0x11000).
     constexpr GuestAddr kHigh = 0x10140001000ull;
     constexpr GuestAddr kTrunc = 0x1000ull;
     ASSERT_TRUE(m_memory->map_region(

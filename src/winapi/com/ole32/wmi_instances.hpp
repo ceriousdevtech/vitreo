@@ -83,6 +83,29 @@ struct WmiAdapterFacts {
     u32 width = 0, height = 0, refresh_hz = 0, bits_per_pixel = 32;
 };
 
+/// A process, from the source NtQuerySystemInformation's process list has.
+/// An empty optional is a fact Vitreo does not have: the property is NULL.
+struct WmiProcessFacts {
+    u32 process_id = 0, parent_process_id = 0, session_id = 0;
+    std::u16string name;  ///< the image's file name
+    std::optional<std::u16string> executable_path, command_line;
+    u64 creation_local_100ns = 0;     ///< local FILETIME
+    i32 creation_offset_minutes = 0;  ///< local - UTC at that time
+    u64 kernel_time = 0, user_time = 0;
+    u32 thread_count = 0, page_faults = 0;
+    i32 base_priority = 0;
+    std::optional<u32> handle_count;
+    u64 working_set = 0, page_file_usage = 0, peak_page_file_usage = 0;  ///< bytes
+    /// GetProcessWorkingSetSize, bytes.
+    std::optional<u64> minimum_working_set, maximum_working_set;
+    /// GetProcessIoCounters.
+    struct Io {
+        u64 read_operations = 0, write_operations = 0, other_operations = 0;
+        u64 read_bytes = 0, write_bytes = 0, other_bytes = 0;
+    };
+    std::optional<Io> io;
+};
+
 struct WmiHostFacts {
     // Identity
     std::u16string computer_name;    ///< GetComputerName
@@ -147,6 +170,7 @@ struct WmiHostFacts {
     std::vector<Disk> disks;
     std::vector<WmiNetAdapterFacts> net_adapters;  ///< by interface index, without loopback
     std::vector<WmiPnpFacts> pnp_devices;
+    std::vector<WmiProcessFacts> processes;  ///< by process ID
 };
 
 /// The partitions of the system disk: Windows Setup's UEFI layout (Learn
@@ -162,6 +186,10 @@ struct WmiHostFacts {
 /// The classes Vitreo cannot enumerate (none at present): queries find no
 /// instances and log UNIMPLEMENTED once.
 [[nodiscard]] bool wmi_class_unmodeled(std::u16string_view cls);
+
+/// The properties of @p cls Windows fills and Vitreo has no source for (they
+/// read NULL); empty when there are none.
+[[nodiscard]] std::string_view wmi_class_null_properties(std::u16string_view cls);
 
 /// CIM_DATETIME text of a FILETIME (100 ns since 1601) with @p bias_minutes
 /// offset from UTC: yyyymmddHHMMSS.mmmmmmsUUU (Learn "CIM_DATETIME").

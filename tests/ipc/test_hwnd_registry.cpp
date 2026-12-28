@@ -205,6 +205,15 @@ TEST(HwndRegistryTest, PublishesIdentityTitleChangesAndAttributesForPeers) {
     // removes them.
     hwnd_registry_publish(hwnd, 800, 600, 73u);
     EXPECT_EQ(hwnd_registry_attributes(hwnd)->user_data, 0x77u);
+    // The pointer changes alone, and whoever watches the scene hears of it.
+    EXPECT_FALSE(hwnd_registry_attributes(hwnd)->pointer_hidden);
+    const auto scene = hwnd_registry_scene_generation();
+    hwnd_registry_set_pointer_hidden(hwnd, true);
+    EXPECT_NE(hwnd_registry_scene_generation(), scene);
+    EXPECT_TRUE(hwnd_registry_attributes(hwnd)->pointer_hidden);
+    EXPECT_EQ(hwnd_registry_attributes(hwnd)->user_data, 0x77u);
+    hwnd_registry_set_pointer_hidden(hwnd, false);
+    EXPECT_FALSE(hwnd_registry_attributes(hwnd)->pointer_hidden);
     hwnd_registry_unpublish(hwnd);
     EXPECT_FALSE(hwnd_registry_attributes(hwnd).has_value());
     EXPECT_FALSE(hwnd_registry_identity(hwnd).has_value());

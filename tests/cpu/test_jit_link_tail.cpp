@@ -135,8 +135,11 @@ TEST_F(JitExecTest, InChainApiExitTestsTheSlotHotAndCallsTheExportCold) {
         CodegenGuard() {
             JitCompiler::enable_jit_link();
             JitCompiler::set_inchain_thunks_codegen_for_test(1);
+            // What misses an inline cache is cold as a whole.
+            JitCompiler::set_ind_ic_for_test(0);
         }
         ~CodegenGuard() {
+            JitCompiler::set_ind_ic_for_test(-1);
             JitCompiler::set_inchain_thunks_codegen_for_test(-1);
             JitCompiler::disable_jit_link();
         }
@@ -325,7 +328,8 @@ TEST_F(JitExecTest, LinkedTailRetEntersTargetAfterNativePrologue) {
 }
 
 TEST_F(JitExecTest, LinkedTailRetAfterCalleeSavedPopEpiloguePreservesStack) {
-    // Spotify's media worker returns through this exact epilogue shape:
+    // A function that restores its callee-saved registers returns through this
+    // epilogue shape:
     //   mov ecx,[edi]; and dword [edi],0; mov [esi],ecx
     //   pop edi; pop esi; mov eax,ebx; pop ebx; pop ebp; ret
     // Intel SDM Vol. 2 POP/RET require each pop to advance ESP by four in

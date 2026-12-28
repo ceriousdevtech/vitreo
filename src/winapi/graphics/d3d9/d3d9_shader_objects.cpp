@@ -27,6 +27,19 @@ namespace vitreo::winapi::inline d3d9 {
 // IDirect3DVertexShader9 / IDirect3DPixelShader9
 // =============================================================================
 
+namespace {
+
+[[nodiscard]] u64 hash_shader_code(const std::vector<u32>& tokens) {
+    u64 hash = tokens.size();
+    for (const u32 token : tokens) {
+        hash = (hash ^ token) * 0x9E3779B97F4A7C15ULL;
+        hash ^= hash >> 32;
+    }
+    return hash;
+}
+
+} // namespace
+
 void D3D9Manager::create_shader(Marshaler& m, u32 device, bool pixel) {
     const GuestAddr function = m.arg_ptr(1);
     const GuestAddr out = m.arg_ptr(2);
@@ -112,6 +125,7 @@ void D3D9Manager::create_shader(Marshaler& m, u32 device, bool pixel) {
     ComObject* entry = find_any(object);
     entry->shader = std::make_unique<ShaderState>();
     entry->shader->pixel = pixel;
+    entry->shader->code_hash = hash_shader_code(bytecode);
     entry->shader->bytecode = std::move(bytecode);
     entry->shader->translated = std::move(translated);
 

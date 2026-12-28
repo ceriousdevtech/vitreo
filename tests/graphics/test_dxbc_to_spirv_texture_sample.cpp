@@ -94,8 +94,8 @@ TEST(DxbcToSpirvTest, TexturesAndSamplersKeepTheirRegisterNumbers) {
 
 // Microsoft Learn (sample, aoffimmi): the sample-controls extended opcode token
 // carries three 4-bit *signed* texel offsets applied before the fetch. SPIR-V
-// spells that as the ConstOffset image operand. UE5's filter kernels use these
-// constantly, and refusing them failed the whole shader.
+// spells that as the ConstOffset image operand. Filter kernels use these
+// constantly, and refusing one fails the whole shader.
 TEST(DxbcToSpirvTest, TranslatesSampleImmediateTexelOffsets) {
     DxbcContainer container{};
     container.shader_model_major = 5;

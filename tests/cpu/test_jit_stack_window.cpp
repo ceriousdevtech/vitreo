@@ -1113,6 +1113,89 @@ TEST_F(JitStackWindowTest, CallsInsideASignedImageReturnThroughTheStack) {
     if (!linked) JitCompiler::disable_jit_link();
 }
 
+// A block of an image that only another block's link leads to: the dispatcher has
+// never seen it, and a stack access that crosses 16 bytes has to leave it at the
+// very instruction all the same.
+TEST_F(JitStackWindowTest, MisalignedStackPointerBehindAnImageLink) {
+    const bool linked = JitCompiler::jit_link_enabled();
+    JitCompiler::enable_jit_link();
+    const GuestAddr entry = kCode64, f = kCode64 + 0x200, out = kCode64 + 0x5000;
+    const auto jump = [](GuestAddr at, GuestAddr to) {
+        const u32 d = static_cast<u32>(to - (at + 5));
+        return Bytes{0xE9, static_cast<u8>(d), static_cast<u8>(d >> 8),
+                     static_cast<u8>(d >> 16), static_cast<u8>(d >> 24)};
+    };
+    Bytes body{0x48, 0xFF, 0xC0,                // inc rax
+               0x48, 0x89, 0x44, 0x24, 0x20,    // mov [rsp+20h],rax
+               0x48, 0xFF, 0xC3,                // inc rbx
+               0x48, 0x8B, 0x4C, 0x24, 0x20,    // mov rcx,[rsp+20h]
+               0x4C, 0x8B, 0x44, 0x24, 0x28};   // mov r8,[rsp+28h]
+    const Bytes leave = jump(f + body.size(), out);
+    body.insert(body.end(), leave.begin(), leave.end());
+    SignedImage image;
+    ASSERT_NO_FATAL_FAILURE(image.load(
+        *m_memory, kCode64, 0x57AE, {{entry, jump(entry, f)}, {f, body}},
+        [&](const Bytes& code, GuestAddr at) { return decode_at(code, at, at); }));
+    m_jit = std::make_unique<JitCompiler>(*m_memory);
+    m_jit->set_block_cache(m_cache.get());
+    ASSERT_NE(m_jit->compile(decode_at({0x50, 0xC3}, kCode64 + 0x3F00, kCode64 + 0x3F00)), nullptr);
+    BasicBlock adopted;
+    CompiledBlock* const code = m_jit->adopt_from_image(entry, true, adopted);
+    ASSERT_NE(code, nullptr);
+    BasicBlock* const block = m_cache->insert(std::move(adopted));
+    m_jit->publish_adopted_block(*block, *code);
+
+    // Every word of the block that was not adopted names an instruction of it
+    // or none, and the stack accesses name theirs.
+    const timage::LoadedImage* const loaded = timage::image_for(f, true);
+    ASSERT_NE(loaded, nullptr);
+    const timage::BlockEntry* const e = loaded->find(f);
+    ASSERT_NE(e, nullptr);
+    ASSERT_NE(e->rip_map_offset, 0u);
+    const u8* const at = loaded->map->code() + e->code_offset;
+    std::vector<GuestAddr> accesses;
+    for (u32 i = 0; i < e->code_size; i += 4) {
+        JitFaultMetadata md{};
+        ASSERT_TRUE(jit_fault_metadata_for_pc(reinterpret_cast<uintptr_t>(at + i), md));
+        EXPECT_EQ(md.block_rip, f);
+        u32 word = 0;
+        std::memcpy(&word, at + i, sizeof word);
+        if (window_accesses({word}) == 0) continue;
+        ASSERT_TRUE(md.has_guest_rip);
+        accesses.push_back(md.guest_rip);
+    }
+    EXPECT_EQ(accesses, (std::vector<GuestAddr>{f + 3, f + 11, f + 16}));
+
+    for (u32 off = 0; off < 32; ++off) {
+        SCOPED_TRACE(off);
+        ASSERT_TRUE(m_memory->write_u64(kRsp + off + 0x20, 0));
+        ASSERT_TRUE(m_memory->write_u64(kRsp + off + 0x28, 0x1122334455667788));
+        CpuState cpu = seeded(kRsp + off);
+        cpu.rip = entry;
+        const u64 rax = cpu.gpr.rax, rbx = cpu.gpr.rbx;
+        CompiledBlock start = compiled_from_cache(*block);
+        // Where the access crosses 16 bytes, the block is left at it and the
+        // interpreter goes on from there.
+        for (int step = 0; step < 8 && cpu.rip != out; ++step) {
+            if (cpu.rip == entry) {
+                ASSERT_EQ(execute_like_dispatcher(*m_jit, start, cpu), JitExecResult::Continue);
+            } else {
+                Interpreter interp(cpu, *m_memory);
+                const ExecResult stepped = interp.step();
+                ASSERT_TRUE(stepped == ExecResult::Continue || stepped == ExecResult::Branch);
+            }
+            ASSERT_FALSE(cpu.pending_raise.active) << std::hex << cpu.rip;
+        }
+        EXPECT_EQ(cpu.rip, out);
+        EXPECT_EQ(cpu.gpr.rax, rax + 1);
+        EXPECT_EQ(cpu.gpr.rbx, rbx + 1);
+        EXPECT_EQ(cpu.gpr.rcx, rax + 1);
+        EXPECT_EQ(cpu.gpr.r8, 0x1122334455667788u);
+        EXPECT_EQ(cpu.gpr.rsp, kRsp + off);
+    }
+    if (!linked) JitCompiler::disable_jit_link();
+}
+
 // The loop as a signed translation image, whose code lies outside the arena and
 // cannot be patched: it is stopped like any other.
 TEST_F(JitStackWindowTest, ProtectionTakenFromASignedImage) {

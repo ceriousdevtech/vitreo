@@ -164,8 +164,8 @@ public:
     /// Default threshold for code outside a clean loaded image: code the
     /// guest generated at run time (a JavaScript engine's baseline code, a
     /// .NET JIT, unpacked or patched code). Much of it runs a handful of
-    /// times, and the IR costs ~100x a stencil compile; measured on V8's
-    /// baseline tier in headless Chrome: threshold 64 cut its first-execution
+    /// times, and the IR costs ~100x a stencil compile. On the baseline tier
+    /// of a browser's JavaScript engine, threshold 64 cuts the first-execution
     /// passes by 38-45% against IR-on-first-compile. Image code keeps
     /// kDefaultIrTierThreshold; an explicit VITREO_JIT_IR_TIER_THRESHOLD (or
     /// a test override) applies to all code.
@@ -257,6 +257,13 @@ public:
     /// The last compile was tier 0 (stencils, counted or not).
     [[nodiscard]] bool last_compile_was_tier0() const noexcept { return m_tier_stencil; }
 
+    /// Helper thread: compile tier 1 for a request another thread left in
+    /// the Tier1Queue, exactly as that thread would, and mark the identity hot
+    /// once its code (or the verdict that it stays at tier 0) can be adopted.
+    /// @p block is a decode of the bytes the request names. False when it was
+    /// not possible at this moment: the bytes changed or the arena is full.
+    bool compile_queued_tier1(const BasicBlock& block, const QueuedTier1& job);
+
     struct IrTierStats {
         u64 tier0_compiles{0};  ///< stencil compiles carrying a tier counter
         u64 uncounted{0};       ///< tier-0 compiles without one (cap, declined)
@@ -271,10 +278,12 @@ public:
     [[nodiscard]] static IrTierStats ir_tier_stats() noexcept;
 
 private:
+    /// The request compile_queued_tier1 is working on.
+    const QueuedTier1* m_queued_tier1{nullptr};
     void service_cold_residency_slow();
     /// Withdraw this thread's compiled code for `start` and fail closed its
     /// incoming direct edges, once per thread per block identity.
-    void withdraw_for_residency(GuestAddr start);
+    void withdraw_for_residency(GuestAddr start, u64 identity);
     /// The withdrawal itself; false when already withdrawn or not cached.
     bool withdraw_block(GuestAddr start, u64 identity);
     /// withdraw_block without its once-per-identity filter.
@@ -313,7 +322,7 @@ private:
     /// counted hop returns to the dispatcher. Two flag-neutral words.
     void emit_force_hop_exit();
     /// Bind (or neutralize) every tier counter site in m_code_buf.
-    void bind_tier_counter(GuestAddr start);
+    void bind_tier_counter(GuestAddr start, bool is_64bit);
     /// A ring entry (tier slot index): promote and withdraw, or keep a
     /// declined identity parked. False when it names no slot.
     bool service_tier_request(u64 request);

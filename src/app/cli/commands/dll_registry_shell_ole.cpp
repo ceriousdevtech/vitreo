@@ -18,7 +18,10 @@
 #include <sys/sysctl.h>
 #include <ctime>
 #include "winapi/common/display_device_identity.hpp"
+#include "winapi/kernel32/memory/remote_memory.hpp"
+#include "winapi/system/ntdll/nls/string_conv.hpp"
 #include "winapi/system/ntdll/nt_system_basic_info.hpp"
+#include "winapi/system/ntdll/nt_system_process_information.hpp"
 #include "core/pe/os_version.hpp"
 #include "platform/host_hardware.hpp"
 #include "dll_registry_internal.hpp"
@@ -154,6 +157,105 @@ bool collect_dxdiag_facts(RuntimeContext& ctx, winapi::Marshaler& m,
 }
 
 
+/// A process's command line from its RTL_USER_PROCESS_PARAMETERS (PEB
+/// ProcessParameters 0x20 / 0x10, CommandLine 0x70 / 0x40), where Windows'
+/// provider reads it. nullopt when the process does not let itself be read.
+std::optional<std::u16string> process_command_line(RuntimeContext& ctx, winapi::Marshaler& m,
+                                                   const winapi::ntdll::NtSystemProcess& process) {
+    if (process.host_pid == 0) return std::nullopt;
+    const pid_t pid = static_cast<pid_t>(process.host_pid);
+    GuestAddr peb = 0;
+    bool is_64bit = m.cpu_is_64bit();
+    if (process.current) {
+        peb = ctx.module_mgr.main_peb();
+    } else {
+        // A process still loading its image has no endpoint yet.
+        if (!ipc::remote_process_endpoint_available(pid)) return std::nullopt;
+        const auto metadata = ctx.k32_ext_mgr.guest_process_metadata_for(process.image_path);
+        if (!metadata) return std::nullopt;
+        peb = metadata->peb_address;
+        is_64bit = metadata->is_64bit;
+    }
+    if (peb == 0) return std::nullopt;
+    const auto read = [&](GuestAddr at, std::span<Byte> bytes) {
+        return process.current ? m.memory().read_bytes(at, bytes.data(), bytes.size()).is_ok()
+                               : ipc::remote_read_process_memory(pid, at, bytes);
+    };
+    const auto pointer = [&](std::span<const Byte> bytes) {
+        GuestAddr value = 0;
+        std::memcpy(&value, bytes.data(), is_64bit ? 8 : 4);
+        return value;
+    };
+    std::array<Byte, 16> raw{};
+    const usize width = is_64bit ? 8 : 4;
+    if (!read(peb + (is_64bit ? 0x20 : 0x10), std::span(raw).first(width))) return std::nullopt;
+    const GuestAddr parameters = pointer(raw);
+    // UNICODE_STRING: Length, MaximumLength, Buffer (pointer-aligned).
+    if (parameters == 0 ||
+        !read(parameters + (is_64bit ? 0x70 : 0x40), std::span(raw).first(2 * width))) {
+        return std::nullopt;
+    }
+    u16 length = 0;
+    std::memcpy(&length, raw.data(), 2);
+    const GuestAddr buffer = pointer(std::span<const Byte>(raw).subspan(width));
+    std::u16string text(length / 2, u'\0');
+    if (text.empty()) return text;
+    if (buffer == 0 ||
+        !read(buffer, std::span(reinterpret_cast<Byte*>(text.data()), text.size() * 2))) {
+        return std::nullopt;
+    }
+    return text;
+}
+
+/// Win32_Process's facts: NtQuerySystemInformation's process list, with each
+/// process's command line.
+std::vector<winapi::WmiProcessFacts> collect_wmi_processes(RuntimeContext& ctx, winapi::Marshaler& m) {
+    const auto wide = [](const std::string& utf8) {
+        const std::vector<u16> units = winapi::utf8_to_utf16(utf8);
+        return std::u16string(units.begin(), units.end());
+    };
+    std::vector<winapi::WmiProcessFacts> out;
+    for (const auto& process : winapi::ntdll::list_system_processes()) {
+        winapi::WmiProcessFacts p;
+        p.process_id = process.process_id;
+        p.parent_process_id = process.parent_process_id;
+        p.session_id = process.session_id;
+        p.name = wide(process.image_name);
+        if (!process.image_path.empty()) p.executable_path = wide(process.image_path);
+        p.command_line = process_command_line(ctx, m, process);
+        if (process.creation_time > kFiletimeUnixEpochTicks) {
+            const std::time_t created = static_cast<std::time_t>(
+                (process.creation_time - kFiletimeUnixEpochTicks) / 10000000ull);
+            std::tm local{};
+            localtime_r(&created, &local);
+            p.creation_offset_minutes = static_cast<i32>(local.tm_gmtoff / 60);
+            p.creation_local_100ns = process.creation_time +
+                                     static_cast<u64>(static_cast<i64>(local.tm_gmtoff) * 10000000);
+        }
+        p.kernel_time = process.kernel_time;
+        p.user_time = process.user_time;
+        p.thread_count = process.thread_count;
+        p.page_faults = process.page_faults;
+        p.base_priority = process.base_priority;
+        p.handle_count = process.handle_count;
+        p.working_set = process.working_set;
+        p.page_file_usage = process.page_file_usage;
+        p.peak_page_file_usage = process.peak_page_file_usage;
+        if (process.host_pid != 0) {
+            p.minimum_working_set = winapi::kernel32::kDefaultMinimumWorkingSet;
+            p.maximum_working_set = winapi::kernel32::kDefaultMaximumWorkingSet;
+        }
+        if (process.current) {
+            const auto io = ctx.file_mgr.io_counters();
+            p.io = winapi::WmiProcessFacts::Io{io.read_operations, io.write_operations,
+                                               io.other_operations, io.read_bytes,
+                                               io.write_bytes, io.other_bytes};
+        }
+        out.push_back(std::move(p));
+    }
+    return out;
+}
+
 /// The machine facts WMI's instances are built from, each from the Vitreo
 /// source that answers the matching Win32 API (wmi_instances.hpp).
 bool collect_wmi_facts(RuntimeContext& ctx, winapi::Marshaler& m, winapi::WmiHostFacts& f) {
@@ -252,6 +354,10 @@ bool collect_wmi_facts(RuntimeContext& ctx, winapi::Marshaler& m, winapi::WmiHos
     if (!memory_ok) return false;
     // ullTotalVirtual of a 64-bit process: the provider (WmiPrvSE) is 64-bit.
     f.total_virtual = 0x7FFFFFFE0000ull;
+
+    // Processes. NumberOfProcesses counts the Idle process and System too.
+    f.processes = collect_wmi_processes(ctx, m);
+    f.number_of_processes = static_cast<u32>(f.processes.size());
 
     // Processor.
     if (const auto& facts = winapi::ntdll::system_basic_facts_source()) {

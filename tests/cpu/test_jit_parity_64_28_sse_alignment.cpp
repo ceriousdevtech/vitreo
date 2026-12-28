@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT vs Interpreter parity tests -- 64-bit long mode (CPU-048): SSE 128-bit
+// JIT vs Interpreter parity tests -- 64-bit long mode: SSE 128-bit
 // memory operand alignment.
 
 #include "jit_parity_64_fixture.hpp"
@@ -24,15 +24,13 @@
 // #GP on one is not a missing feature, it is a fabricated fault in the middle
 // of code the guest expects to run.
 //
-// This is a REGRESSION test for a real, deterministic Steam startup kill. The
-// long-mode XORPS/XORPD/PXOR and PSHUFD lowerings in ops64.cpp gained an
-// alignment check guarded only on `instr.prefixes.vex`. That field is already
-// cleared by compile_sse's VEX.128 bridge, which re-presents a legacy-shaped
-// instruction to those same lowerings, so every bridged VEX form took the
+// The alignment check of the long-mode XORPS/XORPD/PXOR and PSHUFD lowerings
+// must not depend on `instr.prefixes.vex` alone. That field is already cleared
+// by compile_sse's VEX.128 bridge, which re-presents a legacy-shaped
+// instruction to those same lowerings, so every bridged VEX form would take the
 // legacy check. `VPXOR xmm2, xmm1, [rdi]` in an AES-NI/PCLMULQDQ path, with
-// rdi 8-byte aligned, raised 0xC0000005. The correct predicate is
-// `!instr.prefixes.vex && !m_current_original_vex`, which is what every
-// equivalent site in sse.cpp already used.
+// rdi 8-byte aligned, would raise 0xC0000005. The correct predicate is
+// `!instr.prefixes.vex && !m_current_original_vex`.
 TEST_F(JitParity64Test, VexM128MemoryOperandsNeverRaiseOnMisalignment) {
     constexpr GuestAddr kBase = 0x1014000C000ull;   // 16-byte aligned
     ASSERT_TRUE(m_memory->map_region(kBase, 0x1000,
@@ -335,10 +333,9 @@ TEST_F(JitParity64Test, LegacySseM128MemoryOperandsAgreeOnAlignmentFault) {
 // tools/oracle_probe/sse_align_probe.expected, while CVTPD2DQ/CVTTPD2DQ, which
 // share opcode 0F E6 with CVTDQ2PD, fault.
 //
-// Regression: CVTDQ2PD was decoded as m128, so both engines raised #GP on
-// `cvtdq2pd xmm0, [rdi+0x24]` and VS Code (Electron) died at startup. Each
-// operand here ends exactly at the end of a mapped page with nothing mapped
-// after it, so a 16-byte read would also fault.
+// With CVTDQ2PD decoded as m128, both engines would raise #GP on a valid
+// `cvtdq2pd xmm0, [rdi+0x24]`. Each operand here ends exactly at the end of a
+// mapped page with nothing mapped after it, so a 16-byte read would also fault.
 TEST_F(JitParity64Test, LegacySseNarrowMemoryOperandsNeverRaiseOnMisalignment) {
     constexpr GuestAddr kBase = 0x1014000C000ull;
     ASSERT_TRUE(m_memory->map_region(kBase, 0x1000,

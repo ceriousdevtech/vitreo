@@ -69,12 +69,12 @@ inline const bool g_gdi_diag =
 /// Format one trace line -- process id, guest thread id, and the caller's
 /// message -- and emit it with a single write.
 ///
-/// A guest process tree (a Chromium browser plus its GPU, utility, renderer,
-/// and crash-handler children) is several host processes sharing one stderr,
-/// each running many guest threads. Emitting the prefix and the body as two
-/// separate unbuffered writes let other threads and processes interleave
-/// between them, which detached prefixes from their messages and made the
-/// combined log unattributable. One write per line keeps each line intact.
+/// A guest process tree (a browser plus its GPU, utility, renderer, and
+/// crash-handler children) is several host processes sharing one stderr, each
+/// running many guest threads. Emitting the prefix and the body as two separate
+/// unbuffered writes would let other threads and processes interleave between
+/// them, which detaches prefixes from their messages and makes the combined log
+/// unattributable. One write per line keeps each line intact.
 __attribute__((format(printf, 1, 2)))
 inline void trace_emit(const char* format, ...) {
     static const int pid = static_cast<int>(::getpid());
@@ -141,14 +141,14 @@ inline void trace_emit(const char* format, ...) {
 // Global flag: set by TLS alert diagnostic to request trace ring dump
 inline std::atomic<bool> g_trace_ring_dump_requested{false};
 
-// Per-thread trace ring for RIP recording (accessible from thunk handlers)
+// The blocks a thread last ran in guest callbacks, for the diagnostics that
+// print them when a TLS connection fails. Null unless one of them is on.
 constexpr std::size_t THREAD_TRACE_SIZE = 16384;
 struct ThreadTraceRing {
     std::uint64_t rips[THREAD_TRACE_SIZE] = {};
     std::size_t idx = 0;
-    bool active = false;
 };
-inline thread_local ThreadTraceRing t_thread_trace;
+inline constinit thread_local ThreadTraceRing* t_thread_trace = nullptr;
 
 namespace vitreo {
 
@@ -160,8 +160,8 @@ constexpr u32 VERSION_MAJOR = 1;
 constexpr u32 VERSION_MINOR = 0;
 constexpr u32 VERSION_PATCH = 0;
 
-// Public version shared with the Mac app. The app's CFBundleVersion is the
-// separate integer build count and is not part of this string.
+// The version a build without a version of its own prints. A release passes its
+// version to CMake as VITREO_VERSION_LABEL.
 constexpr const char* VERSION_STRING = "1.0.0-beta.1";
 
 // =============================================================================

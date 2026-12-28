@@ -3,10 +3,10 @@
 //
 // Per-block host-memory attribution for the JIT's bookkeeping.
 //
-// A Steam renderer holds ~500 MB of MALLOC_SMALL in ~4M nodes for ~250k live
-// blocks -- ~16 allocations and ~1.9 KB of heap per block -- plus ~1.2 KB of
-// arena code per block. This harness reproduces the dispatcher's miss path on
-// a synthetic guest program (decode -> BlockCache::insert -> compile ->
+// The bookkeeping matters at scale: at ~16 allocations and ~1.9 KB of heap per
+// block, a process with ~250k live blocks holds ~500 MB of MALLOC_SMALL in ~4M
+// nodes, plus ~1.2 KB of arena code per block. This harness reproduces the
+// dispatcher's miss path on a synthetic guest program (decode -> BlockCache::insert -> compile ->
 // publish -> release decoded) through the real JitCompiler / BlockCache /
 // JitCompileMemo / decode memo, and reports host-heap bytes and allocation
 // counts per block, split by PHASE:
@@ -25,7 +25,7 @@
 //
 // Knobs (measurement only): VITREO_JITMEM_BLOCKS (default 20000),
 // VITREO_JITMEM_DELEGATE_PCT (default 10: share of blocks carrying an
-// interpreter-delegate instruction, whose decoded array must be retained),
+// interpreter-delegate instruction, whose record lies behind the code),
 // VITREO_JITMEM_HOLD=1 (sleep at the end so `heap`/`malloc_history` can
 // attribute the live allocations by stack; run with
 // MallocStackLogging=malloc).
@@ -177,11 +177,9 @@ struct GuestThread {
 bool compile_publish_release(GuestThread& t, BasicBlock& block) {
     CompiledBlock* compiled = t.jit->compile(block);
     if (compiled == nullptr) return false;
-    const bool baked = compiled->decoded_owner != nullptr ||
-                       compiled->delegate_insns != nullptr;
     t.jit->publish_compiled_block(block, *compiled);
     if (block.compiled_code != nullptr) {
-        (void)release_block_decoded(block, baked);
+        (void)release_block_decoded(block);
     }
     return block.compiled_code != nullptr;
 }
@@ -297,14 +295,12 @@ void run_mode(bool is_64bit) {
                 b_out.fresh, b_out.failed);
     std::printf("[jitmem] compile memo: records=%zu fresh_emits=%llu "
                 "cold_adoptions=%llu | decode memo: entries=%zu strong=%zu "
-                "retained=%zu B | released arrays=%llu (%llu B) "
-                "retained_delegate=%llu\n",
+                "retained=%zu B | released arrays=%llu (%llu B)\n",
                 cm.records, static_cast<unsigned long long>(cm.fresh_emits),
                 static_cast<unsigned long long>(cm.cold_adoptions),
                 dm.entries, dm.strong_entries, dm.retained_bytes,
                 static_cast<unsigned long long>(rs.releases),
-                static_cast<unsigned long long>(rs.released_bytes),
-                static_cast<unsigned long long>(rs.retained_delegate));
+                static_cast<unsigned long long>(rs.released_bytes));
     std::printf("[jitmem] sizeof: BasicBlock=%zu DecodedInstruction=%zu "
                 "CompiledKey=%zu CompiledRecord=%zu CompiledBlock=%zu\n",
                 sizeof(BasicBlock), sizeof(DecodedInstruction),
@@ -315,15 +311,12 @@ void run_mode(bool is_64bit) {
     // Structural invariants (design facts, not measured constants):
     //  - every block was compiled exactly once process-wide and adopted by
     //    the second thread without a fresh emit;
-    //  - exactly the delegate share retains its decoded array through the
-    //    cache entry (publish_compiled drops a fully native block's array
-    //    itself, so release_block_decoded counts nothing for those).
-    const usize delegate_blocks = (n / 100) * delegate_pct +
-                                  std::min(n % 100, delegate_pct);
+    //  - publish_compiled drops every compiled block's decoded array itself,
+    //    one with interpreter delegates included, so release_block_decoded
+    //    counts nothing.
     EXPECT_EQ(cm.fresh_emits, n);
     EXPECT_EQ(b_out.adopted, n);
     EXPECT_EQ(b_out.fresh, 0u);
-    EXPECT_EQ(rs.retained_delegate, delegate_blocks);
     EXPECT_EQ(rs.releases, 0u);
     // Allocation counts per block follow from the containers each phase
     // touches, so a ceiling on them catches a reintroduced per-block table
@@ -334,16 +327,10 @@ void run_mode(bool is_64bit) {
     //   compile  compile-memo node, RIP block, memo link vector, and one
     //            patch target node per linked edge: 6 (two edges here);
     //   adopt    LRU node, address map node, a patch target per edge: 5.
-    // Measured 5.02 / 4.12 / 3.02 after the last reductions, from 6.02 /
-    // 8.12 / 6.02 before them, with one linked edge per block: the jz while
-    // only MidJcc was linked by default, then the jmp -- a mid-block exit got
-    // a slot only if the block had none yet, and the terminal's is emitted
-    // first. Linking both measured 5.02 / 5.12 / 4.02: exactly one more patch
-    // target per block per thread. The jz's branch then became a retarget
-    // candidate in tier 0 too, once its exit stub stored nothing ahead of the
-    // slot: its slot record and the target's list, 1.3 more per block,
-    // measured 6.57 (5.27 with VITREO_JIT_JCC_RETARGET=0), beside 130 bytes
-    // less code per block.
+    // Measured with both edges of the block linked: 5.02 decode, 6.57 compile,
+    // 4.02 adopt. The jz's branch is a retarget candidate in tier 0 too: its slot
+    // record and the target's list are about 1.3 of the compile figure (5.27 with
+    // VITREO_JIT_JCC_RETARGET=0), for 130 bytes less code per block.
     const auto per_block = [n](long long blocks) {
         return static_cast<double>(blocks) / static_cast<double>(n);
     };

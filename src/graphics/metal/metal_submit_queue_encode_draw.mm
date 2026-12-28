@@ -58,8 +58,7 @@ bool collect_uav_writes(const CsDraw& draw, void** out, u32 cap, u32& count) {
     };
     for (void* buffer : draw.ps_uav_buffer) add(buffer);
     for (void* counter : draw.ps_uav_counter) add(counter);
-    for (usize i = graphics::BACKEND_UAV_TEXTURE_BASE; i < draw.textures.size();
-         ++i) {
+    for (usize i = draw.uav_texture_base; i < draw.textures.size(); ++i) {
         add(draw.textures[i]);
     }
     if (draw.resident_read_count < draw.residency().size()) {
@@ -189,6 +188,7 @@ void MetalSubmitQueue::encode_indirect_run(const CsDraw& draw, u64 pass_id, bool
     const bool plain =
         m_recorder && draw.pipeline != nullptr && pass_id != 0 &&
         pass_id == m_open_pass && m_recorder->has_render_encoder() &&
+        m_recorder->has_render_pipeline() &&
         draw.indirect_args != nullptr && draw.tess_factors == nullptr &&
         draw.mesh_object_groups == 0 && !draw.d3d12_mesh() &&
         !draw_uav_orders(draw) && !draw_writes(draw) &&
@@ -282,7 +282,11 @@ void MetalSubmitQueue::encode_draw(const CsDraw& draw, u64 pass_id) {
             }
         }
     }
-    m_recorder->set_render_pipeline(pipeline);
+    if (!m_recorder->set_render_pipeline(pipeline)) {
+        // Compiled in the background and refused by Metal (reported there).
+        m_draws_dropped.fetch_add(1, std::memory_order_relaxed);
+        return;
+    }
     m_recorder->set_depth_stencil(depth_stencil);
     m_recorder->set_stencil_reference(draw.stencil_reference);
     // A mesh draw: what the call bound on the vertex stage goes to the mesh
@@ -399,8 +403,8 @@ void MetalSubmitQueue::encode_draw(const CsDraw& draw, u64 pass_id) {
             m_recorder->set_vertex_buffer(draw.vs_cbuffer[kOffsets], draw.vs_cbuffer_off[kOffsets], 2 + kOffsets);
             m_recorder->set_fragment_buffer(draw.ps_cbuffer[kOffsets], draw.ps_cbuffer_off[kOffsets], 2 + kOffsets);
         }
-        m_recorder->empty_texture_slots();
     }
+    if (draw.resources_in_tables || draw.texture_slots_empty) m_recorder->empty_texture_slots();
     for (u32 i = 0; i < 16 && !draw.resources_in_tables; ++i) {
         if (draw.vs_cbuffer[i] != nullptr && !mesh) {
             m_recorder->set_vertex_buffer(draw.vs_cbuffer[i],
@@ -410,6 +414,7 @@ void MetalSubmitQueue::encode_draw(const CsDraw& draw, u64 pass_id) {
             m_recorder->set_fragment_buffer(draw.ps_cbuffer[i],
                                             draw.ps_cbuffer_off[i], 2 + i);
         }
+        if (draw.texture_slots_empty) continue;
         m_recorder->set_fragment_texture(draw.textures[i], i);
         m_recorder->set_fragment_sampler(draw.samplers[i], i);
         if (!mesh) {

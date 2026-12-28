@@ -8,6 +8,7 @@
 #include <mach/mach.h>
 #include <mach/mach_vm.h>
 
+#include <algorithm>
 #include <atomic>
 #include <cstdio>
 
@@ -85,7 +86,8 @@ u64 x64_high_arena_anchor_for(u64 window_bytes) noexcept {
     // Inside the reservation the guest address is not a host address, so the
     // host map is irrelevant: the reservation itself owns the range.
     if (window_bytes >= kX64HighArenaMinWindow) {
-        return (window_bytes - kX64HighArenaWindowHeadroom) &
+        return (std::min(window_bytes, kX64HighArenaSharedWindow) -
+                kX64HighArenaWindowHeadroom) &
                ~(kX64HighArenaStride - 1);
     }
     return probe_anchor();

@@ -4,13 +4,13 @@
 
 #include "jit_exec_test_fixture.hpp"
 
-// Throughput benchmark on the real Battle.net Agent OpenSSL bignum hot block
-// (guest VA 0x604c50 -- the unrolled Comba squaring accumulation that dominates
-// RSA-4096 keygen). DISABLED_ so it only runs on demand:
+// Throughput benchmark on the hot block of OpenSSL's x86 bignum code (the
+// unrolled Comba squaring accumulation that dominates RSA-4096 keygen).
+// DISABLED_ so it only runs on demand:
 //   ./vitreo_tests --gtest_also_run_disabled_tests \
 //                  --gtest_filter='*CombaBignumThroughput*'
 // Reports emitted-ARM expansion and JIT-vs-interpreter speedup so an
-// optimization can be A/B'd offline without a 19-minute live keygen.
+// optimization can be A/B'd without a whole keygen, which takes minutes.
 TEST_F(JitExecTest, DISABLED_CombaBignumThroughput) {
     static const u8 comba[] = {
         0x55, 0x8b, 0xec, 0x83, 0xec, 0x0c, 0x53, 0x8b, 0x5d, 0x0c, 0x56, 0x33,

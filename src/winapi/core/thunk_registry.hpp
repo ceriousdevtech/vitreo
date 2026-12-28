@@ -194,6 +194,17 @@ struct DirectHandler {
     void (*fn)(void* context, Marshaler& m, u32 slot){nullptr};
     void* context{nullptr};
     u32 slot{0};
+    /// The same call for the moments when nothing is in its way (or null). It
+    /// makes the call and returns true, or returns false with nothing done,
+    /// and `fn` then makes it. A call it makes keeps to DirectThunk::brief's
+    /// terms, so the in-chain crossing saves, publishes and parks nothing
+    /// around it; whatever it would have to wait long for, it declines.
+    bool (*brief)(void* context, Marshaler& m, u32 slot){nullptr};
+    /// A call `brief` makes moves words and no more: it computes with no
+    /// float, touches no Objective-C object, reads the return value and the
+    /// arguments through the Marshaler alone and changes no register but its
+    /// result. Then a 32-bit caller's in-chain crossing puts nothing around it.
+    bool leaf{false};
 };
 
 /// Whether translated code may serve an export's direct entry in-chain
@@ -658,11 +669,14 @@ public:
     static constexpr u32 kInChainSlotShift = 4;  ///< log2(thunk spacing)
 
     /// The entry (direct or in_chain_only) for an in-chain candidate
-    /// @p addr: its gateway, or its entry stub (whose sled the caller must
-    /// still check). Null for anything else. @p is_stub says which.
+    /// @p addr: its gateway, or any address in its entry stub. Null for
+    /// anything else. @p sled is the bytes from @p addr to the gateway (0 at
+    /// the gateway), which the caller must still find to be the NOP sled: a
+    /// hook's relay re-enters the stub behind the jump written over its
+    /// first bytes, as after the displaced prologue of a Windows export.
     /// Shift-and-mask only: the slot map exists only for a 16-byte spacing.
     [[nodiscard]] const DirectThunk* in_chain_candidate(
-        GuestAddr addr, bool& is_stub) const noexcept {
+        GuestAddr addr, usize& sled) const noexcept {
         const DirectTable* table =
             direct_table_.load(std::memory_order_acquire);
         if (table == nullptr || !table->in_chain_map || addr < thunk_base_) {
@@ -670,12 +684,12 @@ public:
         }
         const GuestAddr offset = addr - thunk_base_;
         const GuestAddr within = offset & ((GuestAddr{1} << kInChainSlotShift) - 1);
-        if (within != 0 && within != STUB_SIZE) return nullptr;
+        if (within > STUB_SIZE) return nullptr;
         const usize index = static_cast<usize>(offset >> kInChainSlotShift);
         if (index >= table->count) return nullptr;
         const DirectThunk& entry = table->entries[index];
         if (entry.handler.fn == nullptr) return nullptr;
-        is_stub = within == 0;
+        sled = static_cast<usize>(STUB_SIZE - within);
         return &entry;
     }
 

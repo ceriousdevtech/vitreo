@@ -273,6 +273,9 @@ void JitCompiler::ir_attempt_block(const BasicBlock& block) {
     // before a read or a fault is stored on the dispatcher exit only. A
     // patched hop into that successor skips the store.
     ir_measure_cross_block_flags();
+    // A block that loops to itself writes its flag record on the way out.
+    if (!m_mixed_active && !g_env_no_pin && block.start_addr == m_block_start_addr)
+        (void)ir::carry_record_over_back_edge(m_ir_block);
     // Feasibility is decided HERE, while declining is still free. Emission
     // itself has no failure path (ADR-0002 / ir_emit.cpp).
     m_ir_emit_active = ir_template_plan(block) || ir_emit_feasible(m_ir_block);

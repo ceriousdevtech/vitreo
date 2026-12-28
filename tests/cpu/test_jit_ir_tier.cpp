@@ -1233,11 +1233,8 @@ void check_single_pass_calls(JitCompiler& jit, GuestMemory& memory, bool wide,
 void check_unlinked_transfer(JitCompiler& jit, GuestMemory& memory, bool wide,
                              GuestAddr base, GuestAddr stack) {
     LinkOn link;
-    // The x86 stencil uses a software return stack for CALL and has a
-    // direct slot for JMP. The x64 CALL itself has a direct slot.
-    const u8 transfer[] = {static_cast<u8>(wide ? 0xe8 : 0xe9), 6, 0, 0, 0};
-    const auto edge = wide ? JitCompiler::LinkEdge::CallRel
-                           : JitCompiler::LinkEdge::JmpRel;
+    const u8 transfer[] = {0xe8, 6, 0, 0, 0};
+    const auto edge = JitCompiler::LinkEdge::CallRel;
     ASSERT_TRUE(memory.write_bytes(base, transfer, sizeof(transfer)));
     auto caller = cli::decode_basic_block(memory, base, wide);
     auto* block = jit.compile(caller);
@@ -1268,9 +1265,7 @@ void check_unlinked_transfer(JitCompiler& jit, GuestMemory& memory, bool wide,
         };
         const char* policy = std::getenv("VITREO_JIT_COLD_LINK_FALLBACK");
         check_slot(compiled, !policy || std::strcmp(policy, "0") != 0);
-        // The x86 image IR can lower a lone JMP without a patch slot.
-        // Check that image with the stencil gate (VITREO_JIT_IR=0).
-        if (wide || !gate_open(false)) {
+        {
             const GuestAddr pc = base + GUEST_PAGE_SIZE;
             ASSERT_TRUE(memory.write_bytes(pc, transfer, sizeof(transfer)));
             memory.images().register_image(GuestImageIdentity{pc, pc + GUEST_PAGE_SIZE, 0x525ull, pc});

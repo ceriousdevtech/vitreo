@@ -276,6 +276,11 @@ PLIST
 
 /usr/libexec/PlistBuddy -c "Set :LSMinimumSystemVersion ${MIN_MACOS}" \
     "${APP_BUNDLE}/Contents/Info.plist"
+# package-dmg.sh names the version it packs; Settings and diagnostics show it.
+if [ -n "${VITREO_VERSION:-}" ]; then
+    /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString ${VITREO_VERSION}" \
+        "${APP_BUNDLE}/Contents/Info.plist"
+fi
 
 # Compile the asset catalog, including the app icon. actool only emits
 # AppIcon.icns when --app-icon names the set.

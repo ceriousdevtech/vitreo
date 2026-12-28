@@ -86,9 +86,9 @@ protected:
 // a kernel32 HANDLE. _get_osfhandle returns that handle for a valid fd (the
 // invalid parameter handler, then INVALID_HANDLE_VALUE / EBADF otherwise);
 // _open_osfhandle allocates a descriptor that takes ownership of a handle;
-// _close (or fclose of the descriptor's stream) releases it. Python reads its
-// whole standard library through _open + _get_osfhandle + GetFileType, so an
-// fd with no handle made every PyInstaller program fail at "encodings".
+// _close (or fclose of the descriptor's stream) releases it. A script
+// interpreter can read its whole standard library through _open +
+// _get_osfhandle + GetFileType, so an fd with no handle would stop it at start-up.
 namespace {
 
 struct OsHandleRig {
@@ -166,9 +166,8 @@ constexpr GuestAddr kBufAddr = 0x12000;
 // Descriptors 0-2 are bound at start-up to the process's standard handles.
 // Expected values: tools/oracle_probe/stdout_pipe_chain_probe.expected
 // (Windows 11, identical for msvcrt.dll and the UCRT, x86 and x64). A
-// launcher reads a child's output this way: Steam's hardwareupdater (a GUI
-// PyInstaller relay) printed its JSON to a CRT fd 1 that went to the host,
-// so Steam saw empty output and relaunched it every few seconds.
+// launcher reads a child's output this way, a GUI child's too: if the child's
+// CRT fd 1 went to the host, the launcher would see empty output.
 namespace {
 
 struct StdHandleRig : OsHandleRig {

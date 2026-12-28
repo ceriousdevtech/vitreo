@@ -1,5 +1,5 @@
 /// @file test_gdi32.cpp
-/// @brief Unit tests for GDI32 device context stubs (WIN32-063)
+/// @brief Unit tests for GDI32 device context stubs
 
 #include <gtest/gtest.h>
 #include <winapi/graphics/gdi32/gdi32.hpp>
@@ -386,9 +386,9 @@ TEST_F(GdiTest, ThunksContainExpectedEntries) {
     DllExports exports = make_gdi32_exports(*m_mgr);
     EXPECT_GE(exports.entries.size(), 12u);
 
-    // Presence, not position. These assertions previously used fixed indices
-    // and broke as soon as the D3DKMT adapter exports were registered ahead of
-    // them, even though every named export was still present and correct.
+    // Presence, not position. An export registered ahead of these, such as the
+    // D3DKMT adapter exports, moves every index while each named export stays
+    // present and correct.
     std::set<std::string> seen;
     for (const auto& e : exports.entries) {
         EXPECT_TRUE(seen.insert(e.name).second)
@@ -562,7 +562,7 @@ TEST_F(GdiTest, CreateICAReturnsTrackedInformationDC) {
 
 TEST_F(GdiTest, DescribePixelFormatFillsOpenGlWindowDescriptor) {
     // Learn: DescribePixelFormat writes PIXELFORMATDESCRIPTOR members and
-    // returns the maximum format index. SDL/GL probes reject a zeroed PFD.
+    // returns the maximum format index. OpenGL probes reject a zeroed PFD.
     constexpr GuestAddr mem = 0x1000;
     constexpr GuestAddr stack = 0x1800;
     constexpr GuestAddr pfd = 0x1A00;
@@ -606,8 +606,8 @@ TEST_F(GdiTest, DescribePixelFormatFillsOpenGlWindowDescriptor) {
 }
 
 TEST_F(GdiTest, GetCharABCWidthsFloatWWritesAbcFloatRange) {
-    // Qt qwindows.dll queries first=0x20..last=0xff; a miss returned
-    // 0xFFFFFFFF (BOOL TRUE) with an empty buffer and corrupted control flow.
+    // A UI toolkit may query first=0x20..last=0xff. A missing export returns
+    // 0xFFFFFFFF (BOOL TRUE) with an empty buffer, and the caller trusts it.
     constexpr GuestAddr mem = 0x1000;
     constexpr GuestAddr stack = 0x1800;
     constexpr GuestAddr abc = 0x1A00;
@@ -639,9 +639,9 @@ TEST_F(GdiTest, GetCharABCWidthsFloatWWritesAbcFloatRange) {
     ASSERT_TRUE(memory.write_u32(stack + 12, last).is_ok());
     ASSERT_TRUE(memory.write_u32(stack + 16, static_cast<u32>(abc)).is_ok());
 
-    // The DC's font decides the widths; the fixed 8.0 advances this pinned
-    // described no font. Windows reports the device ABC widths as whole-pixel
-    // floats (s3gdi_otm_probe "GetCharABCWidthsFloatW(A)=1 0.000,9.000,0.000").
+    // The DC's font decides the widths, so no fixed advance is right. Windows
+    // reports the device ABC widths as whole-pixel floats (s3gdi_otm_probe
+    // "GetCharABCWidthsFloatW(A)=1 0.000,9.000,0.000").
     entry->handler(marshaler);
     EXPECT_EQ(static_cast<u32>(cpu.gpr.rax), 1u);
     float fabc[9] = {};
@@ -687,9 +687,8 @@ TEST_F(GdiTest, GetCharWidthWWritesIntegerAdvances) {
     ASSERT_TRUE(memory.write_u32(widths + 4, 0xFFFFFFFFu).is_ok());
     ASSERT_TRUE(memory.write_u32(widths + 8, 0xFFFFFFFFu).is_ok());
 
-    // Arial -13's device advances for ' ', '!' and '"' (hdmx: 4, 3, 5 -
-    // the fixed 8 this pinned was no font's widths; s3gdi_otm_probe
-    // "GetCharWidthW(a..c)=1 w=7,7,7" measures the same table).
+    // Arial -13's device advances for ' ', '!' and '"' (hdmx: 4, 3, 5;
+    // s3gdi_otm_probe "GetCharWidthW(a..c)=1 w=7,7,7" measures the same table).
     const Handle font = m_mgr->create_font_w(-13, 400, false, u"Arial");
     (void)m_mgr->select_object(hdc, font);
     entry->handler(marshaler);
@@ -1079,7 +1078,7 @@ TEST_F(GdiDIBTest, SupportsMultipleFullLayeredWindowFrames) {
     (void)memory_.write_u16(BMI + 14, 32);
     (void)memory_.write_u32(BMI + 16, 0);
 
-    // Battle.net Setup retains multiple BGRA frames while composing the next
+    // A program can retain multiple BGRA frames while it composes the next
     // UpdateLayeredWindow submission. Four frames require about 5.3 MB.
     for (int i = 0; i < 4; ++i) {
         EXPECT_NE(m_mgr->create_dib_section(0, BMI, 0, PPVBITS), Handle{0});
@@ -1092,7 +1091,7 @@ TEST_F(GdiDIBTest, CreateDIBSectionFailsWithZeroBmi) {
 }
 
 TEST_F(GdiDIBTest, SetDIBitsToDeviceSupportsRgb555) {
-    // InstallShield skin assets include BI_RGB 16bpp BMPs (e.g. _is_.bmp).
+    // An installer's skin assets can include BI_RGB 16bpp BMPs.
     Handle hdc = m_mgr->create_compatible_dc(0);
     // A fresh memory DC is compatible with its 1x1 monochrome default
     // bitmap (s3gdi_bitmap_probe "ccb fresh-memdc"); take the display format.
@@ -1352,12 +1351,11 @@ TEST_F(GdiDIBTest, EllipseReturnsFalseForInvalidDC) {
 
 // =============================================================================
 // AlphaBlend (msimg32 entry point, implemented in GdiManager because it needs
-// DC/bitmap internals). Previously a fake-success stub that returned TRUE
-// without touching a pixel, which rendered Battle.net-Setup.exe's layered
-// window permanently blank.
+// DC/bitmap internals). TRUE must mean that the pixels were blended: a program
+// that draws its layered window with AlphaBlend stays blank otherwise.
 //
 // The source is driven through a real guest-backed DIB section, which is how
-// the app actually supplies pixels: it software-renders its skin into the DIB
+// such a program supplies pixels: it software-renders its skin into the DIB
 // and AlphaBlend syncs those bytes in.
 // =============================================================================
 

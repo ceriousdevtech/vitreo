@@ -1,6 +1,6 @@
 /// @file test_small_dlls_cpuz.cpp
 /// @brief Unit tests for small DLL stubs (IMM32, MSIMG32, WINSPOOL, IPHLPAPI,
-///        COMCTL32, SHLWAPI) exercised by CPU-Z (32-bit stdcall)
+///        COMCTL32, SHLWAPI) called as 32-bit stdcall
 
 #include <cstdio>
 #include <filesystem>
@@ -173,7 +173,7 @@ TEST_F(SmallDllsCpuzTest, Imm32_ImmGetIMEFileNameWReportsNoIme) {
 }
 
 // tests/oracle_data/imm_is_ime_probe.expected: Windows' ImmIsIME, last error
-// seeded to 0xDEAD before each call. The missing-export stub used to answer -1.
+// seeded to 0xDEAD before each call.
 TEST_F(SmallDllsCpuzTest, Imm32_ImmIsIMEMatchesWindows) {
     Imm32Manager imm_mgr;
     auto exports = create_imm32_thunks(imm_mgr);
@@ -200,9 +200,9 @@ TEST_F(SmallDllsCpuzTest, Imm32_ImmIsIMEMatchesWindows) {
 }
 
 TEST_F(SmallDllsCpuzTest, Imm32_ImmAssociateContextExIsStdcall12AndSucceeds) {
-    // Learn: ImmAssociateContextEx is stdcall with 3 args. A missing-export
-    // stub with 0 cleanup bytes left IACE_DEFAULT (0x10) on the stack; qwindows
-    // popped it into EBX and later crashed at fault_addr=0x14.
+    // Learn: ImmAssociateContextEx is stdcall with 3 args. An entry that
+    // declares no cleanup bytes leaves IACE_DEFAULT (0x10) on the stack; the
+    // caller then pops it into a saved register and uses it as a pointer.
     Imm32Manager imm_mgr;
     auto exports = create_imm32_thunks(imm_mgr);
     auto* associate_ex = find_export(exports, "ImmAssociateContextEx");
@@ -225,8 +225,9 @@ TEST_F(SmallDllsCpuzTest, Imm32_ImmAssociateContextExIsStdcall12AndSucceeds) {
 }
 
 TEST_F(SmallDllsCpuzTest, Dwmapi_GetCompositionTimingInfoIsStdcall8) {
-    // Learn: missing stub (stdcall_bytes=0) made CEF gpu-process abort with
-    // TerminateProcess(0xc0000409) immediately after the call.
+    // Learn: two 4-byte arguments. An entry that declares none
+    // (stdcall_bytes=0) leaves them on the caller's stack, and a caller with a
+    // stack check ends with TerminateProcess(0xc0000409) right after the call.
     auto exports = create_dwmapi_thunks();
     auto* timing = find_export(exports, "DwmGetCompositionTimingInfo");
     ASSERT_NE(timing, nullptr);
@@ -337,16 +338,16 @@ TEST_F(SmallDllsCpuzTest, Msimg32_AlphaBlend) {
     msimg_mgr.impl_AlphaBlend(marshaler);
     // No GdiManager is wired here and the DC handles are fabricated, so there
     // is nothing to blend. AlphaBlend must say so rather than report a blend
-    // that never happened -- the old stub returned TRUE unconditionally, which
-    // left Battle.net-Setup.exe's layered window blank while every call
-    // claimed success. Real blending is covered by GdiAlphaBlendTest.
+    // that never happened -- an unconditional TRUE leaves a program's layered
+    // window blank while every call claims success. Real blending is covered
+    // by GdiAlphaBlendTest.
     EXPECT_EQ(static_cast<u32>(cpu.gpr.rax), 0u);
 }
 
 // =============================================================================
 // WINSPOOL -- ClosePrinter (1 arg). OpenPrinterW never succeeds (no printers
 // in the capsule), so no printer handle exists and closing one is FALSE with
-// ERROR_INVALID_HANDLE (Learn ClosePrinter), not the old unconditional TRUE.
+// ERROR_INVALID_HANDLE (Learn ClosePrinter), not an unconditional TRUE.
 // =============================================================================
 
 TEST_F(SmallDllsCpuzTest, Winspool_ClosePrinter) {
@@ -622,9 +623,9 @@ TEST_F(SmallDllsCpuzTest, Iphlpapi_GetAdaptersInfo) {
 TEST_F(SmallDllsCpuzTest, Iphlpapi_GetAdaptersInfoUsesX64LayoutFor64BitGuests) {
     // IP_ADAPTER_INFO is laid out by the C compiler, so a 64-bit guest reads
     // 8-byte pointers and their padding. Writing the 32-bit offsets to an x64
-    // guest put IpAddressList 12 bytes early and IpMask 4 bytes early inside
-    // it, so Steam read its subnet mask as "255.255.0"; inet_addr() answered
-    // INADDR_NONE and the resulting NULL was dereferenced at +0x30.
+    // guest would put IpAddressList 12 bytes early and IpMask 4 bytes early
+    // inside it, so a program would read its subnet mask as "255.255.0", for
+    // which inet_addr() answers INADDR_NONE.
     constexpr GuestAddr buf_addr = DATA_BASE + 0x2000;
     constexpr GuestAddr size_addr = DATA_BASE + 0x500;
 
@@ -1211,7 +1212,7 @@ TEST_F(SmallDllsCpuzTest, ImmUiMessageClassifiesWithoutInventingAnImeWindow) {
 // for a fresh en-US context is 16/7, weight 700, ANSI_CHARSET,
 // VARIABLE_PITCH|FF_SWISS, "System" -- and ImmSetCompositionFontW replaces it
 // (tools/oracle_probe/s2msg_input_probe.expected immgetcompositionfontw).
-// The ANSI forms fail loudly: Steam imports only the W pair.
+// The ANSI forms are not implemented: they report that and return FALSE.
 TEST_F(SmallDllsCpuzTest, ImmCompositionFontRoundTripsPerContext) {
     Imm32Manager manager;
     auto exports = create_imm32_thunks(manager);

@@ -178,6 +178,10 @@ struct GuestThread {
     /// CM_Register_Notification callback's EventDataSize).
     u64 fifth_parameter = 0;
 
+    /// See ThreadManager::set_procedure_end; the thread takes it over when it
+    /// starts.
+    std::function<void()> procedure_end;
+
     /// Thread-completion signal -- a manual-reset ntsync event that
     /// becomes signaled when this thread terminates.  Win32 thread handles
     /// behave exactly like manual-reset events, so we model them uniformly
@@ -253,6 +257,32 @@ public:
     /// guest thread terminated and transfer control to a return sentinel so
     /// the caller never resumes (MSVC places `int3` after noreturn calls).
     void exit_current_thread_noreturn(Marshaler& m, u32 exit_code);
+
+    /// @p action runs on thread @p thread_id when its thread procedure returns
+    /// or _endthread(ex) ends it, ahead of the DLL_THREAD_DETACH
+    /// notifications: what the C runtime does around the procedure it was
+    /// given. ExitThread and TerminateThread leave it undone
+    /// (crt_thread_module_ref_probe). Set it before the thread starts.
+    void set_procedure_end(u32 thread_id, std::function<void()> action);
+    /// The calling thread, which is to run a thread procedure, takes its
+    /// action over, or runs it.
+    static void adopt_procedure_end(std::function<void()> action);
+    static void run_procedure_end();
+
+    /// The references _beginthread(ex) takes on the module of a procedure.
+    struct ModuleReferences {
+        /// GetModuleHandleEx(FROM_ADDRESS): the module that holds the address,
+        /// now with one more reference, or 0.
+        std::function<GuestAddr(GuestAddr address)> acquire;
+        /// FreeLibrary.
+        std::function<void(GuestAddr module)> release;
+    };
+    void set_module_references(ModuleReferences references) {
+        m_module_references = std::move(references);
+    }
+    [[nodiscard]] const ModuleReferences& module_references() const noexcept {
+        return m_module_references;
+    }
 
     /// True once the primary thread called ExitThread while other threads were
     /// still alive. Learn ExitThread: only the LAST thread's exit ends the
@@ -514,6 +544,13 @@ public:
     [[nodiscard]] static ipc::WindowActivity window_activity() noexcept {
         return s_window_activity.load(std::memory_order_acquire);
     }
+    /// ipc::draws_for_nobody, once the game in front has been there a while.
+    static void set_draws_for_nobody(bool nobody) noexcept {
+        s_draws_for_nobody.store(nobody, std::memory_order_relaxed);
+    }
+    [[nodiscard]] static bool draws_for_nobody() noexcept {
+        return s_draws_for_nobody.load(std::memory_order_relaxed);
+    }
     /// SetPriorityClass / PROCESS_MODE_BACKGROUND_* on the current process.
     void set_process_scheduling(u32 priority_class, bool background);
     /// SetThreadInformation(ThreadPowerThrottling) after
@@ -575,6 +612,13 @@ public:
         bool suspended = false;
     };
     [[nodiscard]] std::vector<SystemThreadFacts> list_system_threads() const;
+    struct ThreadCpuTime {
+        u32 thread_id{0};
+        std::chrono::nanoseconds cpu{0};
+    };
+    /// What each live thread of this process has computed. For a host thread
+    /// that outlives the ThreadManager: none once that is gone.
+    [[nodiscard]] static std::vector<ThreadCpuTime> process_thread_cpu_times();
     /// Publish the live thread IDs to the capsule's thread registry. Caller
     /// holds m_mutex.
     void publish_live_threads_locked() const;
@@ -758,6 +802,12 @@ public:
     void set_thread_exit_callback(ThreadExitCallback callback) noexcept {
         m_thread_exit_callback = std::move(callback);
     }
+    /// Whether threads end because the process does.
+    [[nodiscard]] bool process_ending() const {
+        if (m_shutdown.load(std::memory_order_acquire)) return true;
+        std::lock_guard lock(m_mutex);
+        return m_terminating_process;
+    }
 
     /// Launch thread function asynchronously via the registered callback.
     void run_async(u32 tid, GuestAddr start_addr, GuestAddr param,
@@ -904,6 +954,7 @@ private:
     GuestAddr m_user_thread_start{0};
     GuestAddr m_exit_user_thread{0};
     ThreadExitCallback m_thread_exit_callback;
+    ModuleReferences m_module_references;
     ExternalResumeCallback m_external_resume_callback;
     ExternalResumeCallback m_external_suspend_callback;
     ExternalExitCodeCallback m_external_exit_code_callback;
@@ -921,6 +972,7 @@ private:
     /// ProcessPowerThrottling EXECUTION_SPEED request (PowerThrottlingQos).
     std::atomic<u8> m_process_power_throttling{0};
     static inline std::atomic<u32> s_host_policy_epoch{1};
+    static inline std::atomic<bool> s_draws_for_nobody{false};
     static inline std::atomic<ipc::WindowActivity> s_window_activity{
         ipc::WindowActivity::Unclassified};
     static inline std::atomic<int> s_qos_floor_override{-1};

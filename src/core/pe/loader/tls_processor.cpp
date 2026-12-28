@@ -89,7 +89,7 @@ VResult<GuestAddr> TlsProcessor::allocate_thread_tls(const TlsInfo& info) {
     const usize alloc_size = (total_size == 0) ? HOST_PAGE_SIZE
                                                : align_up<usize>(total_size, HOST_PAGE_SIZE);
 
-    const GuestAddr alloc_addr = m_memory.linear_jit_view_enabled()
+    const GuestAddr alloc_addr = m_memory.linear_jit_view_bounds_placement()
         ? m_memory.find_free_gap(m_memory.placement_floor(m_next_tls_alloc),
                                  alloc_size, HOST_PAGE_SIZE)
         : m_next_tls_alloc;

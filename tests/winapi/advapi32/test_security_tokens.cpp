@@ -236,6 +236,7 @@ TEST_F(SecurityStubsTest,
     ASSERT_TRUE(memory.write_u64(kThreadPointer, thread).is_ok());
     cpu.gpr.rcx = kThreadPointer;
     cpu.gpr.rdx = impersonation;
+    set_last_error(error_codes::ERROR_SUCCESS);
     set_thread_token->handler(marshaler);
     ASSERT_EQ(cpu.gpr.rax, 1u);
     EXPECT_EQ(get_last_error(), error_codes::ERROR_SUCCESS);

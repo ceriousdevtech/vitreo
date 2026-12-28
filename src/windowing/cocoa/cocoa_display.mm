@@ -142,7 +142,7 @@ bool CocoaBridge::composition_host_defers_to_owned(
     // Only an owned window the guest shows hands the UI over. A host whose
     // owned windows are all hidden or gone (a setup engine between its wizard
     // and its progress page) is itself the UI.
-    bool owns_other = m_owned_hide_hold.contains(state.hwnd);
+    bool owns_other = m_owned_hide_hold->contains(state.hwnd);
     for (const auto& [hwnd, other] : m_windows) {
         if (owns_other) break;
         if (hwnd != state.hwnd && other.owner == state.hwnd && other.visible &&
@@ -169,19 +169,22 @@ void CocoaBridge::owned_visibility_changed(HWND owner, bool owned_now_visible,
         return;
     }
     if (owned_now_visible) {
-        m_owned_hide_hold.erase(owner);
+        m_owned_hide_hold->erase(owner);
         sync_native_window_visibility(m_windows[owner]);
         return;
     }
     // A newer hold supersedes an older one: only the latest timer releases.
-    const u64 token = ++m_owned_hide_hold[owner];
+    const u64 token = ++(*m_owned_hide_hold)[owner];
     sync_native_window_visibility(m_windows[owner]);
+    const std::weak_ptr<OwnedHideHolds> bridge_holds = m_owned_hide_hold;
     dispatch_after(dispatch_time(DISPATCH_TIME_NOW, kOwnedHideHoldMs * NSEC_PER_MSEC),
                    dispatch_get_global_queue(QOS_CLASS_USER_INTERACTIVE, 0), ^{
         vtr_run_on_main_async(^{
-            auto hold = m_owned_hide_hold.find(owner);
-            if (hold == m_owned_hide_hold.end() || hold->second != token) return;
-            m_owned_hide_hold.erase(hold);
+            const auto holds = bridge_holds.lock();
+            if (!holds) return;  // ~CocoaBridge, which drops them on this thread
+            auto hold = holds->find(owner);
+            if (hold == holds->end() || hold->second != token) return;
+            holds->erase(hold);
             auto it = m_windows.find(owner);
             if (it != m_windows.end()) sync_native_window_visibility(it->second);
         });
@@ -423,13 +426,21 @@ void CocoaBridge::sync_native_window_visibility(NativeWindowState& state) {
             auto owner_it = m_windows.find(state.owner);
             modal_of_preferred = owner_it != m_windows.end() && owner_it->second.disabled;
         }
-            const bool may_become_key = first_show_takes_key(
+        // A window over a whole monitor, shown while the user is in another
+        // application (a game that builds its window again when it loses the
+        // foreground): it stays behind that one, and takes its Space when the
+        // user comes back.
+        const bool behind = lost_foreground() &&
+                            (state.fullscreen || borderless_over_monitor(state, true));
+        const bool may_become_key = !behind && first_show_takes_key(
             first_show, first_show_grant,
             state.show_without_activation, vis_recipe.activating,
             session_child, [NSApp isActive] == YES, owns_taskbar_window,
             state.hwnd == preferred || preferred == NULL_HWND || modal_of_preferred);
-        if (may_become_key) {
-            [NSApp activateIgnoringOtherApps:YES];
+        if (behind) {
+            if (first_show) [win orderBack:nil];
+        } else if (may_become_key) {
+            request_app_activation();
             [win makeKeyAndOrderFront:nil];
             restack_owned_windows_above(state.hwnd);
             if (!state.is_dialog) {
@@ -475,12 +486,15 @@ void CocoaBridge::sync_native_window_visibility(NativeWindowState& state) {
         // pauses the audio listener. Tell the guest this window is foreground
         // once it is actually on screen. A sibling top-level that is still
         // the preferred key window keeps it across a resign gap: this
-        // fallback is for a window nothing else claims, not a key steal.
-        if (owns_taskbar_window && vis_recipe.activating && [win isVisible] &&
-            active_hwnd() == NULL_HWND &&
+        // fallback is for a window nothing else claims, not a key steal, and
+        // not for an application the user has left. A window shown without
+        // activation (SW_SHOWNOACTIVATE) claims nothing.
+        if (owns_taskbar_window && vis_recipe.activating && !state.show_without_activation &&
+            [win isVisible] &&
+            active_hwnd() == NULL_HWND && !lost_foreground() &&
             (preferred == NULL_HWND || preferred == state.hwnd) &&
             visibility_sync_may_raise(first_show, [NSApp isActive] == YES)) {
-            [NSApp activateIgnoringOtherApps:YES];
+            request_app_activation();
             if ([win canBecomeKeyWindow] && ![win isKeyWindow]) {
                 [win makeKeyAndOrderFront:nil];
             }

@@ -221,11 +221,7 @@ GuestAddr Frontend::publish(std::unique_ptr<Object> object) {
     const bool queue = object->kind == Kind::CommandQueue;
     const u64 serial = object->serial;
     if (object->kind == Kind::Resource) {
-        const auto* resource = static_cast<const Resource*>(object.get());
-        if (resource->is_buffer() && resource->memory) {
-            m_buffer_resources.insert(resource);
-            ++m_buffer_generation;
-        }
+        note_resource(static_cast<Resource&>(*object));
     }
     m_objects.emplace(address, std::move(object));
     if (queue) m_command_queues.emplace_back(address, serial);
@@ -268,10 +264,7 @@ void Frontend::finish_release(
         }
     }
     ++m_objects_released;
-    if (owned->kind == Kind::Resource &&
-        m_buffer_resources.erase(static_cast<const Resource*>(owned.get())) != 0) {
-        ++m_buffer_generation;
-    }
+    if (owned->kind == Kind::Resource) forget_resource(static_cast<const Resource&>(*owned));
     destroy(std::move(owned));
 }
 
@@ -281,9 +274,9 @@ bool Frontend::try_defer_final_release(Object& object) {
     // it later than its final Release is always allowed. A resource's
     // destruction edits the object map, the interface pool and its device's
     // count, which every shared caller reads without a lock, so it waits
-    // for the next exclusive call. Only the buffer-span set (read by
-    // replays under m_buffer_spans_mutex) must forget it now: a buffer
-    // placed over its memory next must not be bounded by its span.
+    // for the next exclusive call. Only its memory's buffer spans (read by
+    // replays) must forget it now: a buffer placed over its memory next must
+    // not be bounded by its span.
     // Identity state (QueryInterface tear-offs, the destruction notifier
     // and its callbacks) changes only under the exclusive lock, so this
     // shared hold reads it stably; private data has its own mutex. Objects
@@ -308,12 +301,7 @@ bool Frontend::try_defer_final_release(Object& object) {
     if (!object.ref_count.compare_exchange_strong(expected, 0, std::memory_order_acq_rel)) {
         return false;
     }
-    {
-        std::lock_guard<std::mutex> spans_hold(m_buffer_spans_mutex);
-        if (m_buffer_resources.erase(static_cast<const Resource*>(&object)) != 0) {
-            ++m_buffer_generation;
-        }
-    }
+    forget_resource(static_cast<const Resource&>(object));
     m_deferred_releases.push_back(object.address);
     m_has_deferred_releases.store(true, std::memory_order_release);
     return true;
@@ -334,13 +322,7 @@ void Frontend::reap_deferred_releases() {
         if (object.ref_count.load(std::memory_order_acquire) != 0) {
             // AddRef'd after its final Release (a COM misuse): it lives on,
             // so its buffer span is back.
-            if (object.kind == Kind::Resource) {
-                const auto& resource = static_cast<const Resource&>(object);
-                if (resource.is_buffer() &&
-                    m_buffer_resources.insert(&resource).second) {
-                    ++m_buffer_generation;
-                }
-            }
+            if (object.kind == Kind::Resource) note_resource(static_cast<Resource&>(object));
             continue;
         }
         finish_release(entry);
@@ -385,7 +367,7 @@ void Frontend::destroy(std::unique_ptr<Object> object) {
     }
     case Kind::DescriptorHeap: {
         auto& heap = static_cast<DescriptorHeap&>(*object);
-        m_cpu_heaps.erase(heap.cpu_base);
+        if (m_cpu_heaps.erase(heap.cpu_base) != 0) index_cpu_heap(heap, false);
         if (heap.gpu_base != 0) m_gpu_heaps.erase(heap.gpu_base);
         if (heap.cpu_base != 0) {
             (void)m_memory.unmap_region(heap.cpu_base, heap.cpu_reserved);
@@ -446,7 +428,11 @@ void Frontend::destroy(std::unique_ptr<Object> object) {
             (void)m_memory.unmap_region(so.identifiers, so.identifier_bytes);
         }
     }
-    object.reset();
+    if (object->kind == Kind::PipelineState) {
+        m_build_pool.retire(std::move(object));
+    } else {
+        object.reset();
+    }
     free_interface(address);
     // A placed resource holds no COM reference on its heap (measured,
     // d12core_facts_probe heap_addref_with_placed): only the heap's memory,
@@ -546,6 +532,12 @@ Object* Frontend::find_staged_object(GuestAddr address) {
 }
 
 void Frontend::merge_staged_objects() {
+    if (m_has_retired_spans.load(std::memory_order_acquire)) {
+        // Exclusive: nobody reads them any more.
+        std::lock_guard<std::mutex> hold(m_buffer_spans_mutex);
+        m_retired_spans.clear();
+        m_has_retired_spans.store(false, std::memory_order_relaxed);
+    }
     if (!m_has_staged_objects.load(std::memory_order_acquire)) return;
     // Exclusive ownership has drained even the shared callers that can
     // use the staged map. The main map can now take its nodes directly.
@@ -578,14 +570,7 @@ u32 Frontend::return_new_object(std::unique_ptr<Object> object,
         // The guest reads its result after the call returns. Publish the
         // child and retain its device before releasing the Shared hold.
         if (owner != nullptr) add_ref(*owner);
-        if (object->kind == Kind::Resource) {
-            const auto* resource = static_cast<const Resource*>(object.get());
-            if (resource->is_buffer() && resource->memory) {
-                std::lock_guard<std::mutex> spans_hold(m_buffer_spans_mutex);
-                m_buffer_resources.insert(resource);
-                ++m_buffer_generation;
-            }
-        }
+        if (object->kind == Kind::Resource) note_resource(static_cast<Resource&>(*object));
         m_staged_objects.emplace(address, std::move(object));
         m_has_staged_objects.store(true, std::memory_order_release);
         return S_OK;
@@ -1132,8 +1117,8 @@ namespace {
         // hold protects its lifetime without draining recording/replay.
         // Map / Unmap read only immutable fields (the description, the
         // heap's persistent guest mapping) and the atomic map count (Learn:
-        // callable from several threads at once): a game maps its upload
-        // buffers hundreds of times a frame, and an exclusive Map drained
+        // callable from several threads at once): a program can map its upload
+        // buffers hundreds of times a frame, and an exclusive Map would drain
         // every replay in flight.
         return slot == ResourceSlot::GetGPUVirtualAddress ||
                        slot == ResourceSlot::GetDesc ||
@@ -1152,16 +1137,16 @@ namespace {
     if (table == table_for(Kind::Fence)) {
         // SetEventOnCompletion arms the event bridge (its own lock) on the
         // fence's timeline, read under m_remove_mutex as GetCompletedValue
-        // reads it. An RHI thread calls it every frame; exclusive, it waited
-        // for the replay in flight and stalled every recording thread
+        // reads it. A rendering thread calls it every frame; an exclusive hold
+        // would wait for the replay in flight and stall every recording thread
         // behind its raised writer flag.
         // Signal sets the fence from the CPU and runs the queue work it
         // releases: replay state, so it runs under m_replay_mutex as a queue
         // Signal does, and exclusive while a Present or tile mapping is
-        // queued (method()). A UE RHI thread signals a fence every frame;
-        // exclusive, it waited for the replay in flight and its raised
-        // writer flag stalled every recording thread meanwhile (in game:
-        // 1 call, ~3 ms a frame).
+        // queued (method()). A rendering thread can signal a fence every frame;
+        // an exclusive hold would wait for the replay in flight, and its raised
+        // writer flag would stall every recording thread meanwhile (measured:
+        // ~3 ms a frame for one call).
         return slot == FenceSlot::GetCompletedValue ||
                        slot == FenceSlot::SetEventOnCompletion ||
                        slot == FenceSlot::Signal
@@ -1210,6 +1195,13 @@ namespace {
         case DeviceSlot::GetResourceAllocationInfo3:
         case DeviceSlot::GetCopyableFootprints:
         case DeviceSlot::GetCopyableFootprints1:
+        // These look their objects up and change none: all memory is
+        // resident. EnqueueMakeResident also signals its fence, as
+        // ID3D12Fence::Signal does (method() and device_entry() treat it so).
+        // A streaming renderer makes them in every frame.
+        case DeviceSlot::MakeResident:
+        case DeviceSlot::Evict:
+        case DeviceSlot::EnqueueMakeResident:
             return Mode::Shared;
         default:
             return Mode::Exclusive;
@@ -1228,9 +1220,9 @@ namespace {
         slot == SwapChainSlot::GetLastPresentCount) {
         // Reads present_count under the chain's present_mutex, which the
         // shared host Present holds when it counts; an exclusive Present
-        // excludes this. A UE RHI thread asks every frame; exclusive, it
-        // waited for the replay in flight (in game: 1 call, ~2.4 ms a
-        // frame).
+        // excludes this. A rendering thread can ask every frame; an exclusive
+        // hold would wait for the replay in flight (measured: ~2.4 ms a frame
+        // for one call).
         return Mode::Shared;
     }
     if (table == table_for(Kind::SwapChain) &&
@@ -1315,9 +1307,9 @@ bool Frontend::shared_ref_count(Marshaler& m, usize table, usize slot) {
             return true;
         }
     }
-    // The final reference: a UE RHI thread drops a streamed or transient
-    // placed resource about every other frame; exclusive, it waited for the
-    // replay in flight (in game: ~0.6 calls, ~1.9 ms a frame).
+    // The final reference: a streaming renderer drops a placed resource about
+    // every other frame; an exclusive hold would wait for the replay in flight
+    // (measured: ~1.9 ms a frame for ~0.6 calls).
     if (count == 1 && try_defer_final_release(object)) {
         m.set_return(0);
         return true;
@@ -1329,8 +1321,8 @@ bool Frontend::shared_query_interface(Marshaler& m, usize table, usize slot) {
     // Learn (IUnknown::QueryInterface): callable from any thread. The answer
     // is a fixed property of the object's kind and the reference it adds is
     // an atomic count, so it waits for no replay. Renderers ask a command
-    // list for its newer interfaces every frame; exclusive, each call waited
-    // for the whole replay in flight.
+    // list for its newer interfaces every frame; an exclusive hold would make
+    // each call wait for the whole replay in flight.
     FrontendLock lock(*this, FrontendRwLock::Mode::Shared);
     const GuestAddr self = m.arg_ptr(0);
     if (m_tearoffs.contains(self)) return false;
@@ -1444,7 +1436,7 @@ void Frontend::device_entry(Marshaler& m, usize slot) {
     // Only slots method() would take under the Shared hold and then hand to
     // device_method; a nested call keeps its full path.
     if (m_lock.depth() == 0 && lock_mode(table, slot) == FrontendRwLock::Mode::Shared &&
-        slot > 7) {
+        slot > 7 && slot != DeviceSlot::EnqueueMakeResident) {
         ApiTimer timer;
         if (::vitreo::graphics::frame_profile::enabled()) [[unlikely]] {
             timer.start = ::vitreo::graphics::frame_profile::now_ns();
@@ -1459,6 +1451,94 @@ void Frontend::device_entry(Marshaler& m, usize slot) {
         timer.start = 0;  // method() times its own call
     }
     method(m, table, slot);
+}
+
+namespace {
+
+/// A hold of the frontend lock taken only when it is there for the taking.
+class BriefFrontendLock {
+public:
+    BriefFrontendLock(FrontendRwLock& lock, FrontendRwLock::Mode mode)
+        : m_lock(lock), m_hold(lock.try_lock_shared(mode)) {}
+    ~BriefFrontendLock() {
+        if (m_hold) m_lock.unlock_shared(m_hold);
+    }
+    BriefFrontendLock(const BriefFrontendLock&) = delete;
+    BriefFrontendLock& operator=(const BriefFrontendLock&) = delete;
+    explicit operator bool() const noexcept { return static_cast<bool>(m_hold); }
+
+private:
+    FrontendRwLock& m_lock;
+    FrontendRwLock::Brief m_hold;
+};
+
+}  // namespace
+
+bool Frontend::brief_command_list_entry(Marshaler& m, usize slot) {
+    ApiTimer timer;
+    if (::vitreo::graphics::frame_profile::enabled()) [[unlikely]] {
+        timer.start = ::vitreo::graphics::frame_profile::now_ns();
+        timer.family = api_family(Kind::CommandList, slot);
+    }
+    const BriefFrontendLock lock(m_lock, FrontendRwLock::Mode::Recording);
+    CommandList* const list =
+        lock ? fast_entry_object(*this, t_command_list_entry, m.arg_ptr(0), Kind::CommandList)
+             : nullptr;
+    if (list == nullptr) {
+        timer.start = 0;  // the entry that makes the call times it
+        return false;
+    }
+    command_list_method(m, *list, slot);
+    return true;
+}
+
+bool Frontend::brief_device_entry(Marshaler& m, usize slot) {
+    ApiTimer timer;
+    if (::vitreo::graphics::frame_profile::enabled()) [[unlikely]] {
+        timer.start = ::vitreo::graphics::frame_profile::now_ns();
+        timer.family = api_family(Kind::Device, slot);
+    }
+    const BriefFrontendLock lock(m_lock, FrontendRwLock::Mode::Shared);
+    Device* const device =
+        lock ? fast_entry_object(*this, t_device_entry, m.arg_ptr(0), Kind::Device) : nullptr;
+    if (device == nullptr) {
+        timer.start = 0;  // the entry that makes the call times it
+        return false;
+    }
+    device_method(m, *device, slot);
+    return true;
+}
+
+namespace {
+
+/// The device's pipeline creations and the pipeline library's own methods.
+[[nodiscard]] bool creates_pipelines(usize table, usize slot) {
+    return (table == table_for(Kind::Device) &&
+            (slot == DeviceSlot::CreateGraphicsPipelineState ||
+             slot == DeviceSlot::CreateComputePipelineState ||
+             slot == DeviceSlot::CreatePipelineState)) ||
+           (table == table_for(Kind::PipelineLibrary) &&
+            slot >= PipelineLibrarySlot::StorePipeline);
+}
+
+}  // namespace
+
+bool Frontend::try_shared_pipeline_call(Marshaler& m, usize table, usize slot) {
+    if (!m_vtables_ready || !async_submit() || m_stage_capturing) return false;
+    const GuestAddr self = m.arg_ptr(0);
+    if (m_tearoffs.contains(self)) return false;
+    Object* const found = find_object(self);
+    if (found == nullptr || table_for(found->kind) != table) return false;
+    // A new object is handed out only through an interface of its own
+    // (return_new_object): no tear-off is made, which would change the maps.
+    if (found->kind == Kind::Device) {
+        auto& device = static_cast<Device&>(*found);
+        if (device.removed_reason != S_OK) return false;
+        device_method(m, device, slot);
+    } else {
+        pipeline_library_method(m, static_cast<PipelineLibrary&>(*found), slot);
+    }
+    return true;
 }
 
 void Frontend::method(Marshaler& m, usize table, usize slot) {
@@ -1489,9 +1569,10 @@ void Frontend::method(Marshaler& m, usize table, usize slot) {
     }
     // Creating a heap or a committed resource changes no object a replay or a
     // recording holds (Learn: ID3D12Device is free-threaded). A streaming
-    // renderer does it while it draws; exclusive, each call waited for the
-    // replay and every list translation in flight, and held up all of them
-    // (in game: 2.6 ms a frame of the caller, more of its workers).
+    // renderer does it while it draws; an exclusive hold would make each call
+    // wait for the replay and every list translation in flight, and would hold
+    // up all of them (measured: 2.6 ms a frame of the caller, more of its
+    // workers).
     if (table == table_for(Kind::Device) && m_lock.depth() == 0) {
         const bool heap = slot == DeviceSlot::CreateHeap || slot == DeviceSlot::CreateHeap1;
         const int committed = slot == DeviceSlot::CreateCommittedResource    ? 0
@@ -1508,6 +1589,17 @@ void Frontend::method(Marshaler& m, usize table, usize slot) {
                 timer.family = ::vitreo::graphics::frame_profile::Time::ApiResource;
                 return;
             }
+        }
+    }
+    if (m_lock.depth() == 0 && creates_pipelines(table, slot)) {
+        // Creating a pipeline changes no object a replay or a recording holds
+        // either (it is free-threaded too), and a program that loads does it on
+        // every core: an exclusive hold would make those threads wait for each
+        // other.
+        FrontendLock shared(*this, FrontendRwLock::Mode::Shared);
+        if (try_shared_pipeline_call(m, table, slot)) {
+            if (table == table_for(Kind::Device)) timer.family = api_family(Kind::Device, slot);
+            return;
         }
     }
     const bool swap_chain = table == table_for(Kind::SwapChain);
@@ -1531,8 +1623,12 @@ void Frontend::method(Marshaler& m, usize table, usize slot) {
         bool accepted = accept(full);
         // The queue is held behind a fence wait past this limit: present()
         // answers, which queues behind that wait without blocking.
-        while (!accepted && full &&
-               full->wait_for_place(std::chrono::milliseconds(1000))) {
+        while (!accepted && full) {
+            {
+                const ::vitreo::graphics::frame_profile::Scope waiting(
+                    ::vitreo::graphics::frame_profile::Time::PresentWait);
+                if (!full->wait_for_place(std::chrono::milliseconds(1000))) break;
+            }
             full.reset();
             accepted = accept(full);
         }
@@ -1547,9 +1643,9 @@ void Frontend::method(Marshaler& m, usize table, usize slot) {
     }
     // GetBuffer reads the chain's buffer list, which only the exclusive
     // calls (ResizeBuffers, creation, the final Release) change, and AddRefs
-    // the buffer, an atomic count (shared_ref_count). A UE RHI thread asks
-    // for the back buffer every frame; exclusive, each call waited for the
-    // replay in flight (in game: 2 calls, 6.5 ms a frame).
+    // the buffer, an atomic count (shared_ref_count). A rendering thread asks
+    // for the back buffer every frame; an exclusive hold would make each call
+    // wait for the replay in flight (measured: 6.5 ms a frame for 2 calls).
     if (swap_chain && slot == SwapChainSlot::GetBuffer && m_lock.depth() == 0) {
         FrontendLock shared(*this, FrontendRwLock::Mode::Shared);
         if (try_shared_get_buffer(m)) return;
@@ -1562,7 +1658,9 @@ void Frontend::method(Marshaler& m, usize table, usize slot) {
     const bool queue_sync = (table == table_for(Kind::CommandQueue) &&
                              (slot == CommandQueueSlot::Signal ||
                               slot == CommandQueueSlot::Wait)) ||
-                            (table == table_for(Kind::Fence) && slot == FenceSlot::Signal);
+                            (table == table_for(Kind::Fence) && slot == FenceSlot::Signal) ||
+                            (table == table_for(Kind::Device) &&
+                             slot == DeviceSlot::EnqueueMakeResident);
     FrontendRwLock::Mode mode = lock_mode(table, slot);
     if (queue_sync && m_exclusive_queue_ops.load() != 0) {
         mode = FrontendRwLock::Mode::Exclusive;
@@ -1578,17 +1676,17 @@ void Frontend::method(Marshaler& m, usize table, usize slot) {
     // queue behind or replace the presented frames (Present, Present1,
     // ResizeBuffers, ResizeBuffers1, SetFullscreenState, ResizeTarget).
     // Its queries (GetFullscreenState, GetDesc, GetBuffer, ...) read
-    // swap-chain state those calls set at call time. Waited for with no lock held: the submission thread takes
-    // the shared one. The queue's clock and description are not replay
-    // state.
+    // swap-chain state those calls set at call time. The wait is made with
+    // no lock held: the submission thread takes the shared one. The queue's
+    // clock and description are not replay state.
     //
     // No other call waits. Creation, queries, private data and Release
     // change nothing a queued submission reads: the exclusive lock already
     // excludes the replay while they run, and Learn requires an object a
     // submitted list references to stay alive and unchanged until that
     // work completes, which a fence reports only after the replay (a queue
-    // Signal runs on the submission thread after it). Waiting here made a
-    // game's resource creation wait out the whole submission backlog.
+    // Signal runs on the submission thread after it). Waiting here would make
+    // resource creation wait out the whole submission backlog.
     const bool swap_chain_orders = swap_chain &&
         (slot == SwapChainSlot::Present || slot == SwapChainSlot::Present1 ||
          slot == SwapChainSlot::ResizeBuffers || slot == SwapChainSlot::ResizeBuffers1 ||

@@ -39,7 +39,7 @@ TEST(DxbcToSpirvTest, PreservesTypedVertexInputsAndOutputsInMsl) {
         container.stage = ShaderStage::Vertex;
         container.input_signature.push_back(
             {"POSITION", 0, 0, 0xFu, 3u});
-        // Chromium's glyph pass binds DXGI_FORMAT_R16G16_UINT at TEXCOORD.
+        // A glyph pass can bind DXGI_FORMAT_R16G16_UINT at TEXCOORD.
         // The shader interface is typed even though SM4 registers retain raw
         // lane bits internally.
         container.input_signature.push_back(
@@ -276,8 +276,7 @@ TEST(DxbcToSpirvTest, InstanceCullProofAllowsUnrelatedExplicitLodSample) {
     const auto proves = [&] {
         const auto* bytes = reinterpret_cast<const u8*>(words.data());
         container.bytecode.assign(bytes, bytes + sizeof(words));
-        return dxbc_spirv_detail::vertex_cull_distances_constant_per_instance(container,
-                                                                            instance_inputs);
+        return vertex_cull_distances_constant_per_instance(container, instance_inputs);
     };
     EXPECT_TRUE(proves());
     words[cull_source_word] = 0x0010000Au; // mov o1.x, r0.x
@@ -289,11 +288,67 @@ TEST(DxbcToSpirvTest, InstanceCullProofAllowsUnrelatedExplicitLodSample) {
     EXPECT_FALSE(proves());
 }
 
+// Every instruction here computes its result from its operands alone, so a
+// cull distance made from one keeps the operand's rate: constant within an
+// instance for the per-instance v1, unknown for the per-vertex v0.
+TEST(DxbcToSpirvTest, InstanceCullProofFollowsBitInstructions) {
+    struct Shape {
+        const char* name;
+        u32 opcode;
+        u32 destinations;
+        u32 sources;
+    };
+    constexpr u32 instance_inputs = 1u << 1;
+    for (const Shape& shape : {Shape{"bfi", 140u, 1u, 4u}, Shape{"swapc", 142u, 2u, 3u},
+                               Shape{"uaddc", 132u, 2u, 2u}, Shape{"usubb", 133u, 2u, 2u},
+                               Shape{"countbits", 134u, 1u, 1u},
+                               Shape{"firstbit_hi", 135u, 1u, 1u},
+                               Shape{"firstbit_lo", 136u, 1u, 1u},
+                               Shape{"firstbit_shi", 137u, 1u, 1u},
+                               Shape{"bfrev", 141u, 1u, 1u}}) {
+        const auto proves = [&](u32 varying_source, u32 input) {
+            std::vector<u32> words{0x00010050u, 0u, 0x02000068u, 2u};  // vs_5_0, dcl_temps 2
+            const usize instruction = words.size();
+            words.push_back(0u);
+            for (u32 i = 0; i < shape.destinations; ++i) {
+                words.insert(words.end(), {0x00100012u, i});  // r<i>.x
+            }
+            for (u32 i = 0; i < shape.sources; ++i) {
+                if (i == varying_source) {
+                    words.insert(words.end(), {0x0010100Au, input});  // v<input>.x
+                } else {
+                    words.insert(words.end(), {0x00004001u, 1u});  // l(1)
+                }
+            }
+            words[instruction] =
+                shape.opcode | (static_cast<u32>(words.size() - instruction) << 24u);
+            for (const u32 word : {0x05000036u, 0x00102012u, 1u,  // mov o1.x, r<last>.x
+                                   0x0010000Au, shape.destinations - 1u, 0x0100003Eu}) {
+                words.push_back(word);
+            }
+            words[1] = static_cast<u32>(words.size());
+            DxbcContainer container{};
+            container.shader_model_major = 5;
+            container.stage = ShaderStage::Vertex;
+            auto cull = DxbcSignatureElement{"SV_CullDistance", 0, 1, 1, 3};
+            cull.system_value_type = 3;
+            container.output_signature.push_back(cull);
+            const auto* bytes = reinterpret_cast<const u8*>(words.data());
+            container.bytecode.assign(bytes, bytes + words.size() * sizeof(u32));
+            return vertex_cull_distances_constant_per_instance(container, instance_inputs);
+        };
+        for (u32 source = 0; source < shape.sources; ++source) {
+            EXPECT_TRUE(proves(source, 1u)) << shape.name << " source " << source;
+            EXPECT_FALSE(proves(source, 0u)) << shape.name << " source " << source;
+        }
+    }
+}
+
 // Microsoft Learn (Semantics): SV_VertexID and SV_InstanceID come from the
 // input assembler, not a vertex buffer, so SPIR-V models them as scalar
-// builtins rather than location-bound varyings. Unity's instanced draws
-// declare SV_InstanceID; rejecting it failed the vertex shader and left the
-// whole frame on Unity's magenta error material.
+// builtins rather than location-bound varyings. The vertex shader of an
+// instanced draw declares SV_InstanceID; rejecting it would fail the whole
+// shader.
 TEST(DxbcToSpirvTest, TranslatesVertexStageIdBuiltinsAsScalarSystemValues) {
     for (const u32 system_value : {6u, 8u}) {
         DxbcContainer container = create_unary_vertex_shader(/*MOV=*/54u);
@@ -316,8 +371,7 @@ TEST(DxbcToSpirvTest, TranslatesVertexStageIdBuiltinsAsScalarSystemValues) {
         // instance, so the translation must subtract [[base_instance]].
         // SV_VertexID likewise excludes StartVertexLocation/BaseVertexLocation
         // (D3D11.3 8.16; Windows d3d11_a07_ia / d3d11_a09b: Draw(3, start 5)
-        // reads 0 1 2) -- this test used to assert the opposite -- so it
-        // subtracts [[base_vertex]].
+        // reads 0 1 2), so it subtracts [[base_vertex]].
         if (system_value == 8u) {
             EXPECT_NE(msl.find("[[base_instance]]"), std::string::npos) << msl;
             EXPECT_NE(msl.find("gl_InstanceIndex - gl_BaseInstance"),
@@ -464,8 +518,9 @@ TEST(DxbcToSpirvTest, UppercaseSystemPositionBecomesVertexPositionBuiltin) {
 
 // fxc (tools/oracle_probe/vs_position_semantics.expected): only SV_Position
 // carries SysValue POS; POSITION1/POSITION2 are NONE, ordinary user outputs.
-// Treating them as positions gave Metal three [[position]] members and the
-// vertex function failed to compile (Skyrim SE world/previous positions).
+// Treating them as positions would give Metal three [[position]] members, and
+// the vertex function would not compile (a shader can also output its world and
+// previous positions).
 TEST(DxbcToSpirvTest, UserPositionSemanticsStayOrdinaryVertexOutputs) {
     DxbcContainer container{};
     container.shader_model_major = 5;

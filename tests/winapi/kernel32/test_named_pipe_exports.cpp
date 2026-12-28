@@ -6,10 +6,10 @@
 /// 0 is not a state Windows can produce, so a guest that logs "failed (GLE 0)"
 /// is reporting a Vitreo contract hole, not its own bug.
 ///
-/// CreateNamedPipeA was never registered, so ANSI callers reached the generic
-/// missing-export stub: it returns 0xFFFFFFFF -- which *is* INVALID_HANDLE_VALUE
-/// -- and never touches the last-error slot. Same landmine as CopyFileA in
-/// test_copyfile_exports.cpp.
+/// CreateNamedPipeA must be registered too. Without it, ANSI callers reach the
+/// generic missing-export stub: it returns 0xFFFFFFFF -- which *is*
+/// INVALID_HANDLE_VALUE -- and never touches the last-error slot. The same rule
+/// holds for CopyFileA in test_copyfile_exports.cpp.
 
 #include <gtest/gtest.h>
 #include <vitreo/common.hpp>
@@ -546,8 +546,8 @@ TEST_F(NamedPipeExportTest, NullDeviceSupportsIoAndInheritedCharacterHandle) {
 // FileAccessInformation reports the handle's granted access with GENERIC_*
 // mapped through FILE_GENERIC_* (tools/oracle_probe/file_access_info_probe,
 // x86 = x64). libuv's uv_pipe_open derives readable/writable from
-// FILE_READ_DATA/FILE_WRITE_DATA here: an unmapped GENERIC_READ made every
-// read of Electron's child stdio pipes fail with ENOTCONN.
+// FILE_READ_DATA/FILE_WRITE_DATA here: an unmapped GENERIC_READ would make
+// every read of a child's stdio pipes fail with ENOTCONN.
 TEST_F(NamedPipeExportTest, FileAccessInformationReportsMappedGrantedAccess) {
     NtdllExtManager nt;
     nt.set_vfs(&vfs);

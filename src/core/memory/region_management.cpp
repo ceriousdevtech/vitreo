@@ -265,6 +265,9 @@ VoidResult GuestMemory::map_region(
     if (linear_backs(guest_addr, aligned_size) && m_linear_hw_protect) {
         linear_reconcile_host_pages(guest_addr, aligned_size,
                                     /*discard_unowned=*/false);
+    } else {
+        // map_in_reservation has set the host view's protection itself.
+        linear_jit_view_follow(guest_addr, aligned_size);
     }
     // A non-overlapping insertion cannot invalidate an existing translation.
     // Misses are not cached. The range shootdown above publishes the new
@@ -388,7 +391,7 @@ VoidResult GuestMemory::map_region_backed(GuestAddr guest_addr, usize size,
         backing = linear_host(guest_addr);
         if (linear_jit_view_enabled()) {
             // The reservation now maps the shared pages; point the JIT view at
-            // them too (the reconcile below sets its protection).
+            // them too (what follows below sets its protection).
             const usize hp = usize{1} << kLinearHostPageShift;
             const usize lo = static_cast<usize>(guest_addr) & ~(hp - 1);
             const usize hi = (static_cast<usize>(guest_addr) + aligned_size +
@@ -423,6 +426,8 @@ VoidResult GuestMemory::map_region_backed(GuestAddr guest_addr, usize size,
         (m_linear_hw_protect || !committed)) {
         linear_reconcile_host_pages(guest_addr, aligned_size,
                                     /*discard_unowned=*/false);
+    } else {
+        linear_jit_view_follow(guest_addr, aligned_size);
     }
     // A non-overlapping insertion cannot invalidate an existing translation.
     // Misses are not cached. The range shootdown above publishes the new
@@ -477,6 +482,8 @@ bool GuestMemory::back_region_with_file(GuestAddr guest_addr, usize size,
     }
     if (m_linear_hw_protect) {
         linear_reconcile_host_pages(guest_addr, size, /*discard_unowned=*/false);
+    } else {
+        linear_jit_view_follow(guest_addr, size);
     }
     return ok;
 }

@@ -52,6 +52,13 @@ struct D3D12InChainRule {
 [[nodiscard]] InChainClass d3d12_method_in_chain_class(usize table,
                                                        usize slot) noexcept;
 
+/// Whether an in-chain call of the slot can keep to DirectThunk::brief's
+/// terms while the frontend lock is free (DirectHandler::brief): a method
+/// that only records into its list, or only writes descriptors. Not Close and
+/// Reset, which can wait for builds and translations, and not the methods
+/// that write guest memory, which can be watched for code.
+[[nodiscard]] bool d3d12_method_is_brief(usize table, usize slot) noexcept;
+
 /// d3d12_method_in_chain_class without the switch: the contract alone.
 [[nodiscard]] InChainClass d3d12_method_contract_class(usize table,
                                                        usize slot) noexcept;

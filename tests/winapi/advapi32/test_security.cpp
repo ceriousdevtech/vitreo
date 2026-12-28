@@ -324,9 +324,9 @@ TEST_F(SecurityStubsTest, ThunkExports_HasExpectedEntries) {
             "LookupPrivilegeNameW",
             "LookupPrivilegeDisplayNameW",
             "SetFileSecurityW",
-            // Both previously fell through to the generic missing-export stub,
-            // whose 0xFFFFFFFF reads as TRUE for a BOOL while leaving every
-            // out-parameter unwritten. Battle.net-Setup.exe calls both.
+            // Unregistered, the next two would reach the generic missing-export
+            // stub, whose 0xFFFFFFFF reads as TRUE for a BOOL while leaving
+            // every out-parameter unwritten.
             "GetFileSecurityW",
             "GetKernelObjectSecurity",
             "SetKernelObjectSecurity",

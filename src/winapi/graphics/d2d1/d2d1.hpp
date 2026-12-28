@@ -37,6 +37,8 @@ public:
   void target_method_locked(Marshaler &, usize slot);
   void brush_method(Marshaler &, usize slot);
   void bitmap_method(Marshaler &, usize slot);
+  /// ID2D1BitmapRenderTarget::GetBitmap.
+  void get_target_bitmap(Marshaler &);
   void geometry_method(Marshaler &, usize slot, bool sink);
   /// DirectWrite formats the text DrawText / DrawTextLayout render.
   void set_dwrite(DWriteManager *dwrite) { m_dwrite = dwrite; }
@@ -81,6 +83,7 @@ private:
   std::array<GuestAddr, std::size(d2d1_contract::factory_methods)> m_methods{};
   std::array<GuestAddr, std::size(d2d1_contract::target_methods)>
       m_target_methods{};
+  GuestAddr m_get_bitmap{0};
   std::array<GuestAddr, std::size(d2d1_contract::brush_methods)>
       m_brush_methods{};
   std::array<GuestAddr, std::size(d2d1_contract::bitmap_methods)>
@@ -90,7 +93,22 @@ private:
   std::function<std::pair<float, float>()> m_dpi;
   void create_dc_target(Marshaler &, GuestAddr factory);
   void create_bitmap_from_wic(Marshaler &, GuestAddr target);
+  /// A bitmap for a GPU or CPU target family from tightly packed pixels, or
+  /// null when the backend cannot hold it.
+  std::shared_ptr<Bitmap> make_bitmap(bool gpu, u32 width, u32 height,
+                                      u32 format, u32 alpha, float dpi_x,
+                                      float dpi_y, std::vector<u8> pixels);
+  [[nodiscard]] u32 maximum_size(const Target &) const;
+  void create_bitmap(Marshaler &, const Resource &);
+  void copy_into_bitmap(Marshaler &, Resource &, usize slot);
+  /// Rows of 32-bit pixels from guest memory, tightly packed.
+  bool read_rows(Marshaler &, GuestAddr data, u32 pitch, u32 width, u32 height,
+                 std::vector<u8> &pixels);
   void draw_bitmap(Marshaler &, Resource &);
+  /// Compatible render targets (d2d1_compatible.cpp).
+  void create_compatible_target(Marshaler &, const Resource &parent);
+  bool load_backing(Target &);
+  bool store_backing(Target &);
   void draw_geometry(Marshaler &,Resource&,bool stroke);
   /// target_method_locked's per-method phases (d2d1_render.cpp). Each has
   /// internal linkage; the common-path ones with one call site are always
@@ -105,8 +123,8 @@ private:
   void target_create_solid_color_brush(Marshaler &, Resource &);
   [[gnu::always_inline]] __attribute__((internal_linkage))
   void target_begin_draw(Target &);
-  [[gnu::always_inline]] __attribute__((internal_linkage))
   void target_push_axis_aligned_clip(Marshaler &, Target &);
+  void target_pop_axis_aligned_clip(Target &);
   [[gnu::always_inline]] __attribute__((internal_linkage))
   void target_fill(Marshaler &, Resource &, Target &, usize slot);
   __attribute__((internal_linkage))
@@ -122,11 +140,12 @@ private:
   struct TextRun;
   void render_text(Marshaler &, Target &, Resource &, GuestAddr brush,
                    const std::vector<TextRun> &, u32 options);
-  GuestAddr allocate_bitmap(GuestAddr factory, std::shared_ptr<Target>,
-                            std::shared_ptr<Bitmap>);
+  GuestAddr allocate_bitmap(GuestAddr factory, std::shared_ptr<Bitmap>);
   GuestAddr allocate_resource(GuestAddr factory, bool brush,
                               std::shared_ptr<Target>);
   void release_factory(GuestAddr factory);
+  /// Drop one reference; the object goes with its last one.
+  u32 release_resource(GuestAddr self);
   bool resource_identity(Marshaler &, Resource &, GuestAddr self, bool brush,
                          usize slot);
   bool read_data(Marshaler &, GuestAddr, void *, usize);

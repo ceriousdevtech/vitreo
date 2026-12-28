@@ -569,15 +569,15 @@ void ws2::impl_send(Marshaler& m, Ws2Manager& mgr) {
             g_trace_ring_dump_requested.store(true, std::memory_order_release);
 
             // Dump per-thread trace ring (captures worker thread execution)
-            if (t_thread_trace.active && t_thread_trace.idx > 0) {
-                usize total = t_thread_trace.idx;
+            if (t_thread_trace && t_thread_trace->idx > 0) {
+                usize total = t_thread_trace->idx;
                 usize count = total < THREAD_TRACE_SIZE ? total : THREAD_TRACE_SIZE;
                 usize start = total > count ? total - count : 0;
                 VITREO_TRACE("[ws2_32] TLS ALERT thread trace ring (%zu blocks, tid=%u):\n",
                              count, tid);
                 for (usize i = start; i < total; ++i) {
                     VITREO_TRACE("  [%zu] 0x%08x\n",
-                                 i, static_cast<unsigned>(t_thread_trace.rips[i % THREAD_TRACE_SIZE]));
+                                 i, static_cast<unsigned>(t_thread_trace->rips[i % THREAD_TRACE_SIZE]));
                 }
                 VITREO_TRACE("[ws2_32] End thread trace ring\n");
             }

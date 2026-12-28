@@ -91,7 +91,8 @@ void JitCompiler::IrSnapshotEmitState::plan_nzcv_residency() {
         // instruction, before the producer, so it cannot disturb the claim.
         const bool merge = ir_is_cf_merge(d);
         if (!pstate && ((d.operand_count != 2 && !merge) ||
-                        d.flags.repr != ir::FlagRepr::InCpuStateRecord)) continue;
+                        (d.flags.repr != ir::FlagRepr::InCpuStateRecord &&
+                         d.flags.repr != ir::FlagRepr::ByRecipe))) continue;
         if (d.flags.shift_count != 0) continue;
         const ir::NzcvKind kind = d.flags.nzcv;
         if (merge ? kind != ir::NzcvKind::IncDec
@@ -258,7 +259,12 @@ void JitCompiler::ir_snap_adopt_flag_recovery() {
     if (ir_block.is_64bit) {
         if (!m_mixed_active) m_stencil_flag_recovery.clear();
         for (const ir::FlagRecoveryPlan& p : ir_block.flag_recovery) {
-            if (!p.active()) continue;
+            // A recipe only branches use has no descriptor.
+            if (!p.active() || p.first_rip == ir::kInvalidRip) continue;
+            static_assert(ir::FlagRecoveryPlan::kStored == JitFlagRecovery::kStored &&
+                          ir::FlagRecoveryPlan::kStoredWhole ==
+                              JitFlagRecovery::kStoredWhole &&
+                          ir::FlagRecoveryPlan::kHighByte == JitFlagRecovery::kHighByte);
             StencilFlagRecovery s{};
             s.flag_op = p.flag_op;
             s.recompute_dst = p.recompute_dst;
@@ -273,6 +279,11 @@ void JitCompiler::ir_snap_adopt_flag_recovery() {
             s.last_rip = p.last_rip;
             s.width = p.width;
             s.merge_cf = p.merge_cf;
+            s.loop_carried = p.loop_carried;
+            s.carry_op = p.carry_op;
+            s.carry_width = p.carry_width;
+            s.carry_dst = p.carry_dst;
+            s.carry_recompute = p.carry_recompute;
             m_stencil_flag_recovery.push_back(s);
         }
     }
@@ -311,6 +322,124 @@ void JitCompiler::ir_snap_flush_pending_record(IrSnapshotEmitState& s) {
     if (!s.pending_record.valid) return;
     ir_snap_publish_record(s.pending_record);
     s.pending_record = IrSnapshotDeferredRecord{};
+}
+
+/// Make the record plan @p p describes in CpuState, from the guest registers as
+/// they are here. Every value of the IR may be live: X3 and X4 are the only
+/// registers written, and host NZCV is left alone.
+void JitCompiler::ir_snap_make_record(const ir::FlagRecoveryPlan& p) {
+    AttrScope attr_scope(*this, EmitAttribution::Flags);
+    using F = CpuState::FlagOp;
+    const F op = static_cast<F>(p.flag_op);
+    const u64 mask = p.width >= 64 ? ~u64{0} : (u64{1} << p.width) - 1;
+    const u32 src_slot = flag_src_offset() >> 3;
+    const u32 dst_slot = flag_dst_offset() >> 3;
+    const auto operand = [&](bool is_imm, u8 reg, u64 imm, u8 scratch) -> u8 {
+        if (is_imm) {
+            emit_mov_imm64(scratch, static_cast<i64>(imm & mask));
+            return scratch;
+        }
+        const u8 guest = reg & 0x7Fu;
+        u8 host = pinned_gpr64(guest);
+        if (host == 0xFF) {
+            emit_load_gpr64(scratch, guest);
+            host = scratch;
+        }
+        if ((reg & ir::FlagRecoveryPlan::kHighByte) != 0) {
+            emit(arm64::ubfx_w(scratch, host, 8, 8));
+            host = scratch;
+        }
+        return host;
+    };
+    // Of a register, the readers of these records take the operand's own bits.
+    const bool logic = is_logic_flag_op(op);
+    bool ok = p.active() && !p.merge_cf && (p.dst_is_imm || p.dst_imm == 0) &&
+              !(p.recompute_dst && p.dst_stored());
+    u8 src = REG_SCRATCH3, dst = REG_SCRATCH4;
+    bool store_src = false, store_dst = false;
+    if (ok && p.recompute_dst) {
+        if (p.src_stored()) emit(arm64::ldr_x_uoff(src, REG_CPU_STATE, src_slot));
+        else src = operand(p.src_is_imm, p.src_reg, p.src_imm, REG_SCRATCH3);
+        const u8 first = operand(p.dst_is_imm, p.dst_reg, p.dst_imm, REG_SCRATCH4);
+        switch (op) {
+        case F::Add8: case F::Add16: case F::Add32: case F::Add64:
+            emit(arm64::add_x(dst, first, src)); break;
+        case F::Sub8: case F::Sub16: case F::Sub32: case F::Sub64:
+            emit(arm64::sub_x(dst, first, src)); break;
+        case F::And8: case F::And16: case F::And32: case F::And64:
+            emit(arm64::and_x(dst, first, src)); break;
+        case F::Or8: case F::Or16: case F::Or32: case F::Or64:
+            emit(arm64::orr_x(dst, first, src)); break;
+        case F::Xor8: case F::Xor16: case F::Xor32: case F::Xor64:
+            emit(arm64::eor_x(dst, first, src)); break;
+        default:
+            ok = false;
+        }
+        store_src = !p.src_stored() && !logic;
+        store_dst = true;
+    } else if (ok) {
+        if (!p.src_stored() && !logic) {
+            src = operand(p.src_is_imm, p.src_reg, p.src_imm, REG_SCRATCH3);
+            store_src = true;
+        }
+        if (!p.dst_stored()) {
+            dst = operand(p.dst_is_imm, p.dst_reg, p.dst_imm, REG_SCRATCH4);
+            store_dst = true;
+        }
+        // ADC and SBB want the result alone in the slot.
+        if (store_dst && p.width <= 32 && !logic && !narrow_record_operands(op)) {
+            emit(arm64::ubfx_x(REG_SCRATCH4, dst, 0, p.width));
+            dst = REG_SCRATCH4;
+        }
+    }
+    if (!ok) {
+        std::fprintf(stderr, "[ir] FATAL: no code makes a record of kind %u from its "
+                             "recipe; block 0x%llx\n",
+                     static_cast<u32>(p.flag_op),
+                     static_cast<unsigned long long>(m_block_start_addr));
+        std::abort();
+    }
+    if (store_src && store_dst)
+        emit(arm64::stp_x_off(dst, src, REG_CPU_STATE, static_cast<i32>(dst_slot)));
+    else if (store_src)
+        emit(arm64::str_x_uoff(src, REG_CPU_STATE, src_slot));
+    else if (store_dst && !logic)
+        emit(arm64::str_x_uoff(dst, REG_CPU_STATE, dst_slot));
+    emit_mov_imm32(REG_SCRATCH3, flag_word_value(op));
+    if (store_dst && logic)
+        emit(arm64::stp_x_off(REG_SCRATCH3, dst, REG_CPU_STATE,
+                              static_cast<i32>(flag_word_offset() / sizeof(u64))));
+    else
+        emit(arm64::str_w_uoff(REG_SCRATCH3, REG_CPU_STATE, flag_word_offset() >> 2));
+    note_lazy_kind_publish(op);
+}
+
+/// Something here reads the record of the current definition from CpuState.
+void JitCompiler::ir_snap_settle_owed_record(IrSnapshotEmitState& s) {
+    if (s.owed_recipe == 0) return;
+    ir_snap_make_record(s.ir_block.flag_recovery[s.owed_recipe - 1]);
+    s.owed_recipe = 0;
+}
+
+/// A `ByRecipe` definition: store the operands its recipe wants kept.
+void JitCompiler::ir_snap_store_recipe_operands(IrSnapshotEmitState& s, IrSnapshotOp& o) {
+    AttrScope attr_scope(*this, EmitAttribution::Flags);
+    const ir::Inst& in = o.in;
+    const ir::FlagRecoveryPlan& p = s.ir_block.flag_recovery[in.flags.recipe];
+    if (p.src_stored() && p.dst_stored())
+        emit(arm64::stp_x_off(o.source(1), o.source(0), REG_CPU_STATE,
+                              static_cast<i32>(flag_dst_offset() >> 3)));
+    else if (p.src_stored())
+        emit(arm64::str_x_uoff(o.source(0), REG_CPU_STATE, flag_src_offset() >> 3));
+    else if (p.dst_stored())
+        emit(arm64::str_x_uoff(o.source(1), REG_CPU_STATE, flag_dst_offset() >> 3));
+    s.owed_recipe = in.flags.recipe + 1u;
+    if (in.flags.nzcv != ir::NzcvKind::None &&
+        (o.nzcv_before == static_cast<NzcvState>(in.flags.nzcv) ||
+         (o.nzcv_before == NzcvState::NzOnly &&
+          s.selftest_and[in.operands[1].as_value()]))) {
+        m_flags.nzcv = o.nzcv_before;
+    }
 }
 
 void JitCompiler::ir_snap_emit_remat(IrSnapshotEmitState& s, u8 dst, ir::ValueId value) {
@@ -390,7 +519,8 @@ void JitCompiler::ir_snap_predict_lazy_kind(IrSnapshotEmitState& s, usize reader
     for (usize j = reader_at; j-- > 0;) {
         const ir::Inst& d = s.ir_block.insts[j];
         if (d.op != ir::Op::DefFlags || d.result != flags) continue;
-        if (d.flags.repr == ir::FlagRepr::InCpuStateRecord &&
+        if ((d.flags.repr == ir::FlagRepr::InCpuStateRecord ||
+             d.flags.repr == ir::FlagRepr::ByRecipe) &&
             d.flags.record != FlagState::FlagOp::None) {
             m_flags.static_lazy_kind = static_cast<int>(d.flags.record);
         }
@@ -424,11 +554,34 @@ void JitCompiler::ir_snap_exit_to(u64 target, LinkEdge edge) {
 // from pins, CpuState and its own definitions. The cap
 // exit falls into the ordinary taken-edge tail, which
 // publishes the TARGET rip.
-void JitCompiler::ir_snap_loop_back(u64 target) {
+bool JitCompiler::ir_snap_may_loop(u64 target) const {
     // The span may end before an RSP write in this body.
     // Its next iteration needs a fresh entry validation.
-    if (target != m_block_start_addr || m_span_stack_proof ||
-        m_window.loop_moves_rsp) return;
+    return target == m_block_start_addr && !m_span_stack_proof &&
+           !m_window.loop_moves_rsp;
+}
+
+/// What a block that ends in a branch to its own start does once on the way in
+/// (IrSnapshotEmitState::SelfLoop).
+void JitCompiler::ir_snap_begin_self_loop(IrSnapshotEmitState& s) {
+    const ir::IrBlock& ir_block = s.ir_block;
+    if (!ir_block.is_64bit || ir_block.insts.empty()) return;
+    // The fault handler's test for the first iteration, also where the loop
+    // below is not made: then every iteration is a first one.
+    if (std::any_of(ir_block.flag_recovery.begin(), ir_block.flag_recovery.end(),
+                    [](const ir::FlagRecoveryPlan& p) { return p.loop_carried; }))
+        emit(arm64::str_w_uoff(REG_LOOP_CTR, REG_JIT_CTX, JIT_CTX_OFF_LOOP_ENTRY_HOPS >> 2));
+    const ir::Inst& last = ir_block.insts.back();
+    if (last.op != ir::Op::Jcc || m_mixed_active || m_in_cont_segment ||
+        ir_block.insts.front().guest_rip != m_block_start_addr ||
+        !ir_snap_may_loop(last.branch.target)) return;
+    ir_snap_xmm_begin_loop(s);
+    s.loop.active = true;
+    s.loop.label = m_code_buf.size();
+}
+
+void JitCompiler::ir_snap_loop_back(u64 target) {
+    if (!ir_snap_may_loop(target)) return;
     static_assert(MAX_IN_BLOCK_LOOP_ITERS == 0xFFFFu);
     emit(arm64::add_w_imm(REG_LOOP_CTR, REG_LOOP_CTR, 1));
     emit(arm64::tbnz(REG_LOOP_CTR, 16, 8));
@@ -472,8 +625,8 @@ void JitCompiler::ir_snap_bind_join(IrSnapshotEmitState& s, u64 rip) {
     std::erase_if(s.join_edges, [&](const IrSnapshotEmitState::JoinEdge& e) {
         if (e.target != rip) return false;
         const u16 store = static_cast<u16>(e.xmm_dirty & ~live);
-        if (e.record.valid || store != 0)
-            s.join_stubs.push_back({e.branch_pos, e.arm, e.record, store, here});
+        if (e.record.valid || e.recipe != 0 || store != 0)
+            s.join_stubs.push_back({e.branch_pos, e.arm, e.record, store, here, e.recipe});
         else
             ir_snap_patch_exit(e.branch_pos, e.arm, here);
         return true;
@@ -494,6 +647,7 @@ void JitCompiler::ir_snap_flush_cold_exits(IrSnapshotEmitState& s) {
     for (const IrSnapshotEmitState::JoinStub& e : s.join_stubs) {
         ir_snap_patch_exit(e.branch_pos, e.arm, m_code_buf.size());
         if (e.record.valid) ir_snap_publish_record(e.record);
+        if (e.recipe != 0) ir_snap_make_record(s.ir_block.flag_recovery[e.recipe - 1]);
         emit_xmm_dse_flush(e.xmm_store);
         const usize at = m_code_buf.size();
         emit(arm64::b_imm(static_cast<i32>(static_cast<i64>(e.join_pos) -
@@ -503,14 +657,18 @@ void JitCompiler::ir_snap_flush_cold_exits(IrSnapshotEmitState& s) {
         const IrSideExit exit{e.branch_pos, e.target, e.arm,
                               e.record.valid, e.record.op, e.record.src,
                               e.record.dst, e.record.wide, e.record.src_imm,
-                              e.record.imm, e.xmm_dirty,
-                              m_block_start_addr, m_trace_part};
+                              e.record.imm, e.recipe != 0,
+                              e.recipe != 0 ? s.ir_block.flag_recovery[e.recipe - 1]
+                                            : ir::FlagRecoveryPlan{},
+                              e.xmm_dirty, m_block_start_addr, m_trace_part};
         if (m_mixed_active || !m_cont_segs.empty()) m_trace_exits.push_back(exit);
         else ir_snap_emit_side_exit(exit);
     }
 }
 
 void JitCompiler::ir_snap_publish_side_exit_record(const IrSideExit& e) {
+    if (e.has_recipe) ir_snap_make_record(e.recipe);
+    if (!e.has_record) return;
     IrSnapshotDeferredRecord record;
     record.valid = true;
     record.op = e.op;
@@ -524,7 +682,7 @@ void JitCompiler::ir_snap_publish_side_exit_record(const IrSideExit& e) {
 
 void JitCompiler::ir_snap_emit_side_exit(const IrSideExit& e) {
     ir_snap_patch_exit(e.branch_pos, e.arm, m_code_buf.size());
-    if (e.has_record) ir_snap_publish_side_exit_record(e);
+    ir_snap_publish_side_exit_record(e);
     emit_xmm_dse_flush(e.xmm_dirty);
     ir_snap_loop_back(e.target);
     emit_update_rip(e.target);
@@ -596,14 +754,6 @@ void JitCompiler::ir_snap_guard_pending_record(IrSnapshotEmitState& s, IrSnapsho
 // `subs x, #k` agree on the result but not on C and V.
 namespace {
 
-/// VITREO_JIT_IR_IMM_FOLD: AND/OR/XOR (and TEST) by a constant that is an
-/// A64 bitmask immediate take the immediate form instead of a MOVZ/MOVK
-/// into a scratch register first.
-bool ir_imm_fold_on() {
-    static const bool on = switches::core_jit::jit_ir_imm_fold.enabled();
-    return on;
-}
-
 /// Whether arm64::logical_imm accepts @p value at @p datasize (its checks,
 /// without the abort): a rotated run of ones replicated over 2..64 bits.
 bool logical_imm_encodable(u64 value, unsigned datasize) {
@@ -664,8 +814,8 @@ bool JitCompiler::ir_snap_emit_const_bitmask(u8 dst, u64 bits, bool wide) {
 
 void JitCompiler::ir_snap_select_imm12(IrSnapshotEmitState& s, IrSnapshotOp& o) {
     const ir::Inst& in = o.in;
-    if (ir_imm_fold_on() &&
-        (in.op == ir::Op::And || in.op == ir::Op::Or || in.op == ir::Op::Xor) &&
+    // AND/OR/XOR (and TEST) by a constant that is an A64 bitmask immediate.
+    if ((in.op == ir::Op::And || in.op == ir::Op::Or || in.op == ir::Op::Xor) &&
         in.operand_count == 2 &&
         in.operands[1].kind == ir::OperandKind::Value &&
         (in.type == ir::Type::I32 || in.type == ir::Type::I64) &&
@@ -733,6 +883,9 @@ void JitCompiler::ir_snap_place_operands(IrSnapshotEmitState& s, IrSnapshotOp& o
         if (operand.kind != ir::OperandKind::Value ||
             operand.type == ir::Type::Flags) continue;
         if (operand.type == ir::Type::V128) continue;   // in plan.vreg
+        // It names the producer of the claim, and nothing reads the value.
+        if (in.op == ir::Op::DefFlags && in.flags.repr == ir::FlagRepr::ByRecipe &&
+            k == 1 && !s.ir_block.flag_recovery[in.flags.recipe].dst_stored()) continue;
         const ir::ValueId value = operand.as_value();
         if (s.bind_zero[value]) { s.loc[value] = 31; continue; }
         if (k == 0 && ir_snap_record_source_imm(s, o)) continue;
@@ -914,25 +1067,6 @@ bool ir_jcc_link_miss_on() {
     static const bool on =
         switches::core_jit::jit_ir_jcc_link_miss_flags.enabled();
     return on;
-}
-}  // namespace
-
-namespace {
-/// A link-miss-only record whose operand sits in X0 (emit_update_rip's
-/// register) is moved to a register no exit path writes before the miss
-/// store: X5, X9 or X8 (the direct-link slot owns X17/W3/W4, the kind store
-/// W4). One MOV on the hot path instead of the whole record store.
-/// VITREO_JIT_IR_JCC_LINK_MISS_FLAGS only.
-/// Returns the MOV to emit, or 0 for none.
-u32 relocate_x0_operand(u8& src, u8& dst) {
-    if (src == 17 || dst == 17) return 0;
-    if (src != 0 && dst != 0) return 0;
-    const u8 other = src == 0 ? dst : src;
-    u8 spare = 5;
-    if (other == spare) spare = 9;
-    if (src == 0) src = spare;
-    if (dst == 0) dst = spare;
-    return arm64::mov_x(spare, 0);
 }
 }  // namespace
 
@@ -1130,6 +1264,7 @@ void JitCompiler::ir_snap_emit_cond_exit(IrSnapshotEmitState& s, IrSnapshotOp& o
     }
     if (read_later) m_flags.nzcv = o.nzcv_before;
     if (arm < 0) {
+        ir_snap_settle_owed_record(s);
         ir_snap_predict_lazy_kind(s, o.at);
         ir_snap_xmm_lazy_condition(s, in.branch.cond);
         m_flags.static_lazy_kind = kLazyKindUnknown;
@@ -1138,7 +1273,7 @@ void JitCompiler::ir_snap_emit_cond_exit(IrSnapshotEmitState& s, IrSnapshotOp& o
         if (in.branch.flags_dead) exit_record = IrSnapshotDeferredRecord{};
         s.join_edges.push_back(IrSnapshotEmitState::JoinEdge{
             m_code_buf.size(), in.branch.target, arm, exit_record, s.xmm_live,
-            s.xmm_dirty});
+            s.xmm_dirty, in.branch.flags_dead ? 0u : s.owed_recipe});
         emit(0);  // B.cond / CBNZ W0 -> the join, or its stub
         return;
     }
@@ -1146,21 +1281,18 @@ void JitCompiler::ir_snap_emit_cond_exit(IrSnapshotEmitState& s, IrSnapshotOp& o
     // dirty homes, which the branch cannot have changed.
     s.cold_exits.push_back(IrSnapshotEmitState::ColdExit{
         m_code_buf.size(), in.branch.target, arm,
-        exit_record, s.xmm_dirty});
+        exit_record, s.xmm_dirty, s.owed_recipe});
     emit(0);  // B.cond / CBNZ W0 -> cold exit
 }
 
-void JitCompiler::ir_snap_emit_jcc(IrSnapshotEmitState& s, IrSnapshotOp& o) {
-    const ir::Inst& in = o.in;
-    // The architectural lazy record stays authoritative for
-    // every condition the residency claim does not cover;
-    // `fused_arm_cond` is what decides which those are.
-    const int arm = fused_arm_cond(o.nzcv_before, in.branch.cond,
-                                   KindGuarded{});
-    // A link-miss-only record (VITREO_JIT_IR_JCC_LINK_MISS_FLAGS): both
-    // successors redefine the flags before reading them, so each edge
-    // stores it only on its miss path. The evaluator of an unfused branch
-    // reads it from CpuState, so that form publishes it first.
+/// The record the branch that ends a block still owes, for its two edges.
+///
+/// A link-miss-only record (VITREO_JIT_IR_JCC_LINK_MISS_FLAGS): both
+/// successors redefine the flags before reading them, so each edge
+/// stores it only on its miss path. The evaluator of an unfused branch
+/// (@p arm negative) reads it from CpuState, so that form publishes it first.
+JitCompiler::LinkMissFlags JitCompiler::ir_snap_take_link_miss(IrSnapshotEmitState& s,
+                                                               int arm) {
     LinkMissFlags miss{};
     if (s.pending_record.valid && s.pending_record.link_miss && arm >= 0) {
         if (const u32 mv = relocate_x0_operand(s.pending_record.src,
@@ -1183,6 +1315,73 @@ void JitCompiler::ir_snap_emit_jcc(IrSnapshotEmitState& s, IrSnapshotOp& o) {
     } else {
         ir_snap_flush_pending_record(s);
     }
+    return miss;
+}
+
+/// The branch at the end of a loop (IrSnapshotEmitState::SelfLoop): back to the
+/// label while it is taken and the hop budget lasts. CpuState gets the XMM
+/// registers and the flag record on the two ways out, behind the branch.
+void JitCompiler::ir_snap_emit_loop_jcc(IrSnapshotEmitState& s, IrSnapshotOp& o) {
+    const ir::Inst& in = o.in;
+    const int arm = fused_arm_cond(o.nzcv_before, in.branch.cond, KindGuarded{});
+    const LinkMissFlags miss = ir_snap_take_link_miss(s, arm);
+    if (arm < 0) {
+        ir_snap_settle_owed_record(s);
+        ir_snap_predict_lazy_kind(s, o.at);
+        ir_snap_xmm_lazy_condition(s, in.branch.cond);
+        m_flags.static_lazy_kind = kLazyKindUnknown;
+    }
+    // The label has every loop home current, and only the written ones dirty.
+    ir_snap_xmm_store(s, static_cast<u16>(~s.loop.written));
+    if (const u16 gone = static_cast<u16>(s.loop.xmm & ~s.xmm_live); gone != 0)
+        ir_snap_xmm_load(s, gone);
+    m_xmm_cache = 0;
+    static_assert(MAX_IN_BLOCK_LOOP_ITERS == 0xFFFFu);
+    emit(arm64::add_w_imm(REG_LOOP_CTR, REG_LOOP_CTR, 1));
+    const usize budget = m_code_buf.size();
+    emit(0);
+    const usize back = m_code_buf.size();
+    emit(0);
+    ir_snap_patch_exit(back, arm, s.loop.label);
+    const auto leave = [&](u64 target, LinkEdge edge) {
+        // The count is of hops taken: the one that was not, or that the exit
+        // counts itself, comes off.
+        emit(arm64::sub_w_imm(REG_LOOP_CTR, REG_LOOP_CTR, 1));
+        emit_xmm_dse_flush(s.xmm_dirty);
+        if (s.owed_recipe != 0)
+            ir_snap_make_record(s.ir_block.flag_recovery[s.owed_recipe - 1]);
+        m_link_miss_flags = miss;
+        ir_snap_exit_to(target, edge);
+        m_link_miss_flags.armed = false;
+    };
+    const usize out = m_code_buf.size();
+    leave(in.branch.fallthrough, LinkEdge::TermFall);
+    m_code_buf[budget] = arm64::tbnz(
+        REG_LOOP_CTR, 16, cold_branch_disp(budget, m_code_buf.size(), 14, "loop budget"));
+    const i32 to_out = cold_branch_disp(m_code_buf.size(), out, 19, "loop exit");
+    emit(arm >= 0 ? arm64::b_cond(static_cast<u8>(arm ^ 1), to_out)
+                  : arm64::cbz_w(0, to_out));
+    leave(in.branch.target, LinkEdge::TermJcc);
+    s.xmm_live = 0;   // nothing follows
+    s.xmm_dirty = 0;
+    s.owed_recipe = 0;
+    if (arm >= 0) vitreo::diagnostics::perf_note_jcc_emit_fused();
+}
+
+void JitCompiler::ir_snap_emit_jcc(IrSnapshotEmitState& s, IrSnapshotOp& o) {
+    if (s.loop.active) {
+        ir_snap_emit_loop_jcc(s, o);
+        return;
+    }
+    const ir::Inst& in = o.in;
+    // A loop that is not made as one writes its record like any block.
+    ir_snap_settle_owed_record(s);
+    // The architectural lazy record stays authoritative for
+    // every condition the residency claim does not cover;
+    // `fused_arm_cond` is what decides which those are.
+    const int arm = fused_arm_cond(o.nzcv_before, in.branch.cond,
+                                   KindGuarded{});
+    const LinkMissFlags miss = ir_snap_take_link_miss(s, arm);
     if (arm >= 0) {
         // Branch AROUND the taken exit on the inverted
         // condition. ARM64 condition codes invert by toggling
@@ -1848,6 +2047,7 @@ void JitCompiler::ir_snap_emit_eval_cc(IrSnapshotEmitState& s, IrSnapshotOp& o) 
     }
     // Leaves 0 or 1 in W0, and may BLR the condition helper --
     // which is why this op ends a segment.
+    ir_snap_settle_owed_record(s);
     ir_snap_predict_lazy_kind(s, o.at);
     ir_snap_xmm_lazy_condition(s, cc);
     m_flags.static_lazy_kind = kLazyKindUnknown;
@@ -1959,11 +2159,16 @@ void JitCompiler::ir_snap_emit_shift64_cl_carry(CpuState::FlagOp record,
 
 void JitCompiler::ir_snap_emit_def_flags(IrSnapshotEmitState& s, IrSnapshotOp& o) {
     const ir::Inst& in = o.in;
+    s.owed_recipe = 0;   // this definition replaces the one that owed it
     if (in.is_vector_compare()) {
         ir_snap_emit_vector_flags(s, o);
         return;
     }
     if (in.flags.repr == ir::FlagRepr::Dead) return;
+    if (in.flags.repr == ir::FlagRepr::ByRecipe) {
+        ir_snap_store_recipe_operands(s, o);
+        return;
+    }
     if (in.flags.repr == ir::FlagRepr::InRflags) {
         ir_snap_emit_def_flags_image(o);
         return;
@@ -2449,6 +2654,19 @@ void JitCompiler::ir_snap_emit_instruction(IrSnapshotEmitState& s,
     for (usize scan = op; scan < s.ir_block.insts.size() &&
          s.ir_block.insts[scan].guest_rip == rip; ++scan) {
         if (!ir_is_cf_merge(s.ir_block.insts[scan])) continue;
+        // A live claim is the flags of the definition the merge inherits from,
+        // overlays included: a published record cleared them, and a partial
+        // writer after it ended the claim. One CSET takes its carry.
+        const NzcvState claim = m_flags.nzcv;
+        if (claim == NzcvState::Sub || claim == NzcvState::Sub8 ||
+            claim == NzcvState::Add || claim == NzcvState::And) {
+            if (claim == NzcvState::And) emit(arm64::movz_w(REG_CALL_TMP, 0));
+            else emit(arm64::cset_w(REG_CALL_TMP, claim == NzcvState::Add ? arm64::CS
+                                                                          : arm64::CC));
+            m_flags.nzcv = NzcvState::None;
+            break;
+        }
+        ir_snap_settle_owed_record(s);
         const CarrySource saved = m_flags.incoming_carry_source;
         const NzcvState saved_nzcv = m_flags.incoming_nzcv;
         m_flags.incoming_carry_source =
@@ -2515,6 +2733,7 @@ void JitCompiler::ir_emit_snapshot_block(const BasicBlock& block) {
     s.plan_carry_only_conditions();
     s.plan_self_tests();
     ir_snap_xmm_begin_block(s, block);
+    ir_snap_begin_self_loop(s);
     usize op = 0;
     u64 rip = block.start_addr;
     // A prefix ends before the final guest instruction. CALL/RET, link

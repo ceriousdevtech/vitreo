@@ -4,6 +4,7 @@
 /// @file shader_types.hpp
 /// @brief Common types for the shader compilation pipeline.
 
+#include "graphics/common/packed_bytes.hpp"
 #include <vitreo/common.hpp>
 #include <string>
 #include <vector>
@@ -113,6 +114,9 @@ struct CompiledShader {
     bool uses_push_constants;
     /// Why the translation was refused (empty MSL); empty on success.
     std::string failure;
+    /// Where the translation cache has msl_source compressed, when it came
+    /// from there.
+    StoredSlice stored_msl;
 
     [[nodiscard]] const char* msl_text() const {
         return reinterpret_cast<const char*>(msl_source.data());

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// Arithmetic instruction tests (ADD/SUB) - CPU-011
+// Arithmetic instruction tests (ADD/SUB)
 
 #include "core/cpu/decode/decoder.hpp"
 #include "core/cpu/interpreter/interpreter.hpp"

@@ -85,6 +85,11 @@ struct BackendRenderPassDesc {
     /// same backend). Null: the pass counts nothing. The counter must outlive
     /// the GPU execution of the pass.
     GpuOcclusionCounter* occlusion_counter{nullptr};
+
+    /// What the draws recorded through this pass reach of the memory the GPU
+    /// writes. It may still grow, before the draw that needs it. Null when
+    /// that is not known.
+    std::shared_ptr<const GpuAccess> access;
 };
 
 /// One recording scope against a render target. Created by a swap chain or by

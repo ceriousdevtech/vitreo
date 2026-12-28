@@ -18,6 +18,8 @@ private:
         static std::atomic<u64> slot{0};
         return slot;
     }
+    /// Live RunOnceCode scopes of this thread.
+    static inline constinit thread_local u32 t_run_once_depth{0};
     static u64 parse_jit_hot_threshold_env() noexcept {
         const char* e = switches::runtime_shared::jit_hot_threshold.read_now();
         if (!e || !*e) e = switches::runtime_shared::jit_threshold.read_now();

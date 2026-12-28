@@ -716,13 +716,6 @@ void Kernel32ExtManager::impl_K32GetProcessMemoryInfo(Marshaler& m) {
                  (unsigned long long)page_faults);
     m.set_return(1);
 }
-void Kernel32ExtManager::impl_K32QueryWorkingSetEx(Marshaler& m) {
-    (void)m.arg(0);
-    GuestAddr info = m.arg_ptr(1);
-    u32 cb = static_cast<u32>(m.arg(2));
-    if (info && cb) { for (u32 i = 0; i < cb; ++i) (void)m.write_u8(info + i, 0); }
-    m.set_return(1);
-}
 
 // DWORD K32GetProcessImageFileNameA/W(HANDLE hProcess, LPTSTR lpImageFileName,
 //                                     DWORD nSize)
@@ -846,6 +839,20 @@ u32 working_set_protection(u32 protect) {
     return base;
 }
 
+/// Whether the host page behind guest address `address` is in memory. False
+/// for a page the guest may neither read nor execute: its host page is not
+/// looked at.
+bool page_resident(GuestMemory& memory, u64 address) {
+    const usize host_page = static_cast<usize>(::getpagesize());
+    const Byte* host = memory.host_ptr(static_cast<GuestAddr>(address), 1);
+    if (host == nullptr) host = memory.fetch_ptr(static_cast<GuestAddr>(address), 1);  // PAGE_EXECUTE
+    if (host == nullptr) return false;
+    const auto at = reinterpret_cast<uintptr_t>(host) & ~(host_page - 1);
+    char state = 0;
+    return ::mincore(reinterpret_cast<caddr_t>(at), host_page, &state) == 0 &&
+           (state & MINCORE_INCORE) != 0;
+}
+
 } // namespace
 
 void Kernel32ExtManager::impl_K32QueryWorkingSet(Marshaler& m) {
@@ -872,9 +879,7 @@ void Kernel32ExtManager::impl_K32QueryWorkingSet(Marshaler& m) {
     if (access == 0 && !other) {
         VirtualQueryManager vqm(m_memory, m_virtual_memory_manager, m_file_mapping_manager);
         vqm.set_module_manager(m_module_manager);
-        const usize host_page = static_cast<usize>(::getpagesize());
         u64 addr = 0x10000;
-        std::vector<char> residency;
         for (int guard = 0; guard < 1 << 20; ++guard) {
             MemoryBasicInformation info{};
             if (vqm.virtual_query(addr, info) == 0 || info.region_size == 0) break;
@@ -886,14 +891,7 @@ void Kernel32ExtManager::impl_K32QueryWorkingSet(Marshaler& m) {
                 const bool shared = info.type == MEM_MAPPED ||
                     (file_backed && base_prot != 4u && base_prot != 6u);
                 for (u64 page = info.base_address; page < next; page += 0x1000) {
-                    const Byte* host = m_memory.host_ptr(static_cast<GuestAddr>(page), 1);
-                    if (host == nullptr) continue;
-                    const auto hp = reinterpret_cast<uintptr_t>(host) & ~(host_page - 1);
-                    char vec = 0;
-                    if (::mincore(reinterpret_cast<caddr_t>(hp), host_page, &vec) != 0 ||
-                        (vec & MINCORE_INCORE) == 0) {
-                        continue;
-                    }
+                    if (!page_resident(m_memory, page)) continue;
                     u64 block = (page & ~0xFFFull) | prot;
                     if (shared) block |= (1ull << 5) | (1ull << 8);  // ShareCount 1, Shared
                     blocks.push_back(block);
@@ -902,7 +900,6 @@ void Kernel32ExtManager::impl_K32QueryWorkingSet(Marshaler& m) {
             if (next <= addr) break;
             addr = next;
         }
-        (void)residency;
     }
 
     const u64 need = static_cast<u64>(ptr) * (blocks.size() + 1);
@@ -941,6 +938,76 @@ void Kernel32ExtManager::impl_K32QueryWorkingSet(Marshaler& m) {
         set_last_error(error_codes::ERROR_NOACCESS);
         m.set_return(0);
         return;
+    }
+    m.set_return(1);
+}
+
+void Kernel32ExtManager::impl_K32QueryWorkingSetEx(Marshaler& m) {
+    // BOOL QueryWorkingSetEx(HANDLE hProcess, PVOID pv, DWORD cb)
+    // pv is an array of PSAPI_WORKING_SET_EX_INFORMATION { PVOID
+    // VirtualAddress; PSAPI_WORKING_SET_EX_BLOCK VirtualAttributes; }, one
+    // pointer each; cb / sizeof of them are filled in, a remainder is ignored.
+    // Measured (query_working_set_ex_probe, x64 = x86): a cb below one entry is
+    // ERROR_BAD_LENGTH before anything else, a buffer that cannot be written
+    // ERROR_NOACCESS, then the handle: PROCESS_QUERY_(LIMITED_)INFORMATION is
+    // enough. VirtualAttributes is 0 for an address that is not committed.
+    //   resident:  Valid:1, ShareCount:3, Win32Protection:11 (PAGE_*),
+    //              Shared:1 (bit 15), Node:6, Locked:1, LargePage:1, ...
+    //   otherwise: Shared for a mapped view, and bit 22 for a page that is in
+    //              memory but may not be accessed (PAGE_NOACCESS, PAGE_GUARD).
+    // Residency is the host's, so pages come and go in 16 KB groups; a shared
+    // page's ShareCount is 1 whatever else maps it. Bit 22 stays 0 for a
+    // PAGE_NOACCESS or PAGE_GUARD page (page_resident does not look there).
+    constexpr u64 kValid = 1, kShareCountOne = 1u << 1, kShared = 1u << 15, kInMemory = 1u << 22;
+    const u64 process = m.arg(0);
+    const GuestAddr pv = m.arg_ptr(1);
+    const u32 cb = m.arg32(2);
+    const u32 ptr = m.cpu_is_64bit() ? 8u : 4u;
+    const u32 count = cb / (2 * ptr);
+    const auto fail = [&m](u32 error) {
+        set_last_error(error);
+        m.set_return(0);
+    };
+    if (count == 0) return fail(error_codes::ERROR_BAD_LENGTH);
+    if (pv == 0 || !m_memory.is_range_writable(pv, usize{count} * 2 * ptr, m.cpu_is_64bit())) {
+        return fail(error_codes::ERROR_NOACCESS);
+    }
+    bool other = false;
+    if (const u32 error = query_process_access(process, false, other)) return fail(error);
+    if (other) {
+        static std::once_flag once;
+        std::call_once(once, [] {
+            std::fprintf(stderr, "[vitreo] UNIMPLEMENTED kernel32!K32QueryWorkingSetEx: "
+                                 "another process's working set\n");
+        });
+        return fail(error_codes::ERROR_ACCESS_DENIED);
+    }
+    VirtualQueryManager vqm(m_memory, m_virtual_memory_manager, m_file_mapping_manager);
+    vqm.set_module_manager(m_module_manager);
+    for (u32 i = 0; i < count; ++i) {
+        const GuestAddr entry = pv + static_cast<GuestAddr>(i) * 2 * ptr;
+        const u64 address = ptr == 8 ? m_memory.read_u64(entry).value_or(0)
+                                     : m_memory.read_u32(entry).value_or(0);
+        MemoryBasicInformation info{};
+        u64 attributes = 0;
+        if (vqm.virtual_query(address, info) != 0 && info.state == 0x1000u /* MEM_COMMIT */) {
+            const u32 access = info.protect & 0xFFu;
+            const bool accessible = access != 0x01u && (info.protect & 0x100u /* PAGE_GUARD */) == 0;
+            const bool written_copy = access == 0x04u || access == 0x40u;
+            const bool resident = page_resident(m_memory, address);
+            if (resident && accessible) {
+                attributes = kValid | (static_cast<u64>(info.protect & 0x7FFu) << 4);
+                if (info.type == MEM_MAPPED || (info.type == MEM_IMAGE && !written_copy)) {
+                    attributes |= kShareCountOne | kShared;
+                }
+            } else {
+                if (info.type == MEM_MAPPED) attributes |= kShared;
+                if (resident) attributes |= kInMemory;
+            }
+        }
+        const bool ok = ptr == 8 ? m_memory.write_u64(entry + ptr, attributes).is_ok()
+                                 : m_memory.write_u32(entry + ptr, static_cast<u32>(attributes)).is_ok();
+        if (!ok) return fail(error_codes::ERROR_NOACCESS);
     }
     m.set_return(1);
 }

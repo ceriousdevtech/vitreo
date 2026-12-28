@@ -518,6 +518,10 @@ void D3D9Manager::process_vertices(Marshaler& m, u32 self) {
 
     const DeviceState::StreamSource& stream = state.streams[0];
     if (stream.buffer == 0 || stream.stride == 0) {
+        if (stream.buffer != 0) {
+            d3d9_log_unimplemented_once("d3d9!IDirect3DDevice9::ProcessVertices",
+                                        "stream 0 with stride 0");
+        }
         m.set_return(D3DERR_INVALIDCALL);
         return;
     }

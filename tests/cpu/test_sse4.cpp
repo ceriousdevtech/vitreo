@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// SSE4.1/SSE4.2 instruction tests (CPU-041)
+// SSE4.1/SSE4.2 instruction tests
 
 #include "core/math/host_fenv.hpp"
 #include <gtest/gtest.h>
@@ -108,8 +108,9 @@ TEST_F(Sse4Test, PmovzxbwBasic) {
 
 // PMOVZXDQ with a 64-bit memory operand whose 8 bytes end exactly at the tail
 // of the mapped region (next page unmapped). The instruction reads only m64, so
-// it must not fault -- regression for the blanket 16-byte read_pack over-read
-// that AV'd on libcef's RIP-relative GHASH constant (Steam webhelper).
+// it must not fault. A blanket 16-byte read_pack would read past the operand
+// and raise an access violation, for example on a RIP-relative GHASH constant
+// at the end of a crypto library's section.
 TEST_F(Sse4Test, PmovzxdqM64AtMappedTailDoesNotOverread) {
     CpuState cpu;
     init_cpu(cpu);

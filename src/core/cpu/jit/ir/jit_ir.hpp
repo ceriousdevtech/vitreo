@@ -2,7 +2,7 @@
 // Vitreo - Windows Runtime Engine for macOS ARM64
 
 /// @file jit_ir.hpp
-/// @brief Stage 1 optimizing block IR for the x86 -> ARM64 JIT: data model.
+/// @brief Optimizing block IR for the x86 -> ARM64 JIT: data model.
 ///
 /// Canonical typed block IR for integer, memory, control-flow and selected
 /// vector operations, with explicit flag values and fault-state obligations.
@@ -44,10 +44,10 @@
 /// Width discipline. There is **no implicit width coercion anywhere**. Every
 /// operand of a binary op has exactly the op's result type; narrowing and
 /// widening are the explicit `Zext`/`Sext` opcodes. x86 partial-register
-/// writes are a recorded correctness minefield (see the zero-count shift
-/// zero-extension bug, where JIT and interpreter were wrong *identically* so
-/// parity tests stayed green); making the width explicit at every edge is what
-/// lets the verifier see the mistake instead of the tests missing it.
+/// writes are easy to get wrong, and so is the zero-extension by a 32-bit
+/// shift of count zero: when JIT and interpreter make the same mistake, parity
+/// tests stay green. Making the width explicit at every edge is what lets the
+/// verifier see the mistake instead of the tests missing it.
 ///
 /// Dependencies: this header knows nothing about `JitCompiler` and pulls in no
 /// ARM64 codegen. That is why its tests run without one, and why `jit_ir.cpp`
@@ -80,8 +80,8 @@ inline constexpr ValueId kInvalidValue = 0xFFFF'FFFFu;
 /// no guest instruction the JIT compiles lives at guest linear address 0.
 inline constexpr u64 kInvalidRip = 0;
 
-/// SSA value types. Integer widths only in Stage 1; `Flags` is the type of a
-/// flag definition (see `FlagDef`). Vector/float types get added here.
+/// SSA value types: the integer widths, `Flags`, the type of a flag definition
+/// (see `FlagDef`), and `V128`, a 128-bit vector or scalar float in lane 0.
 ///
 /// `Void` is the type of an op that defines no value (`GprWrite`). It is never
 /// a legal operand type.
@@ -144,9 +144,8 @@ inline constexpr u8 kHighByteBase = 16;
 
 /// A reference to an architectural guest register.
 ///
-/// Stage 1 covers 32-bit guests, where all eight GPRs are already pinned to
-/// host registers and one rule holds for free: **guest registers keep the existing fixed pin ABI as their only
-/// home, and the IR allocates temporaries only.** A guest register in a host
+/// **A guest register's only home is its fixed pin, or CpuState where the block
+/// pins none, and the IR allocates temporaries only.** A guest register in a host
 /// register outside `JitPinMap` is invisible to the fault handler and silently
 /// lost, surfacing as a corrupted register inside an SEH handler arbitrarily
 /// far from the cause. `GprRead`/`GprWrite` therefore stay explicit ops rather
@@ -241,9 +240,9 @@ struct Operand {
 // Opcodes
 // =============================================================================
 
-/// Stage 1 op set. Register-only integer ALU, plus the two ops that touch the
-/// guest register file and the one that defines flags. Memory, compares/Jcc,
-/// calls/stack, LOCK, and SIMD add enumerators here.
+/// The op set: guest register reads and writes, integer ALU, flag definitions
+/// and their readers, loads, stores and locked updates, branches, and the
+/// vector ops.
 enum class Op : u8 {
     /// Read an architectural GPR out of its pin. One value operand slot used:
     /// operand 0 is the `GuestReg`. Result type must equal the access width.
@@ -290,8 +289,8 @@ enum class Op : u8 {
     // unmasked I8, I32 or I64, and the op takes it modulo the width, which is
     // x86's own rule (Intel SDM Vol. 2 SAL/SAR/SHL/SHR and SHLX: five bits, or
     // six at 64) and ARM64's. A zero count still zero-extends bits 63:32 of
-    // a 32-bit destination (a recorded bug where JIT and interpreter were
-    // wrong identically). Zero-extension is `Zext`, never a shift side effect.
+    // a 32-bit destination. Zero-extension is `Zext`, never a shift side
+    // effect.
     Shl,
     Shr,
     Sar,
@@ -410,8 +409,8 @@ enum class Op : u8 {
     /// base + index*scale + disp, computed without touching memory. Operands:
     /// 0 = base value (result type), 1 = index value or `None`, 2 = scale
     /// `Imm` in {1,2,4,8}, 3 = displacement `Imm`. Kept distinct from Add/Shl
-    /// so Stage 2's EA-commoning pass has a single node shape to CSE -- the
-    /// thing `m_esp_frame_live` is a one-entry hand-rolled version of.
+    /// so that equal addresses have a single node shape to compare and share.
+    /// `m_esp_frame_live` is a one-entry hand-written form of that sharing.
     Lea,
 
     /// Read a segment's base address out of `CpuState`. Operand 0 carries the
@@ -420,8 +419,8 @@ enum class Op : u8 {
     /// An explicit VALUE rather than a hidden field on `Lea`, so an EA that
     /// includes a segment base is an ordinary expression the same passes can
     /// see. FS is what makes this worth having: `mov eax, fs:[0x18]` is how a
-    /// Win32 guest reaches its TEB, and on RollerCoaster Tycoon 3 the FS
-    /// override alone was 3014 declines -- 35% of everything left.
+    /// Win32 guest reaches its TEB, and in a 32-bit game the FS override
+    /// alone can be 35% of all declines (3014 in one measurement).
     SegBase,
     /// Read a 64-bit field of the executing thread's `JitContext`. Operand 0
     /// is an `Imm` holding the byte offset (8-aligned, LDR-reachable); the
@@ -803,11 +802,10 @@ inline constexpr u32 kMaxOperands = 4;
 // The flag representation lattice
 // =============================================================================
 
-/// Where a flag definition physically lives. This is the whole point of
-/// Stage 1: the twelve mutable flag fields in
-/// `JitCompiler` are one concept -- *a flag value with a representation
-/// lattice* -- spread across an emit loop because there was no value to hang
-/// it on.
+/// Where a flag definition physically lives. This is the main reason for the
+/// IR: the twelve mutable flag fields in `JitCompiler` are one concept -- *a
+/// flag value with a representation lattice* -- spread across an emit loop that
+/// has no value to hang it on.
 ///
 /// The lattice is ordered by how observable the flags are, which is exactly
 /// the order the fault rule cares about:
@@ -825,13 +823,17 @@ inline constexpr u32 kMaxOperands = 4;
 ///                     the architecturally authoritative form wherever a fault
 ///                     can happen, which is the reason for the may_fault rule.
 ///   InRflags          RFLAGS bits fully materialized in CpuState.
+///   ByRecipe          nothing inside the block needs the record in place: a
+///                     `FlagRecoveryPlan` says how to make it from guest
+///                     registers, constants and the operands stored at the
+///                     definition, for every fault and exit before its killer.
 ///
 /// A definition has exactly one representation in this IR. A pass that wants
 /// two homes (NZCV *and* a published record, which the stencil compiler does
 /// routinely for a fusable compare) expresses that as
 /// `InCpuStateRecord` + `nzcv != NzcvKind::None`: the record is the
 /// architectural home, the NZCV kind is an additional fast-path fact.
-enum class FlagRepr : u8 { Dead = 0, InPstate, InCpuStateRecord, InRflags };
+enum class FlagRepr : u8 { Dead = 0, InPstate, InCpuStateRecord, InRflags, ByRecipe };
 
 /// Mirrors `NzcvState`. Deliberately a copy rather than an
 /// include: this header must not depend on `jit_compiler.hpp` (the IR has to be independently testable, and its tests must run
@@ -946,11 +948,10 @@ struct FlagDef {
 
     /// A CF/OF overlay (`CLC`/`STC`/`CMC`/`BT`) is live over this definition.
     ///
-    /// Recorded landmine, twice: the overlay gate must precede *every*
-    /// lazy-flag fast path, because "a live full-flag FlagOp implies no
-    /// overlay" is false -- CLC/STC/CMC/BT install an overlay over a live
-    /// FlagOp by design. Stage 1 has no op that sets this, but the field
-    /// exists now so the Stage 3 flag consumers cannot forget to look.
+    /// The overlay gate must precede *every* lazy-flag fast path, because "a
+    /// live full-flag FlagOp implies no overlay" is false -- CLC/STC/CMC/BT
+    /// install an overlay over a live FlagOp by design. No frontend sets this
+    /// field; the passes and the backend refuse a definition that carries it.
     bool overlay_live{false};
 
     /// `repr == Dead`, but the CF/OF overlay clear that publishing the record
@@ -978,6 +979,13 @@ struct FlagDef {
     /// before a read or a fault skips it. Not `Dead`: nothing inside this
     /// block kills it, and a link miss must still publish it.
     bool link_miss_only{false};
+
+    /// `repr == ByRecipe`: index into `IrBlock::flag_recovery` of the plan that
+    /// makes the record. The operands are then only what the definition itself
+    /// needs: [0] the value stored to `flag_src` when the plan says `kStored`
+    /// (else absent), [1] the one stored to `flag_dst`, or, when the plan does
+    /// not need it stored, the result whose producer leaves the `nzcv` claim.
+    u16 recipe{0};
 };
 
 // =============================================================================
@@ -1204,7 +1212,18 @@ struct Inst {
 /// the definition's own instruction and its killer's. Neither endpoint's own
 /// instruction is covered, which is what lets the covered set be exactly the
 /// instructions whose faults the pass would otherwise have had to respect.
+///
+/// `src_reg` and `dst_reg` are guest register numbers, or one of these codes
+/// (JitFlagRecovery's, by value). At the record's width: `kStored`, the operand
+/// is where the record keeps it (the definition stored it); `kHighByte` added
+/// to a register, bits 15:8. `kStoredWhole`: all 64 stored bits, for an operand
+/// that packs more than its width. A `src_imm` / `dst_imm` beside a register
+/// or `kStored` is ORed into the operand (a shift's count above its result).
 struct FlagRecoveryPlan {
+    static constexpr u8 kStored = 0x60;
+    static constexpr u8 kStoredWhole = 0x61;
+    static constexpr u8 kHighByte = 0x80;
+
     /// `FlagState::FlagOp` byte of the elided record. Zero means no plan.
     u8 flag_op{0};
     /// True when the result was discarded (CMP/TEST) and must be recomputed
@@ -1227,15 +1246,32 @@ struct FlagRecoveryPlan {
     /// Inclusive guest-instruction range this plan covers.
     u64 first_rip{kInvalidRip};
     u64 last_rip{kInvalidRip};
-    /// Operand width of the record: 64 for the REX.W records, else 32 (a
-    /// 32-bit operation in a long-mode block reads bits 31:0 of its pins).
+    /// Operand width of the record: 8, 16, 32 or 64 (a narrower operation
+    /// reads the low bits of its pins).
     u8 width{32};
     /// An INC/DEC carry-merge record (JitFlagRecovery::MergeCf): `dst_reg`
     /// holds the RESULT, and the inherited CF is still CpuState's at every
     /// covered instruction (merge_carry_source_live proves it).
     bool merge_cf{false};
+    /// The record the last iteration of a block that loops to itself left
+    /// (carry_record_over_back_edge). It covers the head of the block, before
+    /// anything there defines the flags, from the second iteration on.
+    bool loop_carried{false};
+    /// With `merge_cf` and `loop_carried`: the record the inherited CF is in
+    /// from the second iteration on. `src_*` are its source operand; without a
+    /// `carry_op` CF is `src_imm`.
+    u8 carry_op{0};
+    u8 carry_width{0};
+    u8 carry_dst{0xFF};
+    bool carry_recompute{false};
 
     [[nodiscard]] bool active() const noexcept { return flag_op != 0; }
+    [[nodiscard]] bool src_stored() const noexcept {
+        return !src_is_imm && (src_reg == kStored || src_reg == kStoredWhole);
+    }
+    [[nodiscard]] bool dst_stored() const noexcept {
+        return !dst_is_imm && (dst_reg == kStored || dst_reg == kStoredWhole);
+    }
 
     /// True when this plan justifies eliding `owner_rip`'s record against a
     /// fault at `fault_rip`.
@@ -1249,9 +1285,8 @@ struct IrBlock {
     /// Guest RIP of the block entry. Diagnostic/printing only.
     u64 entry_rip{kInvalidRip};
 
-    /// 32-bit guest blocks are Stage 1's scope; the flag is here so the
-    /// verifier can reject guest GPR indices 8-15 in a 32-bit block and the
-    /// printer can name registers correctly.
+    /// Long mode or 32-bit guest code. The verifier rejects guest GPR indices
+    /// 8-15 in a 32-bit block.
     bool is_64bit{false};
 
     std::vector<Inst> insts;
@@ -1498,11 +1533,10 @@ public:
 
     /// Mark the most recently appended op as potentially faulting.
     ///
-    /// Stage 1 has no faulting opcode -- every op here is register-only. The
-    /// hook exists so Stage 2's memory ops need no new mechanism, and so the
-    /// tests can build the exact shape the invariant forbids
-    /// (`CMP eax,imm ; MOV [mem],eax ; ADD eax,1`) without waiting for loads
-    /// and stores to be implemented.
+    /// The builders of the faulting ops (loads, stores, locked updates,
+    /// division) mark their own op. This hook lets a test give any op a fault
+    /// state and so build the exact shape the invariant forbids
+    /// (`CMP eax,imm ; MOV [mem],eax ; ADD eax,1`).
     void mark_may_fault(FaultState state) noexcept;
 
     /// The op appended last, for tests and for passes that need to annotate.

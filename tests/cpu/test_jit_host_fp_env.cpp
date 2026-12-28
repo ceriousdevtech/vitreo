@@ -9,8 +9,8 @@
 // instructions: FTZ flushes tiny RESULTS only -- a denormal INPUT still takes
 // part (den * 2^20 stays 0x0A000000) and CVTSS2SD widens it exactly -- and
 // (1 - 2^-24) * FLT_MIN flushes although it rounds to FLT_MIN; DAZ flushes
-// denormal INPUTS only, so a tiny result survives. FTZ without DAZ is the
-// mode Unreal sets; the host implements it with FPCR.FZ|AH (host_fenv.cpp).
+// denormal INPUTS only, so a tiny result survives. FTZ without DAZ is a mode
+// game engines set; the host implements it with FPCR.FZ|AH (host_fenv.cpp).
 TEST(HostFpEnvironment, SseCertificateTracksOwnerInvalidationAndThread) {
     const u64* key = math::installed_sse_environment_key();
     math::forget_host_rounding();
@@ -303,4 +303,141 @@ TEST_F(JitExecTest, X64MxcsrFlushModesMatchX86Silicon) {
     }
     // Leave this thread's host FP environment at the default for later tests.
     vitreo::math::apply_sse_rounding(0x1F80u);
+}
+
+TEST(HostFpEnvironment, X87RoundingCertificateTracksOwnerAndMode) {
+    const u32* key = math::installed_x87_rounding();
+    math::forget_host_rounding();
+    EXPECT_EQ(*key, math::kNoInstalledX87Rounding);
+    math::apply_x87_rounding(0x037Fu);
+    EXPECT_EQ(*key, 0u);
+    math::apply_x87_rounding(0x0F7Fu);
+    EXPECT_EQ(*key, 3u);
+    math::apply_sse_rounding(0x1F80u);
+    EXPECT_EQ(*key, math::kNoInstalledX87Rounding);
+    math::apply_x87_rounding(0x077Fu);
+    {
+        const u16 cw = 0x077Fu;
+        const u32 mxcsr = 0x1F80u;
+        const math::HostFpEnvironmentScope scope(cw, mxcsr);
+        EXPECT_EQ(*key, math::kNoInstalledX87Rounding);
+    }
+    EXPECT_EQ(*key, 1u);
+    math::apply_sse_rounding(0x1F80u);
+}
+
+// 32-bit code returns floats in ST(0), so SSE arithmetic is full of FLD and
+// FSTP. They convert exactly whatever MXCSR says, and the SSE instructions
+// after them still follow it: here FTZ, DAZ and round down, in a loop whose
+// back edge skips the block entry. The denormal FLD and FSTP take the helpers.
+TEST_F(JitExecTest, X87MovesBetweenSseArithmeticKeepBothEnvironments) {
+    ASSERT_TRUE(m_memory->write_u32(0x2000, 0x00800000u));  // FLT_MIN
+    ASSERT_TRUE(m_memory->write_u32(0x2004, 0x3F000000u));  // 0.5f
+    ASSERT_TRUE(m_memory->write_u32(0x2008, 0x00000123u));  // a denormal
+    ASSERT_TRUE(m_memory->write_u32(0x200C, 0x3F800000u));  // 1.0f
+    ASSERT_TRUE(m_memory->write_u32(0x2010, 0x33FFFFFFu));  // just under 2^-23
+    const u8 code[] = {
+        0xF3, 0x0F, 0x10, 0x05, 0x00, 0x20, 0x00, 0x00,  // top: movss xmm0,[2000]
+        0xF3, 0x0F, 0x59, 0x05, 0x04, 0x20, 0x00, 0x00,  // mulss xmm0,[2004]: flushed
+        0xF3, 0x0F, 0x58, 0xD0,                          // addss xmm2,xmm0
+        0xD9, 0x05, 0x08, 0x20, 0x00, 0x00,              // fld dword [2008]
+        0xD9, 0x1D, 0x20, 0x20, 0x00, 0x00,              // fstp dword [2020]
+        0xF3, 0x0F, 0x10, 0x1D, 0x0C, 0x20, 0x00, 0x00,  // movss xmm3,[200C]
+        0xF3, 0x0F, 0x58, 0x1D, 0x10, 0x20, 0x00, 0x00,  // addss xmm3,[2010]: down to 1
+        0x49,                                            // dec ecx
+        0x75, 0xCD,                                      // jnz top
+    };
+    m_cpu->sse.mxcsr = 0x1F80u | 0x8000u | 0x0040u | 0x2000u;
+    m_cpu->gpr.set32(ECX, 3);
+    // What the test program's own arithmetic left belongs to no guest class.
+    (void)math::harvest_x87_exceptions();
+    (void)math::harvest_sse_exceptions();
+    EXPECT_EQ(jit_run(code, sizeof(code)), JitExecResult::Continue);
+    EXPECT_EQ(m_cpu->gpr.get32(ECX), 0u);
+    EXPECT_EQ(m_memory->read_u32(0x2020).value_or(0), 0x00000123u);
+    u32 lane = 0;
+    std::memcpy(&lane, &m_cpu->sse.xmm[2], 4);
+    EXPECT_EQ(lane, 0u) << "a tiny product was not flushed after an x87 move";
+    std::memcpy(&lane, &m_cpu->sse.xmm[3], 4);
+    EXPECT_EQ(lane, 0x3F800000u) << "MXCSR.RC was lost across an x87 move";
+    // The loads' and stores' own status goes to FSW alone.
+    m_cpu->fpu.record_exceptions(math::harvest_x87_exceptions());
+    EXPECT_EQ(m_cpu->fpu.status_word & FPU_SW_PE, 0);
+    EXPECT_NE(math::harvest_sse_exceptions() & 0x20u, 0);
+}
+
+// SSE arithmetic, then a run that starts with FLD: the x87 class is installed
+// before the FLD, whose operand the FADD takes from a host register.
+TEST_F(JitExecTest, X87RunAfterSseArithmeticRoundsByItsOwnControlWord) {
+    const auto put = [&](GuestAddr at, double v) {
+        u64 bits = 0;
+        std::memcpy(&bits, &v, 8);
+        ASSERT_TRUE(m_memory->write_u64(at, bits));
+    };
+    put(0x2000, 1.0);
+    put(0x2008, 0x1.8p-53);  // 1 + this: up to 1 + 2^-52, down to 1
+    const u8 code[] = {
+        0xF3, 0x0F, 0x58, 0xC1,              // addss xmm0,xmm1
+        0xDD, 0x05, 0x00, 0x20, 0x00, 0x00,  // fld qword [2000]
+        0xDC, 0x05, 0x08, 0x20, 0x00, 0x00,  // fadd qword [2008]
+        0xDD, 0x1D, 0x10, 0x20, 0x00, 0x00,  // fstp qword [2010]
+        0xF3, 0x0F, 0x58, 0xC1,              // addss xmm0,xmm1
+    };
+    for (const u16 rc : {u16{0}, u16{1}, u16{2}, u16{3}}) {
+        SCOPED_TRACE(rc);
+        m_cpu->rip = 0x1000;
+        m_cpu->fpu.reset();
+        m_cpu->fpu.control_word = static_cast<u16>(0x027Fu | rc << 10);
+        m_cpu->sse.mxcsr = 0x1F80u;
+        EXPECT_EQ(jit_run(code, sizeof(code)), JitExecResult::Continue);
+        const u64 up = 0x3FF0000000000001ull, down = 0x3FF0000000000000ull;
+        EXPECT_EQ(m_memory->read_u64(0x2010).value_or(0), (rc == 0 || rc == 2) ? up : down);
+    }
+}
+
+// FSTP m32 rounds in line under RC = nearest with #P masked. Value, FSW (PE,
+// C1, OE, UE) and TOP must be FpuState::store_m32's for every control word.
+TEST_F(JitExecTest, FstpM32RoundsLikeTheSoftwareStore) {
+    const u64 significands[] = {
+        0x8000000000000000ull, 0x8000000000000001ull, 0x8000007FFFFFFFFFull,
+        0x8000008000000000ull, 0x8000008000000001ull, 0x8000017FFFFFFFFFull,
+        0x8000018000000000ull, 0x8000018000000001ull, 0xFFFFFE8000000000ull,
+        0xFFFFFF7FFFFFFFFFull, 0xFFFFFF8000000000ull, 0xFFFFFFFFFFFFFFFFull,
+        0xB504F333F9DE6484ull, 0x7000018000000001ull,
+    };
+    const u16 exponents[] = {0x3FFF, 0x3FFE, 0x407E, 0x407F, 0x3F81, 0x3F80, 0x3F6A, 0x4001};
+    const u8 code[] = {0xD9, 0x1D, 0x00, 0x20, 0x00, 0x00};  // fstp dword [2000]
+    BasicBlock block = build_block(code, sizeof(code));
+    CompiledBlock* cb = m_jit->compile(block);
+    ASSERT_NE(cb, nullptr);
+    EXPECT_EQ(count_word(*cb, arm64::lsr_x_imm(2, 2, 39)), 1u) << "no in-line rounding";
+    for (const u16 cw : {0x027F, 0x037F, 0x007F, 0x067F, 0x0A7F, 0x0E7F, 0x025F, 0x026F}) {
+        for (const u16 exponent : exponents) {
+            for (const u64 significand : significands) {
+                for (const u16 sign : {u16{0}, u16{0x8000}}) {
+                    SCOPED_TRACE(::testing::Message() << std::hex << "cw " << cw << " value "
+                                 << (exponent | sign) << ":" << significand);
+                    m_cpu->fpu.reset();
+                    m_cpu->fpu.control_word = cw;
+                    Float80 value;
+                    value.mantissa = significand;
+                    value.exponent_sign = static_cast<u16>(exponent | sign);
+                    m_cpu->fpu.push(value);
+                    m_cpu->fpu.status_word |= FPU_SW_C1;
+                    FpuState expected = m_cpu->fpu;
+                    const float stored = expected.store_m32(expected.read_src(0));
+                    u32 bits = 0;
+                    std::memcpy(&bits, &stored, 4);
+                    const bool commit = expected.memory_store_result_committable();
+                    if (commit) (void)expected.pop();
+                    ASSERT_TRUE(m_memory->write_u32(0x2000, 0xCCCCCCCCu));
+                    m_cpu->rip = 0x1000;
+                    (void)test::execute_like_dispatcher(*m_jit, *cb, *m_cpu);
+                    ASSERT_EQ(m_memory->read_u32(0x2000).value_or(0), commit ? bits : 0xCCCCCCCCu);
+                    ASSERT_EQ(m_cpu->fpu.status_word, expected.status_word);
+                    ASSERT_EQ(m_cpu->fpu.tag_word, expected.tag_word);
+                }
+            }
+        }
+    }
 }

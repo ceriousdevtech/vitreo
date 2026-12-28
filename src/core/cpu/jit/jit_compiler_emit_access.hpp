@@ -23,7 +23,7 @@
     /// Whether this compile may reach guest memory at the guest address. Part
     /// of a stored translation's key (ts_fill_key).
     [[nodiscard]] bool direct_codegen() const noexcept {
-        return m_cfg.linear64_jit_view && !m_direct_given_up;
+        return m_cfg.jit_view() && !m_direct_given_up;
     }
 
     // Accesses at the guest address itself (jit_memory_emit_direct.cpp).
@@ -41,6 +41,32 @@
     /// store takes its value from.
     [[nodiscard]] DirectPlace direct_place(u8 addr, int width, u8 store_value);
     [[nodiscard]] bool emit_direct_access(u8 value, u8 addr, int width, bool store);
+
+    // The same through a 32-bit guest's view (jit_memory_emit_direct32.cpp).
+    [[nodiscard]] bool direct32_possible() const noexcept;
+    /// The branch at @p branch_pos, just emitted, leaves the block for good:
+    /// what is known of the registers holds behind it.
+    void view_past_exit(usize branch_pos) noexcept;
+    /// A guest address as W@p base + @p offset, or as the constant @p offset,
+    /// and the words that put it into its register: @p words of them, from
+    /// code position @p formed.
+    struct ViewAddress {
+        u8 base;
+        bool constant;
+        u32 offset;
+        usize formed;
+        u32 words;
+    };
+    [[nodiscard]] ViewAddress view_address_of(u8 addr, u8 store_value) const;
+    [[nodiscard]] bool emit_view_access(u8 value, const ViewAddress& at, u8 addr, int width,
+                                        bool store);
+    /// At the guest address in W@p addr.
+    [[nodiscard]] bool emit_direct32(u8 value, u8 addr, int width, bool store);
+    /// At W@p base + @p disp, which no word has formed.
+    [[nodiscard]] bool emit_direct32_at(u8 value, u8 base, i32 disp, int width, bool store);
+    [[nodiscard]] bool emit_direct32_push(u8 value);
+    [[nodiscard]] bool emit_direct32_pop(u8 into, u32 release);
+    [[nodiscard]] static bool view_straight(const DecodedInstruction& insn) noexcept;
     [[nodiscard]] bool emit_direct_access128(u8 vec, u8 addr, bool store, bool aligned16);
     [[nodiscard]] bool emit_direct_access256(u8 lo, u8 hi, u8 addr, bool store);
     void emit_linear_load32(u8 dst_arm_reg, u8 addr_arm_reg);

@@ -5,6 +5,7 @@
 /// clients, handle transfer and duplication, and kernel-driver start/stop.
 
 #include "winapi/common/object_access.hpp"
+#include "winapi/system/ntdll/io/file_name_information.hpp"
 #include "winapi/system/ntdll/io/file.hpp"
 #include "winapi/system/ntdll/io/vfs_status.hpp"
 #include <poll.h>
@@ -12,6 +13,7 @@
 #include "winapi/system/ntdll/io/file_pipe_internal.hpp"
 #include "winapi/kernel32/filesystem/file_profile_internal.hpp"
 #include "winapi/kernel32/filesystem/file_path_internal.hpp"
+#include "winapi/kernel32/filesystem/pipe_name.hpp"
 #include "winapi/kernel32/console/console.hpp"
 #include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/kernel32/filesystem/filepos.hpp"
@@ -106,10 +108,20 @@ FileManager::~FileManager() {
 
 Handle FileManager::create_named_pipe_server(const std::string& win_name,
                                              bool inheritable,
-                                             const NamedPipeConfig& config) {
-    auto srv = ipc::UnixPipe::create_server(win_name);
+                                             const NamedPipeConfig& config,
+                                             bool* joined) {
+    bool existed = false;
+    auto srv = ipc::UnixPipe::create_server(win_name, &existed);
+    if (joined != nullptr) *joined = existed;
     if (!srv) return INVALID_HANDLE;
-    if (!publish_pipe_metadata(win_name, config)) {
+    NamedPipeConfig published = config;
+    published.name = win_name;
+    if (existed) {
+        if (auto first = read_pipe_metadata(win_name); first && !first->name.empty()) {
+            published.name = std::move(first->name);
+        }
+    }
+    if (!publish_pipe_metadata(win_name, published)) {
         ipc::ipc_log(
             "named pipe metadata publish failed name='%s' errno=%d (%s)",
             win_name.c_str(), errno, std::strerror(errno));
@@ -119,7 +131,7 @@ Handle FileManager::create_named_pipe_server(const std::string& win_name,
     ep->readable = true;
     ep->writable = true;
     ep->sock = std::move(srv);
-    ep->win_name = win_name;
+    ep->win_name = std::move(published.name);
     ep->kind = PipeKind::NamedServer;
     ep->pipe_type =
         config.message_type ? PipeDataMode::Message : PipeDataMode::Byte;
@@ -145,16 +157,18 @@ bool FileManager::wait_named_pipe(const std::string& win_name,
     // existing AF_UNIX server is treated as an available instance.
     (void)timeout_ms;
 
-    if (!is_named_pipe_path(win_name)) {
-        set_last_error(error_codes::ERROR_INVALID_NAME);
+    u32 error = error_codes::ERROR_SUCCESS;
+    const auto pipe = waited_pipe_path(win_name, error);
+    if (!pipe) {
+        set_last_error(error);
         return false;
     }
 
-    if (!read_pipe_metadata(win_name)) {
+    if (!read_pipe_metadata(*pipe)) {
         set_last_error(error_codes::ERROR_FILE_NOT_FOUND);
         return false;
     }
-    const std::string path = ipc::posix_pipe_path(win_name);
+    const std::string path = ipc::posix_pipe_path(*pipe);
     if (::access(path.c_str(), F_OK) != 0) {
         set_last_error(error_codes::ERROR_FILE_NOT_FOUND);
         return false;
@@ -313,6 +327,18 @@ bool FileManager::named_pipe_info(Handle handle,
     return true;
 }
 
+namespace {
+/// Learn (DuplicateHandle): a file handle cannot be duplicated with rights
+/// its source lacks. Compared as granted rights, so FILE_READ_DATA is within
+/// a GENERIC_READ source and GENERIC_READ within a FILE_GENERIC_READ one.
+bool duplicate_access_allowed(u32 source_access, u32 requested) {
+    if (source_access == HandleAccess::All) return true;
+    const u32 granted = object_access::file_granted_access(source_access, HandleAccess::All);
+    const u32 wanted = object_access::file_granted_access(requested, HandleAccess::All);
+    return (wanted & ~granted) == 0;
+}
+}  // namespace
+
 std::optional<std::string> FileManager::prepare_transferred_handle(
     Handle source, u32 access, bool inheritable, int& out_fd) {
     out_fd = -1;
@@ -323,9 +349,7 @@ std::optional<std::string> FileManager::prepare_transferred_handle(
             set_last_error(error_codes::ERROR_INVALID_HANDLE);
             return std::nullopt;
         }
-        const u32 source_access = m_handles.get_access(source);
-        if (source_access != HandleAccess::All && access != HandleAccess::All &&
-            (access & ~source_access) != 0) {
+        if (!duplicate_access_allowed(m_handles.get_access(source), access)) {
             set_last_error(error_codes::ERROR_ACCESS_DENIED);
             return std::nullopt;
         }
@@ -354,9 +378,7 @@ std::optional<std::string> FileManager::prepare_transferred_handle(
         set_last_error(error_codes::ERROR_INVALID_HANDLE);
         return std::nullopt;
     }
-    const u32 source_access = m_handles.get_access(source);
-    if (source_access != HandleAccess::All && access != HandleAccess::All &&
-        (access & ~source_access) != 0) {
+    if (!duplicate_access_allowed(m_handles.get_access(source), access)) {
         set_last_error(error_codes::ERROR_ACCESS_DENIED);
         return std::nullopt;
     }
@@ -512,18 +534,6 @@ Handle FileManager::import_transferred_handle(std::string_view descriptor,
     return handle;
 }
 
-namespace {
-/// Learn (DuplicateHandle): a file handle cannot be duplicated with rights
-/// its source lacks. Compared as granted rights, so FILE_READ_DATA is within
-/// a GENERIC_READ source and GENERIC_READ within a FILE_GENERIC_READ one.
-bool duplicate_access_allowed(u32 source_access, u32 requested) {
-    if (source_access == HandleAccess::All) return true;
-    const u32 granted = object_access::file_granted_access(source_access, HandleAccess::All);
-    const u32 wanted = object_access::file_granted_access(requested, HandleAccess::All);
-    return (wanted & ~granted) == 0;
-}
-}  // namespace
-
 Handle FileManager::duplicate_handle(Handle source, u32 flags, u32 access) {
     const HandleType type = m_handles.get_type(source);
     if (type == HandleType::File) {
@@ -646,42 +656,30 @@ bool FileManager::create_anonymous_pipe(Handle& read_handle,
     return true;
 }
 
-Handle FileManager::create_local_named_pipe(std::string win_name) {
-    auto ep = std::make_shared<PipeEndpoint>();
-    ep->state = std::make_shared<PipeState>();
-    ep->readable = true;
-    ep->writable = true;
-    ep->win_name = std::move(win_name);
-    ep->kind = PipeKind::NamedServer;
-    ep->server_process_id = ipc::guest_process_id();
-    return allocate_pipe_endpoint(m_handles, std::move(ep));
-}
-
 std::optional<std::string> FileManager::named_pipe_file_name(
     Handle h) const {
     auto ep = m_handles.get_shared<PipeEndpoint>(h, HandleType::Pipe);
     if (!ep || ep->win_name.empty()) return std::nullopt;
 
     static constexpr std::string_view PIPE_PREFIX = "\\\\.\\pipe";
-    if (ep->win_name.size() >= PIPE_PREFIX.size()) {
-        bool prefix_matches = true;
-        for (usize index = 0; index < PIPE_PREFIX.size(); ++index) {
-            const unsigned char actual =
-                static_cast<unsigned char>(ep->win_name[index]);
-            const unsigned char expected =
-                static_cast<unsigned char>(PIPE_PREFIX[index]);
-            if (std::tolower(actual) != std::tolower(expected)) {
-                prefix_matches = false;
-                break;
-            }
-        }
-        if (prefix_matches) {
-            return ep->win_name.substr(PIPE_PREFIX.size());
-        }
+    const std::string_view name = ep->win_name;
+    if (ascii_iequals(name.substr(0, PIPE_PREFIX.size()), PIPE_PREFIX)) {
+        return std::string(name.substr(PIPE_PREFIX.size()));
     }
+    // Opened over the network name of this machine: "\\server\pipe\name" is
+    // the file "\server\pipe\name" of the redirector.
+    if (name.starts_with("\\\\")) return std::string(name.substr(1));
     return ep->win_name;
 }
 
+
+std::optional<std::string> FileManager::file_name_information(Handle h) const {
+    if (auto pipe = named_pipe_file_name(h)) return pipe;
+    if (m_handles.get_type(h) == HandleType::Pipe) return std::string{};
+    std::string full = path_for_handle(h);
+    if (full.empty()) return std::nullopt;
+    return volume_relative_name(std::move(full));
+}
 
 PipeConnectResult FileManager::begin_async_named_pipe_connect(
     Handle h, GuestAddr overlapped, u64* generation,

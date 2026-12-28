@@ -896,10 +896,15 @@ bool MetalDevice::resolve_texture_2d(BackendTexture2D* dst,
     const unsigned src_height = std::max(1u, sd.height >> src_mip);
     if (dst_width != src_width || dst_height != src_height) return false;
 
-    if ((dd.pixel_format != resolve_format && !dd.pixel_format_view) ||
-        (sd.pixel_format != resolve_format && !sd.pixel_format_view)) {
-        return false;
-    }
+    // Resolved through a view in resolve_format: the texture's own format,
+    // its sRGB twin, or any other when it was made for such views.
+    const auto viewable = [resolve_format](const BackendTexture2DDesc& d) {
+        return d.pixel_format_view ||
+               metal_view_keeps_format(
+                   static_cast<MTLPixelFormat>(format_table(resolve_format).mtl_pixel_format),
+                   static_cast<MTLPixelFormat>(format_table(d.pixel_format).mtl_pixel_format));
+    };
+    if (!viewable(dd) || !viewable(sd)) return false;
     const auto* metal_dst = static_cast<MetalBackendTexture2D*>(dst);
     const auto* metal_src = static_cast<const MetalBackendTexture2D*>(src);
     void* dst_handle = metal_dst->native_handle();

@@ -666,8 +666,8 @@ TEST(CombaseManagerX86Test, ActivationWritesOnlyNativePointerWidth) {
 // Releasing a cached activation factory must evict it from its cache slot.
 // A slot left naming a freed object is handed straight back to the next
 // RoGetActivationFactory, which then dereferences an address that no longer
-// resolves to an object. Chrome's browser process hit exactly this on the
-// toast-notification factory and aborted.
+// resolves to an object. A program that activates the toast-notification
+// factory again after its last Release does exactly this.
 TEST_F(CombaseManagerTest, ReleasedFactoryIsReactivatedRatherThanReusedStale) {
     ASSERT_TRUE(memory.write_bytes(
         IID_ADDRESS,
@@ -700,8 +700,8 @@ TEST_F(CombaseManagerTest, ReleasedFactoryIsReactivatedRatherThanReusedStale) {
 
 // The whole SystemMediaTransportControls metadata chain, end to end:
 // GetForWindow -> get_DisplayUpdater -> get_MusicProperties -> put_Title /
-// put_Artist -> Update() must reach the host now-playing surface. Spotify
-// builds exactly this chain, and every link before Update() is a silent
+// put_Artist -> Update() must reach the host now-playing surface. A media
+// player builds exactly this chain, and every link before Update() is a silent
 // accumulator -- if the last one drops the metadata, nothing anywhere fails.
 namespace {
 class RecordingNowPlayingHost final : public vitreo::hardware::NowPlayingHost {
@@ -949,7 +949,7 @@ TEST_F(CombaseManagerTest, LauncherLaunchUriAsyncOpensHttpAndRefusesOtherSchemes
     EXPECT_EQ(memory.read_u8(OUTPUT_ADDRESS).value(), 0u);
 }
 
-// S7 audit: WinRT string contracts measured by
+// WinRT string contracts measured by
 // tools/oracle_probe/s7_winrt_probe.expected (Windows 11, x86 = x64).
 TEST_F(CombaseManagerTest, S7HstringCompareOrdinalAndReferenceTerminator) {
     const auto make = [&](GuestAddr source, std::u16string_view text) {

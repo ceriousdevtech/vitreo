@@ -153,6 +153,8 @@ std::optional<bool> JitCompiler::compile_misc64(
             emit_load_gpr64(REG_SCRATCH1, op1.reg);
             emit(arm64::mov_x(kValueStage, REG_SCRATCH1));
             emit_compute_ea64(REG_SCRATCH2, op0.mem, next_rip);
+            // The exception it raises names this instruction.
+            emit_publish_rip_for_raising_helper(0);
             emit(arm64::mov_x(0, REG_CPU_STATE));
             emit(arm64::ldr_x_uoff(1, REG_JIT_CTX, JIT_CTX_OFF_MEMORY >> 3));
             emit(arm64::mov_x(2, REG_SCRATCH2));

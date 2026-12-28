@@ -235,7 +235,7 @@ bool JitCompiler::compile_control_jcc(const DecodedInstruction& instr,
 
         emit_update_rip(next_rip);
         // Stage B1 (extended): link Jcc loop-back fall-through leg.
-        emit_tail_link_or_exit(next_rip);
+        emit_tail_link_or_exit(next_rip, LinkEdge::TermFall);
     } else {
         usize skip_pos = m_code_buf.size();
         emit(0);
@@ -415,7 +415,7 @@ bool JitCompiler::compile_control_jmp_rel(const DecodedInstruction& instr,
     const auto& op0 = instr.operands[0];
     u64 target = next_rip + static_cast<u64>(
                      static_cast<i64>(op0.imm));
-    u32 ji_off = jit_iters_offset();
+    if (emit_inlined_jump(target)) return true;
     emit_update_rip(target);
     // Stage B1: try to chain straight into the target's compiled
     // code without round-tripping through the dispatcher.  Falls
@@ -425,7 +425,7 @@ bool JitCompiler::compile_control_jmp_rel(const DecodedInstruction& instr,
 }
 
 bool JitCompiler::compile_control_jmp_rm32(const DecodedInstruction& instr,
-                                           u64 next_rip,
+                                           u64 instr_rip, u64 next_rip,
                                            bool is_high_addr_mode) {
     const auto& op0 = instr.operands[0];
     if (is_high_addr_mode) {
@@ -438,7 +438,7 @@ bool JitCompiler::compile_control_jmp_rm32(const DecodedInstruction& instr,
         emit_guest_load32(REG_SCRATCH0, REG_SCRATCH2);
     }
     if (!emit_linked_tail_reg(REG_SCRATCH0, false, false,
-                              /*api_call_tail=*/true)) {
+                              /*api_call_tail=*/true, /*ic_site=*/instr_rip)) {
         emit(arm64::str_x_uoff(REG_SCRATCH0, REG_CPU_STATE,
                                rip_offset() >> 3));
         emit(arm64::str_w_uoff(REG_LOOP_CTR, REG_CPU_STATE,
@@ -467,22 +467,29 @@ bool JitCompiler::compile_control_call_rel32(const DecodedInstruction& instr,
     // `push_value` matches). The new ESP is held in X21, which is
     // callee-saved and so survives the store helper; it is dead again
     // before emit_rsb_push, which must not run over a live X21.
-    emit_load_gpr32(REG_CALL_TMP, static_cast<u8>(RegIndex::RSP));
-    emit(arm64::sub_x_imm(REG_CALL_TMP, REG_CALL_TMP, 4));
-    emit_mov_imm32(REG_SCRATCH1, static_cast<u32>(next_rip));
-    emit_guest_store32(REG_SCRATCH1, REG_CALL_TMP);
-    emit_store_gpr32(REG_CALL_TMP, static_cast<u8>(RegIndex::RSP));
-    // Push return site onto the software RSB before linking to callee.
-    emit_rsb_push(next_rip);
-    u32 ji_off = jit_iters_offset();
+    if (direct32_possible()) emit_mov_imm32(REG_SCRATCH1, static_cast<u32>(next_rip));
+    if (!emit_direct32_push(REG_SCRATCH1)) {
+        emit_load_gpr32(REG_CALL_TMP, static_cast<u8>(RegIndex::RSP));
+        emit(arm64::sub_x_imm(REG_CALL_TMP, REG_CALL_TMP, 4));
+        emit_mov_imm32(REG_SCRATCH1, static_cast<u32>(next_rip));
+        emit_guest_store32(REG_SCRATCH1, REG_CALL_TMP);
+        emit_store_gpr32(REG_CALL_TMP, static_cast<u8>(RegIndex::RSP));
+    }
+    if (shadow_rspidx_active()) {
+        // The callee's RET comes back right behind a BL.
+        if (emit_linked_call_continue(target, next_rip)) return true;
+    } else {
+        // Push return site onto the software RSB before linking to callee.
+        emit_rsb_push(next_rip);
+    }
     emit_update_rip(target);
     // Stage B1 (extended): link CALL rel32 target.
-    emit_tail_link_or_exit(target);
+    emit_tail_link_or_exit(target, LinkEdge::CallRel);
     return true;
 }
 
 bool JitCompiler::compile_control_call_rm32(const DecodedInstruction& instr,
-                                            u64 next_rip,
+                                            u64 instr_rip, u64 next_rip,
                                             bool is_high_addr_mode) {
     const auto& op0 = instr.operands[0];
     if (is_high_addr_mode) {
@@ -518,17 +525,26 @@ bool JitCompiler::compile_control_call_rm32(const DecodedInstruction& instr,
     // than add a second long-lived register the new ESP is recomputed
     // from the ESP slot after the store -- the slot still reads the
     // pre-push value precisely because nothing has committed yet.
-    emit_load_gpr32(REG_SCRATCH0, static_cast<u8>(RegIndex::RSP));
-    emit(arm64::sub_x_imm(REG_SCRATCH0, REG_SCRATCH0, 4));
-    emit_mov_imm32(REG_SCRATCH2, static_cast<u32>(next_rip));
-    emit_guest_store32(REG_SCRATCH2, REG_SCRATCH0);
-    emit_load_gpr32(REG_SCRATCH0, static_cast<u8>(RegIndex::RSP));
-    emit(arm64::sub_x_imm(REG_SCRATCH0, REG_SCRATCH0, 4));
-    emit_store_gpr32(REG_SCRATCH0, static_cast<u8>(RegIndex::RSP));
-    emit_rsb_push(next_rip);
-
-    if (!emit_linked_tail_reg(REG_CALL_TMP, false, false,
-                              /*api_call_tail=*/true)) {
+    if (direct32_possible()) emit_mov_imm32(REG_SCRATCH2, static_cast<u32>(next_rip));
+    if (!emit_direct32_push(REG_SCRATCH2)) {
+        emit_load_gpr32(REG_SCRATCH0, static_cast<u8>(RegIndex::RSP));
+        emit(arm64::sub_x_imm(REG_SCRATCH0, REG_SCRATCH0, 4));
+        emit_mov_imm32(REG_SCRATCH2, static_cast<u32>(next_rip));
+        emit_guest_store32(REG_SCRATCH2, REG_SCRATCH0);
+        emit_load_gpr32(REG_SCRATCH0, static_cast<u8>(RegIndex::RSP));
+        emit(arm64::sub_x_imm(REG_SCRATCH0, REG_SCRATCH0, 4));
+        emit_store_gpr32(REG_SCRATCH0, static_cast<u8>(RegIndex::RSP));
+    }
+    // Through the inline cache's BLR, so that the callee's RET comes back
+    // right behind it.
+    const bool shadow_ind = shadow_call_ind_enabled();
+    if (!shadow_ind) emit_rsb_push(next_rip);
+    if (shadow_ind) m_shadow_call_ret_rip = next_rip;
+    const bool linked = emit_linked_tail_reg(REG_CALL_TMP, false, false,
+                                             /*api_call_tail=*/true,
+                                             /*ic_site=*/instr_rip);
+    m_shadow_call_ret_rip = 0;
+    if (!linked) {
         emit(arm64::str_x_uoff(REG_CALL_TMP, REG_CPU_STATE,
                                rip_offset() >> 3));
         emit(arm64::str_w_uoff(REG_LOOP_CTR, REG_CPU_STATE,
@@ -539,7 +555,7 @@ bool JitCompiler::compile_control_call_rm32(const DecodedInstruction& instr,
 }
 
 bool JitCompiler::compile_control_ret(const DecodedInstruction& instr,
-                                      bool is_high_addr_mode) {
+                                      u64 instr_rip, bool is_high_addr_mode) {
     const auto& op0 = instr.operands[0];
     if (is_high_addr_mode) {
         return false;
@@ -548,16 +564,28 @@ bool JitCompiler::compile_control_ret(const DecodedInstruction& instr,
     const u32 release = (op16 ? 2u : 4u) +
         (instr.opcode == Opcode::RET_NEAR_IMM16
              ? static_cast<u32>(static_cast<u16>(op0.imm)) : 0u);
-    emit_load_gpr32(REG_SCRATCH0, static_cast<u8>(RegIndex::RSP));
-    if (op16) {
-        emit_guest_load16(REG_SCRATCH1, REG_SCRATCH0);
-    } else {
-        emit_guest_load32(REG_SCRATCH1, REG_SCRATCH0);
+    if (op16 || !emit_direct32_pop(REG_SCRATCH1, release)) {
+        emit_load_gpr32(REG_SCRATCH0, static_cast<u8>(RegIndex::RSP));
+        if (op16) {
+            emit_guest_load16(REG_SCRATCH1, REG_SCRATCH0);
+        } else {
+            emit_guest_load32(REG_SCRATCH1, REG_SCRATCH0);
+        }
+        emit_load_gpr32(REG_SCRATCH0, static_cast<u8>(RegIndex::RSP));
+        emit_add_x_uimm24(REG_SCRATCH0, REG_SCRATCH0, release);
+        emit_store_gpr32(REG_SCRATCH0, static_cast<u8>(RegIndex::RSP));
     }
-    emit_load_gpr32(REG_SCRATCH0, static_cast<u8>(RegIndex::RSP));
-    emit_add_x_uimm24(REG_SCRATCH0, REG_SCRATCH0, release);
-    emit_store_gpr32(REG_SCRATCH0, static_cast<u8>(RegIndex::RSP));
     u32 off = rip_offset();
+    if (shadow_rspidx_active()) {
+        // Every load above zero-extends, and RIP is published where the tail
+        // leaves the chain.
+        m_ret_release = op16 ? 0 : release;
+        if (emit_linked_tail_reg(REG_SCRATCH1, /*try_rsb_first=*/false,
+                                 /*native_ret=*/!op16, /*api_call_tail=*/false,
+                                 /*ic_site=*/instr_rip)) {
+            return true;
+        }
+    }
     emit(0x2A0103E0u | static_cast<u32>(REG_SCRATCH1));
     if (fits_ldr_x_offset(off)) {
         emit(arm64::str_x_uoff(REG_SCRATCH1, REG_CPU_STATE, off >> 3));
@@ -764,7 +792,8 @@ bool JitCompiler::compile_control(const DecodedInstruction& instr,
 
     // ---- JMP r/m32 -- indirect jump ----
     case Opcode::JMP_RM32:
-        return compile_control_jmp_rm32(instr, next_rip, is_high_addr_mode);
+        return compile_control_jmp_rm32(instr, instr_rip, next_rip,
+                                        is_high_addr_mode);
 
     // ---- CALL rel32 ----
     case Opcode::CALL_REL32:
@@ -773,7 +802,8 @@ bool JitCompiler::compile_control(const DecodedInstruction& instr,
 
     // ---- CALL r/m32 -- indirect call ----
     case Opcode::CALL_RM32:
-        return compile_control_call_rm32(instr, next_rip, is_high_addr_mode);
+        return compile_control_call_rm32(instr, instr_rip, next_rip,
+                                         is_high_addr_mode);
 
     // ---- RET / RET imm16 ----
     // Intel SDM Vol. 2 RET (near). OperandSize 32 pops EIP (4 bytes); 66H
@@ -784,7 +814,7 @@ bool JitCompiler::compile_control(const DecodedInstruction& instr,
     // wraps the sum modulo 2^32. A faulting pop commits nothing.
     case Opcode::RET_NEAR:
     case Opcode::RET_NEAR_IMM16:
-        return compile_control_ret(instr, is_high_addr_mode);
+        return compile_control_ret(instr, instr_rip, is_high_addr_mode);
 
     // ---- Far JMP / CALL -- Intel SDM Vol. 2, same-privilege user-mode ----
     // Load offset then CS selector (ptr immediate or m16:16/32). Far CALL

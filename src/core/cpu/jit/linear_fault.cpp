@@ -628,22 +628,31 @@ void recover_flags_and_rsp(CpuState* cpu, const ucontext_t* uc,
             recovery = by_rip.flags;
         }
     }
+    const auto& regs = uc->uc_mcontext->__ss;
+    const auto* const jit_ctx = reinterpret_cast<const JitContext*>(regs.__x[20]);
     if (recovery.active()) {
         const JitFlagRecovery& fr = recovery;
+        const bool iterated = jit_ctx != nullptr &&
+            static_cast<u32>(regs.__x[22]) != static_cast<u32>(jit_ctx->loop_entry_hops);
         const auto host = [&](u8 reg) -> u64 {
-            // Publication rejects an out-of-range register, but the bound is
-            // re-checked here: this indexes the interrupted register file
-            // inside a signal handler.
+            if (!JitFlagRecovery::names_register(reg)) return 0;
+            reg = JitFlagRecovery::register_of(reg);
             if (JitFlagRecovery::is_cpu_state_gpr(reg)) {
                 // Unpinned guest register: pins were harvested above, and an
                 // unpinned one was written through to CpuState when defined.
                 return cpu->gpr.get64(reg - JitFlagRecovery::kCpuStateGpr);
             }
-            if (reg == JitFlagRecovery::kImmediate || reg >= 29) return 0;
-            return uc->uc_mcontext->__ss.__x[reg];
+            // Publication rejects an out-of-range register, but the bound is
+            // re-checked here: this indexes the interrupted register file
+            // inside a signal handler.
+            if (reg >= 29) return 0;
+            const u64 value = uc->uc_mcontext->__ss.__x[reg];
+            // The record was made from RSP as it was before this instruction
+            // moved it.
+            return reg == metadata.pins.host_reg[4]
+                ? value + static_cast<u64>(static_cast<i64>(fr.rsp_undo)) : value;
         };
-        (void)jit_rebuild_flag_record(fr, host(fr.src_reg), host(fr.dst_reg),
-                                      *cpu);
+        (void)jit_recover_flag_record(fr, iterated, host, *cpu);
     }
     // An instruction that moved RSP before its faulting access (see
     // JitFlagRecovery::rsp_undo): the harvested RSP is the moved one, and the
@@ -907,6 +916,19 @@ void linear_fault_handler(int sig, siginfo_t* info, void* uc_raw) {
     // on memory that takes none stays a fault, as in the checked form: there
     // is no other way to do one that every thread would see as atomic.
     // First: the ADRALN retry below must never see a direct access.
+    if (const u64 view32 = jit_data_fault ? jit_view32_base() : 0; view32 != 0) {
+        // A 32-bit guest's code uses the same words for the host view (a vector
+        // load through any register), so here the address tells them apart. It
+        // is taken from the registers: the kernel's says where in the access.
+        if (redirect_direct_variant(uc, fault_pc)) return;
+        const DirectAccess a = decode_direct32_access(fault_word);
+        if (a && jit_view32_reaches(view32, uc->uc_mcontext->__ss.__x[a.base] +
+                                                static_cast<u64>(static_cast<i64>(a.disp)))) {
+            uc->uc_mcontext->__ss.__lr = fault_pc;
+            uc->uc_mcontext->__ss.__pc = reinterpret_cast<uintptr_t>(&vitreo_jit_direct_fault);
+            return;
+        }
+    }
     if (jit_data_fault && jit_view_registered()) {
         const bool no_atomics =
             data_abort_class(uc->uc_mcontext->__es.__esr) == DataAbortClass::UnsupportedAtomic;
@@ -979,7 +1001,11 @@ void linear_fault_handler(int sig, siginfo_t* info, void* uc_raw) {
 
     // Is the fault inside a registered reservation?
     u8* win_base = reservation_containing(fault);
-    // (Or in the JIT view, which has guest address 0 at 0.)
+    if (const u64 view32 = jit_view32_base();
+        win_base == nullptr && view32 != 0 && jit_data_fault && (fault >> 32) == (view32 >> 32)) {
+        win_base = reinterpret_cast<u8*>(view32);
+    }
+    // (Or in an x64 guest's JIT view, which has guest address 0 at 0.)
     const bool inside_reservation =
         win_base != nullptr || (jit_data_fault && jit_view_contains(fault));
     const uintptr_t copy_resume = guarded_copy_resume(fault_pc);

@@ -445,6 +445,11 @@ public:
     /// guest client rect removes Cocoa's standard title chrome; default
     /// processing restores the style-derived native frame.
     void set_client_drawn_frame(HWND hwnd, bool client_drawn) override;
+    void set_frame_style(HWND hwnd, u32 style) override;
+    void set_guest_screen(HWND hwnd, bool covers) override;
+    /// Guest screen position of the client area's upper-left corner of a
+    /// top-level window: what turns a client point into a screen point.
+    [[nodiscard]] Point guest_client_origin(HWND hwnd) const;
 
     /// Move/resize native window
     void set_frame(HWND hwnd, const Rect& rect) override;
@@ -1888,6 +1893,8 @@ private:
         /// one toward the other.
         bool fullscreen = false;
         bool borderless_fullscreen = false;
+        /// set_guest_screen(false) while fullscreen.
+        bool guest_screen_ended = false;
         /// An AppKit enter/exit transition is running (windowWill* to
         /// windowDid* / windowDidFailTo*): the style mask is not final, and
         /// no second toggle may be issued until it ends.
@@ -1950,6 +1957,21 @@ private:
     void owned_visibility_changed(HWND owner, bool owned_now_visible,
                                   bool resync_any_owner);
     void sync_borderless_fullscreen(HWND hwnd);
+    /// The NSWindow style mask of the chrome the window has outside a Space.
+    [[nodiscard]] static u64 chrome_style_mask(const NativeWindowState& state) noexcept;
+    /// Draws the native frame for the guest style and frame owner in @p state.
+    void apply_window_chrome(HWND hwnd);
+    /// AppKit owns the frame: the window is in a Space this bridge asked for,
+    /// or on its way into or out of one. No size or position it has there is
+    /// the user's or the guest's doing.
+    [[nodiscard]] static bool appkit_owns_frame(const NativeWindowState& state) noexcept;
+    /// AppKit moves a window so that its top stays below the menu bar
+    /// (constrainFrameRect), and the guest is told: a title bar, also one the
+    /// guest draws, stays in reach. A window off every monitor is parked
+    /// there, and one laid out against the screen (a game's, about to change
+    /// the display mode) is no window on the desktop: both stay where the
+    /// guest put them.
+    [[nodiscard]] bool keeps_guest_place(u32 guest_style, const Rect& rect) const;
 
     /// NSWindow that should host owned dialogs of this owner-family, or
     /// NULL_HWND. Borderless skin hosts are skipped so pages are not embedded
@@ -1975,6 +1997,11 @@ private:
     /// Order the native window front or out based on Win32 visibility, empty
     /// region, and whether the guest rect intersects a real monitor.
     void sync_native_window_visibility(NativeWindowState& state);
+    /// Whether the window is a borderless one over a whole monitor
+    /// (presentation_is_borderless_fullscreen), given that it has a GPU
+    /// surface or not.
+    [[nodiscard]] bool borderless_over_monitor(const NativeWindowState& state,
+                                               bool has_gpu_surface) const;
 
     /// The first eligible child window consumes its launch activation grant.
     /// This is independent of the session's single Dock identity.
@@ -1991,22 +2018,36 @@ private:
     void* m_app_activation_observer = nullptr; ///< VtrAppActivationObserver*
 
     std::atomic<bool> m_app_active{false}; ///< app-activation state for WM_ACTIVATEAPP dedup
-    /// Launched with the start grant (VITREO_FOREGROUND_GRANT=1) and not yet
-    /// activated: the right is used by the first activation.
+    std::atomic<bool> m_lost_foreground{false};
+    /// Launched with a start grant (VITREO_FOREGROUND_GRANT, which names it)
+    /// and not yet activated: the right is used by the first activation.
     std::atomic<bool> m_holds_start_grant{false};
+    std::string m_start_grant;
     /// A refused background SetForegroundWindow has asked for Dock
     /// attention since the app was last active.
     std::atomic<bool> m_foreground_refusal_flashed{false};
     /// Windows AppKit reports entirely occluded (windowDidChangeOcclusionState).
     mutable std::mutex m_occlusion_mutex;
     std::vector<HWND> m_occluded_windows;
-    /// Main thread only: process trees this active application yields to,
-    /// the applications it already yielded to, and the polling timer.
-    std::vector<i32> m_foreground_grant_roots;
-    std::vector<i32> m_foreground_yielded;
-    void* m_foreground_grant_timer = nullptr;
-    void tick_foreground_grants();
+    /// Main thread only: this application's turns in the foreground so far. A
+    /// grant names the turn it was given in and ends with it.
+    u32 m_foreground_turn = 0;
+    i32 m_yielded_to = 0;  ///< the process that showed a grant and got the foreground
+    void* m_foreground_request_observer = nullptr;  ///< retained while there are grants
+    /// Main thread only: the window the start grant is shown for again and
+    /// again, and since when.
+    HWND m_foreground_asked_for = NULL_HWND;
+    f64 m_foreground_asked_since = 0;
+    std::string own_foreground_grant() const;
+    std::string foreground_grant_to_hand_on() const;
     void end_foreground_grants();
+    /// Activate this application for a window that takes the foreground. A
+    /// process that holds the start grant also asks its launcher to yield.
+    void request_app_activation();
+    void request_foreground_yield();
+    /// The same for a panel macOS runs for the guest, when the process may
+    /// take the foreground.
+    void request_panel_activation();
     std::atomic<HWND> m_active_hwnd{NULL_HWND}; ///< guest HWND of the current key window
     /// Sticky foreground top-level for visibility sync. Survives transient
     /// AppKit resign gaps so a sibling ShowWindow/present cannot steal key
@@ -2031,6 +2072,9 @@ public:
         if (hwnd != NULL_HWND) publish_foreground_hwnd(hwnd);
     }
     static void publish_foreground_hwnd(HWND hwnd);
+    [[nodiscard]] bool lost_foreground() const override {
+        return m_lost_foreground.load(std::memory_order_acquire);
+    }
     void clear_active_hwnd(HWND hwnd) {
         m_active_hwnd.compare_exchange_strong(hwnd, NULL_HWND, std::memory_order_acq_rel);
     }
@@ -2214,35 +2258,45 @@ public:
     // another one's activation request is honoured (NSApplication
     // -yieldActivationToApplication:, "the other app should request to be
     // activated ... by calling activate"). Every guest process is its own
-    // macOS application, so the active one yields to the process tree its
-    // guest launched; the start grant travels down CreateProcess in the
-    // environment so each descendant knows it holds it.
+    // macOS application, so the active one yields to the processes its guest
+    // launched. The start grant travels down CreateProcess in the environment
+    // and names who gave it: a process shows it when it asks, also after the
+    // launcher between the two has exited.
+    //
+    // The right is only used by a process that activates a window, so the
+    // yield waits for that process to ask. AppKit makes every launching
+    // application request activation in -finishLaunching: a yield given in
+    // advance let a helper with nothing but a hidden window take the
+    // foreground from the program that started it.
 
     /// Environment entry a launched child receives (VITREO_FOREGROUND_GRANT).
     static constexpr const char* kForegroundGrantEnv = "VITREO_FOREGROUND_GRANT";
-    [[nodiscard]] static std::string foreground_grant_env_entry(bool granted) {
-        return std::string(kForegroundGrantEnv) + (granted ? "=1" : "=0");
-    }
+    /// The entry for a child launched now. The active application gives a
+    /// grant of its own. A process that was launched with one puts that in
+    /// front ("4711.2/4712.0"). Any other child gets "0", never its parent's
+    /// old value.
+    [[nodiscard]] std::string foreground_grant_env_entry();
     /// Whether a child launched now is "started by the foreground process"
     /// (or by one that may set it): the guest application is active, or this
     /// process still holds the start grant it was launched with.
     [[nodiscard]] bool process_may_set_foreground() const;
-    /// After a launch with the grant: while this application stays active,
-    /// yield activation to @p child and every application descending from
-    /// it, until one of them is activated or @p child exits.
-    void grant_foreground_to_process_tree(i32 child_pid);
-    /// Whether @p pid is @p ancestor or descends from it, walking
-    /// @p parent_of (which returns 0 when unknown). Bounded and cycle-safe.
-    [[nodiscard]] static bool pid_descends_from(
-        i32 pid, i32 ancestor, const std::function<i32(i32)>& parent_of);
+    /// The application @p pid asks for the foreground with @p grant (main
+    /// thread): activate it when this application is active and one part of
+    /// the grant is its own of this turn. Returns whether it did.
+    bool yield_foreground(i32 pid, const std::string& grant);
 
     /// Suppress native resize feedback while Vitreo applies guest-requested
     /// geometry. USER32 already owns that state; reflecting Cocoa's frame back
     /// would count native title chrome twice and relayout guest controls.
-    void set_suppress_resize_notify(bool b) { m_suppress_resize.store(b, std::memory_order_relaxed); }
-    bool resize_notify_suppressed() const { return m_suppress_resize.load(std::memory_order_relaxed); }
+    /// While on, no native move or resize is the user's: none is reported to
+    /// the guest. Calls come in pairs and nest: a frame set inside a longer
+    /// quiet span does not end it.
+    void set_suppress_resize_notify(bool on) {
+        m_suppress_resize.fetch_add(on ? 1 : -1, std::memory_order_relaxed);
+    }
+    bool resize_notify_suppressed() const { return m_suppress_resize.load(std::memory_order_relaxed) > 0; }
 private:
-    std::atomic<bool> m_suppress_resize{false};
+    std::atomic<i32> m_suppress_resize{0};
     NativeApplicationActivationCallback
         m_native_application_activation_callback;
 public:
@@ -2323,7 +2377,10 @@ private:
     /// the controls it does not need) would otherwise keep painting them.
     std::unordered_set<HWND> m_controls_hidden_by_guest;
     /// Composition hosts inside their kOwnedHideHoldMs hold (main thread).
-    std::unordered_map<HWND, u64> m_owned_hide_hold;
+    /// The timer that ends a hold has only a weak reference: with the bridge
+    /// gone there is nothing left to show.
+    using OwnedHideHolds = std::unordered_map<HWND, u64>;
+    std::shared_ptr<OwnedHideHolds> m_owned_hide_hold{std::make_shared<OwnedHideHolds>()};
     /// Peer-process WS_CHILD HWNDs hosted as local NSViews after SetParent.
     std::unordered_set<HWND> m_hosted_peer_children;
     /// Child HWNDs created with WS_EX_TRANSPARENT.

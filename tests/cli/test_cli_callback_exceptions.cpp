@@ -86,7 +86,14 @@ TEST(CallbackExceptionDispatchTest, X64ExceptionContextMaterializesPendingArithm
     const auto veh = vitreo::winapi::add_vectored_exception_handler(1, 0x21100);
     vitreo::winapi::ProcessManager process_mgr;
     vitreo::winapi::ThunkRegistry registry(0x70000000);
-    for (bool software : {false, true}) {
+    struct Raise { vitreo::u32 code, flags, eflags; };
+    // Native thread_context_probe.expected: equal CMP gives 0x246.
+    // Native x64_dispatcher_context_probe: hardware #UD adds RF; so does a
+    // quotient that does not fit (rmw_divide_fault_probe.expected, div64over).
+    for (const Raise& raise : {Raise{0xc000001du, 0u, 0x10246u},
+                               Raise{0xc0000095u, 0u, 0x10246u},
+                               Raise{0xe0424242u, 0x80u, 0x246u}}) {
+        SCOPED_TRACE(raise.code);
         vitreo::cpu::CpuState cpu;
         cpu.init_long_mode();
         cpu.set_sp(0x2fff0);
@@ -96,11 +103,8 @@ TEST(CallbackExceptionDispatchTest, X64ExceptionContextMaterializesPendingArithm
         cpu.flag_src = 7;
         cpu.flag_dst = 0; // CMP equal: ZF/PF=1, CF/SF/OF/AF=0.
         ASSERT_TRUE(dispatch_x64_exception(cpu, memory, registry, process_mgr,
-            software ? 0xe0424242u : 0xc000001du, software ? 0x80u : 0u,
-            0, nullptr, 0x21000, nullptr));
-        // Native thread_context_probe.expected: equal CMP gives 0x246.
-        // Native x64_dispatcher_context_probe: hardware #UD adds RF.
-        EXPECT_EQ(memory.read_u32(0x21200).value(), software ? 0x246u : 0x10246u);
+            raise.code, raise.flags, 0, nullptr, 0x21000, nullptr));
+        EXPECT_EQ(memory.read_u32(0x21200).value(), raise.eflags);
         EXPECT_EQ(cpu.rip, 0x21002u);
         EXPECT_EQ(cpu.flags.rflags & 0x8d5u, 0x44u);
     }

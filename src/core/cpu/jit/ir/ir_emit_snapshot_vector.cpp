@@ -49,6 +49,7 @@ bool may_call_helper(const ir::Inst& in) noexcept {
     case ir::Op::AddCarry: case ir::Op::SubBorrow:
     case ir::Op::Select: case ir::Op::FlagsIn: case ir::Op::Join:
     case ir::Op::Load: case ir::Op::Store:   // helpers only in cold stubs
+    case ir::Op::Jcc:   // the homes are stored in front of it, or it does so itself
         return false;
     case ir::Op::DefFlags:
         return ir_is_cf_merge(in);
@@ -113,6 +114,45 @@ void JitCompiler::ir_snap_xmm_store(IrSnapshotEmitState& s, u16 mask) {
     s.xmm_dirty = static_cast<u16>(s.xmm_dirty & ~mask);
 }
 
+/// Load the homes in @p mask from CpuState, where their registers are current.
+void JitCompiler::ir_snap_xmm_load(IrSnapshotEmitState& s, u16 mask) {
+    if ((s.xmm_dirty & mask) != 0) homes_violation("a dirty register was reloaded");
+    for (u8 n = 0; n < kHomes; ++n) {
+        if ((mask & (1u << n)) == 0) continue;
+        const u32 slot = xmm_u64_off(n, 0) >> 4;
+        const u8 v = static_cast<u8>(kHomeBase + n);
+        if (n + 1 < kHomes && (mask & (2u << n)) != 0 && slot < 64) {
+            emit(arm64::ldp_q_off(v, static_cast<u8>(v + 1), REG_CPU_STATE, slot));
+            ++n;
+            continue;
+        }
+        emit(arm64::ldr_q_uoff(v, REG_CPU_STATE, slot));
+    }
+    s.xmm_live = static_cast<u16>(s.xmm_live | mask);
+    m_xmm_cache = s.xmm_live;
+}
+
+/// Load what the loop keeps in its homes (IrSnapshotEmitState::SelfLoop). Not in
+/// a loop that drops them on every iteration, to a helper: it would only load
+/// them once more.
+void JitCompiler::ir_snap_xmm_begin_loop(IrSnapshotEmitState& s) {
+    if (!s.xmm_homes_persist) return;
+    u16 used = 0, written = 0;
+    for (const ir::Inst& in : s.ir_block.insts) {
+        if (may_call_helper(in) && !reads_condition(in) && !ir::is_terminator(in.op)) return;
+        if (in.op != ir::Op::XmmRead && in.op != ir::Op::XmmWrite) continue;
+        const u8 n = in.operands[0].reg_index;
+        if (n >= kHomes) continue;
+        used = static_cast<u16>(used | (1u << n));
+        if (in.op == ir::Op::XmmWrite) written = static_cast<u16>(written | (1u << n));
+    }
+    if (used == 0) return;
+    ir_snap_xmm_load(s, used);
+    s.xmm_dirty = written;
+    s.loop.xmm = used;
+    s.loop.written = written;
+}
+
 void JitCompiler::ir_snap_xmm_drop(IrSnapshotEmitState& s) {
     if (s.xmm_dirty != 0) homes_violation("a dirty register was dropped");
     s.xmm_live = 0;
@@ -131,6 +171,8 @@ void JitCompiler::ir_snap_xmm_begin_instruction(IrSnapshotEmitState& s,
             calls |= may_call_helper(in);
             leaves |= ir::is_terminator(in.op);
         }
+        // The loop's own branch keeps them; its other edge stores them.
+        if (leaves && s.loop.active) leaves = false;
         // The fault descriptor is one per instruction: it cannot say that the
         // homes were current for one of its accesses and gone for the next.
         if (leaves || (faults && calls)) ir_snap_xmm_store(s, s.xmm_dirty);

@@ -78,6 +78,17 @@ public:
                                               : "empty compute MSL";
                 return;
             }
+            if (desc.deferred_compile) {
+                const auto job = std::make_shared<BackendComputePipelineDesc>(desc);
+                job->deferred_compile = false;
+                m_state = start_deferred_pipeline_state([mtl_device, job, compiled_features]() -> void* {
+                    const ScopedSamplerFeatures scoped(compiled_features);
+                    MetalBackendComputePipeline built((__bridge void*)mtl_device, *job);
+                    return built.m_state.exchange(nullptr);
+                });
+                keep_for_rebuild(device, desc, source_features, compiled_features);
+                return;
+            }
 
             NSError* error = nil;
             std::string failure;
@@ -119,17 +130,7 @@ public:
             }
             report_metal_shader_validation(state);
             m_state = (__bridge_retained void*)state;
-            if ((source_features & ~compiled_features) != 0) {
-                BackendComputePipelineDesc kept = desc;
-                kept.compute_shader_msl = std::string();  // frees the buffer
-                auto source = intern_msl_source(desc.compute_shader_msl);
-                m_sampler_features = std::make_unique<SamplerFeatureRebuild>(
-                    source_features, compiled_features, [device, kept = std::move(kept), source]() mutable -> void* {
-                        kept.compute_shader_msl = source->str();
-                        MetalBackendComputePipeline fresh(device, kept);
-                        return fresh.m_state.exchange(nullptr);
-                    });
-            }
+            keep_for_rebuild(device, desc, source_features, compiled_features);
         }
     }
 
@@ -145,6 +146,22 @@ public:
     }
 
 private:
+    /// As MetalBackendPipeline::keep_for_rebuild.
+    void keep_for_rebuild(void* device, const BackendComputePipelineDesc& desc,
+                          unsigned source_features, unsigned compiled_features) {
+        if ((source_features & ~compiled_features) == 0) return;
+        BackendComputePipelineDesc kept = desc;
+        kept.compute_shader_msl = std::string();  // frees the buffer
+        kept.deferred_compile = false;
+        auto source = intern_packed(desc.compute_shader_msl);
+        m_sampler_features = std::make_unique<SamplerFeatureRebuild>(
+            source_features, compiled_features, [device, kept = std::move(kept), source]() mutable -> void* {
+                kept.compute_shader_msl = source->str();
+                MetalBackendComputePipeline fresh(device, kept);
+                return fresh.m_state.exchange(nullptr);
+            });
+    }
+
     mutable std::atomic<void*> m_state{nullptr};
     std::unique_ptr<SamplerFeatureRebuild> m_sampler_features;
 };
@@ -205,7 +222,9 @@ bool MetalDevice::dispatch(const BackendDispatchCall& call) {
     compute.ordered_workgroup_base_offset = base_offset;
     compute.explicit_order = call.explicit_ordering && base_offset == 0 &&
                              (indirect_handle == nullptr || call.indirect_ordered_by_barriers);
+    compute.independent_group = base_offset == 0 ? call.independent_group : 0;
     if (compute.pipeline == nullptr) return false;
+    compute.access = call.access;
     compute.gx = call.group_count_x;
     compute.gy = call.group_count_y;
     compute.gz = call.group_count_z;

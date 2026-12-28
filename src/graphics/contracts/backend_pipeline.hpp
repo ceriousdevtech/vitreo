@@ -114,8 +114,8 @@ struct BackendPipelineDesc {
     BackendBlendFactor source_blend_alpha{BackendBlendFactor::One};
     BackendBlendFactor destination_blend_alpha{BackendBlendFactor::Zero};
     BackendBlendOperation blend_operation_alpha{BackendBlendOperation::Add};
-    /// D3D11 IndependentBlendEnable. When false, the scalar RT0 state above
-    /// applies to every active attachment, preserving legacy D3D9 callers.
+    /// D3D11 IndependentBlendEnable. When false, the scalar RT0 blend state
+    /// above applies to every active attachment, as in D3D9.
     bool independent_blend_enabled{false};
     std::array<bool, BACKEND_MAX_RENDER_TARGETS> blend_enabled_targets{};
     std::array<BackendBlendFactor, BACKEND_MAX_RENDER_TARGETS> source_blends{};
@@ -131,8 +131,8 @@ struct BackendPipelineDesc {
         blend_operations_alpha{};
     /// Bit 0 red, 1 green, 2 blue, 3 alpha.
     unsigned color_write_mask{0xF};
-    /// Per-MRT write masks. Slot 0 mirrors `color_write_mask` for existing
-    /// single-target frontends.
+    /// Per-MRT write masks, whatever `independent_blend_enabled` says (D3D9
+    /// has four with one blend state). `color_write_mask` is slot 0's.
     std::array<unsigned, BACKEND_MAX_RENDER_TARGETS> color_write_masks{
         0xF, 0xF, 0xF, 0xF, 0xF, 0xF, 0xF, 0xF};
 
@@ -147,6 +147,19 @@ struct BackendPipelineDesc {
     /// wait is a hitch on the first frames after a load. Tests and one-shot
     /// callers leave this true so create returns a finished pipeline.
     bool synchronous_compile{true};
+    /// create_pipeline compiles both functions on the calling thread, one
+    /// after the other: that thread is one of many that compile, and its class
+    /// is the compile's. Without it both start at once, behind what the
+    /// backend's own queue holds.
+    bool compile_on_caller{false};
+    /// The pipeline compiles in the background and create returns at once:
+    /// draws may be recorded with it, and the first one encoded waits for
+    /// the compile. A frame that brings many new pipelines then builds them
+    /// side by side, and recording never stops for one. A pipeline that
+    /// turns out invalid drops its draws (logged once). Ignored with
+    /// dynamic_vertex_strides. Does not change the pipeline: no cache_key
+    /// change.
+    bool deferred_compile{false};
 
     /// Raster sample count. Must match the color attachment (`1` = no MSAA).
     unsigned sample_count{1};
@@ -253,6 +266,10 @@ struct BackendComputePipelineDesc {
     BackendMathMode math_mode{BackendMathMode::Fast};
     /// Frontend-computed hash of everything above.
     u64 cache_key{0};
+    /// As BackendPipelineDesc::deferred_compile: create returns at once, the
+    /// first dispatch encoded waits, and a pipeline that turns out invalid
+    /// drops its dispatches (logged once).
+    bool deferred_compile{false};
 };
 
 class BackendComputePipeline {

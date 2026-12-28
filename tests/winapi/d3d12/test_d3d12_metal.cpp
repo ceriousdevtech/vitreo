@@ -13,15 +13,19 @@
 #include "winapi/graphics/d3d12/d3d12.hpp"
 #include "winapi/graphics/d3d12/d3d12_sampler_record_cache.hpp"
 #include "winapi/graphics/d3d12/d3d12_internal.hpp"
+#include "winapi/graphics/d3d12/d3d12_replay_internal.hpp"
 #include "winapi/graphics/d3d12/d3d12_root_signature.hpp"
 #include "winapi/graphics/d3d12/d3d12_switches.hpp"
 #include "winapi/graphics/common/d3d_sampler.hpp"
+#include "winapi/graphics/common/gpu_event_signaler.hpp"
 #include "graphics/shaders/compile_profile.hpp"
 #include "graphics/shaders/sampler_features.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "core/memory/guest_memory.hpp"
 #include "graphics/metal/metal_device.hpp"
+#include "graphics/metal/metal_texture_bounds.hpp"
 #include "graphics/metal/metal_submit_queue.hpp"
+#include "graphics/metal/metal_command.hpp"
 #include "graphics/metal/graphics_metal_switches.hpp"
 #include "graphics/common/frame_profile.hpp"
 #include "graphics/common/gpu_busy.hpp"
@@ -31,6 +35,7 @@
 #include "graphics/shaders/dxbc_vitreo_ext.hpp"
 #include "d3d12_sm5_tokens.hpp"
 
+#include "../../support/switches_testing.hpp"
 #include "../../oracle_data/d3d12_shaders/d3d12_shaders.h"
 #include "../../oracle_data/d3d12_shaders/d3d12_dual_source_shaders.h"
 #include "../../oracle_data/d3d12_binding/d3d12_binding_big.h"
@@ -41,6 +46,7 @@
 #include "../../oracle_data/d3d12_binding/d3d12_binding_typed_input.h"
 #include "../../oracle_data/d3d12_binding/d3d12_binding_typed_uav.h"
 #include "../../oracle_data/d3d12_heapwin/d3d12_heapwin_shaders.h"
+#include "../../oracle_data/d3d12_view_dimension_shaders.h"
 
 namespace sysval {
 #pragma clang diagnostic push
@@ -60,10 +66,16 @@ namespace fl111 {
 
 #include <gtest/gtest.h>
 
+#include <filesystem>
+#include <unistd.h>
+
 #include <algorithm>
+#include <cmath>
+#include <map>
 #include <mutex>
 #include <array>
 #include <functional>
+#include <future>
 #include <cstdlib>
 #include <cstdio>
 #include <bit>
@@ -72,6 +84,7 @@ namespace fl111 {
 #include <memory>
 #include <optional>
 #include <span>
+#include <sstream>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -79,6 +92,8 @@ namespace fl111 {
 #include <atomic>
 #include <chrono>
 #include <future>
+
+#include <objc/runtime.h>
 
 namespace vitreo::winapi {
 namespace {
@@ -359,10 +374,12 @@ public:
         return memory.read_u64(kOut2).value();
     }
 
-    void transition(GuestAddr list, GuestAddr resource, u32 before, u32 after) {
+    void transition(GuestAddr list, GuestAddr resource, u32 before, u32 after,
+                    u32 flags = D3D12_RESOURCE_BARRIER_FLAG_NONE) {
         const auto& l = layout::D3D12_RESOURCE_BARRIER[m_is_64bit];
         zero(kDesc, l.size);
         w32(kDesc + l.Type, D3D12_RESOURCE_BARRIER_TYPE_TRANSITION);
+        w32(kDesc + l.Flags, flags);
         write_ptr(kDesc + l.Transition_pResource, resource);
         w32(kDesc + l.Transition_Subresource,
             D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES);
@@ -604,11 +621,12 @@ TEST_P(D3D12MetalTest, ResourceFinalReleaseTakenSharedDestroysAtTheNextExclusive
     auto& frontend = h->manager->frontend();
     const auto* resource = frontend.find<Resource>(buffer, Kind::Resource);
     ASSERT_NE(resource, nullptr);
-    EXPECT_EQ(frontend.m_buffer_resources.count(resource), 1u);
+    const std::shared_ptr<Memory> memory = resource->memory;
+    EXPECT_EQ(std::count(memory->buffers.begin(), memory->buffers.end(), resource), 1);
     const u64 released = frontend.m_objects_released;
     const u32 device_refs = static_cast<u32>(h->com(dev, 1 /* AddRef */, {}));
     EXPECT_EQ(h->com(buffer, 2 /* Release */, {}), 0u);
-    EXPECT_EQ(frontend.m_buffer_resources.count(resource), 0u);
+    EXPECT_EQ(std::count(memory->buffers.begin(), memory->buffers.end(), resource), 0);
     EXPECT_EQ(frontend.m_objects_released, released);
     EXPECT_EQ(h->com(dev, 2 /* Release */, {}), device_refs - 2u);
     EXPECT_EQ(frontend.m_objects_released, released + 1u);
@@ -627,6 +645,90 @@ TEST_P(D3D12MetalTest, ResourceFinalReleaseTakenSharedDestroysAtTheNextExclusive
     EXPECT_EQ(frontend.find<Resource>(buffer, Kind::Resource), nullptr);
     EXPECT_EQ(frontend.m_objects_released, released + 2u);
     EXPECT_EQ(h->com(allocator, 2 /* Release */, {}), 0u);
+}
+
+/// Learn (Resource Binding, "Using a root descriptor"): a root view names a
+/// GPU VA alone; its size is the buffer around that VA, the smallest one where
+/// placed buffers overlap. The lookup takes no lock another thread may hold
+/// once a memory's buffers are known.
+TEST_P(D3D12MetalTest, RootViewSizeIsTheSmallestPlacedBufferAroundTheAddress) {
+    constexpr u64 kPlacement = D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT;
+    constexpr u64 kBytes = 8 * kPlacement;
+    const GuestAddr dev = h->device();
+    Frontend& frontend = h->manager->frontend();
+    const auto& hd = layout::D3D12_HEAP_DESC[GetParam()];
+    const auto& rd = layout::D3D12_RESOURCE_DESC[GetParam()];
+    h->zero(kDesc, hd.size);
+    h->w64(kDesc + hd.SizeInBytes, kBytes);
+    h->w32(kDesc + hd.Properties_Type, D3D12_HEAP_TYPE_DEFAULT);
+    h->w32(kDesc + hd.Flags, D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS);
+    const GuestAddr heap = h->made(h->com(dev, DeviceSlot::CreateHeap,
+        {{kDesc}, {h->iid(IID_ID3D12HEAP)}, {kOut}}));
+    ASSERT_NE(heap, 0u);
+    struct Placed {
+        u64 offset;
+        u64 bytes;
+        GuestAddr buffer{0};
+    };
+    std::vector<Placed> placed;
+    const auto place = [&](u64 offset, u64 bytes) {
+        h->zero(kDesc, rd.size);
+        h->w32(kDesc + rd.Dimension, D3D12_RESOURCE_DIMENSION_BUFFER);
+        h->w64(kDesc + rd.Width, bytes);
+        h->w32(kDesc + rd.Height, 1);
+        EXPECT_TRUE(h->memory.write_u16(kDesc + rd.DepthOrArraySize, 1).is_ok());
+        EXPECT_TRUE(h->memory.write_u16(kDesc + rd.MipLevels, 1).is_ok());
+        h->w32(kDesc + rd.SampleDesc_Count, 1);
+        h->w32(kDesc + rd.Layout, D3D12_TEXTURE_LAYOUT_ROW_MAJOR);
+        const GuestAddr buffer = h->made(h->com(dev, DeviceSlot::CreatePlacedResource,
+            {{heap}, Harness::wide(offset), {kDesc}, {D3D12_RESOURCE_STATE_COMMON}, {0},
+             {h->iid(IID_ID3D12RESOURCE)}, {kOut}}));
+        ASSERT_NE(buffer, 0u);
+        placed.push_back({offset, bytes, buffer});
+    };
+    place(kPlacement, 3 * kPlacement);
+    const u64 base = h->gpu_va(placed[0].buffer) - kPlacement;
+    const auto check = [&] {
+        std::vector<u64> at{0, kBytes - 4};
+        for (const Placed& p : placed) {
+            for (const u64 edge : {p.offset, p.offset + p.bytes}) {
+                for (const u64 near : {edge - 4, edge, edge + 4}) {
+                    if (near < kBytes) at.push_back(near);
+                }
+            }
+        }
+        FrontendLock shared(frontend, FrontendRwLock::Mode::Shared);
+        for (const u64 offset : at) {
+            u64 end = kBytes;
+            for (const Placed& p : placed) {
+                if (offset >= p.offset && offset < p.offset + p.bytes) {
+                    end = std::min(end, p.offset + p.bytes);
+                }
+            }
+            EXPECT_EQ(frontend.buffer_words_from_va(base + offset), (end - offset) / 4u) << offset;
+        }
+    };
+    check();
+    place(kPlacement, 40000);
+    check();
+    place(2 * kPlacement, 4 * kPlacement);
+    place(2 * kPlacement, 16);
+    place(4 * kPlacement, 256);
+    place(7 * kPlacement, kPlacement);
+    check();
+    // A released buffer bounds nothing, the one placed over it does.
+    EXPECT_EQ(h->com(placed[1].buffer, ResourceSlot::Release, {}), 0u);
+    placed.erase(placed.begin() + 1);
+    check();
+    place(kPlacement, 80000);
+    check();
+    // Another thread that adds a buffer holds up no lookup.
+    std::unique_lock<std::mutex> adding(frontend.m_buffer_spans_mutex);
+    auto lookup = std::async(std::launch::async, check);
+    const bool passed = lookup.wait_for(std::chrono::seconds(20)) == std::future_status::ready;
+    adding.unlock();
+    lookup.get();
+    EXPECT_TRUE(passed);
 }
 
 /// VITREO_D3D12_CMDLIST_FAST_ENTRY: a recording call finds its list through a
@@ -1233,6 +1335,76 @@ TEST(D3D12FormatViews, OnlyCastsAndStencilPlanesNeedReinterpretingViews) {
     EXPECT_TRUE(needs(DXGI_FORMAT_R8G8B8A8_TYPELESS, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET));
     EXPECT_FALSE(needs(DXGI_FORMAT_R8G8B8A8_UNORM, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET));
     EXPECT_TRUE(needs(DXGI_FORMAT_R8G8B8A8_UNORM, 0, true));
+    // UNORM and its sRGB twin are all these two families have; a UAV may
+    // also name R32_UINT.
+    for (const u32 format : {DXGI_FORMAT_B8G8R8A8_TYPELESS, DXGI_FORMAT_B8G8R8X8_TYPELESS}) {
+        EXPECT_FALSE(needs(format, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET));
+        EXPECT_TRUE(needs(format, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET |
+                                      D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS));
+        EXPECT_TRUE(needs(format, 0, true));
+        ResourceDescription volume{};
+        volume.dimension = D3D12_RESOURCE_DIMENSION_TEXTURE3D;
+        volume.format = format;
+        EXPECT_TRUE(texture_needs_format_views(volume));
+    }
+}
+
+// A B8G8R8A8_TYPELESS target is written through a UNORM or an sRGB view and
+// resolved in either format (Learn, ResolveSubresource: a typeless resource
+// resolves in the Format given). Each clear is one value for all samples, so
+// the average is that value: stored encoded by the sRGB view (0.5 is 0xBC,
+// 0.25 is 0x89), as it is by the UNORM one (0.5 is 0x80, 0.25 is 0x40).
+TEST_P(D3D12MetalTest, Bgra8TypelessTargetsClearAndResolveInBothMemberFormats) {
+    struct Case {
+        u32 view_format;
+        u32 texel;  // B, G, R, A from the low byte
+    };
+    const float kColor[4] = {0.5f, 0.25f, 1.0f, 1.0f};
+    for (const Case& c : {Case{DXGI_FORMAT_B8G8R8A8_UNORM_SRGB, 0xFFBC89FFu},
+                          Case{DXGI_FORMAT_B8G8R8A8_UNORM, 0xFF8040FFu}}) {
+        const GuestAddr dev = h->device();
+        const GuestAddr queue = h->queue(dev);
+        const GuestAddr src = h->texture(
+            dev, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_RENDER_TARGET,
+            D3D12_RESOURCE_DIMENSION_TEXTURE2D, 4, 4, DXGI_FORMAT_B8G8R8A8_TYPELESS,
+            D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, 4);
+        const GuestAddr dst = h->texture(
+            dev, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_RESOLVE_DEST,
+            D3D12_RESOURCE_DIMENSION_TEXTURE2D, 4, 4, DXGI_FORMAT_B8G8R8A8_TYPELESS,
+            D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, 1);
+        const GuestAddr out = h->buffer(dev, D3D12_HEAP_TYPE_READBACK,
+                                        D3D12_RESOURCE_STATE_COPY_DEST, 1024);
+        const u64 rtv = h->cpu_start(h->heap(dev, D3D12_DESCRIPTOR_HEAP_TYPE_RTV, 1, false));
+        const auto& rv = layout::D3D12_RENDER_TARGET_VIEW_DESC[GetParam()];
+        h->zero(kDesc, rv.size);
+        h->w32(kDesc + rv.Format, c.view_format);
+        h->w32(kDesc + rv.ViewDimension, D3D12_RTV_DIMENSION_TEXTURE2DMS);
+        (void)h->com(dev, DeviceSlot::CreateRenderTargetView, {{src}, {kDesc}, {rtv}});
+
+        const GuestAddr list = h->list(dev);
+        ASSERT_TRUE(h->memory.write_bytes(kDesc, reinterpret_cast<const u8*>(kColor),
+                                          sizeof(kColor)).is_ok());
+        (void)h->com(list, GraphicsCommandListSlot::ClearRenderTargetView,
+                     {{rtv}, {kDesc}, {0}, {0}});
+        h->transition(list, src, D3D12_RESOURCE_STATE_RENDER_TARGET,
+                      D3D12_RESOURCE_STATE_RESOLVE_SOURCE);
+        (void)h->com(list, GraphicsCommandListSlot::ResolveSubresource,
+                     {{dst}, {0}, {src}, {0}, {c.view_format}});
+        h->transition(list, dst, D3D12_RESOURCE_STATE_RESOLVE_DEST,
+                      D3D12_RESOURCE_STATE_COPY_SOURCE);
+        h->copy_to_footprint(list, out, dst, DXGI_FORMAT_B8G8R8A8_UNORM, 4, 4);
+        h->run(dev, queue, list);
+
+        const std::vector<u8> texels = h->read_back(out, 1024);
+        for (u32 y = 0; y < 4; ++y) {
+            for (u32 x = 0; x < 4; ++x) {
+                u32 v = 0;
+                std::memcpy(&v, texels.data() + y * 256u + x * 4u, 4);
+                EXPECT_EQ(v, c.texel) << std::hex << v << " at " << x << "," << y
+                                      << ", view format " << std::dec << c.view_format;
+            }
+        }
+    }
 }
 
 // DiscardResource (Learn: "the contents become undefined") on the GPU. Only
@@ -3734,9 +3906,9 @@ std::vector<u8> raw_copy_shader(bool sm51) {
 // Buffer. D3D12 drivers read such a view as its memory: FirstElement and
 // NumElements count R32_UINT elements, and a raw load past the view returns
 // 0 (D3D11.3 functional spec, ld_raw: out-of-bounds reads return 0).
-// Unreal Engine's tiled deferred passes read their tile lists
-// this way; binding the view as a texture buffer instead read every tile
-// index as 0 and shaded one tile.
+// A tiled deferred renderer reads its tile lists this way; with the view bound
+// as a texture buffer instead, every tile index reads as 0 and only one tile is
+// shaded.
 TEST_P(D3D12MetalTest, TypedBufferViewInRawSlotReadsTheViewBytes) {
     // Asserts what the execute-time replay counts and where it keeps its
     // scratch; a list translated at Close does that work at Close.
@@ -4036,9 +4208,11 @@ TEST_P(D3D12MetalTest, ClosedListReadsRewrittenViewMetadataOnEachSubmission) {
         const auto profile = fp::take();
         fp::set_enabled_for_testing(profile_enabled);
         const bool reuse = switches::d3d12::d3d12_reuse_cbv_payloads.enabled();
-        // Second dispatch reuses SRV/UAV sizes, SRV null flags, and SRV bias.
+        // Second dispatch reuses SRV sizes, SRV null flags, and SRV bias. The
+        // shader reads no UAV size (its one UAV is a root descriptor written
+        // at a literal offset), so that table is not bound at all.
         EXPECT_EQ(profile.counters[static_cast<usize>(fp::Counter::CbvPayloadUploadHits)],
-                  reuse ? 4u : 0u);
+                  reuse ? 3u : 0u);
         const auto result = h->read_back(readback, 2 * bytes);
         std::array<std::array<u32, 8>, 2> words{};
         std::memcpy(words.data(), result.data(), 2 * bytes);
@@ -5653,6 +5827,294 @@ TEST_P(D3D12MetalTest, GeometryShaderDrawsOfAPassAreExpandedTogether) {
     EXPECT_EQ(compute[1], compute[0]);
 }
 
+/// The translation counters of @p frontend at one point.
+struct CloseCounts {
+    explicit CloseCounts(Frontend& frontend)
+        : translated(frontend.m_close_translated.load()),
+          fallbacks(frontend.m_close_fallbacks.load()),
+          stale(frontend.m_close_stale.load()) {}
+    u64 translated;
+    u64 fallbacks;
+    u64 stale;
+};
+
+/// A list with a geometry shader and occlusion queries is translated at Close
+/// and still reads its index buffer as it is when the list is executed (Learn,
+/// ID3D12GraphicsCommandList::Close / ExecuteCommandLists: an UPLOAD heap may
+/// be written until then). Each execution counts its own samples, and the
+/// counters of a list that is reset before it ran are free again.
+TEST_P(D3D12MetalTest, CloseTranslatedGeometryAndQueriesReadWhatTheListRunsWith) {
+    constexpr u32 kExtent = 4;
+    constexpr u32 kFormat = DXGI_FORMAT_R8G8B8A8_UNORM;
+    constexpr u32 kPitch = D3D12_TEXTURE_DATA_PITCH_ALIGNMENT;
+    constexpr GuestAddr kGs = kShader + 0x1000;
+    constexpr GuestAddr kPs = kShader + 0x2000;
+    constexpr GuestAddr kView = kData + 0x17000;
+    constexpr GuestAddr kScissor = kData + 0x17040;
+    constexpr GuestAddr kVb = kData + 0x17080;
+    constexpr GuestAddr kIb = kData + 0x170A0;
+    constexpr GuestAddr kBlack = kData + 0x170C0;
+    constexpr GuestAddr kRtv = kData + 0x17100;
+    constexpr GuestAddr kElements = kData + 0x17140;
+    constexpr GuestAddr kPosition = kData + 0x17200;
+    constexpr GuestAddr kColor = kData + 0x17220;
+    const GuestAddr dev = h->device(), queue = h->queue(dev);
+    Frontend& frontend = h->manager->frontend();
+
+    RootSignatureDesc rs;
+    rs.flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
+    std::vector<u8> blob;
+    std::string error;
+    ASSERT_EQ(serialize_root_signature(rs, ROOT_SIGNATURE_VERSION_1_0, blob, error), S_OK)
+        << error;
+    ASSERT_TRUE(h->memory.write_bytes(kBlob, blob.data(), blob.size()).is_ok());
+    const GuestAddr root = h->made(h->com(dev, DeviceSlot::CreateRootSignature,
+        {{0}, {kBlob}, {blob.size()}, {h->iid(IID_ID3D12ROOTSIGNATURE)}, {kOut}}));
+    const std::vector<SoSigEl> varyings{{"SV_Position", 0, 1, 3, 0, 0xF},
+                                        {"TEXCOORD", 0, 0, 3, 1, 0xF}};
+    // vs_4_0: SV_Position = POSITION, TEXCOORD0 = COLOR.
+    const auto vs = so_dxbc({
+        0x00010040u, 26u,
+        0x0300005Fu, 0x001010F2u, 0u,
+        0x0300005Fu, 0x001010F2u, 1u,
+        0x04000067u, 0x001020F2u, 0u, 1u,
+        0x03000065u, 0x001020F2u, 1u,
+        0x05000036u, 0x001020F2u, 0u, 0x00101E46u, 0u,
+        0x05000036u, 0x001020F2u, 1u, 0x00101E46u, 1u,
+        0x0100003Eu}, {{"POSITION", 0, 0, 3, 0, 0xF}, {"COLOR", 0, 0, 3, 1, 0xF}}, varyings);
+    // gs_4_0: one point in, the same point out.
+    const auto gs = so_dxbc({
+        0x00020040u, 36u,
+        0x05000061u, 0x002010F2u, 1u, 0u, 1u,
+        0x0400005Fu, 0x002010F2u, 1u, 1u,
+        0x0100085Du,
+        0x0100085Cu,
+        0x04000067u, 0x001020F2u, 0u, 1u,
+        0x03000065u, 0x001020F2u, 1u,
+        0x0200005Eu, 1u,
+        0x06000036u, 0x001020F2u, 0u, 0x00201E46u, 0u, 0u,
+        0x06000036u, 0x001020F2u, 1u, 0x00201E46u, 0u, 1u,
+        0x01000013u,
+        0x0100003Eu}, varyings, varyings);
+    // ps_4_0: SV_Target = TEXCOORD0.
+    const auto ps = so_dxbc({
+        0x00000040u, 14u,
+        0x03001062u, 0x001010F2u, 1u,
+        0x03000065u, 0x001020F2u, 0u,
+        0x05000036u, 0x001020F2u, 0u, 0x00101E46u, 1u,
+        0x0100003Eu}, varyings, {{"SV_Target", 0, 0, 3, 0, 0xF}});
+    ASSERT_TRUE(h->memory.write_bytes(kShader, vs.data(), vs.size()).is_ok());
+    ASSERT_TRUE(h->memory.write_bytes(kGs, gs.data(), gs.size()).is_ok());
+    ASSERT_TRUE(h->memory.write_bytes(kPs, ps.data(), ps.size()).is_ok());
+    ASSERT_TRUE(h->memory.write_bytes(kPosition, reinterpret_cast<const u8*>("POSITION"), 9)
+                    .is_ok());
+    ASSERT_TRUE(h->memory.write_bytes(kColor, reinterpret_cast<const u8*>("COLOR"), 6).is_ok());
+    const auto& il = layout::D3D12_INPUT_ELEMENT_DESC[GetParam()];
+    h->zero(kElements, static_cast<usize>(il.size) * 2);
+    for (u32 index = 0; index < 2; ++index) {
+        const GuestAddr at = kElements + static_cast<GuestAddr>(il.size) * index;
+        h->write_ptr(at + il.SemanticName, index == 0 ? kPosition : kColor);
+        h->w32(at + il.Format, DXGI_FORMAT_R32G32B32A32_FLOAT);
+        h->w32(at + il.AlignedByteOffset, index * 16u);
+        h->w32(at + il.InputSlotClass, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA);
+    }
+    const auto& gl = layout::D3D12_GRAPHICS_PIPELINE_STATE_DESC[GetParam()];
+    h->zero(kDesc, gl.size);
+    h->write_ptr(kDesc + gl.pRootSignature, root);
+    h->write_ptr(kDesc + gl.VS_pShaderBytecode, kShader);
+    h->write_ptr(kDesc + gl.VS_BytecodeLength, vs.size());
+    h->write_ptr(kDesc + gl.GS_pShaderBytecode, kGs);
+    h->write_ptr(kDesc + gl.GS_BytecodeLength, gs.size());
+    h->write_ptr(kDesc + gl.PS_pShaderBytecode, kPs);
+    h->write_ptr(kDesc + gl.PS_BytecodeLength, ps.size());
+    h->w32(kDesc + gl.BlendState_RenderTarget +
+           layout::D3D12_RENDER_TARGET_BLEND_DESC[GetParam()].RenderTargetWriteMask,
+           D3D12_COLOR_WRITE_ENABLE_ALL);
+    h->w32(kDesc + gl.SampleMask, ~0u);
+    h->w32(kDesc + gl.RasterizerState_FillMode, D3D12_FILL_MODE_SOLID);
+    h->w32(kDesc + gl.RasterizerState_CullMode, D3D12_CULL_MODE_NONE);
+    h->w32(kDesc + gl.RasterizerState_DepthClipEnable, 1);
+    h->write_ptr(kDesc + gl.InputLayout_pInputElementDescs, kElements);
+    h->w32(kDesc + gl.InputLayout_NumElements, 2);
+    h->w32(kDesc + gl.PrimitiveTopologyType, D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT);
+    h->w32(kDesc + gl.NumRenderTargets, 1);
+    h->w32(kDesc + gl.RTVFormats, kFormat);
+    h->w32(kDesc + gl.SampleDesc_Count, 1);
+    const GuestAddr pso = h->made(h->com(dev, DeviceSlot::CreateGraphicsPipelineState,
+        {{kDesc}, {h->iid(IID_ID3D12PIPELINESTATE)}, {kOut}}));
+    ASSERT_NE(pso, 0u);
+
+    // Vertex i colors pixel (i, i) with i + 1.
+    std::array<std::array<float, 8>, kExtent> vertices{};
+    for (u32 i = 0; i < kExtent; ++i) {
+        const float at = (2.f * static_cast<float>(i) + 1.f) / float{kExtent} - 1.f;
+        vertices[i] = {at, -at, 0.f, 1.f, static_cast<float>(i + 1) / 255.f, 0.f, 1.f, 1.f};
+    }
+    const auto upload = [&](const void* data, usize bytes) {
+        const GuestAddr buffer = h->buffer(dev, D3D12_HEAP_TYPE_UPLOAD,
+                                           D3D12_RESOURCE_STATE_GENERIC_READ, 256);
+        EXPECT_EQ(h->com(buffer, ResourceSlot::Map, {{0}, {0}, {kOut2}}), S_OK);
+        const GuestAddr host = h->read_ptr(kOut2);
+        EXPECT_TRUE(h->memory.write_bytes(host, static_cast<const u8*>(data), bytes).is_ok());
+        return std::pair{buffer, host};
+    };
+    const std::array<u16, 2> none{0, 0};
+    const auto [vertex_buffer, vertex_host] = upload(vertices.data(), sizeof(vertices));
+    (void)vertex_host;
+    const auto [index_buffer, index_host] = upload(none.data(), sizeof(none));
+    const auto& vb = layout::D3D12_VERTEX_BUFFER_VIEW[GetParam()];
+    h->w64(kVb + vb.BufferLocation, h->gpu_va(vertex_buffer));
+    h->w32(kVb + vb.SizeInBytes, sizeof(vertices));
+    h->w32(kVb + vb.StrideInBytes, 32);
+    const auto& ib = layout::D3D12_INDEX_BUFFER_VIEW[GetParam()];
+    h->w64(kIb + ib.BufferLocation, h->gpu_va(index_buffer));
+    h->w32(kIb + ib.SizeInBytes, sizeof(none));
+    h->w32(kIb + ib.Format, DXGI_FORMAT_R16_UINT);
+    const auto& view = layout::D3D12_VIEWPORT[GetParam()];
+    h->zero(kView, view.size);
+    h->w32(kView + view.Width, std::bit_cast<u32>(float{kExtent}));
+    h->w32(kView + view.Height, std::bit_cast<u32>(float{kExtent}));
+    h->w32(kView + view.MaxDepth, std::bit_cast<u32>(1.f));
+    const auto& rect = layout::D3D12_RECT[GetParam()];
+    h->zero(kScissor, rect.size);
+    h->w32(kScissor + rect.right, kExtent);
+    h->w32(kScissor + rect.bottom, kExtent);
+    const std::array<float, 4> black{};
+    ASSERT_TRUE(h->memory.write_bytes(kBlack, reinterpret_cast<const u8*>(black.data()),
+                                      sizeof(black)).is_ok());
+    const GuestAddr target = h->resource(dev, D3D12_HEAP_TYPE_DEFAULT,
+        D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_DIMENSION_TEXTURE2D, kExtent,
+        kExtent, kFormat, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET);
+    const u64 rtv = h->cpu_start(h->heap(dev, D3D12_DESCRIPTOR_HEAP_TYPE_RTV, 1, false));
+    (void)h->com(dev, DeviceSlot::CreateRenderTargetView, {{target}, {0}, {rtv}});
+    h->write_ptr(kRtv, rtv);
+    const auto& qh = layout::D3D12_QUERY_HEAP_DESC[GetParam()];
+    h->zero(kDesc, qh.size);
+    h->w32(kDesc + qh.Type, D3D12_QUERY_HEAP_TYPE_OCCLUSION);
+    h->w32(kDesc + qh.Count, 3);
+    const GuestAddr queries = h->made(h->com(dev, DeviceSlot::CreateQueryHeap,
+        {{kDesc}, {h->iid(IID_ID3D12QUERYHEAP)}, {kOut}}));
+    ASSERT_NE(queries, 0u);
+    const GuestAddr samples = h->buffer(dev, D3D12_HEAP_TYPE_READBACK,
+                                        D3D12_RESOURCE_STATE_COPY_DEST, 256);
+    const GuestAddr output = h->buffer(dev, D3D12_HEAP_TYPE_READBACK,
+                                       D3D12_RESOURCE_STATE_COPY_DEST, kPitch * kExtent);
+
+    // Query 0 around the draw, 1 around nothing, 2 binary around the draw
+    // again (the same pixels).
+    const auto record = [&](GuestAddr list) {
+        (void)h->com(list, GraphicsCommandListSlot::ClearRenderTargetView,
+                     {{rtv}, {kBlack}, {0}, {0}});
+        (void)h->com(list, GraphicsCommandListSlot::SetGraphicsRootSignature, {{root}});
+        (void)h->com(list, GraphicsCommandListSlot::RSSetViewports, {{1}, {kView}});
+        (void)h->com(list, GraphicsCommandListSlot::RSSetScissorRects, {{1}, {kScissor}});
+        (void)h->com(list, GraphicsCommandListSlot::IASetPrimitiveTopology,
+                     {{D3D_PRIMITIVE_TOPOLOGY_POINTLIST}});
+        (void)h->com(list, GraphicsCommandListSlot::IASetVertexBuffers, {{0}, {1}, {kVb}});
+        (void)h->com(list, GraphicsCommandListSlot::IASetIndexBuffer, {{kIb}});
+        (void)h->com(list, GraphicsCommandListSlot::OMSetRenderTargets, {{1}, {kRtv}, {0}, {0}});
+        for (u32 q = 0; q < 3; ++q) {
+            const u32 type = q == 2 ? D3D12_QUERY_TYPE_BINARY_OCCLUSION
+                                    : D3D12_QUERY_TYPE_OCCLUSION;
+            (void)h->com(list, GraphicsCommandListSlot::BeginQuery, {{queries}, {type}, {q}});
+            if (q != 1) {
+                (void)h->com(list, GraphicsCommandListSlot::DrawIndexedInstanced,
+                             {{2}, {1}, {0}, {0}, {0}});
+            }
+            (void)h->com(list, GraphicsCommandListSlot::EndQuery, {{queries}, {type}, {q}});
+        }
+        (void)h->com(list, GraphicsCommandListSlot::ResolveQueryData,
+                     {{queries}, {D3D12_QUERY_TYPE_OCCLUSION}, {0}, {2}, {samples},
+                      Harness::wide(0)});
+        (void)h->com(list, GraphicsCommandListSlot::ResolveQueryData,
+                     {{queries}, {D3D12_QUERY_TYPE_BINARY_OCCLUSION}, {2}, {1}, {samples},
+                      Harness::wide(16)});
+        h->transition(list, target, D3D12_RESOURCE_STATE_RENDER_TARGET,
+                      D3D12_RESOURCE_STATE_COPY_SOURCE);
+        h->copy_to_footprint(list, output, target, kFormat, kExtent, kExtent);
+        h->transition(list, target, D3D12_RESOURCE_STATE_COPY_SOURCE,
+                      D3D12_RESOURCE_STATE_RENDER_TARGET);
+        ASSERT_EQ(h->com(list, GraphicsCommandListSlot::Close, {}), S_OK);
+    };
+    auto& metal = ::vitreo::graphics::MetalDevice::instance();
+    const auto slots_before = metal.visibility_slots_for_test();
+    const CloseCounts before(frontend);
+    const u64 translating = frontend.close_translating() ? 1u : 0u;
+    const GuestAddr list = h->list(dev, pso);
+    record(list);
+    frontend.drain_close_translations();
+    EXPECT_EQ(frontend.m_close_translated.load() - before.translated, translating);
+    EXPECT_EQ(frontend.m_close_fallbacks.load(), before.fallbacks);
+    for (const std::array<u16, 2>& run :
+         {std::array<u16, 2>{1, 3}, std::array<u16, 2>{2, 0}, std::array<u16, 2>{3, 3}}) {
+        SCOPED_TRACE(run[0]);
+        ASSERT_TRUE(h->memory.write_bytes(index_host, reinterpret_cast<const u8*>(run.data()),
+                                          sizeof(run)).is_ok());
+        h->run_closed(dev, queue, list);
+        const auto pixels = h->read_back(output, kPitch * kExtent);
+        for (u32 y = 0; y < kExtent; ++y) {
+            for (u32 x = 0; x < kExtent; ++x) {
+                u32 pixel = 0;
+                std::memcpy(&pixel, pixels.data() + y * kPitch + x * 4, 4);
+                const bool lit = x == y && (run[0] == x || run[1] == x);
+                EXPECT_EQ(pixel, lit ? 0xffff0000u + x + 1u : 0u) << x << "," << y;
+            }
+        }
+        std::array<u64, 3> counted{};
+        const auto words = h->read_back(samples, 256);
+        std::memcpy(counted.data(), words.data(), sizeof(counted));
+        EXPECT_EQ(counted, (std::array<u64, 3>{2, 0, 1}));
+    }
+    const auto record_again = [&] {
+        const GuestAddr allocator =
+            h->made(h->com(dev, DeviceSlot::CreateCommandAllocator,
+                           {{D3D12_COMMAND_LIST_TYPE_DIRECT},
+                            {h->iid(IID_ID3D12COMMANDALLOCATOR)}, {kOut}}));
+        ASSERT_EQ(h->com(list, GraphicsCommandListSlot::Reset, {{allocator}, {pso}}), S_OK);
+        record(list);
+        frontend.drain_close_translations();
+    };
+    // Lists that are reset before they ran.
+    for (u32 round = 0; round < 3; ++round) record_again();
+    EXPECT_EQ(metal.visibility_slots_for_test().abandoned, slots_before.abandoned);
+    if (translating == 0) return;
+    // Another thread submits the stream while the list joins it. What the
+    // list was translated with is held for the submission its operations are
+    // in, not for the one before.
+    ::vitreo::graphics::BackendBufferDesc bd{};
+    bd.byte_width = 16;
+    bd.shader_resource = true;
+    const std::array<u32, 4> words{1, 2, 3, 4};
+    const auto from = metal.create_buffer(bd, words.data());
+    const auto to = metal.create_buffer(bd, nullptr);
+    ASSERT_TRUE(from && to);
+    std::atomic<bool> stop{false};
+    std::thread other([&] {
+        for (u32 i = 0; i < 20000 && !stop.load(); ++i) {
+            (void)metal.copy_buffer_region(to.get(), 0, from.get(), 0, 16);
+            metal.flush();
+        }
+    });
+    u32 early = 0;
+    for (u32 round = 0; round < 100; ++round) {
+        record_again();
+        if (HasFatalFailure()) break;
+        const std::shared_ptr<const Recording> recording =
+            frontend.find<CommandList>(list, Kind::CommandList)->recording;
+        h->run_closed(dev, queue, list);
+        frontend.drain_submissions();
+        const CloseTranslation& ran = *recording->translated->result;
+        EXPECT_FALSE(ran.occlusion_counters.empty());
+        if (ran.occlusion_counters.empty()) break;
+        const u64 joined = ran.occlusion_counters[0]->recorded_generation();
+        EXPECT_NE(joined, 0u);
+        early += ran.submitted.load() < joined ? 1u : 0u;
+    }
+    stop.store(true);
+    other.join();
+    EXPECT_EQ(early, 0u);
+}
+
 /// VITREO_METAL_PRECISE_ATTACHMENT_BARRIERS. Between two draws to one render
 /// target (a placed texture), a barrier that names another texture -- even
 /// one placed over the same bytes -- leaves the render encoder open; an
@@ -6475,6 +6937,29 @@ TEST_P(D3D12MetalTest, StreamOutputRecordsABufferLargerThanFourGiB) {
     EXPECT_EQ(filled_bytes, kBytes);
 }
 
+/// Builds @p pso as the backlog does when Metal's cache has no room left for
+/// it: its libraries and no pipeline, and its first use needs no other ones.
+void expect_libraries_are_enough(Frontend& frontend, PipelineState& pso) {
+    namespace profile = ::vitreo::graphics::compile_profile;
+    frontend.ensure_backend_built(pso);
+    ::vitreo::graphics::forget_compiled_pipelines_for_test();
+    DeferredPipelineBuild& build = *pso.deferred;
+    build.finished = false;
+    build.start();
+    const profile::Snapshot before = profile::snapshot();
+    frontend.store_libraries(pso, build);
+    const profile::Snapshot stored = profile::snapshot();
+    EXPECT_GT(stored.count[profile::MetalLibrary], before.count[profile::MetalLibrary]);
+    EXPECT_EQ(stored.count[profile::MetalRenderState], before.count[profile::MetalRenderState]);
+    EXPECT_EQ(build.state, DeferredPipelineBuild::State::Queued);
+    EXPECT_FALSE(pso.vertex_cull.corner_refused || pso.vertex_cull.native_instance_refused);
+    frontend.ensure_backend_built(pso);
+    const profile::Snapshot used = profile::snapshot();
+    EXPECT_EQ(used.count[profile::MetalLibrary], stored.count[profile::MetalLibrary]);
+    EXPECT_GT(used.count[profile::MetalRenderState], stored.count[profile::MetalRenderState]);
+    EXPECT_TRUE(build.finished);
+}
+
 // Slots 0 through 8 are nine distinct input-assembler slots. Slot 8 is above
 // the old 8-stream ceiling, and its buffer holds a colour that slot 0 does
 // not. The covered pixels are that colour's UNORM8 encoding (DXGI: round half
@@ -6597,6 +7082,12 @@ TEST_P(D3D12MetalTest, DrawReadsAVertexFromInputSlotAboveSeven) {
     const GuestAddr pso =
         h->made(h->com(dev, DeviceSlot::CreateGraphicsPipelineState,
                        {{kDesc}, {h->iid(IID_ID3D12PIPELINESTATE)}, {kOut}}));
+    if (slots == 9) {
+        Frontend& frontend = h->manager->frontend();
+        auto* const built = frontend.find<PipelineState>(pso, Kind::PipelineState);
+        ASSERT_NE(built, nullptr);
+        expect_libraries_are_enough(frontend, *built);
+    }
 
     const GuestAddr color = h->resource(
         dev, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_RENDER_TARGET,
@@ -6843,6 +7334,13 @@ TEST_P(D3D12MetalTest, DrawPullsPackedVertexFormats) {
         const GuestAddr pso =
             h->made(h->com(dev, DeviceSlot::CreateGraphicsPipelineState,
                            {{kDesc}, {h->iid(IID_ID3D12PIPELINESTATE)}, {kOut}}));
+        // Its render pipeline does not depend on the draw's strides: the build
+        // makes it, and the draw compiles nothing.
+        auto* const built = h->manager->frontend().find<PipelineState>(pso, Kind::PipelineState);
+        ASSERT_NE(built, nullptr);
+        h->manager->frontend().ensure_backend_built(*built);
+        EXPECT_TRUE(built->dynamic_warm);
+        expect_libraries_are_enough(h->manager->frontend(), *built);
         u8 colors[12] = {};
         for (u32 v = 0; v < 3; ++v) std::memcpy(colors + v * c.stride, c.bytes, c.stride);
         const GuestAddr color_buf = h->buffer(
@@ -6880,6 +7378,7 @@ TEST_P(D3D12MetalTest, DrawPullsPackedVertexFormats) {
         u32 got = 0;
         std::memcpy(&got, pixels.data() + kRow + 4u, 4);
         EXPECT_EQ(got, c.pixel) << std::hex << got;
+        EXPECT_EQ(built->ready_variants.load(), nullptr);
     }
 }
 
@@ -7385,6 +7884,7 @@ TEST_P(D3D12MetalTest, ClosedListReadsCopiedTextureSrvsOnEachSubmission) {
 /// tables, and binding_cs_copied_texture_srv (cs_5_1: t0..t2 are a heap
 /// window) storing a table's three texels into a raw UAV given as a root
 /// UAV. For lists translated at Close (VITREO_D3D12_CLOSE_TRANSLATE).
+/// Another shader of the same shape finds a point sampler at s0.
 class WindowCopyRig {
 public:
     static constexpr u32 kTextures = 4;
@@ -7392,7 +7892,8 @@ public:
     static constexpr u64 kResultBytes = kSlots * 16u;
     using Texel = std::array<float, 4>;
 
-    WindowCopyRig(Harness& harness, bool x64) : h(harness), p(x64) {}
+    WindowCopyRig(Harness& harness, bool x64, bool place = false, std::vector<u8> cs = {})
+        : h(harness), p(x64), placed(place), shader(std::move(cs)) {}
 
     [[nodiscard]] static Texel value(u32 k) {
         const float base = static_cast<float>(k + 1u);
@@ -7412,6 +7913,18 @@ public:
         output.parameter_type = D3D12_ROOT_PARAMETER_TYPE_UAV;
         RootSignatureDesc rs;
         rs.parameters = {table, output};
+        if (!shader.empty()) {
+            StaticSampler sampler;
+            sampler.filter = D3D12_FILTER_MIN_MAG_MIP_POINT;
+            sampler.address_u = sampler.address_v = sampler.address_w =
+                D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+            sampler.max_anisotropy = 1;
+            sampler.comparison_func = D3D12_COMPARISON_FUNC_ALWAYS;
+            rs.static_samplers = {sampler};
+        } else {
+            shader.assign(binding_cs_copied_texture_srv,
+                          binding_cs_copied_texture_srv + sizeof(binding_cs_copied_texture_srv));
+        }
         std::vector<u8> blob;
         std::string error;
         ASSERT_EQ(serialize_root_signature(rs, ROOT_SIGNATURE_VERSION_1_0, blob, error), S_OK)
@@ -7420,13 +7933,12 @@ public:
         root = h.made(h.com(dev, DeviceSlot::CreateRootSignature,
                             {{0}, {kBlob}, {blob.size()}, {h.iid(IID_ID3D12ROOTSIGNATURE)},
                              {kOut}}));
-        ASSERT_TRUE(h.memory.write_bytes(kShader, binding_cs_copied_texture_srv,
-                                         sizeof(binding_cs_copied_texture_srv)).is_ok());
+        ASSERT_TRUE(h.memory.write_bytes(kShader, shader.data(), shader.size()).is_ok());
         const auto& cl = layout::D3D12_COMPUTE_PIPELINE_STATE_DESC[p];
         h.zero(kDesc, cl.size);
         h.write_ptr(kDesc + cl.pRootSignature, root);
         h.write_ptr(kDesc + cl.CS_pShaderBytecode, kShader);
-        h.write_ptr(kDesc + cl.CS_BytecodeLength, sizeof(binding_cs_copied_texture_srv));
+        h.write_ptr(kDesc + cl.CS_BytecodeLength, shader.size());
         pso = h.made(h.com(dev, DeviceSlot::CreateComputePipelineState,
                            {{kDesc}, {h.iid(IID_ID3D12PIPELINESTATE)}, {kOut}}));
         ASSERT_NE(root, 0u);
@@ -7485,8 +7997,95 @@ public:
         return {value(views[0]), value(views[1]), value(views[2])};
     }
 
+    /// A 1x1 texture of @p slices array slices, at 64 KiB block @p block of a
+    /// heap of its kind when the rig places its textures.
+    [[nodiscard]] GuestAddr texture(u32 slices, u32 block) {
+        const auto& rd = layout::D3D12_RESOURCE_DESC[p];
+        const auto& hd = layout::D3D12_HEAP_DESC[p];
+        if (placed && heap == 0) {
+            h.zero(kDesc, hd.size);
+            h.w64(kDesc + hd.SizeInBytes, kBlocks * D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT);
+            h.w32(kDesc + hd.Properties_Type, D3D12_HEAP_TYPE_DEFAULT);
+            h.w32(kDesc + hd.Flags, D3D12_HEAP_FLAG_ALLOW_ONLY_NON_RT_DS_TEXTURES);
+            heap = h.made(h.com(dev, DeviceSlot::CreateHeap,
+                                {{kDesc}, {h.iid(IID_ID3D12HEAP)}, {kOut}}));
+        }
+        h.zero(kDesc, rd.size);
+        h.w32(kDesc + rd.Dimension, D3D12_RESOURCE_DIMENSION_TEXTURE2D);
+        h.w64(kDesc + rd.Width, 1);
+        h.w32(kDesc + rd.Height, 1);
+        EXPECT_TRUE(h.memory.write_u16(kDesc + rd.DepthOrArraySize,
+                                       static_cast<u16>(slices)).is_ok());
+        EXPECT_TRUE(h.memory.write_u16(kDesc + rd.MipLevels, 1).is_ok());
+        h.w32(kDesc + rd.Format, DXGI_FORMAT_R32G32B32A32_FLOAT);
+        h.w32(kDesc + rd.SampleDesc_Count, 1);
+        if (placed) {
+            return h.made(h.com(dev, DeviceSlot::CreatePlacedResource,
+                {{heap}, Harness::wide(block * u64{D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT}),
+                 {kDesc}, {D3D12_RESOURCE_STATE_COPY_DEST}, {0},
+                 {h.iid(IID_ID3D12RESOURCE)}, {kOut}}));
+        }
+        const auto& hp = layout::D3D12_HEAP_PROPERTIES[p];
+        h.zero(kDesc2, hp.size);
+        h.w32(kDesc2 + hp.Type, D3D12_HEAP_TYPE_DEFAULT);
+        return h.made(h.com(dev, DeviceSlot::CreateCommittedResource,
+            {{kDesc2}, {0}, {kDesc}, {D3D12_RESOURCE_STATE_COPY_DEST}, {0},
+             {h.iid(IID_ID3D12RESOURCE)}, {kOut}}));
+    }
+
+    /// Texel value(k) into the @p k-th of @p subresources, then the textures
+    /// become shader resources.
+    void fill(const std::vector<std::pair<GuestAddr, u32>>& subresources) {
+        constexpr u32 kFormat = DXGI_FORMAT_R32G32B32A32_FLOAT;
+        constexpr u64 kStride = D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT;
+        const GuestAddr upload = h.buffer(dev, D3D12_HEAP_TYPE_UPLOAD,
+                                          D3D12_RESOURCE_STATE_GENERIC_READ,
+                                          subresources.size() * kStride);
+        ASSERT_EQ(h.com(upload, ResourceSlot::Map, {{0}, {0}, {kOut2}}), S_OK);
+        const GuestAddr mapped = h.read_ptr(kOut2);
+        for (u32 k = 0; k < subresources.size(); ++k) {
+            const Texel texel = value(k);
+            ASSERT_TRUE(h.memory.write_bytes(mapped + k * kStride,
+                                             reinterpret_cast<const u8*>(texel.data()),
+                                             sizeof(texel)).is_ok());
+        }
+        (void)h.com(upload, ResourceSlot::Unmap, {{0}, {0}});
+        const auto& copy = layout::D3D12_TEXTURE_COPY_LOCATION[p];
+        const GuestAddr init = h.list(dev, 0);
+        for (u32 k = 0; k < subresources.size(); ++k) {
+            const auto& [texture, subresource] = subresources[k];
+            h.zero(kDesc, copy.size);
+            h.zero(kDesc2, copy.size);
+            h.write_ptr(kDesc + copy.pResource, texture);
+            h.w32(kDesc + copy.Type, D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX);
+            h.w32(kDesc + copy.SubresourceIndex, subresource);
+            h.write_ptr(kDesc2 + copy.pResource, upload);
+            h.w32(kDesc2 + copy.Type, D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT);
+            h.w64(kDesc2 + copy.PlacedFootprint_Offset, k * kStride);
+            h.w32(kDesc2 + copy.PlacedFootprint_Footprint_Format, kFormat);
+            h.w32(kDesc2 + copy.PlacedFootprint_Footprint_Width, 1);
+            h.w32(kDesc2 + copy.PlacedFootprint_Footprint_Height, 1);
+            h.w32(kDesc2 + copy.PlacedFootprint_Footprint_Depth, 1);
+            h.w32(kDesc2 + copy.PlacedFootprint_Footprint_RowPitch,
+                  D3D12_TEXTURE_DATA_PITCH_ALIGNMENT);
+            (void)h.com(init, GraphicsCommandListSlot::CopyTextureRegion,
+                        {{kDesc}, {0}, {0}, {0}, {kDesc2}, {0}});
+            if (k + 1 == subresources.size() || subresources[k + 1].first != texture) {
+                h.transition(init, texture, D3D12_RESOURCE_STATE_COPY_DEST,
+                             D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+            }
+        }
+        h.run(dev, queue, init);
+    }
+
+    static constexpr u32 kBlocks = 8;
+
     Harness& h;
     const bool p;
+    const bool placed;
+    std::vector<u8> shader;
+    GuestAddr heap{0};
+    std::array<GuestAddr, kTextures> textures{};
     GuestAddr dev{0};
     GuestAddr queue{0};
     GuestAddr root{0};
@@ -7499,59 +8098,16 @@ public:
 
 private:
     void build_textures() {
-        constexpr u32 kFormat = DXGI_FORMAT_R32G32B32A32_FLOAT;
-        constexpr u64 kStride = D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT;
-        const GuestAddr upload = h.buffer(dev, D3D12_HEAP_TYPE_UPLOAD,
-                                          D3D12_RESOURCE_STATE_GENERIC_READ, kTextures * kStride);
-        ASSERT_EQ(h.com(upload, ResourceSlot::Map, {{0}, {0}, {kOut2}}), S_OK);
-        const GuestAddr mapped = h.read_ptr(kOut2);
+        std::vector<std::pair<GuestAddr, u32>> subresources;
         for (u32 k = 0; k < kTextures; ++k) {
-            const Texel texel = value(k);
-            ASSERT_TRUE(h.memory.write_bytes(mapped + k * kStride,
-                                             reinterpret_cast<const u8*>(texel.data()),
-                                             sizeof(texel)).is_ok());
-        }
-        (void)h.com(upload, ResourceSlot::Unmap, {{0}, {0}});
-        const auto& copy = layout::D3D12_TEXTURE_COPY_LOCATION[p];
-        const GuestAddr init = h.list(dev, 0);
-        for (u32 k = 0; k < kTextures; ++k) {
-            const GuestAddr texture = h.resource(dev, D3D12_HEAP_TYPE_DEFAULT,
-                D3D12_RESOURCE_STATE_COPY_DEST, D3D12_RESOURCE_DIMENSION_TEXTURE2D, 1, 1,
-                kFormat, 0);
-            ASSERT_NE(texture, 0u);
-            h.zero(kDesc, copy.size);
-            h.zero(kDesc2, copy.size);
-            h.write_ptr(kDesc + copy.pResource, texture);
-            h.w32(kDesc + copy.Type, D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX);
-            h.write_ptr(kDesc2 + copy.pResource, upload);
-            h.w32(kDesc2 + copy.Type, D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT);
-            h.w64(kDesc2 + copy.PlacedFootprint_Offset, k * kStride);
-            h.w32(kDesc2 + copy.PlacedFootprint_Footprint_Format, kFormat);
-            h.w32(kDesc2 + copy.PlacedFootprint_Footprint_Width, 1);
-            h.w32(kDesc2 + copy.PlacedFootprint_Footprint_Height, 1);
-            h.w32(kDesc2 + copy.PlacedFootprint_Footprint_Depth, 1);
-            h.w32(kDesc2 + copy.PlacedFootprint_Footprint_RowPitch,
-                  D3D12_TEXTURE_DATA_PITCH_ALIGNMENT);
-            (void)h.com(init, GraphicsCommandListSlot::CopyTextureRegion,
-                        {{kDesc}, {0}, {0}, {0}, {kDesc2}, {0}});
-            h.transition(init, texture, D3D12_RESOURCE_STATE_COPY_DEST,
-                         D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+            textures[k] = texture(1, k);
+            ASSERT_NE(textures[k], 0u);
+            subresources.emplace_back(textures[k], 0u);
             (void)h.com(dev, DeviceSlot::CreateShaderResourceView,
-                        {{texture}, {0}, {h.cpu_start(offline) + k * stride}});
+                        {{textures[k]}, {0}, {h.cpu_start(offline) + k * stride}});
         }
-        h.run(dev, queue, init);
+        fill(subresources);
     }
-};
-
-/// The translation counters of @p frontend at one point.
-struct CloseCounts {
-    explicit CloseCounts(Frontend& frontend)
-        : translated(frontend.m_close_translated.load()),
-          fallbacks(frontend.m_close_fallbacks.load()),
-          stale(frontend.m_close_stale.load()) {}
-    u64 translated;
-    u64 fallbacks;
-    u64 stale;
 };
 
 // Learn (ID3D12CommandQueue::ExecuteCommandLists): a closed list may be
@@ -7583,6 +8139,809 @@ TEST_P(D3D12MetalTest, CloseTranslatedListReadsEachExecutionsDescriptorsOnAnyQue
         EXPECT_EQ(r.result(0), WindowCopyRig::expected(run.views));
     }
     EXPECT_EQ(frontend.m_close_fallbacks.load(), before.fallbacks);
+    EXPECT_EQ(frontend.m_close_stale.load(), before.stale);
+}
+
+// Learn (CreatePlacedResource): a placed texture is one from its creation to
+// its release, so a view of it is resolved when it is created, as a committed
+// texture's is. A view a released texture left behind reads as a null one,
+// also when another texture lies where it was.
+TEST_P(D3D12MetalTest, PlacedTextureViewsAreResolvedWhenTheyAreCreated) {
+    WindowCopyRig r(*h, GetParam(), /*place=*/true);
+    r.build();
+    if (HasFatalFailure()) return;
+    Frontend& frontend = h->manager->frontend();
+    const u64 offline = h->cpu_start(r.offline);
+    for (u32 k = 0; k < WindowCopyRig::kTextures; ++k) {
+        const auto* view = frontend.cpu_descriptor(offline + k * r.stride, nullptr);
+        ASSERT_NE(view, nullptr);
+        EXPECT_EQ(static_cast<bool>(view->prepared_texture),
+                  switches::d3d12::d3d12_prepared_texture_srvs.enabled());
+    }
+    const auto run = [&](const std::array<u32, WindowCopyRig::kSlots>& views) {
+        r.point(0, views);
+        const GuestAddr list = h->list(r.dev, r.pso);
+        r.record(list, 0, 0);
+        h->run(r.dev, r.queue, list);
+        return r.result(0);
+    };
+    EXPECT_EQ(run({0, 1, 2}), WindowCopyRig::expected({0, 1, 2}));
+    EXPECT_EQ(run({3, 1, 0}), WindowCopyRig::expected({3, 1, 0}));
+    // Texture 1 goes, and a texture of another texel takes its place.
+    EXPECT_EQ(h->com(r.textures[1], ResourceSlot::Release, {}), 0u);
+    const GuestAddr next = r.texture(1, 1);
+    ASSERT_NE(next, 0u);
+    r.fill({{next, 0u}});
+    auto expected = WindowCopyRig::expected({2, 0, 3});
+    expected[1] = {};
+    EXPECT_EQ(run({2, 1, 3}), expected);
+    (void)h->com(r.dev, DeviceSlot::CreateShaderResourceView,
+                 {{next}, {0}, {offline + r.stride}});
+    EXPECT_EQ(run({2, 1, 3}), WindowCopyRig::expected({2, 0, 3}));
+}
+
+// Learn (D3D12_TEX2D_ARRAY_SRV, D3D12_TEXCUBE_SRV, D3D12_TEXCUBE_ARRAY_SRV):
+// a view of an array texture names a window of its slices, and a cube view
+// reads each six of them as faces in the order +X -X +Y -Y +Z -Z.
+TEST_P(D3D12MetalTest, ArrayAndCubeViewsReadTheirSlicesThroughATable) {
+    constexpr u32 kSlices = 13;
+    sm5::Program cs(sm5::kCs51);
+    cs.global_flags_refactoring_allowed();
+    cs.dcl_sampler(0);
+    // Texture2DArray t0, TextureCube t1, TextureCubeArray t2
+    // (D3D10_SB_RESOURCE_DIMENSION 8, 6 and 10).
+    for (const auto& [reg, dimension] : {std::pair{0u, 8u}, {1u, 6u}, {2u, 10u}}) {
+        cs.raw({sm5::opcode(sm5::kDclResource, 7, dimension), 0x00307E46u, reg, reg, reg,
+                sm5::kReturnFloat4, 0u});
+    }
+    cs.dcl_uav_raw(0);
+    cs.dcl_temps(1);
+    cs.raw({0x0400009Bu, 1u, 1u, 1u});
+    const auto store = [&cs](u32 byte) {
+        // store_raw U0[0].xyzw, l(byte), r0.xyzw
+        cs.op(166, {sm5::Operand{{0x0021E0F2u, 0u, 0u}}, sm5::immu(byte),
+                    sm5::src(sm5::kTemp, 0, sm5::kXyzw)});
+    };
+    const sm5::Operand r0 = sm5::dst(sm5::kTemp, 0, 0xF);
+    cs.op(sm5::kLd, {r0, sm5::imm4(0u, 0u, 1u, 0u), sm5::src51(sm5::kResource, 0, 0, sm5::kXyzw)});
+    store(0);
+    const auto sample_l = [&](u32 reg, float x, float y, float z) {
+        cs.op(72, {r0, sm5::imm4(sm5::fbits(x), sm5::fbits(y), sm5::fbits(z), 0u),
+                   sm5::src51(sm5::kResource, reg, reg, sm5::kXyzw),
+                   sm5::Operand{{(sm5::kSampler << 12) | (2u << 20), 0u, 0u}}, sm5::imm(0.0f)});
+    };
+    sample_l(1, -1.0f, 0.0f, 0.0f);
+    store(16);
+    sample_l(2, 0.0f, 1.0f, 0.0f);
+    store(32);
+    cs.ret();
+    for (const bool placed : {false, true}) {
+        SCOPED_TRACE(placed);
+        WindowCopyRig r(*h, GetParam(), placed, compute_dxbc(cs.finish()));
+        r.build();
+        if (HasFatalFailure()) return;
+        const GuestAddr sliced = r.texture(kSlices, WindowCopyRig::kTextures);
+        ASSERT_NE(sliced, 0u);
+        std::vector<std::pair<GuestAddr, u32>> subresources;
+        for (u32 slice = 0; slice < kSlices; ++slice) subresources.emplace_back(sliced, slice);
+        r.fill(subresources);
+        if (HasFatalFailure()) return;
+        const auto& sl = layout::D3D12_SHADER_RESOURCE_VIEW_DESC[GetParam()];
+        const u64 offline = h->cpu_start(r.offline);
+        const auto view = [&](u32 slot, u32 dimension) {
+            (void)h->com(r.dev, DeviceSlot::CreateShaderResourceView,
+                         {{sliced}, {kDesc}, {offline + slot * r.stride}});
+            const auto* record =
+                h->manager->frontend().cpu_descriptor(offline + slot * r.stride, nullptr);
+            ASSERT_NE(record, nullptr);
+            EXPECT_EQ(record->dimension, dimension);
+            // An array view is bound in the shape that its reader declares.
+            EXPECT_EQ(static_cast<bool>(record->prepared_texture),
+                      switches::d3d12::d3d12_prepared_texture_srvs.enabled() &&
+                          dimension == D3D12_SRV_DIMENSION_TEXTURECUBE);
+        };
+        const auto describe = [&](u32 dimension) {
+            h->zero(kDesc, sl.size);
+            h->w32(kDesc + sl.Format, DXGI_FORMAT_R32G32B32A32_FLOAT);
+            h->w32(kDesc + sl.ViewDimension, dimension);
+            h->w32(kDesc + sl.Shader4ComponentMapping, D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING);
+        };
+        describe(D3D12_SRV_DIMENSION_TEXTURE2DARRAY);
+        h->w32(kDesc + sl.Texture2DArray_MipLevels, 1);
+        h->w32(kDesc + sl.Texture2DArray_FirstArraySlice, 10);
+        h->w32(kDesc + sl.Texture2DArray_ArraySize, 0xFFFFFFFFu);
+        view(0, D3D12_SRV_DIMENSION_TEXTURE2DARRAY);
+        describe(D3D12_SRV_DIMENSION_TEXTURECUBE);
+        h->w32(kDesc + sl.TextureCube_MipLevels, 1);
+        view(1, D3D12_SRV_DIMENSION_TEXTURECUBE);
+        describe(D3D12_SRV_DIMENSION_TEXTURECUBEARRAY);
+        h->w32(kDesc + sl.TextureCubeArray_MipLevels, 1);
+        h->w32(kDesc + sl.TextureCubeArray_First2DArrayFace, 6);
+        h->w32(kDesc + sl.TextureCubeArray_NumCubes, 1);
+        view(2, D3D12_SRV_DIMENSION_TEXTURECUBEARRAY);
+        if (HasFatalFailure()) return;
+        r.point(0, {0, 1, 2});
+        const GuestAddr list = h->list(r.dev, r.pso);
+        r.record(list, 0, 0);
+        h->run(r.dev, r.queue, list);
+        EXPECT_EQ(r.result(0),
+                  (std::array{WindowCopyRig::value(11), WindowCopyRig::value(1),
+                              WindowCopyRig::value(8)}));
+    }
+}
+
+// D3D11.3 functional specification 7.5 (constant buffers): a read past the end
+// of the bound view returns 0. The end of a view in a table comes from a side
+// table that only the programs that test it are bound with: here such a
+// program and one that reads a texture take turns, each with views of its own.
+TEST_P(D3D12MetalTest, ConstantBufferEndsAreRightBetweenProgramsThatDoNotTestThem) {
+    constexpr u32 kVectors = 64;      // of a constant buffer; its view has 16
+    constexpr u32 kViewBytes = 256;
+    constexpr u32 kStoreRaw = 166, kUavOperand = 30;
+    const auto store = [](sm5::Program& p) {
+        // store_raw u0.xyzw, l(0), r0.xyzw
+        p.op(kStoreRaw, {sm5::dst(kUavOperand, 0, 0xF), sm5::immu(0),
+                         sm5::src(sm5::kTemp, 0, sm5::kXyzw)});
+        p.ret();
+    };
+    sm5::Program texel(sm5::kCs50);
+    texel.global_flags_refactoring_allowed();
+    texel.dcl_texture2d(0);
+    texel.dcl_uav_raw(0);
+    texel.dcl_temps(1);
+    texel.raw({0x0400009Bu, 1u, 1u, 1u});
+    texel.op(sm5::kLd, {sm5::dst(sm5::kTemp, 0, 0xF), sm5::imm4(0u, 0u, 0u, 0u),
+                        sm5::src(sm5::kResource, 0, sm5::kXyzw)});
+    store(texel);
+    sm5::Program indexed(sm5::kCs50);
+    indexed.global_flags_refactoring_allowed();
+    // dcl_constantbuffer cb0[64], dynamicIndexed
+    indexed.raw({sm5::opcode(sm5::kDclConstantBuffer, 4, 1), 0x00208E46u, 0u, kVectors});
+    indexed.dcl_uav_raw(0);
+    indexed.dcl_temps(1);
+    indexed.raw({0x0400009Bu, 1u, 1u, 1u});
+    indexed.op(sm5::kMov, {sm5::dst(sm5::kTemp, 0, 1), sm5::cbc(0, 0, 0)});
+    // mov r0.xyzw, cb0[r0.x].xyzw
+    indexed.op(sm5::kMov, {sm5::dst(sm5::kTemp, 0, 0xF),
+                           sm5::Operand{{0x04208E46u, 0u, 0x0010000Au, 0u}}});
+    store(indexed);
+
+    WindowCopyRig r(*h, GetParam(), false, compute_dxbc(texel.finish()));
+    r.build();
+    if (HasFatalFailure()) return;
+    r.point(0, {2, 0, 1});
+
+    RootDescriptorRange cbv;
+    cbv.range_type = D3D12_DESCRIPTOR_RANGE_TYPE_CBV;
+    cbv.num_descriptors = 1;
+    RootParameter table;
+    table.parameter_type = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+    table.ranges = {cbv};
+    RootParameter output;
+    output.parameter_type = D3D12_ROOT_PARAMETER_TYPE_UAV;
+    RootSignatureDesc rs;
+    rs.parameters = {table, output};
+    std::vector<u8> blob;
+    std::string error;
+    ASSERT_EQ(serialize_root_signature(rs, ROOT_SIGNATURE_VERSION_1_0, blob, error), S_OK) << error;
+    ASSERT_TRUE(h->memory.write_bytes(kBlob, blob.data(), blob.size()).is_ok());
+    const GuestAddr root = h->made(h->com(r.dev, DeviceSlot::CreateRootSignature,
+        {{0}, {kBlob}, {blob.size()}, {h->iid(IID_ID3D12ROOTSIGNATURE)}, {kOut}}));
+    const std::vector<u8> code = compute_dxbc(indexed.finish());
+    ASSERT_TRUE(h->memory.write_bytes(kShader, code.data(), code.size()).is_ok());
+    const auto& cl = layout::D3D12_COMPUTE_PIPELINE_STATE_DESC[GetParam()];
+    h->zero(kDesc, cl.size);
+    h->write_ptr(kDesc + cl.pRootSignature, root);
+    h->write_ptr(kDesc + cl.CS_pShaderBytecode, kShader);
+    h->write_ptr(kDesc + cl.CS_BytecodeLength, code.size());
+    const GuestAddr pso = h->made(h->com(r.dev, DeviceSlot::CreateComputePipelineState,
+        {{kDesc}, {h->iid(IID_ID3D12PIPELINESTATE)}, {kOut}}));
+    ASSERT_NE(pso, 0u);
+
+    // Three constant buffers: vector 0 names the vector to read, which is in
+    // the view, past its end (but in the buffer), and in the view again.
+    using Vector = std::array<u32, 4>;
+    constexpr u32 kBuffers = 3;
+    constexpr std::array<u32, kBuffers> kRead{15u, 16u, 3u};
+    const auto vector = [](u32 buffer, u32 k) {
+        return Vector{1000u * (buffer + 1u) + k, k, buffer, 7u};
+    };
+    const GuestAddr constants = h->buffer(r.dev, D3D12_HEAP_TYPE_UPLOAD,
+        D3D12_RESOURCE_STATE_GENERIC_READ, kBuffers * kVectors * sizeof(Vector));
+    ASSERT_EQ(h->com(constants, ResourceSlot::Map, {{0}, {0}, {kOut2}}), S_OK);
+    const GuestAddr mapped = h->read_ptr(kOut2);
+    const auto& cv = layout::D3D12_CONSTANT_BUFFER_VIEW_DESC[GetParam()];
+    for (u32 b = 0; b < kBuffers; ++b) {
+        for (u32 k = 0; k < kVectors; ++k) {
+            const Vector words = k == 0 ? Vector{kRead[b], 0u, 0u, 0u} : vector(b, k);
+            ASSERT_TRUE(h->memory.write_bytes(mapped + (b * kVectors + k) * sizeof(Vector),
+                reinterpret_cast<const u8*>(words.data()), sizeof(words)).is_ok());
+        }
+        h->zero(kDesc, cv.size);
+        h->w64(kDesc + cv.BufferLocation, h->gpu_va(constants) + b * kVectors * sizeof(Vector));
+        h->w32(kDesc + cv.SizeInBytes, kViewBytes);
+        (void)h->com(r.dev, DeviceSlot::CreateConstantBufferView,
+                     {{kDesc}, {h->cpu_start(r.online) + (WindowCopyRig::kSlots + b) * r.stride}});
+    }
+
+    const GuestAddr list = h->list(r.dev, r.pso);
+    h->write_ptr(kArray, r.online);
+    (void)h->com(list, GraphicsCommandListSlot::SetDescriptorHeaps, {{1}, {kArray}});
+    const auto dispatch = [&](u32 step, GuestAddr signature, GuestAddr state, u32 slot) {
+        (void)h->com(list, GraphicsCommandListSlot::SetPipelineState, {{state}});
+        (void)h->com(list, GraphicsCommandListSlot::SetComputeRootSignature, {{signature}});
+        (void)h->com(list, GraphicsCommandListSlot::SetComputeRootDescriptorTable,
+                     {{0}, Harness::wide(h->gpu_start(r.online) + slot * r.stride)});
+        (void)h->com(list, GraphicsCommandListSlot::SetComputeRootUnorderedAccessView,
+                     {{1}, Harness::wide(h->gpu_va(r.out) + step * sizeof(Vector))});
+        (void)h->com(list, GraphicsCommandListSlot::Dispatch, {{1}, {1}, {1}});
+    };
+    for (u32 step = 0; step < 2 * kBuffers; ++step) {
+        const u32 b = step / 2;
+        if (step % 2 == 0) dispatch(step, root, pso, WindowCopyRig::kSlots + b);
+        else dispatch(step, r.root, r.pso, 0);
+    }
+    h->transition(list, r.out, D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+                  D3D12_RESOURCE_STATE_COPY_SOURCE);
+    (void)h->com(list, GraphicsCommandListSlot::CopyBufferRegion,
+                 {{r.readback}, Harness::wide(0), {r.out}, Harness::wide(0),
+                  Harness::wide(2 * WindowCopyRig::kResultBytes)});
+    h->run(r.dev, r.queue, list);
+    const auto bytes = h->read_back(r.readback, 2 * WindowCopyRig::kResultBytes);
+    const auto expected_texel = std::bit_cast<Vector>(WindowCopyRig::value(2));
+    const std::array<Vector, 2 * kBuffers> expected{
+        vector(0, 15), expected_texel, Vector{}, expected_texel, vector(2, 3), expected_texel};
+    std::array<Vector, 2 * kBuffers> read{};
+    static_assert(sizeof(read) == 2 * WindowCopyRig::kResultBytes);
+    std::memcpy(read.data(), bytes.data(), sizeof(read));
+    EXPECT_EQ(read, expected);
+}
+
+/// Two R32_FLOAT texture arrays of 12 slices and 3 mips, 8x8 at the first,
+/// where a texel of slice s and mip m is value(s, m), and the shaders of
+/// d3d12_view_dimension.hlsl over a heap of views the test places.
+class ViewDimensionRig {
+public:
+    static constexpr u32 kSize = 8;
+    static constexpr u32 kSlices = 12;
+    static constexpr u32 kMips = 3;
+    static constexpr u32 kViews = 32;
+    static constexpr u64 kResultBytes = 256;
+
+    /// A view as its description gives it; @p count slices or cubes.
+    struct View {
+        u32 dimension;
+        u32 mip{0};
+        u32 mips{1};
+        u32 first{0};
+        u32 count{1};
+    };
+
+    ViewDimensionRig(Harness& harness, bool x64) : h(harness), p(x64) {}
+
+    [[nodiscard]] static float value(u32 slice, u32 mip) {
+        return static_cast<float>(slice * 16u + mip + 1u);
+    }
+
+    void build(const RootSignatureDesc& signature, std::span<const u8> shader) {
+        dev = h.device();
+        queue = h.queue(dev);
+        std::vector<u8> blob;
+        std::string error;
+        ASSERT_EQ(serialize_root_signature(signature, ROOT_SIGNATURE_VERSION_1_0, blob, error), S_OK)
+            << error;
+        ASSERT_TRUE(h.memory.write_bytes(kBlob, blob.data(), blob.size()).is_ok());
+        root = h.made(h.com(dev, DeviceSlot::CreateRootSignature,
+                            {{0}, {kBlob}, {blob.size()}, {h.iid(IID_ID3D12ROOTSIGNATURE)}, {kOut}}));
+        ASSERT_NE(root, 0u);
+        ASSERT_TRUE(h.memory.write_bytes(kShader, shader.data(), shader.size()).is_ok());
+        const auto& cl = layout::D3D12_COMPUTE_PIPELINE_STATE_DESC[p];
+        h.zero(kDesc, cl.size);
+        h.write_ptr(kDesc + cl.pRootSignature, root);
+        h.write_ptr(kDesc + cl.CS_pShaderBytecode, kShader);
+        h.write_ptr(kDesc + cl.CS_BytecodeLength, shader.size());
+        pso = h.made(h.com(dev, DeviceSlot::CreateComputePipelineState,
+                           {{kDesc}, {h.iid(IID_ID3D12PIPELINESTATE)}, {kOut}}));
+        ASSERT_NE(pso, 0u);
+        stride = h.com(dev, DeviceSlot::GetDescriptorHandleIncrementSize,
+                       {{D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV}});
+        views = h.heap(dev, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, kViews, true);
+        read = texture(0u);
+        written = texture(D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+        ASSERT_NE(read, 0u);
+        ASSERT_NE(written, 0u);
+        const GuestAddr init = h.list(dev, 0);
+        fill(init, read);
+        fill(init, written);
+        h.transition(init, read, D3D12_RESOURCE_STATE_COPY_DEST,
+                     D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+        h.transition(init, written, D3D12_RESOURCE_STATE_COPY_DEST,
+                     D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+        h.run(dev, queue, init);
+        out = h.buffer(dev, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+                       kResultBytes, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+        readback = h.buffer(dev, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST,
+                            kResultBytes);
+    }
+
+    void srv(u32 slot, const View& view) {
+        const auto& l = layout::D3D12_SHADER_RESOURCE_VIEW_DESC[p];
+        h.zero(kDesc, l.size);
+        h.w32(kDesc + l.Format, DXGI_FORMAT_R32_FLOAT);
+        h.w32(kDesc + l.ViewDimension, view.dimension);
+        h.w32(kDesc + l.Shader4ComponentMapping, D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING);
+        switch (view.dimension) {
+        case D3D12_SRV_DIMENSION_TEXTURE2D:
+            h.w32(kDesc + l.Texture2D_MostDetailedMip, view.mip);
+            h.w32(kDesc + l.Texture2D_MipLevels, view.mips);
+            break;
+        case D3D12_SRV_DIMENSION_TEXTURE2DARRAY:
+            h.w32(kDesc + l.Texture2DArray_MostDetailedMip, view.mip);
+            h.w32(kDesc + l.Texture2DArray_MipLevels, view.mips);
+            h.w32(kDesc + l.Texture2DArray_FirstArraySlice, view.first);
+            h.w32(kDesc + l.Texture2DArray_ArraySize, view.count);
+            break;
+        case D3D12_SRV_DIMENSION_TEXTURECUBE:
+            h.w32(kDesc + l.TextureCube_MostDetailedMip, view.mip);
+            h.w32(kDesc + l.TextureCube_MipLevels, view.mips);
+            break;
+        default:
+            h.w32(kDesc + l.TextureCubeArray_MostDetailedMip, view.mip);
+            h.w32(kDesc + l.TextureCubeArray_MipLevels, view.mips);
+            h.w32(kDesc + l.TextureCubeArray_First2DArrayFace, view.first);
+            h.w32(kDesc + l.TextureCubeArray_NumCubes, view.count);
+            break;
+        }
+        (void)h.com(dev, DeviceSlot::CreateShaderResourceView,
+                    {{read}, {kDesc}, {h.cpu_start(views) + slot * stride}});
+    }
+
+    void uav(u32 slot, const View& view) {
+        const auto& l = layout::D3D12_UNORDERED_ACCESS_VIEW_DESC[p];
+        h.zero(kDesc, l.size);
+        h.w32(kDesc + l.Format, DXGI_FORMAT_R32_FLOAT);
+        h.w32(kDesc + l.ViewDimension, view.dimension);
+        if (view.dimension == D3D12_UAV_DIMENSION_TEXTURE2D) {
+            h.w32(kDesc + l.Texture2D_MipSlice, view.mip);
+        } else {
+            h.w32(kDesc + l.Texture2DArray_MipSlice, view.mip);
+            h.w32(kDesc + l.Texture2DArray_FirstArraySlice, view.first);
+            h.w32(kDesc + l.Texture2DArray_ArraySize, view.count);
+        }
+        (void)h.com(dev, DeviceSlot::CreateUnorderedAccessView,
+                    {{written}, {0}, {kDesc}, {h.cpu_start(views) + slot * stride}});
+    }
+
+    /// Record into @p list a dispatch with tables @p tables at the start of
+    /// the heap and the result at the parameter after them.
+    void record(GuestAddr list, u32 tables) {
+        h.write_ptr(kArray, views);
+        (void)h.com(list, GraphicsCommandListSlot::SetDescriptorHeaps, {{1}, {kArray}});
+        (void)h.com(list, GraphicsCommandListSlot::SetComputeRootSignature, {{root}});
+        for (u32 table = 0; table < tables; ++table) {
+            (void)h.com(list, GraphicsCommandListSlot::SetComputeRootDescriptorTable,
+                        {{table}, Harness::wide(h.gpu_start(views))});
+        }
+        (void)h.com(list, GraphicsCommandListSlot::SetComputeRootUnorderedAccessView,
+                    {{tables}, Harness::wide(h.gpu_va(out))});
+        (void)h.com(list, GraphicsCommandListSlot::Dispatch, {{1}, {1}, {1}});
+        h.transition(list, out, D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+                     D3D12_RESOURCE_STATE_COPY_SOURCE);
+        (void)h.com(list, GraphicsCommandListSlot::CopyBufferRegion,
+                    {{readback}, Harness::wide(0), {out}, Harness::wide(0),
+                     Harness::wide(kResultBytes)});
+        h.transition(list, out, D3D12_RESOURCE_STATE_COPY_SOURCE,
+                     D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+    }
+
+    [[nodiscard]] std::vector<u32> result() {
+        const auto bytes = h.read_back(readback, kResultBytes);
+        std::vector<u32> words(kResultBytes / 4u);
+        std::memcpy(words.data(), bytes.data(), bytes.size());
+        return words;
+    }
+
+    /// (slice, mip, x, y, value) of every texel of the written texture that
+    /// is not value(slice, mip), which it is again afterwards.
+    using Texel = std::tuple<u32, u32, u32, u32, float>;
+    [[nodiscard]] std::vector<Texel> take_written() {
+        std::vector<GuestAddr> copies(kSlices * kMips);
+        const GuestAddr list = h.list(dev, 0);
+        h.transition(list, written, D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+                     D3D12_RESOURCE_STATE_COPY_SOURCE);
+        for (u32 k = 0; k < copies.size(); ++k) {
+            const u32 size = kSize >> (k % kMips);
+            copies[k] = h.buffer(dev, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST,
+                                 256u * size);
+            h.copy_to_footprint(list, copies[k], written, DXGI_FORMAT_R32_FLOAT, size, size, k);
+        }
+        h.transition(list, written, D3D12_RESOURCE_STATE_COPY_SOURCE,
+                     D3D12_RESOURCE_STATE_COPY_DEST);
+        fill(list, written);
+        h.transition(list, written, D3D12_RESOURCE_STATE_COPY_DEST,
+                     D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+        h.run(dev, queue, list);
+        std::vector<Texel> changed;
+        for (u32 k = 0; k < copies.size(); ++k) {
+            const u32 slice = k / kMips;
+            const u32 mip = k % kMips;
+            const u32 size = kSize >> mip;
+            const auto bytes = h.read_back(copies[k], 256u * size);
+            for (u32 y = 0; y < size; ++y) {
+                for (u32 x = 0; x < size; ++x) {
+                    float texel = 0.f;
+                    std::memcpy(&texel, bytes.data() + y * 256u + x * 4u, 4);
+                    if (texel != value(slice, mip)) changed.emplace_back(slice, mip, x, y, texel);
+                }
+            }
+        }
+        return changed;
+    }
+
+    Harness& h;
+    const bool p;
+    GuestAddr dev{0};
+    GuestAddr queue{0};
+    GuestAddr root{0};
+    GuestAddr pso{0};
+    GuestAddr views{0};
+    GuestAddr read{0};
+    GuestAddr written{0};
+    GuestAddr out{0};
+    GuestAddr readback{0};
+    u64 stride{0};
+
+private:
+    [[nodiscard]] GuestAddr texture(u32 flags) {
+        const auto& hp = layout::D3D12_HEAP_PROPERTIES[p];
+        const auto& rd = layout::D3D12_RESOURCE_DESC[p];
+        h.zero(kDesc, hp.size);
+        h.zero(kDesc2, rd.size);
+        h.w32(kDesc + hp.Type, D3D12_HEAP_TYPE_DEFAULT);
+        h.w32(kDesc2 + rd.Dimension, D3D12_RESOURCE_DIMENSION_TEXTURE2D);
+        h.w64(kDesc2 + rd.Width, kSize);
+        h.w32(kDesc2 + rd.Height, kSize);
+        EXPECT_TRUE(h.memory.write_u16(kDesc2 + rd.DepthOrArraySize, kSlices).is_ok());
+        EXPECT_TRUE(h.memory.write_u16(kDesc2 + rd.MipLevels, kMips).is_ok());
+        h.w32(kDesc2 + rd.Format, DXGI_FORMAT_R32_FLOAT);
+        h.w32(kDesc2 + rd.SampleDesc_Count, 1);
+        h.w32(kDesc2 + rd.Flags, flags);
+        return h.made(h.com(dev, DeviceSlot::CreateCommittedResource,
+                            {{kDesc}, {0}, {kDesc2}, {D3D12_RESOURCE_STATE_COPY_DEST}, {0},
+                             {h.iid(IID_ID3D12RESOURCE)}, {kOut}}));
+    }
+
+    void fill(GuestAddr list, GuestAddr texture) {
+        if (upload == 0) {
+            upload = h.buffer(dev, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ,
+                              u64{kSlices * kMips} * kFootprint);
+            ASSERT_EQ(h.com(upload, ResourceSlot::Map, {{0}, {0}, {kOut2}}), S_OK);
+            const GuestAddr mapped = h.read_ptr(kOut2);
+            for (u32 k = 0; k < kSlices * kMips; ++k) {
+                const std::vector<float> texels(kFootprint / 4u, value(k / kMips, k % kMips));
+                ASSERT_TRUE(h.memory.write_bytes(mapped + u64{k} * kFootprint,
+                                                 reinterpret_cast<const u8*>(texels.data()),
+                                                 kFootprint).is_ok());
+            }
+            (void)h.com(upload, ResourceSlot::Unmap, {{0}, {0}});
+        }
+        const auto& l = layout::D3D12_TEXTURE_COPY_LOCATION[p];
+        for (u32 k = 0; k < kSlices * kMips; ++k) {
+            const u32 size = kSize >> (k % kMips);
+            h.zero(kDesc, l.size);
+            h.zero(kDesc2, l.size);
+            h.write_ptr(kDesc + l.pResource, texture);
+            h.w32(kDesc + l.Type, D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX);
+            h.w32(kDesc + l.SubresourceIndex, k);
+            h.write_ptr(kDesc2 + l.pResource, upload);
+            h.w32(kDesc2 + l.Type, D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT);
+            h.w64(kDesc2 + l.PlacedFootprint_Offset, u64{k} * kFootprint);
+            h.w32(kDesc2 + l.PlacedFootprint_Footprint_Format, DXGI_FORMAT_R32_FLOAT);
+            h.w32(kDesc2 + l.PlacedFootprint_Footprint_Width, size);
+            h.w32(kDesc2 + l.PlacedFootprint_Footprint_Height, size);
+            h.w32(kDesc2 + l.PlacedFootprint_Footprint_Depth, 1);
+            h.w32(kDesc2 + l.PlacedFootprint_Footprint_RowPitch, 256);
+            (void)h.com(list, GraphicsCommandListSlot::CopyTextureRegion,
+                        {{kDesc}, {0}, {0}, {0}, {kDesc2}, {0}});
+        }
+    }
+
+    /// kSize rows of 256 bytes, a multiple of the 512 a footprint starts at.
+    static constexpr u32 kFootprint = kSize * 256u;
+    GuestAddr upload{0};
+};
+
+// The descriptor says which mips and slices a view has, whatever the shader
+// declares: TEXTURE2D is slice 0 of an array of one, a declaration without an
+// array index reads the first slice, and past the last one a load gives 0, a
+// store is dropped and a sample clamps. Cubes count alike. Measured on an RTX
+// 4080 SUPER and WARP (cs_5_0 and cs_5_1, SRVs and UAVs).
+TEST_P(D3D12MetalTest, ViewDimensionsNeedNotMatchTheDeclaration) {
+    using Rig = ViewDimensionRig;
+    RootDescriptorRange srvs;
+    srvs.range_type = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+    srvs.num_descriptors = 4;
+    RootDescriptorRange uavs;
+    uavs.range_type = D3D12_DESCRIPTOR_RANGE_TYPE_UAV;
+    uavs.num_descriptors = 2;
+    uavs.offset_in_descriptors_from_table_start = 4;
+    RootParameter table;
+    table.parameter_type = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+    table.ranges = {srvs, uavs};
+    RootParameter output;
+    output.parameter_type = D3D12_ROOT_PARAMETER_TYPE_UAV;
+    output.shader_register = 2;
+    StaticSampler sampler;
+    sampler.filter = D3D12_FILTER_MIN_MAG_MIP_POINT;
+    sampler.address_u = sampler.address_v = sampler.address_w = D3D12_TEXTURE_ADDRESS_MODE_CLAMP;
+    sampler.max_anisotropy = 1;
+    sampler.comparison_func = D3D12_COMPARISON_FUNC_ALWAYS;
+    sampler.max_lod = 100.f;
+    RootSignatureDesc rs;
+    rs.parameters = {table, output};
+    rs.static_samplers = {sampler};
+
+    // t0 Texture2D, t1 Texture2DArray, t2 TextureCube, t3 TextureCubeArray,
+    // u0 RWTexture2D, u1 RWTexture2DArray.
+    using Views = std::array<Rig::View, 6>;
+    constexpr u32 k2d = D3D12_SRV_DIMENSION_TEXTURE2D;
+    constexpr u32 k2da = D3D12_SRV_DIMENSION_TEXTURE2DARRAY;
+    constexpr u32 kCube = D3D12_SRV_DIMENSION_TEXTURECUBE;
+    constexpr u32 kCubes = D3D12_SRV_DIMENSION_TEXTURECUBEARRAY;
+    constexpr u32 kRw2d = D3D12_UAV_DIMENSION_TEXTURE2D;
+    constexpr u32 kRw2da = D3D12_UAV_DIMENSION_TEXTURE2DARRAY;
+    const Views crossed{{{k2da, 0, 3, 3, 2}, {k2d, 1, 2}, {kCubes, 0, 1, 6, 1}, {kCube, 0, 3},
+                         {kRw2da, 1, 1, 5, 1}, {kRw2d, 1}}};
+    const Views matched{{{k2d, 0, 3}, {k2da, 0, 2, 7, 2}, {kCube, 0, 3}, {kCubes, 0, 2, 0, 2},
+                         {kRw2d, 2}, {kRw2da, 0, 1, 8, 2}}};
+    const Views crossed_too{{{k2da, 1, 2, 9, 3}, {k2d, 0, 3}, {kCubes, 1, 2, 0, 2}, {kCube, 1, 1},
+                             {kRw2da, 0, 1, 11, 1}, {kRw2d, 0}}};
+
+    for (const bool sm51 : {false, true}) {
+        SCOPED_TRACE(sm51 ? "cs_5_1" : "cs_5_0");
+        h = std::make_unique<Harness>(GetParam());
+        Rig r(*h, GetParam());
+        r.build(rs, sm51 ? std::span<const u8>(view_dimension_cs_bound_51)
+                         : std::span<const u8>(view_dimension_cs_bound_50));
+        if (HasFatalFailure()) return;
+        const auto place = [&](const Views& views) {
+            for (u32 k = 0; k < 4; ++k) r.srv(k, views[k]);
+            for (u32 k = 4; k < 6; ++k) r.uav(k, views[k]);
+        };
+        // The first slice of the view, a cube's face k its slice k.
+        const auto at = [](const Rig::View& view, u32 slice, u32 mip) {
+            return std::bit_cast<u32>(Rig::value(view.first + slice, view.mip + mip));
+        };
+        const auto check = [&](const Views& v) {
+            const auto words = r.result();
+            const auto size = [](const Rig::View& view) { return Rig::kSize >> view.mip; };
+            const auto last_mip = [](const Rig::View& view, u32 mip) {
+                return std::min(mip, view.mips - 1u);
+            };
+            const u32 b1 = v[1].count > 1 ? 1u : 0u;
+            const u32 c1 = v[3].count > 1 ? 6u : 0u;
+            const std::vector<std::pair<const char*, std::vector<u32>>> rows{
+                {"Texture2D load, sample, width, levels",
+                 {at(v[0], 0, 0), at(v[0], 0, last_mip(v[0], 1)), size(v[0]), v[0].mips}},
+                {"Texture2DArray size", {size(v[1]), size(v[1]), v[1].count, v[1].mips}},
+                {"Texture2DArray load 0, load 1, sample 1, sample 0",
+                 {at(v[1], 0, 0), b1 != 0 ? at(v[1], 1, 0) : 0u, at(v[1], b1, 0),
+                  at(v[1], 0, last_mip(v[1], 1))}},
+                {"TextureCube +X, -Z; TextureCubeArray -X of 0, +Y of 1",
+                 {at(v[2], 0, 0), at(v[2], 5, 0), at(v[3], 1, 0), at(v[3], c1 + 2u, 0)}},
+                {"TextureCubeArray size", {size(v[3]), size(v[3]), v[3].count, v[3].mips}},
+                {"RWTexture2DArray size", {size(v[5]), size(v[5]), v[5].count}},
+                {"RWTexture2D load; RWTexture2DArray load 0, load 1",
+                 {at(v[4], 0, 0), at(v[5], 0, 0), v[5].count > 1 ? at(v[5], 1, 0) : 0u}},
+            };
+            for (usize row = 0; row < rows.size(); ++row) {
+                const auto first = words.begin() + static_cast<std::ptrdiff_t>(row * 4u);
+                const std::vector<u32> got(
+                    first, first + static_cast<std::ptrdiff_t>(rows[row].second.size()));
+                EXPECT_EQ(got, rows[row].second) << rows[row].first;
+            }
+            std::vector<Rig::Texel> stored;
+            const auto store = [&](const Rig::View& view, u32 slice, float value) {
+                if (slice < view.count && 3u < size(view) && 2u < size(view)) {
+                    stored.emplace_back(view.first + slice, view.mip, 3u, 2u, value);
+                }
+            };
+            store(v[4], 0, 100.f);
+            store(v[5], 0, 200.f);
+            store(v[5], 1, 300.f);
+            std::sort(stored.begin(), stored.end());
+            EXPECT_EQ(r.take_written(), stored);
+        };
+        // One closed list, run with other views in the same slots.
+        const GuestAddr list = h->list(r.dev, r.pso);
+        place(crossed);
+        r.record(list, 1);
+        ASSERT_EQ(h->com(list, GraphicsCommandListSlot::Close, {}), S_OK);
+        h->manager->frontend().drain_close_translations();
+        u32 round = 0;
+        for (const Views* views : {&crossed, &matched, &crossed_too, &crossed_too, &crossed}) {
+            SCOPED_TRACE(round);
+            if (round != 0) place(*views);
+            h->run_closed(r.dev, r.queue, list);
+            check(*views);
+            ++round;
+        }
+        // A list recorded after the slots were read as other views.
+        place(crossed_too);
+        const GuestAddr later = h->list(r.dev, r.pso);
+        r.record(later, 1);
+        h->run(r.dev, r.queue, later);
+        check(crossed_too);
+    }
+}
+
+// One heap read through unbounded arrays of Texture2D and of Texture2DArray at
+// once, and written through one of RWTexture2DArray.
+TEST_P(D3D12MetalTest, UnboundedArraysReadEveryViewInTheirOwnShape) {
+    using Rig = ViewDimensionRig;
+    const auto range = [](u32 type, u32 space) {
+        RootDescriptorRange r;
+        r.range_type = type;
+        r.num_descriptors = ~0u;
+        r.register_space = space;
+        RootParameter table;
+        table.parameter_type = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+        table.ranges = {r};
+        return table;
+    };
+    RootParameter output;
+    output.parameter_type = D3D12_ROOT_PARAMETER_TYPE_UAV;
+    RootSignatureDesc rs;
+    rs.parameters = {range(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1), range(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 2),
+                     range(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 1), output};
+    Rig r(*h, GetParam());
+    r.build(rs, view_dimension_cs_unbounded);
+    if (HasFatalFailure()) return;
+    for (u32 round = 0; round < 3; ++round) {
+        SCOPED_TRACE(round);
+        std::vector<u32> expected;
+        std::vector<Rig::Texel> stored;
+        for (u32 k = 0; k < 8; ++k) {
+            const bool arrayed = (k + round) % 2 == 0;
+            const u32 first = arrayed ? k + round : 0u;
+            // The shader reads x 3, which mip 1 still has.
+            const u32 mip = k % 2;
+            r.srv(k, arrayed ? Rig::View{D3D12_SRV_DIMENSION_TEXTURE2DARRAY, mip, 1, first, 2}
+                             : Rig::View{D3D12_SRV_DIMENSION_TEXTURE2D, mip, 1});
+            r.uav(8 + k, arrayed ? Rig::View{D3D12_UAV_DIMENSION_TEXTURE2DARRAY, 0, 1, first, 1}
+                                 : Rig::View{D3D12_UAV_DIMENSION_TEXTURE2D});
+            expected.insert(expected.end(), 2, std::bit_cast<u32>(Rig::value(first, mip)));
+            stored.emplace_back(first, 0u, k, 2u, 100.f + static_cast<float>(k));
+        }
+        const GuestAddr list = h->list(r.dev, r.pso);
+        r.record(list, 3);
+        h->run(r.dev, r.queue, list);
+        auto words = r.result();
+        words.resize(expected.size());
+        EXPECT_EQ(words, expected);
+        std::sort(stored.begin(), stored.end());
+        EXPECT_EQ(r.take_written(), stored);
+    }
+}
+
+// DescriptorHeap::settled is asked without a lock while other threads take and
+// resolve slots: once it is true, the window holds what the write before it
+// left, whichever thread resolved it.
+TEST(D3D12DescriptorHeapTest, SettledSlotsAreInTheWindow) {
+    constexpr u32 kSlots = 192;
+    DescriptorHeap heap;
+    heap.set_slot_count(kSlots);
+    HeapWindowMirror mirror;
+    mirror.dirty_position.assign(kSlots, 0u);
+    std::array<std::atomic<u64>, kSlots> window{};
+    std::atomic<bool> stop{false};
+    std::thread owner([&] {
+        while (!stop.load(std::memory_order_relaxed)) {
+            heap.take_writes(mirror);
+            while (!mirror.dirty_list.empty()) {
+                const u32 slot = mirror.dirty_list.back();
+                ASSERT_TRUE(mirror.take_dirty(slot));
+                const u64 bit = DescriptorSlotGroup::mask(slot, 1);
+                DescriptorSlotGroup& group = heap.slot_group(slot);
+                group.hold(bit);
+                const u64 value = heap.records[slot].first_element;
+                group.release(bit);
+                window[slot].store(value, std::memory_order_relaxed);
+                group.taken.fetch_and(~bit, std::memory_order_seq_cst);
+            }
+        }
+    });
+    u32 stale = 0;
+    u32 unsettled = 0;
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+    for (u64 value = 1; value <= 60000 && unsettled == 0; ++value) {
+        const u32 slot = static_cast<u32>(value * 67u % kSlots);
+        Descriptor view{};
+        view.type = DescriptorType::Srv;
+        view.first_element = value;
+        heap.write(&heap.records[slot], view);
+        const std::array range{HeapWindowRange{slot, slot + 1u}};
+        while (!heap.settled(range)) {
+            if (std::chrono::steady_clock::now() > deadline) {
+                ++unsettled;
+                break;
+            }
+        }
+        stale += window[slot].load(std::memory_order_relaxed) != value && unsettled == 0;
+    }
+    stop.store(true);
+    owner.join();
+    EXPECT_EQ(stale, 0u);
+    EXPECT_EQ(unsettled, 0u);
+}
+
+// The views a list reads are resolved while it is translated, so the
+// submission finds them done; one written after Close is still the one the
+// list reads. A slot no submitted list reads waits for one that does.
+TEST_P(D3D12MetalTest, CloseTranslationResolvesTheViewsWrittenBeforeClose) {
+    WindowCopyRig r(*h, GetParam());
+    r.build();
+    if (HasFatalFailure()) return;
+    Frontend& frontend = h->manager->frontend();
+    if (!frontend.close_translating()) GTEST_SKIP() << "no translation at Close";
+    // The first list that reads the heap makes its window.
+    r.point(0, {0, 1, 2});
+    const GuestAddr first = h->list(r.dev, r.pso);
+    r.record(first, 0, 0);
+    h->run(r.dev, r.queue, first);
+    EXPECT_EQ(r.result(0), WindowCopyRig::expected({0, 1, 2}));
+    auto* heap = frontend.find<DescriptorHeap>(r.online, Kind::DescriptorHeap);
+    ASSERT_NE(heap, nullptr);
+    ASSERT_NE(heap->window, nullptr);
+    const auto resolved = [heap] {
+        const auto& clean = heap->window->clean_generation;
+        return clean.has_value() && heap->unchanged_since(*clean);
+    };
+    const std::array first_table{HeapWindowRange{0, WindowCopyRig::kSlots}};
+    const std::array second_table{HeapWindowRange{WindowCopyRig::kSlots, 2 * WindowCopyRig::kSlots}};
+    const CloseCounts before(frontend);
+    u32 round = 0;
+    for (const std::array<u32, WindowCopyRig::kSlots>& views :
+         {std::array<u32, 3>{3, 2, 1}, std::array<u32, 3>{1, 0, 3}, std::array<u32, 3>{2, 3, 0}}) {
+        SCOPED_TRACE(round);
+        r.point(1, views);
+        EXPECT_FALSE(resolved());
+        EXPECT_FALSE(heap->settled(second_table));
+        const GuestAddr list = h->list(r.dev, r.pso);
+        r.record(list, 1, 1);
+        ASSERT_EQ(h->com(list, GraphicsCommandListSlot::Close, {}), S_OK);
+        frontend.drain_close_translations();
+        EXPECT_TRUE(resolved());
+        EXPECT_TRUE(heap->settled(second_table));
+        auto expected = views;
+        if (round % 2 == 1) {
+            expected = {views[2], views[0], views[1]};
+            r.point(1, expected);
+            EXPECT_FALSE(resolved());
+        }
+        h->run_closed(r.dev, r.queue, list);
+        EXPECT_EQ(r.result(1), WindowCopyRig::expected(expected));
+        EXPECT_TRUE(resolved());
+        ++round;
+    }
+    // Another list's slots, written while this one waits to run.
+    r.point(1, {0, 2, 3});
+    const GuestAddr one = h->list(r.dev, r.pso);
+    r.record(one, 1, 1);
+    ASSERT_EQ(h->com(one, GraphicsCommandListSlot::Close, {}), S_OK);
+    frontend.drain_close_translations();
+    r.point(0, {3, 1, 2});
+    h->run_closed(r.dev, r.queue, one);
+    EXPECT_EQ(r.result(1), WindowCopyRig::expected({0, 2, 3}));
+    EXPECT_FALSE(resolved());
+    EXPECT_TRUE(heap->settled(second_table));
+    EXPECT_FALSE(heap->settled(first_table));
+    const GuestAddr other = h->list(r.dev, r.pso);
+    r.record(other, 0, 0);
+    h->run(r.dev, r.queue, other);
+    EXPECT_EQ(r.result(0), WindowCopyRig::expected({3, 1, 2}));
+    EXPECT_TRUE(resolved());
+    EXPECT_EQ(frontend.m_close_translated.load() - before.translated, 5u);
     EXPECT_EQ(frontend.m_close_stale.load(), before.stale);
 }
 
@@ -7733,6 +9092,87 @@ TEST_P(D3D12MetalTest, CloseTranslatedPerSlotTableReadsTheViewsItIsExecutedWith)
                      {{1}, {h->cpu_start(heap) + 2u * stride}, {h->cpu_start(heap) + stride},
                       {D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV}});
         expect(copied, 2, kDwords);
+    }
+}
+
+// Learn (D3D12_HEAP_TYPE_READBACK): the GPU reads no such buffer. So another
+// queue behind the fence need not wait while the CPU writes query values there,
+// but what it signals says that they are written, as the fence before does.
+TEST_P(D3D12MetalTest, AnotherQueueGoesOnBeforeTheCpuWroteTheTimestamps) {
+    const GuestAddr dev = h->device();
+    const GuestAddr queue = h->queue(dev);
+    const auto& ql = layout::D3D12_COMMAND_QUEUE_DESC[GetParam()];
+    h->zero(kDesc, ql.size);
+    h->w32(kDesc + ql.Priority, D3D12_COMMAND_QUEUE_PRIORITY_HIGH);
+    const GuestAddr high = h->made(h->com(dev, DeviceSlot::CreateCommandQueue,
+                                          {{kDesc}, {h->iid(IID_ID3D12COMMANDQUEUE)}, {kOut}}));
+    constexpr u32 kBytes = 256;
+    h->zero(kDesc, 12);
+    h->w32(kDesc, D3D12_QUERY_HEAP_TYPE_TIMESTAMP);
+    h->w32(kDesc + 4, 1);
+    const GuestAddr heap = h->made(h->com(dev, DeviceSlot::CreateQueryHeap,
+                                          {{kDesc}, {h->iid(IID_ID3D12QUERYHEAP)}, {kOut}}));
+    const auto mapped = [&](GuestAddr buffer) {
+        EXPECT_EQ(h->com(buffer, ResourceSlot::Map, {{0}, {0}, {kOut2}}), S_OK);
+        return h->read_ptr(kOut2);
+    };
+    const auto readback = [&] {
+        return h->buffer(dev, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST, kBytes);
+    };
+    const GuestAddr times = readback(), copied = readback();
+    const GuestAddr upload =
+        h->buffer(dev, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, kBytes);
+    const GuestAddr times_at = mapped(times), copied_at = mapped(copied), upload_at = mapped(upload);
+    const auto fence = [&] {
+        return h->made(h->com(dev, DeviceSlot::CreateFence,
+                              {Harness::wide(0), {0}, {h->iid(IID_ID3D12FENCE)}, {kOut}}));
+    };
+    const GuestAddr rendered = fence(), composed = fence();
+    const auto completed = [&](GuestAddr of) {
+        return h->com(of, FenceSlot::GetCompletedValue, {}, true);
+    };
+    const auto within = [&](auto reached) {
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (!reached() && std::chrono::steady_clock::now() < until) {
+            std::this_thread::sleep_for(std::chrono::microseconds(200));
+        }
+        return reached();
+    };
+    const auto execute = [&](GuestAddr on, GuestAddr list) {
+        ASSERT_EQ(h->com(list, GraphicsCommandListSlot::Close, {}), S_OK);
+        h->write_ptr(kArray, list);
+        (void)h->com(on, CommandQueueSlot::ExecuteCommandLists, {{1}, {kArray}});
+    };
+    for (u32 value = 1; value <= 3; ++value) {
+        SCOPED_TRACE(value);
+        h->w32(upload_at, value);
+        EXPECT_TRUE(h->memory.write_u64(times_at, 0).is_ok());
+        // The thread that writes the values is held up.
+        std::promise<void> release;
+        GpuEventSignaler::instance().run_after(
+            ::vitreo::graphics::MetalDevice::instance().flush_completion(),
+            [held = release.get_future().share()] { held.wait_for(std::chrono::seconds(20)); });
+        const GuestAddr times_it = h->list(dev), copies = h->list(dev);
+        (void)h->com(times_it, GraphicsCommandListSlot::EndQuery,
+                     {{heap}, {D3D12_QUERY_TYPE_TIMESTAMP}, {0}});
+        (void)h->com(times_it, GraphicsCommandListSlot::ResolveQueryData,
+                     {{heap}, {D3D12_QUERY_TYPE_TIMESTAMP}, {0}, {1}, {times}, Harness::wide(0)});
+        execute(queue, times_it);
+        ASSERT_EQ(h->com(queue, CommandQueueSlot::Signal, {{rendered}, Harness::wide(value)}), S_OK);
+        ASSERT_EQ(h->com(high, CommandQueueSlot::Wait, {{rendered}, Harness::wide(value)}), S_OK);
+        (void)h->com(copies, GraphicsCommandListSlot::CopyBufferRegion,
+                     {{copied}, Harness::wide(0), {upload}, Harness::wide(0), Harness::wide(4)});
+        execute(high, copies);
+        ASSERT_EQ(h->com(high, CommandQueueSlot::Signal, {{composed}, Harness::wide(value)}), S_OK);
+        EXPECT_TRUE(within([&] { return h->memory.read_u32(copied_at).value() == value; }))
+            << "the GPU waited for the CPU";
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        EXPECT_EQ(completed(rendered), value - 1u);
+        EXPECT_EQ(completed(composed), value - 1u) << "a signal before the values it stands for";
+        release.set_value();
+        ASSERT_TRUE(within([&] { return completed(composed) == value; }));
+        EXPECT_NE(h->memory.read_u64(times_at).value(), 0u);
+        EXPECT_EQ(completed(rendered), value);
     }
 }
 
@@ -8045,6 +9485,168 @@ TEST_P(D3D12MetalTest, CloseTranslatedIndirectDispatchReadsItsArgumentsWhenItRun
     EXPECT_EQ(frontend.m_close_translated.load() - before.translated, translating ? 2u : 0u);
     EXPECT_EQ(frontend.m_close_fallbacks.load(), before.fallbacks);
     EXPECT_EQ(frontend.m_close_stale.load(), before.stale);
+}
+
+// Learn (ID3D12GraphicsCommandList::ExecuteIndirect): the argument buffer is in
+// the state INDIRECT_ARGUMENT, so the transition to it orders the commands
+// after the dispatch that wrote it, and commands with no barrier between them
+// may overlap ("Using resource barriers").
+TEST_P(D3D12MetalTest, IndirectDispatchesAreOrderedByTheirBarriers) {
+    constexpr u32 kStages = 8;
+    constexpr u32 kWords = 64;
+    const GuestAddr dev = h->device();
+    const GuestAddr queue = h->queue(dev);
+    RootSignatureDesc rs;
+    RootParameter input;
+    input.parameter_type = D3D12_ROOT_PARAMETER_TYPE_SRV;
+    RootParameter output;
+    output.parameter_type = D3D12_ROOT_PARAMETER_TYPE_UAV;
+    rs.parameters = {input, output};
+    std::vector<u8> blob;
+    std::string error;
+    ASSERT_EQ(serialize_root_signature(rs, ROOT_SIGNATURE_VERSION_1_0, blob, error), S_OK)
+        << error;
+    ASSERT_TRUE(h->memory.write_bytes(kBlob, blob.data(), blob.size()).is_ok());
+    const GuestAddr root = h->made(h->com(dev, DeviceSlot::CreateRootSignature,
+        {{0}, {kBlob}, {blob.size()}, {h->iid(IID_ID3D12ROOTSIGNATURE)}, {kOut}}));
+    const std::vector<u8> shader = raw_copy_shader(false);
+    ASSERT_TRUE(h->memory.write_bytes(kShader, shader.data(), shader.size()).is_ok());
+    const auto& cl = layout::D3D12_COMPUTE_PIPELINE_STATE_DESC[GetParam()];
+    h->zero(kDesc, cl.size);
+    h->write_ptr(kDesc + cl.pRootSignature, root);
+    h->write_ptr(kDesc + cl.CS_pShaderBytecode, kShader);
+    h->write_ptr(kDesc + cl.CS_BytecodeLength, shader.size());
+    const GuestAddr pso =
+        h->made(h->com(dev, DeviceSlot::CreateComputePipelineState,
+                       {{kDesc}, {h->iid(IID_ID3D12PIPELINESTATE)}, {kOut}}));
+    h->zero(kDesc2, 32);
+    h->w32(kDesc2, D3D12_INDIRECT_ARGUMENT_TYPE_DISPATCH);
+    const auto& sl = layout::D3D12_COMMAND_SIGNATURE_DESC[GetParam()];
+    h->zero(kDesc, sl.size);
+    h->w32(kDesc + sl.ByteStride, 12);
+    h->w32(kDesc + sl.NumArgumentDescs, 1);
+    h->write_ptr(kDesc + sl.pArgumentDescs, kDesc2);
+    const GuestAddr signature =
+        h->made(h->com(dev, DeviceSlot::CreateCommandSignature,
+                       {{kDesc}, {0}, {h->iid(IID_ID3D12COMMANDSIGNATURE)}, {kOut}}));
+    ASSERT_NE(signature, 0u);
+
+    // {1, 1, 1} and a pattern: each command copies them where the next one
+    // reads its arguments. A command that ran too early dispatches nothing.
+    std::array<u32, kWords> words{};
+    for (u32 i = 0; i < kWords; ++i) words[i] = i < 3 ? 1u : 0xA5000000u + i;
+    const GuestAddr first = h->buffer(dev, D3D12_HEAP_TYPE_UPLOAD,
+                                      D3D12_RESOURCE_STATE_GENERIC_READ, sizeof(words));
+    ASSERT_EQ(h->com(first, ResourceSlot::Map, {{0}, {0}, {kOut2}}), S_OK);
+    ASSERT_TRUE(h->memory.write_bytes(h->read_ptr(kOut2), reinterpret_cast<const u8*>(words.data()),
+                                      sizeof(words)).is_ok());
+    (void)h->com(first, ResourceSlot::Unmap, {{0}, {0}});
+    const GuestAddr readback = h->buffer(dev, D3D12_HEAP_TYPE_READBACK,
+                                         D3D12_RESOURCE_STATE_COPY_DEST, kStages * sizeof(words));
+    constexpr u32 kRead = D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT |
+                          D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+    auto& stream = ::vitreo::graphics::MetalSubmitQueue::instance();
+    for (const bool chained : {true, false}) {
+        SCOPED_TRACE(chained ? "a chain" : "side by side");
+        std::array<GuestAddr, kStages> out{};
+        for (GuestAddr& buffer : out) {
+            buffer = h->buffer(dev, D3D12_HEAP_TYPE_DEFAULT,
+                               D3D12_RESOURCE_STATE_UNORDERED_ACCESS, sizeof(words),
+                               D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+        }
+        ASSERT_TRUE(h->manager->frontend().m_backend.wait_idle());
+        const u64 barriers = stream.dispatch_barriers();
+        const GuestAddr list = h->list(dev, pso);
+        (void)h->com(list, GraphicsCommandListSlot::SetComputeRootSignature, {{root}});
+        for (u32 s = 0; s < kStages; ++s) {
+            const GuestAddr source = chained && s != 0 ? out[s - 1] : first;
+            (void)h->com(list, GraphicsCommandListSlot::SetComputeRootShaderResourceView,
+                         {{0}, Harness::wide(h->gpu_va(source))});
+            (void)h->com(list, GraphicsCommandListSlot::SetComputeRootUnorderedAccessView,
+                         {{1}, Harness::wide(h->gpu_va(out[s]))});
+            (void)h->com(list, GraphicsCommandListSlot::ExecuteIndirect,
+                         {{signature}, {1}, {source}, Harness::wide(0), {0}, Harness::wide(0)});
+            if (chained) {
+                h->transition(list, out[s], D3D12_RESOURCE_STATE_UNORDERED_ACCESS, kRead);
+            }
+        }
+        for (u32 s = 0; s < kStages; ++s) {
+            h->transition(list, out[s], chained ? kRead : D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+                          D3D12_RESOURCE_STATE_COPY_SOURCE);
+        }
+        for (u32 s = 0; s < kStages; ++s) {
+            (void)h->com(list, GraphicsCommandListSlot::CopyBufferRegion,
+                         {{readback}, Harness::wide(s * sizeof(words)), {out[s]}, Harness::wide(0),
+                          Harness::wide(sizeof(words))});
+        }
+        h->run(dev, queue, list);
+        const std::vector<u8> bytes = h->read_back(readback, kStages * sizeof(words));
+        for (u32 s = 0; s < kStages; ++s) {
+            EXPECT_EQ(std::memcmp(bytes.data() + s * sizeof(words), words.data(), sizeof(words)), 0)
+                << "command " << s;
+        }
+        EXPECT_EQ(stream.dispatch_barriers() - barriers, chained ? u64{kStages - 1} : 0u);
+    }
+}
+
+// Learn (ID3D12GraphicsCommandList::ResolveQueryData): the resolve is one of
+// the list's operations, so a copy recorded after it into the same bytes wins.
+// Only such a list is left to the replay: a copy into another buffer does not
+// keep a list from being translated at Close.
+TEST_P(D3D12MetalTest, CloseTranslatedResolveKeepsItsOrderWithLaterCopies) {
+    constexpr u32 kPattern = 0x5AC35AC3u;
+    const GuestAddr dev = h->device();
+    const GuestAddr queue = h->queue(dev);
+    Frontend& frontend = h->manager->frontend();
+    const auto& qh = layout::D3D12_QUERY_HEAP_DESC[GetParam()];
+    h->zero(kDesc, qh.size);
+    h->w32(kDesc + qh.Type, D3D12_QUERY_HEAP_TYPE_TIMESTAMP);
+    h->w32(kDesc + qh.Count, 1);
+    const GuestAddr queries = h->made(h->com(dev, DeviceSlot::CreateQueryHeap,
+        {{kDesc}, {h->iid(IID_ID3D12QUERYHEAP)}, {kOut}}));
+    ASSERT_NE(queries, 0u);
+    const GuestAddr upload = h->buffer(dev, D3D12_HEAP_TYPE_UPLOAD,
+                                       D3D12_RESOURCE_STATE_GENERIC_READ, 256);
+    ASSERT_EQ(h->com(upload, ResourceSlot::Map, {{0}, {0}, {kOut2}}), S_OK);
+    const GuestAddr mapped = h->read_ptr(kOut2);
+    for (u32 word = 0; word < 64; ++word) h->w32(mapped + word * 4u, kPattern);
+    const GuestAddr resolved = h->buffer(dev, D3D12_HEAP_TYPE_READBACK,
+                                         D3D12_RESOURCE_STATE_COPY_DEST, 256);
+    const GuestAddr copied = h->buffer(dev, D3D12_HEAP_TYPE_READBACK,
+                                       D3D12_RESOURCE_STATE_COPY_DEST, 256);
+    const auto value = [&](GuestAddr buffer) {
+        u64 word = 0;
+        const auto bytes = h->read_back(buffer, 256);
+        std::memcpy(&word, bytes.data(), sizeof(word));
+        return word;
+    };
+    constexpr u64 kCopied = (u64{kPattern} << 32) | kPattern;
+    frontend.drain_close_translations();
+    const u64 translating = frontend.close_translating() ? 1u : 0u;
+    for (const GuestAddr target : {copied, resolved}) {
+        SCOPED_TRACE(target == copied ? "another buffer" : "the same buffer");
+        const CloseCounts before(frontend);
+        const GuestAddr list = h->list(dev, 0);
+        (void)h->com(list, GraphicsCommandListSlot::EndQuery,
+                     {{queries}, {D3D12_QUERY_TYPE_TIMESTAMP}, {0}});
+        (void)h->com(list, GraphicsCommandListSlot::ResolveQueryData,
+                     {{queries}, {D3D12_QUERY_TYPE_TIMESTAMP}, {0}, {1}, {resolved},
+                      Harness::wide(0)});
+        (void)h->com(list, GraphicsCommandListSlot::CopyBufferRegion,
+                     {{target}, Harness::wide(0), {upload}, Harness::wide(0),
+                      Harness::wide(8)});
+        ASSERT_EQ(h->com(list, GraphicsCommandListSlot::Close, {}), S_OK);
+        frontend.drain_close_translations();
+        const u64 kept = target == copied ? translating : 0u;
+        EXPECT_EQ(frontend.m_close_translated.load() - before.translated, kept);
+        EXPECT_EQ(frontend.m_close_fallbacks.load() - before.fallbacks, translating - kept);
+        h->run_closed(dev, queue, list);
+        EXPECT_EQ(value(target), kCopied);
+        if (target == copied) {
+            EXPECT_NE(value(resolved), 0u);
+            EXPECT_NE(value(resolved), kCopied);
+        }
+    }
 }
 
 // Learn (D3D12_HEAP_FLAG_CREATE_NOT_ZEROED): without the flag a new
@@ -8658,6 +10260,241 @@ TEST_P(D3D12MetalTest, InterlockedExchangeOnR32FloatTypedUavsThroughHeap) {
     check_float_uav_exchange(h.get(), GetParam(), binding_cs_float_xchg_51, true);
 }
 
+/// cs_5_0, 64 threads: RWTexture2D<float4> u0, RWTexture2DArray<float4> u1
+/// and RWTexture2D<float4> u2 (a null view), RWByteAddressBuffer u3. Each
+/// thread stores 1 just past every edge, far past x, and at one texel
+/// inside; then loads the outside ones: u3[thread * 128 + 16 * k] is load k.
+std::vector<u8> texture_uav_edges_shader(u32 width, u32 height, u32 slices) {
+    constexpr u32 kOne = 0x3F800000u;
+    constexpr u32 kFar = 0x04000001u;  // thread 63 is past 0xFC000000
+    std::vector<u32> words{
+        0x00050050u, 0u,
+        0x0100086Au,
+        0x0400189Cu, 0x0011E000u, 0u, 0x00005555u,  // dcl_uav_typed_texture2d u0
+        0x0400409Cu, 0x0011E000u, 1u, 0x00005555u,  // dcl_uav_typed_texture2darray u1
+        0x0400189Cu, 0x0011E000u, 2u, 0x00005555u,  // dcl_uav_typed_texture2d u2
+        0x0300009Du, 0x0011E000u, 3u,               // dcl_uav_raw u3
+        0x0200005Fu, 0x00020012u,                   // dcl_input vThreadID.x
+        0x02000068u, 7u,
+        0x0400009Bu, 64u, 1u, 1u,
+        // r0 = (width + thread, 2, last slice)
+        0x08000036u, 0x001000F2u, 0u, 0x00004002u, 0u, 2u, slices - 1u, 0u,
+        0x0600001Eu, 0x00100012u, 0u, 0x0002000Au, 0x00004001u, width,
+        // r1 = (3, height + thread, last slice)
+        0x08000036u, 0x001000F2u, 1u, 0x00004002u, 3u, 0u, slices - 1u, 0u,
+        0x0600001Eu, 0x00100022u, 1u, 0x0002000Au, 0x00004001u, height,
+        // r2 = (width + thread * kFar, 2, last slice)
+        0x08000036u, 0x001000F2u, 2u, 0x00004002u, 0u, 2u, slices - 1u, 0u,
+        0x08000023u, 0x00100012u, 2u, 0x0002000Au, 0x00004001u, kFar, 0x00004001u, width,
+        // r3 = (3, 2, slices + thread)
+        0x08000036u, 0x001000F2u, 3u, 0x00004002u, 3u, 2u, 0u, 0u,
+        0x0600001Eu, 0x00100042u, 3u, 0x0002000Au, 0x00004001u, slices,
+        // r4 = (3, 2, last slice), inside; r5.x = thread * 128
+        0x08000036u, 0x001000F2u, 4u, 0x00004002u, 3u, 2u, slices - 1u, 0u,
+        0x06000029u, 0x00100012u, 5u, 0x0002000Au, 0x00004001u, 7u,
+    };
+    constexpr std::array<std::array<u32, 2>, 9> kStores{
+        {{0, 0}, {0, 1}, {0, 2}, {0, 4}, {1, 0}, {1, 2}, {1, 3}, {1, 4}, {2, 4}}};
+    for (const auto& [view, at] : kStores) {
+        words.insert(words.end(), {0x0A0000A4u, 0x0011E0F2u, view, 0x00100E46u, at,
+                                   0x00004002u, kOne, kOne, kOne, kOne});
+    }
+    constexpr std::array<std::array<u32, 2>, 7> kLoads{
+        {{0, 0}, {0, 1}, {0, 2}, {1, 0}, {1, 2}, {1, 3}, {2, 4}}};
+    for (u32 k = 0; k < kLoads.size(); ++k) {
+        words.insert(words.end(), {
+            0x070000A3u, 0x001000F2u, 6u, 0x00100E46u, kLoads[k][1], 0x0011EE46u, kLoads[k][0],
+            0x0700001Eu, 0x00100022u, 5u, 0x0010000Au, 5u, 0x00004001u, 16u * k,
+            0x070000A6u, 0x0011E0F2u, 3u, 0x00100556u, 5u, 0x00100E46u, 6u});
+    }
+    words.push_back(0x0100003Eu);
+    return compute_dxbc(std::move(words));
+}
+
+// Learn (ld_uav_typed, store_uav_typed): past the view a load gives 0 and a
+// store writes nothing, with the check in the shader and with the GPU's own
+// (IGraphicsDevice::texture_bounds_match_d3d). u1 is slices 1 and 2 of 4, so
+// a store to its slice 2 would land in slice 3. The reserved 200 x 130
+// texture has mapped memory past both edges: its tiles are 128 x 128. A
+// reserved array may have whole tiles only.
+TEST_P(D3D12MetalTest, TextureUavAccessPastTheViewReadsZeroAndWritesNothing) {
+    struct Shape {
+        const char* name;
+        bool reserved;
+        u32 width, height, slices;
+        u32 first, count;  // u1's slices
+    };
+    constexpr std::array<Shape, 3> kShapes{{{"committed", false, 200, 130, 4, 1, 2},
+                                            {"reserved", true, 200, 130, 1, 0, 1},
+                                            {"reserved array", true, 256, 128, 4, 1, 2}}};
+    constexpr u32 kPitch = 1024;
+    constexpr u32 kOutBytes = 64u * 128u;
+    constexpr u32 kUav = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+    auto& device = ::vitreo::graphics::MetalDevice::instance();
+    const auto own = ::vitreo::graphics::test_texture_bounds(device.native_device());
+
+    struct OwnAnswer {
+        ~OwnAnswer() { ::vitreo::graphics::set_texture_bounds_match_for_test(std::nullopt); }
+    } own_answer;
+    for (const bool in_hardware : {false, true}) {
+        if (in_hardware && !own.matches) continue;  // not this GPU
+        ::vitreo::graphics::set_texture_bounds_match_for_test(in_hardware);
+        // Live pipelines share the translation of equal shaders, and the
+        // answer is fixed for a process: each one gets its own device.
+        h = std::make_unique<Harness>(GetParam());
+        const GuestAddr dev = h->device(), queue = h->queue(dev);
+        RootSignatureDesc rs;
+        RootDescriptorRange range;
+        range.range_type = D3D12_DESCRIPTOR_RANGE_TYPE_UAV;
+        range.num_descriptors = 3;
+        RootParameter table;
+        table.parameter_type = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+        table.ranges = {range};
+        RootParameter output;
+        output.parameter_type = D3D12_ROOT_PARAMETER_TYPE_UAV;
+        output.shader_register = 3;
+        rs.parameters = {table, output};
+        std::vector<u8> blob;
+        std::string error;
+        ASSERT_EQ(serialize_root_signature(rs, ROOT_SIGNATURE_VERSION_1_0, blob, error), S_OK) << error;
+        ASSERT_TRUE(h->memory.write_bytes(kBlob, blob.data(), blob.size()).is_ok());
+        const GuestAddr root = h->made(h->com(dev, DeviceSlot::CreateRootSignature,
+            {{0}, {kBlob}, {blob.size()}, {h->iid(IID_ID3D12ROOTSIGNATURE)}, {kOut}}));
+        for (const Shape& shape : kShapes) {
+            const bool reserved = shape.reserved;
+            if (reserved && !device.supports_tiled_resources()) continue;
+            SCOPED_TRACE(std::string(in_hardware ? "hardware, " : "shader, ") + shape.name);
+            const auto cs = texture_uav_edges_shader(shape.width, shape.height, shape.count);
+            ASSERT_TRUE(h->memory.write_bytes(kShader, cs.data(), cs.size()).is_ok());
+            const auto& cl = layout::D3D12_COMPUTE_PIPELINE_STATE_DESC[GetParam()];
+            h->zero(kDesc, cl.size);
+            h->write_ptr(kDesc + cl.pRootSignature, root);
+            h->write_ptr(kDesc + cl.CS_pShaderBytecode, kShader);
+            h->write_ptr(kDesc + cl.CS_BytecodeLength, cs.size());
+            const GuestAddr pso = h->made(h->com(dev, DeviceSlot::CreateComputePipelineState,
+                {{kDesc}, {h->iid(IID_ID3D12PIPELINESTATE)}, {kOut}}));
+            ASSERT_NE(pso, 0u);
+            const auto& hp = layout::D3D12_HEAP_PROPERTIES[GetParam()];
+            const auto& rd = layout::D3D12_RESOURCE_DESC[GetParam()];
+            h->zero(kDesc, hp.size);
+            h->w32(kDesc + hp.Type, D3D12_HEAP_TYPE_DEFAULT);
+            h->zero(kDesc2, rd.size);
+            h->w32(kDesc2 + rd.Dimension, D3D12_RESOURCE_DIMENSION_TEXTURE2D);
+            h->w64(kDesc2 + rd.Width, shape.width);
+            h->w32(kDesc2 + rd.Height, shape.height);
+            ASSERT_TRUE(h->memory.write_u16(kDesc2 + rd.DepthOrArraySize,
+                                            static_cast<u16>(shape.slices)).is_ok());
+            ASSERT_TRUE(h->memory.write_u16(kDesc2 + rd.MipLevels, 1).is_ok());
+            h->w32(kDesc2 + rd.Format, DXGI_FORMAT_R32_FLOAT);
+            h->w32(kDesc2 + rd.SampleDesc_Count, 1);
+            h->w32(kDesc2 + rd.Layout, reserved ? D3D12_TEXTURE_LAYOUT_64KB_UNDEFINED_SWIZZLE
+                                                : D3D12_TEXTURE_LAYOUT_UNKNOWN);
+            h->w32(kDesc2 + rd.Flags, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+            const GuestAddr texture = h->made(
+                reserved ? h->com(dev, DeviceSlot::CreateReservedResource,
+                                  {{kDesc2}, {kUav}, {0}, {h->iid(IID_ID3D12RESOURCE)}, {kOut}})
+                         : h->com(dev, DeviceSlot::CreateCommittedResource,
+                                  {{kDesc}, {0}, {kDesc2}, {kUav}, {0},
+                                   {h->iid(IID_ID3D12RESOURCE)}, {kOut}}));
+            ASSERT_NE(texture, 0u);
+            if (reserved) {
+                const u32 total =
+                    (shape.width + 127) / 128 * ((shape.height + 127) / 128) * shape.slices;
+                constexpr GuestAddr kFlag = kData + 0x16080;
+                constexpr GuestAddr kHeapOffset = kData + 0x160C0;
+                constexpr GuestAddr kCount = kData + 0x160D0;
+                const auto& hd = layout::D3D12_HEAP_DESC[GetParam()];
+                h->zero(kDesc, hd.size);
+                h->w64(kDesc + hd.SizeInBytes, total * 65536ull);
+                h->w32(kDesc + hd.Properties_Type, D3D12_HEAP_TYPE_DEFAULT);
+                const GuestAddr tiles = h->made(h->com(dev, DeviceSlot::CreateHeap,
+                    {{kDesc}, {h->iid(IID_ID3D12HEAP)}, {kOut}}));
+                h->w32(kFlag, D3D12_TILE_RANGE_FLAG_NONE);
+                h->w32(kHeapOffset, 0);
+                h->w32(kCount, total);
+                (void)h->com(queue, CommandQueueSlot::UpdateTileMappings,
+                             {{texture}, {1}, {0}, {0}, {tiles}, {1}, {kFlag}, {kHeapOffset},
+                              {kCount}, {D3D12_TILE_MAPPING_FLAG_NONE}});
+            }
+            const GuestAddr out = h->buffer(dev, D3D12_HEAP_TYPE_DEFAULT, kUav, kOutBytes,
+                                            D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+            const GuestAddr loads = h->buffer(dev, D3D12_HEAP_TYPE_READBACK,
+                                              D3D12_RESOURCE_STATE_COPY_DEST, kOutBytes);
+            std::vector<GuestAddr> texels(shape.slices);
+            for (auto& slice : texels) {
+                slice = h->buffer(dev, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST,
+                                  kPitch * shape.height);
+            }
+            const GuestAddr views = h->heap(dev, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 3, true);
+            const u32 increment = static_cast<u32>(
+                h->com(dev, DeviceSlot::GetDescriptorHandleIncrementSize,
+                       {{D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV}}));
+            const u64 cpu = h->cpu_start(views);
+            const auto& ul = layout::D3D12_UNORDERED_ACCESS_VIEW_DESC[GetParam()];
+            for (u32 view = 0; view < 3; ++view) {
+                h->zero(kDesc, ul.size);
+                h->w32(kDesc + ul.Format, DXGI_FORMAT_R32_FLOAT);
+                h->w32(kDesc + ul.ViewDimension, view == 1u ? D3D12_UAV_DIMENSION_TEXTURE2DARRAY
+                                                            : D3D12_UAV_DIMENSION_TEXTURE2D);
+                if (view == 1u) {
+                    h->w32(kDesc + ul.Texture2DArray_FirstArraySlice, shape.first);
+                    h->w32(kDesc + ul.Texture2DArray_ArraySize, shape.count);
+                }
+                (void)h->com(dev, DeviceSlot::CreateUnorderedAccessView,
+                             {{view == 2u ? 0u : texture}, {0}, {kDesc}, {cpu + view * increment}});
+            }
+            const GuestAddr list = h->list(dev, pso);
+            h->write_ptr(kArray, views);
+            (void)h->com(list, GraphicsCommandListSlot::SetDescriptorHeaps, {{1}, {kArray}});
+            (void)h->com(list, GraphicsCommandListSlot::SetComputeRootSignature, {{root}});
+            (void)h->com(list, GraphicsCommandListSlot::SetComputeRootDescriptorTable,
+                         {{0}, Harness::wide(h->gpu_start(views))});
+            (void)h->com(list, GraphicsCommandListSlot::SetComputeRootUnorderedAccessView,
+                         {{1}, Harness::wide(h->gpu_va(out))});
+            (void)h->com(list, GraphicsCommandListSlot::Dispatch, {{1}, {1}, {1}});
+            h->transition(list, out, kUav, D3D12_RESOURCE_STATE_COPY_SOURCE);
+            h->transition(list, texture, kUav, D3D12_RESOURCE_STATE_COPY_SOURCE);
+            (void)h->com(list, GraphicsCommandListSlot::CopyBufferRegion,
+                         {{loads}, Harness::wide(0), {out}, Harness::wide(0),
+                          Harness::wide(kOutBytes)});
+            for (u32 slice = 0; slice < shape.slices; ++slice) {
+                h->copy_to_footprint(list, texels[slice], texture, DXGI_FORMAT_R32_FLOAT, shape.width,
+                                     shape.height, slice, kPitch);
+            }
+            h->run(dev, queue, list);
+
+            const auto loaded = h->read_back(loads, kOutBytes);
+            for (u32 thread = 0; thread < 64; ++thread) {
+                for (u32 k = 0; k < 7; ++k) {
+                    float value[4] = {};
+                    std::memcpy(value, loaded.data() + thread * 128 + k * 16, 16);
+                    EXPECT_TRUE(value[0] == 0.f && value[1] == 0.f && value[2] == 0.f)
+                        << "thread " << thread << " load " << k << ": " << value[0] << ", "
+                        << value[1] << ", " << value[2];
+                    // R32_FLOAT has no alpha: D3D's default, 1. The shader's
+                    // check gives 0 there, so this also tells the two apart.
+                    if (in_hardware && k < 6) EXPECT_EQ(value[3], 1.f) << thread << " load " << k;
+                }
+            }
+            for (u32 slice = 0; slice < shape.slices; ++slice) {
+                // Inside: (3, 2) of slice 0 through u0 and of u1's last slice.
+                const bool stored = slice == 0 || slice == shape.first + shape.count - 1;
+                const auto bytes = h->read_back(texels[slice], kPitch * shape.height);
+                u32 changed = 0;
+                for (u32 y = 0; y < shape.height; ++y) {
+                    for (u32 x = 0; x < shape.width; ++x) {
+                        float texel = 0.f;
+                        std::memcpy(&texel, bytes.data() + y * kPitch + x * 4, 4);
+                        if (texel != 0.f) ++changed;
+                        if (x == 3 && y == 2) EXPECT_EQ(texel, stored ? 1.f : 0.f) << slice;
+                    }
+                }
+                EXPECT_EQ(changed, stored ? 1u : 0u) << "slice " << slice;
+            }
+        }
+    }
+}
+
 // D3D11.3 15.4.2: a primitive is discarded when one cull distance is
 // negative at all of its vertices; Metal has no cull distances, so a plain
 // vertex shader writing SV_CullDistance draws through its vertex capture and
@@ -8939,6 +10776,339 @@ TEST_P(D3D12MetalTest, VertexShaderCullDistanceDiscardsWholePrimitives) {
         EXPECT_EQ(at(3, 1), sliced ? 0xFF00FF00u : 0xFF000000u);
     }
     frontend.m_lowered_pass_bytes = pass_bytes;
+
+    // While one thread compiles a variant of a pipeline (it holds that
+    // pipeline's variant lock), others still draw with the variants already
+    // made and make those of other pipelines.
+    PipelineState* const held = frontend.find<PipelineState>(pso, Kind::PipelineState);
+    PipelineState* const other =
+        frontend.find<PipelineState>(pso_instanced, Kind::PipelineState);
+    ASSERT_NE(held, nullptr);
+    ASSERT_NE(other, nullptr);
+    ASSERT_NE(&frontend.variant_mutex(*held), &frontend.variant_mutex(*other));
+    using Variants = std::array<::vitreo::graphics::BackendPipeline*, 4>;
+    const auto variants = [&frontend](PipelineState& state) {
+        return Variants{frontend.corner_variant(state, 3u, false),
+                        frontend.cull_index_variant(state),
+                        frontend.cull_decode_variant(state),
+                        frontend.native_instance_cull_variant(state)};
+    };
+    const Variants made = variants(*held);
+    EXPECT_NE(made[0], nullptr);
+    Variants again{};
+    Variants others{};
+    std::unique_lock<std::recursive_mutex> compiling(frontend.variant_mutex(*held));
+    auto reader = std::async(std::launch::async, [&] {
+        again = variants(*held);
+        others = variants(*other);
+    });
+    const bool passed = reader.wait_for(std::chrono::seconds(20)) == std::future_status::ready;
+    compiling.unlock();
+    reader.get();
+    EXPECT_TRUE(passed) << "a variant already made waited for another one's compile";
+    EXPECT_EQ(again, made);
+    EXPECT_NE(others[0], nullptr);
+    EXPECT_EQ(variants(*other), others);
+}
+
+// Every pipeline a list draw of a cull-distance shader can choose is formed
+// by the background build: the per-corner one, the one that shares a
+// triangle's culling (1,536 corners and more), the index pass and the ordinary
+// draw behind it, and, where all vertices of an instance have the same cull
+// distance, the one that culls whole instances (6,144). A draw then compiles neither a library nor a pipeline
+// state. The same holds for a pipeline of a precache, whose build released
+// what it made: the first list that binds it has it formed before it runs.
+TEST_P(D3D12MetalTest, ABuiltCullDistancePipelineCompilesNothingAtItsDraws) {
+    namespace profile = ::vitreo::graphics::compile_profile;
+    constexpr u32 kRt = 4;
+    constexpr u32 kRow = 256;
+    constexpr u32 kPeerList = 1536;
+    constexpr u32 kLongList = 6144;
+    const GuestAddr dev = h->device();
+    const GuestAddr queue = h->queue(dev);
+    RootSignatureDesc rs;
+    rs.flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
+    std::vector<u8> blob;
+    std::string error;
+    ASSERT_EQ(serialize_root_signature(rs, ROOT_SIGNATURE_VERSION_1_0, blob, error),
+              S_OK)
+        << error;
+    ASSERT_TRUE(h->memory.write_bytes(kBlob, blob.data(), blob.size()).is_ok());
+    const GuestAddr root =
+        h->made(h->com(dev, DeviceSlot::CreateRootSignature,
+                       {{0}, {kBlob}, {blob.size()},
+                        {h->iid(IID_ID3D12ROOTSIGNATURE)}, {kOut}}));
+
+    const std::vector<u8> vs = cull_vertex_shader();
+    constexpr GuestAddr kVs = kShader;
+    constexpr GuestAddr kPs = kShader + 0x1000;
+    constexpr GuestAddr kPosName = kData + 0x1A000;
+    constexpr GuestAddr kCullName = kData + 0x1A020;
+    constexpr GuestAddr kElements = kData + 0x1A100;
+    constexpr GuestAddr kView = kData + 0x1A500;
+    constexpr GuestAddr kScissor = kData + 0x1A540;
+    constexpr GuestAddr kVb = kData + 0x1A580;
+    constexpr GuestAddr kIb = kData + 0x1A5A0;
+    constexpr GuestAddr kRtvSlot = kData + 0x1A5C0;
+    constexpr GuestAddr kClear = kData + 0x1A5E0;
+    ASSERT_TRUE(h->memory.write_bytes(kVs, vs.data(), vs.size()).is_ok());
+    ASSERT_TRUE(h->memory
+                    .write_bytes(kPs, sysval::sv_ps_green, sizeof(sysval::sv_ps_green))
+                    .is_ok());
+    ASSERT_TRUE(h->memory
+                    .write_bytes(kPosName, reinterpret_cast<const u8*>("POSITION"), 9)
+                    .is_ok());
+    ASSERT_TRUE(h->memory
+                    .write_bytes(kCullName, reinterpret_cast<const u8*>("CULLIN"), 7)
+                    .is_ok());
+    const auto& il = layout::D3D12_INPUT_ELEMENT_DESC[GetParam()];
+    h->zero(kElements, static_cast<usize>(il.size) * 2);
+    for (u32 index = 0; index < 2; ++index) {
+        const GuestAddr at = kElements + static_cast<GuestAddr>(il.size) * index;
+        h->write_ptr(at + il.SemanticName, index == 0 ? kPosName : kCullName);
+        h->w32(at + il.Format, index == 0 ? DXGI_FORMAT_R32G32B32A32_FLOAT
+                                          : DXGI_FORMAT_R32_FLOAT);
+        h->w32(at + il.AlignedByteOffset, index == 0 ? 0u : 16u);
+        h->w32(at + il.InputSlotClass, D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA);
+    }
+    const auto& gl = layout::D3D12_GRAPHICS_PIPELINE_STATE_DESC[GetParam()];
+    const auto& blend = layout::D3D12_RENDER_TARGET_BLEND_DESC[GetParam()];
+    // The scratch description, which the resources below are described in too.
+    const auto describe = [&] {
+        h->zero(kDesc, gl.size);
+        h->write_ptr(kDesc + gl.pRootSignature, root);
+        h->write_ptr(kDesc + gl.VS_pShaderBytecode, kVs);
+        h->write_ptr(kDesc + gl.VS_BytecodeLength, vs.size());
+        h->write_ptr(kDesc + gl.PS_pShaderBytecode, kPs);
+        h->write_ptr(kDesc + gl.PS_BytecodeLength, sizeof(sysval::sv_ps_green));
+        const GuestAddr rt0 = kDesc + gl.BlendState_RenderTarget;
+        h->w32(rt0 + blend.SrcBlend, D3D12_BLEND_ONE);
+        h->w32(rt0 + blend.DestBlend, D3D12_BLEND_ZERO);
+        h->w32(rt0 + blend.BlendOp, D3D12_BLEND_OP_ADD);
+        h->w32(rt0 + blend.SrcBlendAlpha, D3D12_BLEND_ONE);
+        h->w32(rt0 + blend.DestBlendAlpha, D3D12_BLEND_ZERO);
+        h->w32(rt0 + blend.BlendOpAlpha, D3D12_BLEND_OP_ADD);
+        h->w32(rt0 + blend.RenderTargetWriteMask, D3D12_COLOR_WRITE_ENABLE_ALL);
+        h->w32(kDesc + gl.SampleMask, 0xFFFFFFFFu);
+        h->w32(kDesc + gl.RasterizerState_FillMode, D3D12_FILL_MODE_SOLID);
+        h->w32(kDesc + gl.RasterizerState_CullMode, D3D12_CULL_MODE_NONE);
+        h->w32(kDesc + gl.RasterizerState_DepthClipEnable, 1);
+        h->write_ptr(kDesc + gl.InputLayout_pInputElementDescs, kElements);
+        h->w32(kDesc + gl.InputLayout_NumElements, 2);
+        h->w32(kDesc + gl.PrimitiveTopologyType, D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE);
+        h->w32(kDesc + gl.NumRenderTargets, 1);
+        h->w32(kDesc + gl.RTVFormats, DXGI_FORMAT_R8G8B8A8_UNORM);
+        h->w32(kDesc + gl.SampleDesc_Count, 1);
+    };
+    // {x, y, z, w, cull} per vertex: the left triangle is kept, the right
+    // one culled. The index list repeats the two.
+    const float vertices[6][5] = {
+        {-1.f, -3.f, 0.f, 1.f, -1.f}, {-1.f, 3.f, 0.f, 1.f, -1.f},
+        {0.f, 0.f, 0.f, 1.f, 1.f},    {1.f, -3.f, 0.f, 1.f, -1.f},
+        {1.f, 3.f, 0.f, 1.f, -1.f},   {0.f, 0.f, 0.f, 1.f, -1.f},
+    };
+    std::vector<u16> indices(kLongList);
+    for (u32 i = 0; i < kLongList; ++i) indices[i] = static_cast<u16>(i % 6u);
+    const GuestAddr vbuf = h->buffer(
+        dev, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, 256);
+    ASSERT_EQ(h->com(vbuf, ResourceSlot::Map, {{0}, {0}, {kOut2}}), S_OK);
+    ASSERT_TRUE(h->memory.write_bytes(h->read_ptr(kOut2),
+                                      reinterpret_cast<const u8*>(vertices), sizeof(vertices))
+                    .is_ok());
+    // One cull distance per instance instead: the first is kept.
+    const float per_instance_cull[2] = {1.f, -1.f};
+    ASSERT_TRUE(h->memory.write_bytes(h->read_ptr(kOut2) + 128,
+                                      reinterpret_cast<const u8*>(per_instance_cull),
+                                      sizeof(per_instance_cull))
+                    .is_ok());
+    const GuestAddr ibuf = h->buffer(
+        dev, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, kLongList * 2u);
+    ASSERT_EQ(h->com(ibuf, ResourceSlot::Map, {{0}, {0}, {kOut2}}), S_OK);
+    ASSERT_TRUE(h->memory.write_bytes(h->read_ptr(kOut2),
+                                      reinterpret_cast<const u8*>(indices.data()), kLongList * 2u)
+                    .is_ok());
+    const auto& vb = layout::D3D12_VERTEX_BUFFER_VIEW[GetParam()];
+    h->w64(kVb + vb.BufferLocation, h->gpu_va(vbuf));
+    h->w32(kVb + vb.SizeInBytes, sizeof(vertices));
+    h->w32(kVb + vb.StrideInBytes, 20);
+    constexpr GuestAddr kVbInstances = kData + 0x1A700;
+    h->w64(kVbInstances + vb.BufferLocation, h->gpu_va(vbuf) + 128);
+    h->w32(kVbInstances + vb.SizeInBytes, sizeof(per_instance_cull));
+    h->w32(kVbInstances + vb.StrideInBytes, 4);
+    const auto& ib = layout::D3D12_INDEX_BUFFER_VIEW[GetParam()];
+    h->w64(kIb + ib.BufferLocation, h->gpu_va(ibuf));
+    h->w32(kIb + ib.SizeInBytes, kLongList * 2u);
+    h->w32(kIb + ib.Format, DXGI_FORMAT_R16_UINT);
+    const auto& vp = layout::D3D12_VIEWPORT[GetParam()];
+    const auto put_f = [&](GuestAddr at, float value) {
+        u32 bits = 0;
+        std::memcpy(&bits, &value, 4);
+        h->w32(at, bits);
+    };
+    put_f(kView + vp.Width, static_cast<float>(kRt));
+    put_f(kView + vp.Height, static_cast<float>(kRt));
+    put_f(kView + vp.MaxDepth, 1.f);
+    const auto& rect = layout::D3D12_RECT[GetParam()];
+    h->w32(kScissor + rect.right, kRt);
+    h->w32(kScissor + rect.bottom, kRt);
+    const float clear_rgba[4] = {0.f, 0.f, 0.f, 1.f};
+    ASSERT_TRUE(h->memory.write_bytes(kClear, reinterpret_cast<const u8*>(clear_rgba),
+                                      sizeof(clear_rgba))
+                    .is_ok());
+
+    Frontend& frontend = h->manager->frontend();
+    // The first pipeline also compiles the backend's own helpers (clears, the
+    // index pass's dispatch arguments); it is not counted.
+    enum class Created { First, Alone, Precache, DrawnBefore };
+    // Metal's native index draw that culls whole instances, as listed.
+    constexpr u64 kNative = u64{1} << 36;
+    const std::filesystem::path listed_in =
+        std::filesystem::temp_directory_path() /
+        ("vitreo-drawn-variants-" + std::to_string(::getpid()) + ".bin");
+    u64 digest = 0;
+    for (const bool per_instance : {false, true})
+    for (const Created created :
+         {Created::First, Created::Alone, Created::Precache, Created::DrawnBefore}) {
+        SCOPED_TRACE(per_instance ? "a cull distance per instance" : "a cull distance per vertex");
+        SCOPED_TRACE(created == Created::First   ? "first"
+                     : created == Created::Alone ? "created on its own"
+                     : created == Created::Precache ? "created in a precache"
+                                                    : "drawn by an earlier run");
+        if (created == Created::First) std::filesystem::remove(listed_in);
+        if (created == Created::DrawnBefore) {
+            // The first one's draws are in the list. An earlier run that drew
+            // it with short lists of several instances only:
+            const DrawnPipelineList first(listed_in.string());
+            EXPECT_TRUE(first.listed(digest));
+            EXPECT_TRUE(first.listed(DrawnPipelineList::variant(digest, 3)));
+            EXPECT_EQ(first.listed(DrawnPipelineList::variant(digest, kNative)), per_instance);
+            std::filesystem::remove(listed_in);
+            DrawnPipelineList run(listed_in.string());
+            run.note(digest);
+            run.note(DrawnPipelineList::variant(digest, 3));
+            run.flush();
+        }
+        DrawnPipelineList drawn(created == Created::First || created == Created::DrawnBefore
+                                    ? listed_in.string()
+                                    : std::string());
+        frontend.m_drawn_pipelines = &drawn;
+        struct Restore {
+            Frontend& frontend;
+            ~Restore() { frontend.m_drawn_pipelines = &DrawnPipelineList::instance(); }
+        } restore{frontend};
+        // As a new process: nothing compiled is at hand.
+        ::vitreo::graphics::forget_compiled_pipelines_for_test();
+        describe();
+        const GuestAddr cull_element = kElements + static_cast<GuestAddr>(il.size);
+        h->w32(cull_element + il.InputSlot, per_instance ? 1u : 0u);
+        h->w32(cull_element + il.AlignedByteOffset, per_instance ? 0u : 16u);
+        h->w32(cull_element + il.InputSlotClass,
+               per_instance ? D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA
+                            : D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA);
+        h->w32(cull_element + il.InstanceDataStepRate, per_instance ? 1u : 0u);
+        const u32 kept_unused = PipelineState::kept_unused.load();
+        ASSERT_EQ(h->com(dev, DeviceSlot::CreateGraphicsPipelineState,
+                         {{kDesc}, {h->iid(IID_ID3D12PIPELINESTATE)}, {kOut}}),
+                  S_OK);
+        const GuestAddr address = h->read_ptr(kOut);
+        auto* pso = frontend.find<PipelineState>(address, Kind::PipelineState);
+        ASSERT_NE(pso, nullptr);
+        frontend.ensure_backend_built(*pso);
+        EXPECT_TRUE(pso->draw_pipelines_kept);
+        digest = pso->cache_digest;
+        if (created == Created::First && per_instance) {
+            // Only what most of its draws take, until draws ask for more.
+            EXPECT_NE(pso->vertex_cull.native_instance_pipeline, nullptr);
+            EXPECT_TRUE(pso->vertex_cull.corner_variants.empty());
+        }
+        if (created == Created::DrawnBefore) {
+            // That is what its build makes, and nothing else.
+            EXPECT_EQ(pso->vertex_cull.corner_variants.size(), 1u);
+            EXPECT_TRUE(pso->vertex_cull.corner_variants.contains(3));
+            EXPECT_EQ(pso->vertex_cull.index_pipeline, nullptr);
+            EXPECT_EQ(pso->vertex_cull.native_instance_pipeline, nullptr);
+            std::filesystem::remove(listed_in);
+            continue;
+        }
+        if (created == Created::Precache) {
+            expect_libraries_are_enough(frontend, *pso);
+            // What a build of thousands leaves behind.
+            pso->dynamic_variant.reset();
+            pso->ready_dynamic.store(nullptr);
+            pso->vertex_cull.corner_variants.clear();
+            pso->vertex_cull.index_pipeline.reset();
+            pso->vertex_cull.native_instance_pipeline.reset();
+            pso->keep_draw_pipelines = false;
+            PipelineState::kept_unused.fetch_sub(1);
+            frontend.run_backend_build(*pso);
+            EXPECT_FALSE(pso->draw_pipelines_kept);
+            EXPECT_EQ(pso->dynamic_variant, nullptr);
+            EXPECT_EQ(pso->vertex_cull.index_pipeline, nullptr);
+            EXPECT_EQ(pso->vertex_cull.native_instance_pipeline, nullptr);
+            EXPECT_TRUE(pso->vertex_cull.corner_variants.empty());
+        }
+        const GuestAddr color = h->resource(
+            dev, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_RENDER_TARGET,
+            D3D12_RESOURCE_DIMENSION_TEXTURE2D, kRt, kRt,
+            DXGI_FORMAT_R8G8B8A8_UNORM, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET);
+        const GuestAddr color_out = h->buffer(
+            dev, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST, kRow * kRt);
+        const GuestAddr rtvs = h->heap(dev, D3D12_DESCRIPTOR_HEAP_TYPE_RTV, 1, false);
+        const u64 rtv = h->cpu_start(rtvs);
+        (void)h->com(dev, DeviceSlot::CreateRenderTargetView, {{color}, {0}, {rtv}});
+        h->write_ptr(kRtvSlot, rtv);
+        const profile::Snapshot bound = profile::snapshot();
+        const GuestAddr list = h->list(dev, address);
+        frontend.ensure_backend_built(*pso);
+        const profile::Snapshot before = profile::snapshot();
+        EXPECT_TRUE(pso->draw_pipelines_kept);
+        EXPECT_EQ(PipelineState::kept_unused.load(), kept_unused);
+        EXPECT_EQ(pso->vertex_cull.instance_invariant.load(), per_instance);
+        // Formed again, from the libraries the released build compiled.
+        EXPECT_EQ(before.count[profile::MetalLibrary], bound.count[profile::MetalLibrary]);
+        (void)h->com(list, GraphicsCommandListSlot::ClearRenderTargetView,
+                     {{rtv}, {kClear}, {0}, {0}});
+        (void)h->com(list, GraphicsCommandListSlot::RSSetViewports, {{1}, {kView}});
+        (void)h->com(list, GraphicsCommandListSlot::RSSetScissorRects, {{1}, {kScissor}});
+        (void)h->com(list, GraphicsCommandListSlot::IASetPrimitiveTopology,
+                     {{D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST}});
+        (void)h->com(list, GraphicsCommandListSlot::IASetVertexBuffers, {{0}, {1}, {kVb}});
+        (void)h->com(list, GraphicsCommandListSlot::IASetVertexBuffers,
+                     {{1}, {1}, {kVbInstances}});
+        (void)h->com(list, GraphicsCommandListSlot::IASetIndexBuffer, {{kIb}});
+        (void)h->com(list, GraphicsCommandListSlot::SetGraphicsRootSignature, {{root}});
+        (void)h->com(list, GraphicsCommandListSlot::OMSetRenderTargets,
+                     {{1}, {kRtvSlot}, {0}, {0}});
+        for (const u32 instances : {1u, 2u}) {
+            for (const u32 count : {6u, kPeerList, kLongList}) {
+                (void)h->com(list, GraphicsCommandListSlot::DrawIndexedInstanced,
+                             {{count}, {instances}, {0}, {0}, {0}});
+            }
+            (void)h->com(list, GraphicsCommandListSlot::DrawInstanced,
+                         {{6}, {instances}, {0}, {0}});
+        }
+        h->transition(list, color, D3D12_RESOURCE_STATE_RENDER_TARGET,
+                      D3D12_RESOURCE_STATE_COPY_SOURCE);
+        h->copy_to_footprint(list, color_out, color, DXGI_FORMAT_R8G8B8A8_UNORM, kRt, kRt);
+        h->run(dev, queue, list);
+        const std::vector<u8> pixels = h->read_back(color_out, kRow * kRt);
+        u32 row[4] = {};
+        std::memcpy(row, pixels.data() + kRow, sizeof(row));
+        EXPECT_EQ(row[0], 0xFF00FF00u);
+        EXPECT_EQ(row[1], 0xFF00FF00u);
+        EXPECT_EQ(row[2], per_instance ? 0xFF00FF00u : 0xFF000000u);
+        EXPECT_EQ(row[3], per_instance ? 0xFF00FF00u : 0xFF000000u);
+        if (created == Created::First) {
+            drawn.flush();
+            continue;
+        }
+        const profile::Snapshot after = profile::snapshot();
+        EXPECT_EQ(after.count[profile::MetalLibrary], before.count[profile::MetalLibrary]);
+        EXPECT_EQ(after.count[profile::MetalRenderState],
+                  before.count[profile::MetalRenderState]);
+        EXPECT_EQ(after.count[profile::MetalComputeState],
+                  before.count[profile::MetalComputeState]);
+    }
 }
 
 // A cull distance and a clip distance in one register, culled in the draw:
@@ -9856,7 +12026,7 @@ TEST_P(D3D12MetalTest, HoistedCullDistanceDrawsReadTheirOwnInputs) {
         const auto* padded = frontend.find<PipelineState>(pso, Kind::PipelineState);
         const auto* primitive = frontend.find<PipelineState>(primitive_pso, Kind::PipelineState);
         ASSERT_TRUE(padded && primitive);
-        EXPECT_TRUE(primitive->ps.reads_primitive_id);
+        EXPECT_TRUE(primitive->ps->reads_primitive_id);
         EXPECT_TRUE(primitive->vertex_cull.padded_peer_cull_msl.empty());
         if (switches::d3d12::use_cull_peers(padding_indices.size(), true) &&
             switches::d3d12::d3d12_cull_in_draw.enabled() && frontend.caps().simd_width == 32 &&
@@ -9905,7 +12075,7 @@ TEST_P(D3D12MetalTest, HoistedCullDistanceDrawsReadTheirOwnInputs) {
         });
         EXPECT_EQ(own_ids, both_culled);
         if (std::string(cull_in_draw) == "0") {
-            EXPECT_FALSE(frontend.m_lowered_scratch.empty())
+            EXPECT_FALSE(frontend.m_lowered_scratch[0].chunks.empty())
                 << "cull-distance passes take their ids and records from the pooled scratch";
             EXPECT_EQ(frontend.m_cull_in_draw_draws.load(), culled_in_draw);
         } else {
@@ -9922,7 +12092,7 @@ TEST_P(D3D12MetalTest, HoistedCullDistanceDrawsReadTheirOwnInputs) {
     ::unsetenv("VITREO_D3D12_CULL_IN_DRAW");
 
     const bool prove_trivial_cull = switches::d3d12::d3d12_prove_trivial_vertex_cull.enabled();
-    const bool native_instance_cull = switches::d3d12::use_native_instance_cull(9u) &&
+    const bool native_instance_cull = switches::d3d12::use_native_instance_cull() &&
         !switches::d3d12::use_cull_index(true);
     struct CullCase {
         GuestAddr pipeline;
@@ -10100,15 +12270,15 @@ TEST_P(D3D12MetalTest, HoistedCullDistanceDrawsReadTheirOwnInputs) {
     };
     const bool instance_prepass = instance_bench && indices >= 1536 &&
         switches::d3d12::d3d12_instance_prepass.enabled() &&
-        switches::d3d12::use_native_instance_cull(~0u) &&
+        switches::d3d12::use_native_instance_cull() &&
         !switches::d3d12::use_cull_index(true);
     const bool generated_indirect = instance_bench && indices >= 1536 &&
         switches::d3d12::d3d12_indirect_instance_cull.enabled() &&
-        switches::d3d12::use_native_instance_cull(~0u) &&
+        switches::d3d12::use_native_instance_cull() &&
         (!wide_bench || native_r32) && !switches::d3d12::use_cull_index(true);
     const bool branch_native = instance_bench && !instance_prepass && !generated_indirect &&
         (!wide_bench || native_r32) &&
-        switches::d3d12::use_native_instance_cull(indices, wide_bench) &&
+        switches::d3d12::use_native_instance_cull() &&
         !switches::d3d12::use_cull_index(true);
     if (instance_bench) {
         const auto& one_kept = fixed_root ? left_only : both_kept;
@@ -10822,8 +12992,8 @@ TEST_P(D3D12MetalTest, UnboundedSrvTableReadsTheWholeHeap) {
     ASSERT_NE(heap_record, nullptr);
     ASSERT_TRUE(heap_record->window);
     const auto& mirror = *heap_record->window;
-    ASSERT_FALSE(mirror.aux);
-    ASSERT_FALSE(mirror.uint_alias);
+    ASSERT_FALSE(mirror.regions.aux);
+    ASSERT_FALSE(mirror.regions.uint_alias);
     const auto side = [&](u32 slot) {
         return mirror.side_words + static_cast<usize>(slot) * gfx::kDescriptorHeapWindowSideWords;
     };
@@ -11579,6 +13749,1156 @@ TEST_P(D3D12MetalTest, HeapIndexedSrvsReadTheBoundHeapFromSlotZero) {
     }
 }
 
+/// Buffer<T> T0[] : t0, RWByteAddressBuffer u0, 64 threads. Thread i reads
+/// element i - 2 of T0[1] and of T0[2] (so threads 0 and 1 ask for elements
+/// near 2^32) and stores them at u0[i * 16] and u0[1024 + i * 16].
+/// @p return_type is the four-component return token.
+std::vector<u8> window_typed_read_shader(u32 return_type) {
+    return compute_dxbc({
+        0x00050051u, 0u,
+        0x0100086Au,                                                       // dcl_globalFlags
+        0x07000858u, 0x00307E46u, 0u, 0u, 0xFFFFFFFFu, return_type, 0u,    // dcl_resource_buffer T0[0:*]
+        0x0600009Du, 0x0031EE46u, 0u, 0u, 0u, 0u,                          // dcl_uav_raw U0[0:0]
+        0x0200005Fu, 0x00020012u,                                          // dcl_input vThreadID.x
+        0x02000068u, 2u,                                                   // dcl_temps 2
+        0x0400009Bu, 64u, 1u, 1u,                                          // dcl_thread_group 64,1,1
+        0x06000029u, 0x00100012u, 0u, 0x0002000Au, 0x00004001u, 4u,        // ishl r0.x, id, 4
+        0x0700001Eu, 0x00100022u, 0u, 0x0010000Au, 0u, 0x00004001u, 1024u,  // iadd r0.y, r0.x, 1024
+        0x0600001Eu, 0x00100042u, 0u, 0x0002000Au, 0x00004001u, 0xFFFFFFFEu,  // iadd r0.z, id, -2
+        0x0800002Du, 0x001000F2u, 1u, 0x00100AA6u, 0u, 0x00207E46u, 0u, 1u,   // ld r1, r0.z, T0[1]
+        0x080000A6u, 0x0021E0F2u, 0u, 0u, 0x0010000Au, 0u, 0x00100E46u, 1u,   // store_raw U0, r0.x, r1
+        0x0800002Du, 0x001000F2u, 1u, 0x00100AA6u, 0u, 0x00207E46u, 0u, 2u,   // ld r1, r0.z, T0[2]
+        0x080000A6u, 0x0021E0F2u, 0u, 0u, 0x0010001Au, 0u, 0x00100E46u, 1u,   // store_raw U0, r0.y, r1
+        0x0100003Eu,
+    });
+}
+
+/// Counts Metal's texture descriptors made and destroyed while it lives.
+class LiveTextureDescriptors {
+public:
+    LiveTextureDescriptors() {
+        s_made = 0;
+        s_gone = 0;
+        Class const descriptor = objc_getClass("MTLTextureDescriptorInternal");
+        if (descriptor == nullptr) return;
+        m_init = own_method(descriptor, sel_registerName("init"));
+        m_dealloc = own_method(descriptor, sel_registerName("dealloc"));
+        if (m_init == nullptr || m_dealloc == nullptr) return;
+        s_init = reinterpret_cast<id (*)(id, SEL)>(method_getImplementation(m_init));
+        s_dealloc = reinterpret_cast<void (*)(id, SEL)>(method_getImplementation(m_dealloc));
+        (void)method_setImplementation(m_init, reinterpret_cast<IMP>(&init));
+        (void)method_setImplementation(m_dealloc, reinterpret_cast<IMP>(&dealloc));
+        m_counting = true;
+    }
+    ~LiveTextureDescriptors() {
+        if (!m_counting) return;
+        (void)method_setImplementation(m_init, reinterpret_cast<IMP>(s_init));
+        (void)method_setImplementation(m_dealloc, reinterpret_cast<IMP>(s_dealloc));
+    }
+    LiveTextureDescriptors(const LiveTextureDescriptors&) = delete;
+    LiveTextureDescriptors& operator=(const LiveTextureDescriptors&) = delete;
+    [[nodiscard]] bool counting() const { return m_counting; }
+    [[nodiscard]] i64 made() const { return s_made.load(); }
+    [[nodiscard]] i64 alive() const { return s_made.load() - s_gone.load(); }
+
+private:
+    /// The class's own method; an inherited one gets an entry of its own, so
+    /// that no other class is counted.
+    static Method own_method(Class of, SEL name) {
+        Method const inherited = class_getInstanceMethod(of, name);
+        if (inherited == nullptr) return nullptr;
+        (void)class_addMethod(of, name, method_getImplementation(inherited),
+                              method_getTypeEncoding(inherited));
+        return class_getInstanceMethod(of, name);
+    }
+    static id init(id self, SEL name) {
+        ++s_made;
+        return s_init(self, name);
+    }
+    static void dealloc(id self, SEL name) {
+        ++s_gone;
+        s_dealloc(self, name);
+    }
+    static inline std::atomic<i64> s_made{0};
+    static inline std::atomic<i64> s_gone{0};
+    static inline id (*s_init)(id, SEL){nullptr};
+    static inline void (*s_dealloc)(id, SEL){nullptr};
+    Method m_init{nullptr};
+    Method m_dealloc{nullptr};
+    bool m_counting{false};
+};
+
+// What Metal autoreleases lives until a pool of the thread ends. The threads
+// that translate a list at Close never end while the program runs, so each of
+// their jobs has a pool: the descriptors Metal makes for new typed views, one
+// after the other, are gone when the lists have run.
+TEST_P(D3D12MetalTest, TranslationWorkerReleasesWhatMetalAutoreleases) {
+    constexpr u32 kOutBytes = 2048u;
+    const GuestAddr dev = h->device();
+    const GuestAddr queue = h->queue(dev);
+    Frontend& frontend = h->manager->frontend();
+    if (!frontend.close_translating()) GTEST_SKIP() << "no translation at Close";
+
+    RootSignatureDesc rs;
+    for (const u32 type : {D3D12_DESCRIPTOR_RANGE_TYPE_UAV, D3D12_DESCRIPTOR_RANGE_TYPE_SRV}) {
+        RootDescriptorRange range;
+        range.range_type = type;
+        range.num_descriptors = type == D3D12_DESCRIPTOR_RANGE_TYPE_UAV ? 1u : ~0u;
+        RootParameter table;
+        table.parameter_type = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+        table.ranges = {range};
+        rs.parameters.push_back(table);
+    }
+    std::vector<u8> blob;
+    std::string error;
+    ASSERT_EQ(serialize_root_signature(rs, ROOT_SIGNATURE_VERSION_1_0, blob, error), S_OK) << error;
+    ASSERT_TRUE(h->memory.write_bytes(kBlob, blob.data(), blob.size()).is_ok());
+    const GuestAddr root =
+        h->made(h->com(dev, DeviceSlot::CreateRootSignature,
+                       {{0}, {kBlob}, {blob.size()}, {h->iid(IID_ID3D12ROOTSIGNATURE)}, {kOut}}));
+    const std::vector<u8> shader = window_typed_read_shader(0x5555u);
+    ASSERT_TRUE(h->memory.write_bytes(kShader, shader.data(), shader.size()).is_ok());
+    const auto& cl = layout::D3D12_COMPUTE_PIPELINE_STATE_DESC[GetParam()];
+    h->zero(kDesc, cl.size);
+    h->write_ptr(kDesc + cl.pRootSignature, root);
+    h->write_ptr(kDesc + cl.CS_pShaderBytecode, kShader);
+    h->write_ptr(kDesc + cl.CS_BytecodeLength, shader.size());
+    const GuestAddr pso = h->made(h->com(dev, DeviceSlot::CreateComputePipelineState,
+                                         {{kDesc}, {h->iid(IID_ID3D12PIPELINESTATE)}, {kOut}}));
+    ASSERT_NE(pso, 0u);
+    const GuestAddr output = h->buffer(dev, D3D12_HEAP_TYPE_DEFAULT,
+                                       D3D12_RESOURCE_STATE_UNORDERED_ACCESS, kOutBytes,
+                                       D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+    const GuestAddr descriptors = h->heap(dev, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 3, true);
+    const u32 increment = static_cast<u32>(
+        h->com(dev, DeviceSlot::GetDescriptorHandleIncrementSize,
+               {{D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV}}));
+    const auto slot_handle = [&](u32 slot) { return h->cpu_start(descriptors) + slot * increment; };
+    const auto write_srvs = [&](GuestAddr buffer, u64 first) {
+        const auto& sl = layout::D3D12_SHADER_RESOURCE_VIEW_DESC[GetParam()];
+        h->zero(kDesc, sl.size);
+        h->w32(kDesc + sl.Format, DXGI_FORMAT_R32_FLOAT);
+        h->w32(kDesc + sl.ViewDimension, D3D12_SRV_DIMENSION_BUFFER);
+        h->w32(kDesc + sl.Shader4ComponentMapping, D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING);
+        h->w64(kDesc + sl.Buffer_FirstElement, first);
+        h->w32(kDesc + sl.Buffer_NumElements, 58u);
+        for (u32 slot = 1; slot < 3; ++slot) {
+            (void)h->com(dev, DeviceSlot::CreateShaderResourceView,
+                         {{buffer}, {kDesc}, {slot_handle(slot)}});
+        }
+    };
+    const auto& ul = layout::D3D12_UNORDERED_ACCESS_VIEW_DESC[GetParam()];
+    h->zero(kDesc, ul.size);
+    h->w32(kDesc + ul.Format, DXGI_FORMAT_R32_TYPELESS);
+    h->w32(kDesc + ul.ViewDimension, D3D12_UAV_DIMENSION_BUFFER);
+    h->w32(kDesc + ul.Buffer_NumElements, kOutBytes / 4u);
+    h->w32(kDesc + ul.Buffer_Flags, D3D12_BUFFER_UAV_FLAG_RAW);
+    (void)h->com(dev, DeviceSlot::CreateUnorderedAccessView, {{output}, {0}, {kDesc}, {slot_handle(0)}});
+    const auto read = [&] {
+        const GuestAddr list = h->list(dev, pso);
+        (void)h->com(list, GraphicsCommandListSlot::SetComputeRootSignature, {{root}});
+        h->write_ptr(kArray, descriptors);
+        (void)h->com(list, GraphicsCommandListSlot::SetDescriptorHeaps, {{1}, {kArray}});
+        for (u32 p = 0; p < 2; ++p) {
+            (void)h->com(list, GraphicsCommandListSlot::SetComputeRootDescriptorTable,
+                         {{p}, Harness::wide(h->gpu_start(descriptors))});
+        }
+        (void)h->com(list, GraphicsCommandListSlot::Dispatch, {{1}, {1}, {1}});
+        ASSERT_EQ(h->com(list, GraphicsCommandListSlot::Close, {}), S_OK);
+        frontend.drain_close_translations();
+        h->run_closed(dev, queue, list);
+    };
+    constexpr u32 kRounds = 40u;
+    const GuestAddr source = h->buffer(dev, D3D12_HEAP_TYPE_DEFAULT,
+                                       D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE, 65536);
+    // The first list that reads the heap makes its window when it runs.
+    write_srvs(source, 0);
+    read();
+    if (HasFatalFailure()) return;
+    const u64 translated = frontend.m_close_translated.load();
+    const LiveTextureDescriptors live;
+    ASSERT_TRUE(live.counting());
+    for (u32 round = 1; round <= kRounds; ++round) {
+        write_srvs(source, round * 64u);
+        read();
+        if (HasFatalFailure()) return;
+    }
+    EXPECT_EQ(frontend.m_close_translated.load(), translated + kRounds);
+    EXPECT_GE(live.made(), kRounds) << "no view was made: the test shows nothing";
+    ASSERT_TRUE(frontend.m_backend.wait_idle());
+    EXPECT_LT(live.alive(), static_cast<i64>(kRounds / 4u));
+}
+
+// A heap window gives a typed buffer SRV a texture buffer, whose elements the
+// hardware converts; without one the shader converts raw memory itself
+// (dxbc_to_spirv_typed_raw.cpp). Both must read the same: every format, GPU
+// memory and memory the CPU writes, a FirstElement off the texture's
+// alignment, elements past the view, contents a later copy put there, and
+// after the slot names another view.
+TEST_P(D3D12MetalTest, HeapWindowTypedSrvReadsTheSameThroughItsTextureBuffer) {
+    constexpr u32 kFloat = 0x5555u, kUnorm = 0x1111u, kSnorm = 0x2222u, kSint = 0x3333u,
+                  kUint = 0x4444u;
+    struct Case {
+        u32 format, return_type, bytes;
+    };
+    constexpr Case kCases[] = {
+        {DXGI_FORMAT_R32_FLOAT, kFloat, 4},          {DXGI_FORMAT_R32G32_FLOAT, kFloat, 8},
+        {DXGI_FORMAT_R32G32B32A32_FLOAT, kFloat, 16}, {DXGI_FORMAT_R16G16_FLOAT, kFloat, 4},
+        {DXGI_FORMAT_R16G16B16A16_FLOAT, kFloat, 8}, {DXGI_FORMAT_R11G11B10_FLOAT, kFloat, 4},
+        {DXGI_FORMAT_R8_UNORM, kUnorm, 1},           {DXGI_FORMAT_R8G8B8A8_UNORM, kUnorm, 4},
+        {DXGI_FORMAT_R10G10B10A2_UNORM, kUnorm, 4},  {DXGI_FORMAT_R16G16B16A16_UNORM, kUnorm, 8},
+        {DXGI_FORMAT_R8G8B8A8_SNORM, kSnorm, 4},     {DXGI_FORMAT_R16G16_SNORM, kSnorm, 4},
+        {DXGI_FORMAT_R16G16B16A16_SNORM, kSnorm, 8}, {DXGI_FORMAT_R32_UINT, kUint, 4},
+        {DXGI_FORMAT_R32G32B32A32_UINT, kUint, 16},  {DXGI_FORMAT_R16_UINT, kUint, 2},
+        {DXGI_FORMAT_R8G8B8A8_UINT, kUint, 4},       {DXGI_FORMAT_R32_SINT, kSint, 4},
+        {DXGI_FORMAT_R16G16_SINT, kSint, 4},
+    };
+    constexpr u32 kViewElements = 58u, kSpan = 2048u, kOutBytes = 2048u;
+    const GuestAddr dev = h->device();
+    const GuestAddr queue = h->queue(dev);
+    Frontend& frontend = h->manager->frontend();
+
+    RootSignatureDesc rs;
+    RootParameter uavs;
+    uavs.parameter_type = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+    RootDescriptorRange uav_range;
+    uav_range.range_type = D3D12_DESCRIPTOR_RANGE_TYPE_UAV;
+    uav_range.num_descriptors = 1;
+    uavs.ranges.push_back(uav_range);
+    RootParameter srvs;
+    srvs.parameter_type = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+    RootDescriptorRange srv_range;
+    srv_range.range_type = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+    srv_range.num_descriptors = ~0u;
+    srvs.ranges.push_back(srv_range);
+    rs.parameters = {uavs, srvs};
+    std::vector<u8> blob;
+    std::string error;
+    ASSERT_EQ(serialize_root_signature(rs, ROOT_SIGNATURE_VERSION_1_0, blob, error), S_OK) << error;
+    ASSERT_TRUE(h->memory.write_bytes(kBlob, blob.data(), blob.size()).is_ok());
+    const GuestAddr root =
+        h->made(h->com(dev, DeviceSlot::CreateRootSignature,
+                       {{0}, {kBlob}, {blob.size()}, {h->iid(IID_ID3D12ROOTSIGNATURE)}, {kOut}}));
+
+    std::map<u32, GuestAddr> pipelines;
+    const auto pipeline = [&](u32 return_type) {
+        GuestAddr& pso = pipelines[return_type];
+        if (pso != 0) return pso;
+        const std::vector<u8> shader = window_typed_read_shader(return_type);
+        EXPECT_TRUE(h->memory.write_bytes(kShader, shader.data(), shader.size()).is_ok());
+        const auto& cl = layout::D3D12_COMPUTE_PIPELINE_STATE_DESC[GetParam()];
+        h->zero(kDesc, cl.size);
+        h->write_ptr(kDesc + cl.pRootSignature, root);
+        h->write_ptr(kDesc + cl.CS_pShaderBytecode, kShader);
+        h->write_ptr(kDesc + cl.CS_BytecodeLength, shader.size());
+        pso = h->made(h->com(dev, DeviceSlot::CreateComputePipelineState,
+                             {{kDesc}, {h->iid(IID_ID3D12PIPELINESTATE)}, {kOut}}));
+        return pso;
+    };
+
+    const GuestAddr upload = h->buffer(dev, D3D12_HEAP_TYPE_UPLOAD,
+                                       D3D12_RESOURCE_STATE_GENERIC_READ, kSpan * 2u);
+    const GuestAddr source = h->buffer(dev, D3D12_HEAP_TYPE_DEFAULT,
+                                       D3D12_RESOURCE_STATE_COPY_DEST, kSpan);
+    const GuestAddr output = h->buffer(dev, D3D12_HEAP_TYPE_DEFAULT,
+                                       D3D12_RESOURCE_STATE_UNORDERED_ACCESS, kOutBytes * 2u,
+                                       D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+    const GuestAddr readback = h->buffer(dev, D3D12_HEAP_TYPE_READBACK,
+                                         D3D12_RESOURCE_STATE_COPY_DEST, kOutBytes * 2u);
+    ASSERT_EQ(h->com(upload, ResourceSlot::Map, {{0}, {0}, {kOut2}}), S_OK);
+    const GuestAddr mapped = h->read_ptr(kOut2);
+    u32 state = 0x9E3779B9u;
+    for (u32 i = 0; i < kSpan * 2u / 4u; ++i) {
+        state = state * 1664525u + 1013904223u;
+        h->w32(mapped + i * 4u, state ^ (state >> 15));
+    }
+    (void)h->com(upload, ResourceSlot::Unmap, {{0}, {0}});
+
+    const GuestAddr descriptors = h->heap(dev, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 3, true);
+    const u32 increment = static_cast<u32>(
+        h->com(dev, DeviceSlot::GetDescriptorHandleIncrementSize,
+               {{D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV}}));
+    const auto slot_handle = [&](u32 slot) { return h->cpu_start(descriptors) + slot * increment; };
+    const auto write_srv = [&](u32 slot, GuestAddr buffer, const Case& c, u64 first,
+                               u32 mapping = D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING) {
+        const auto& sl = layout::D3D12_SHADER_RESOURCE_VIEW_DESC[GetParam()];
+        h->zero(kDesc, sl.size);
+        h->w32(kDesc + sl.Format, c.format);
+        h->w32(kDesc + sl.ViewDimension, D3D12_SRV_DIMENSION_BUFFER);
+        h->w32(kDesc + sl.Shader4ComponentMapping, mapping);
+        h->w64(kDesc + sl.Buffer_FirstElement, first);
+        h->w32(kDesc + sl.Buffer_NumElements, kViewElements);
+        (void)h->com(dev, DeviceSlot::CreateShaderResourceView, {{buffer}, {kDesc}, {slot_handle(slot)}});
+    };
+    {
+        const auto& ul = layout::D3D12_UNORDERED_ACCESS_VIEW_DESC[GetParam()];
+        h->zero(kDesc, ul.size);
+        h->w32(kDesc + ul.Format, DXGI_FORMAT_R32_TYPELESS);
+        h->w32(kDesc + ul.ViewDimension, D3D12_UAV_DIMENSION_BUFFER);
+        h->w32(kDesc + ul.Buffer_NumElements, kOutBytes / 4u);
+        h->w32(kDesc + ul.Buffer_Flags, D3D12_BUFFER_UAV_FLAG_RAW);
+        (void)h->com(dev, DeviceSlot::CreateUnorderedAccessView,
+                     {{output}, {0}, {kDesc}, {slot_handle(0)}});
+    }
+    // Copy the bytes at @p from of the upload buffer to the source, read both
+    // views, and return what the shader stored.
+    const auto read = [&](GuestAddr pso, u32 from) {
+        const GuestAddr list = h->list(dev, pso);
+        (void)h->com(list, GraphicsCommandListSlot::CopyBufferRegion,
+                     {{source}, Harness::wide(0), {upload}, Harness::wide(from),
+                      Harness::wide(kSpan)});
+        h->transition(list, source, D3D12_RESOURCE_STATE_COPY_DEST,
+                      D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+        (void)h->com(list, GraphicsCommandListSlot::SetComputeRootSignature, {{root}});
+        h->write_ptr(kArray, descriptors);
+        (void)h->com(list, GraphicsCommandListSlot::SetDescriptorHeaps, {{1}, {kArray}});
+        for (u32 p = 0; p < 2; ++p) {
+            (void)h->com(list, GraphicsCommandListSlot::SetComputeRootDescriptorTable,
+                         {{p}, Harness::wide(h->gpu_start(descriptors))});
+        }
+        (void)h->com(list, GraphicsCommandListSlot::Dispatch, {{1}, {1}, {1}});
+        h->transition(list, output, D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+                      D3D12_RESOURCE_STATE_COPY_SOURCE);
+        (void)h->com(list, GraphicsCommandListSlot::CopyBufferRegion,
+                     {{readback}, Harness::wide(0), {output}, Harness::wide(0),
+                      Harness::wide(kOutBytes)});
+        h->transition(list, output, D3D12_RESOURCE_STATE_COPY_SOURCE,
+                      D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+        h->transition(list, source, D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE,
+                      D3D12_RESOURCE_STATE_COPY_DEST);
+        h->run(dev, queue, list);
+        std::vector<u32> out(kOutBytes / 4u);
+        std::memcpy(out.data(), h->read_back(readback, kOutBytes).data(), kOutBytes);
+        return out;
+    };
+    const auto same = [](std::span<const u32> out, std::span<const u32> want, bool real) {
+        const auto nan = [](u32 v) { return (v & 0x7FFFFFFFu) > 0x7F800000u; };
+        u32 values = 0;
+        for (u32 i = 0; i < 256u; ++i) {
+            const u32 a = out[i], b = want[i];
+            values += a != 0 ? 1u : 0u;
+            if (real && nan(a) && nan(b)) continue;
+            EXPECT_EQ(a, b) << "thread " << i / 4u << " component " << i % 4u;
+        }
+        return values;
+    };
+    const auto of_slot = [](const std::vector<u32>& out, u32 slot) {
+        return std::span(out).subspan((slot - 1u) * 256u, 256u);
+    };
+    const auto window = [&] {
+        return frontend.find<DescriptorHeap>(descriptors, Kind::DescriptorHeap)->window.get();
+    };
+
+    for (const Case& c : kCases) {
+        const bool real = c.return_type != kSint && c.return_type != kUint;
+        for (const u32 first : {0u, 5u}) {
+            SCOPED_TRACE(::testing::Message() << "format " << c.format << " first " << first);
+            for (const u32 from : {0u, kSpan}) {
+                std::array<std::vector<u32>, 2> out;
+                for (const u32 textured : {0u, 1u}) {
+                    ::vitreo::switches::test_seam::ScopedSwitchOverride textures(
+                        switches::d3d12::d3d12_window_typed_textures, textured != 0 ? nullptr : "0");
+                    // Another view first: a slot written with what it holds
+                    // is not resolved again.
+                    write_srv(1, source, c, first + 1u);
+                    write_srv(2, upload, c, from / c.bytes + first + 1u);
+                    write_srv(1, source, c, first);
+                    write_srv(2, upload, c, from / c.bytes + first);
+                    out[textured] = read(pipeline(c.return_type), from);
+                    ASSERT_NE(window(), nullptr);
+                    EXPECT_EQ(window()->typed_textures[1], textured);
+                    EXPECT_EQ(window()->typed_textures[2], textured);
+                }
+                for (const u32 slot : {1u, 2u}) {
+                    EXPECT_GT(same(of_slot(out[1], slot), of_slot(out[0], slot), real), 40u);
+                }
+                EXPECT_GT(same(of_slot(out[1], 1), of_slot(out[1], 2), real), 40u);
+            }
+        }
+    }
+    // The first slot's reads are its texture's: they move with the bias its
+    // entry names, which no read of raw memory looks at.
+    const Case& last = kCases[0];
+    write_srv(1, source, last, 0);
+    write_srv(2, upload, last, 0);
+    const std::vector<u32> plain = read(pipeline(last.return_type), 0);
+    u32& entry = window()->side_words[::vitreo::graphics::kDescriptorHeapWindowSideWords +
+                                      ::vitreo::graphics::kDescriptorHeapWindowEntryWord];
+    EXPECT_NE(entry & ::vitreo::graphics::kTypedBufferTextureFloat, 0u);
+    entry += 1u;
+    const std::vector<u32> moved = read(pipeline(last.return_type), 0);
+    for (u32 i = 2; i < 2u + kViewElements - 1u; ++i) {
+        EXPECT_EQ(moved[i * 4u], plain[(i + 1u) * 4u]) << "thread " << i;
+        EXPECT_EQ(moved[256u + i * 4u], plain[256u + i * 4u]) << "thread " << i;
+    }
+    // The slot goes to a view without a texture, then to none. This mapping
+    // names the 1 an R32_FLOAT view reads as alpha anyway.
+    constexpr u32 kForcedAlpha = 0u | 1u << 3u | 2u << 6u | 5u << 9u | 1u << 12u;
+    write_srv(1, upload, last, 7, kForcedAlpha);
+    write_srv(2, upload, last, 7);
+    const std::vector<u32> forced = read(pipeline(last.return_type), 0);
+    EXPECT_GT(same(of_slot(forced, 1), of_slot(forced, 2), true), 40u);
+    EXPECT_EQ(window()->typed_textures[1], 0u);
+    EXPECT_EQ(window()->typed_textures[2], 1u);
+    write_srv(1, 0, last, 0);
+    write_srv(2, 0, last, 0);
+    const std::vector<u32> null_reads = read(pipeline(last.return_type), 0);
+    EXPECT_EQ(std::count(null_reads.begin(), null_reads.end(), 0u),
+              static_cast<std::ptrdiff_t>(null_reads.size()));
+}
+
+/// Draws for a vertex shader that reads its streams and typed buffer views
+/// through the draw's record (graphics::DxbcTranslationOptions::vertex_direct).
+/// Each of kCells triangles covers one pixel, 16 a row, and each instance the
+/// next 16 rows. The four uint4 targets have the bits the triangle's first
+/// vertex got:
+///   0: t0[0] at ELEMENT (xy) and at SV_VertexID (zw)
+///   1: t0[1] at ELEMENT, not read (0) for element 0
+///   2: t0, space1 (a uint4 buffer) at SV_VertexID
+///   3: INSTANCE, a per-instance float4 whose w is the cull distance, if any
+struct VertexRecordRig {
+    static constexpr u32 kCells = 256, kInstances = 4, kVertices = kCells * 3u;
+    static constexpr u32 kLead = 6;  ///< vertices in front of BaseVertexLocation
+    static constexpr u32 kWidth = 16, kHeight = kCells / kWidth * kInstances;
+    static constexpr u32 kTargets = 4, kPitch = 256;
+    static constexpr u32 kSourceBytes = 1u << 18;
+    static constexpr u32 kUndrawn = 7;
+    using Texel = std::array<u32, 4>;
+
+    /// How ELEMENT reaches the shader.
+    enum class Fetch {
+        Metal,   ///< a uint behind the position; Metal's fetch, without a cull distance
+        Pulled,  ///< the same, beside an element only the shader can fetch
+        Half,    ///< as Pulled, the upper half of that uint
+        Apart,   ///< as Pulled, a 16-bit index in a stream of its own
+    };
+    struct View {
+        u32 format{0};
+        u64 first{0};
+        u32 count{0};
+        GuestAddr buffer{0};
+        u32 mapping{D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING};
+    };
+    using Views = std::array<View, 3>;
+    struct Draw {
+        GuestAddr pso{0};
+        Fetch fetch{Fetch::Metal};
+        bool cull{false};
+        u32 step_rate{1};
+        u32 instances{1};
+        u32 start_instance{0};
+        u32 instance_stride{16};
+        u32 instance_bytes{4096};
+        u32 vertex_cut{0};  ///< bytes the vertex stream's view ends early
+        bool indexed{true};
+        bool indirect{false};
+        bool written{false};  ///< indirect: arguments the GPU wrote
+        bool statistics{false};
+    };
+
+    /// How many draws read through a record, and how many ran the program
+    /// that takes any view and stream.
+    struct Programs {
+        u32 record{0}, general{0};
+        bool operator==(const Programs&) const = default;
+        friend std::ostream& operator<<(std::ostream& out, const Programs& p) {
+            return out << p.record << " by record, " << p.general << " general";
+        }
+    };
+
+    VertexRecordRig(Harness& harness, bool wide) : h(harness), is64(wide) {
+        ::vitreo::graphics::frame_profile::set_enabled_for_testing(true);
+    }
+    ~VertexRecordRig() {
+        ::vitreo::graphics::frame_profile::set_enabled_for_testing(profiled);
+    }
+    VertexRecordRig(const VertexRecordRig&) = delete;
+    VertexRecordRig& operator=(const VertexRecordRig&) = delete;
+
+    bool profiled{::vitreo::graphics::frame_profile::enabled()};
+
+    Harness& h;
+    bool is64;
+    GuestAddr dev{0}, queue{0}, root{0}, descriptors{0};
+    GuestAddr source{0}, upload{0};  ///< the same bytes, in GPU and in CPU memory
+    GuestAddr vertices{0}, half_vertices{0};  ///< ELEMENT in the last dword, or in its upper half
+    GuestAddr elements{0}, instances{0}, indices{0}, arguments{0}, written_arguments{0};
+    GuestAddr mapped_arguments{0};
+    GuestAddr signature{0}, queries{0};
+    std::array<GuestAddr, kTargets> targets{}, readbacks{};
+    u64 rtv{0};
+    u32 rtv_stride{0}, view_stride{0};
+    std::vector<u32> words;         ///< what `source` holds
+    std::vector<Texel> attributes;  ///< what `instances` holds
+    Views views{};
+
+    static constexpr GuestAddr kPs = kShader + 0x1000;
+    static constexpr GuestAddr kNames = kData + 0x1A000;
+    static constexpr GuestAddr kElements = kData + 0x1A100;
+    static constexpr GuestAddr kViewport = kData + 0x1A500;
+    static constexpr GuestAddr kScissor = kData + 0x1A540;
+    static constexpr GuestAddr kVbs = kData + 0x1A580;
+    static constexpr GuestAddr kIb = kData + 0x1A600;
+    static constexpr GuestAddr kRtvs = kData + 0x1A640;
+    static constexpr GuestAddr kClear = kData + 0x1A680;
+
+    static u32 element_of(u32 cell) { return cell * 7u % 300u; }
+
+    static std::vector<u8> vertex_shader(bool cull) {
+        std::vector<u32> t{
+            0x00010051u, 0u,
+            0x0100086Au,                                         // dcl_globalFlags
+            0x07000858u, 0x00307E46u, 0u, 0u, ~0u, 0x5555u, 0u,  // dcl_resource_buffer (float) T0[0:*]
+            0x07000858u, 0x00307E46u, 1u, 0u, ~0u, 0x4444u, 1u,  // (uint) T1[0:*], space 1
+            0x0300005Fu, 0x001010F2u, 0u,                        // dcl_input v0.xyzw
+            0x0300005Fu, 0x00101012u, 1u,                        // dcl_input v1.x
+            0x0300005Fu, 0x001010F2u, 2u,                        // dcl_input v2.xyzw
+            0x04000060u, 0x00101012u, 3u, 6u,                    // dcl_input_sgv v3.x, vertex_id
+            0x04000060u, 0x00101012u, 4u, 8u,                    // dcl_input_sgv v4.x, instance_id
+            0x04000067u, 0x001020F2u, 0u, 1u,                    // dcl_output_siv o0.xyzw, position
+        };
+        const auto add = [&t](std::initializer_list<u32> more) { t.insert(t.end(), more); };
+        for (u32 o = 1; o <= kTargets; ++o) add({0x03000065u, 0x001020F2u, o});
+        if (cull) add({0x04000067u, 0x00102012u, 5u, 3u});  // dcl_output_siv o5.x, cull_distance
+        add({
+            0x02000068u, 3u,                                  // dcl_temps 3
+            0x05000056u, 0x00100012u, 0u, 0x0010100Au, 4u,    // utof r0.x, v4.x
+            0x0C000032u, 0x001020F2u, 0u, 0x00100006u, 0u,    // mad o0, r0.x, l(0,-0.5,0,0), v0
+            0x00004002u, 0u, 0xBF000000u, 0u, 0u, 0x00101E46u, 0u,
+            0x0800002Du, 0x001000F2u, 1u, 0x00101006u, 1u, 0x00207E46u, 0u, 0u,  // ld r1, v1.x, T0[0]
+            0x0800002Du, 0x001000F2u, 2u, 0x00101006u, 3u, 0x00207E46u, 0u, 0u,  // ld r2, v3.x, T0[0]
+            0x05000036u, 0x00102032u, 1u, 0x00100046u, 1u,    // mov o1.xy, r1.xy
+            0x05000036u, 0x001020C2u, 1u, 0x00100406u, 2u,    // mov o1.zw, r2.xy
+            0x08000036u, 0x001000F2u, 1u, 0x00004002u, 0u, 0u, 0u, 0u,           // mov r1, 0
+            0x0304001Fu, 0x0010100Au, 1u,                     // if_nz v1.x
+            0x0800002Du, 0x001000F2u, 1u, 0x00101006u, 1u, 0x00207E46u, 0u, 1u,  // ld r1, v1.x, T0[1]
+            0x01000015u,                                      // endif
+            0x05000036u, 0x001020F2u, 2u, 0x00100E46u, 1u,    // mov o2, r1
+        });
+        // Beside a cull distance no loop: its instances are not culled ahead.
+        if (!cull) {
+            add({
+                0x05000036u, 0x00100022u, 0u, 0x00004001u, 0u,  // mov r0.y, 0
+                0x01000030u,                                    // loop
+                0x03040003u, 0x0010001Au, 0u,                   // breakc_nz r0.y
+            });
+        }
+        add({0x0800002Du, 0x001000F2u, 1u, 0x00101006u, 3u, 0x00207E46u, 1u, 0u});  // ld r1, v3.x, T1[0]
+        if (!cull) {
+            add({
+                0x05000036u, 0x00100022u, 0u, 0x00004001u, 1u,  // mov r0.y, 1
+                0x01000016u,                                    // endloop
+            });
+        }
+        add({
+            0x05000036u, 0x001020F2u, 3u, 0x00100E46u, 1u,    // mov o3, r1
+            0x05000036u, 0x001020F2u, 4u, 0x00101E46u, 2u,    // mov o4, v2
+        });
+        if (cull) add({0x05000036u, 0x00102012u, 5u, 0x0010103Au, 2u});  // mov o5.x, v2.w
+        t.push_back(0x0100003Eu);
+        t[1] = static_cast<u32>(t.size());
+        std::vector<SoSigEl> out{{"SV_Position", 0, 1, 3, 0, 0xF}};
+        for (u32 o = 0; o < kTargets; ++o) out.push_back({"TEXCOORD", o, 0, 1, o + 1u, 0xF});
+        if (cull) out.push_back({"SV_CullDistance", 0, 3, 3, 5, 0x1});
+        return so_dxbc(t,
+                       {{"POSITION", 0, 0, 3, 0, 0xF}, {"ELEMENT", 0, 0, 1, 1, 0x1},
+                        {"INSTANCE", 0, 0, 3, 2, 0xF}, {"SV_VertexID", 0, 6, 1, 3, 0x1},
+                        {"SV_InstanceID", 0, 8, 1, 4, 0x1}},
+                       out);
+    }
+
+    static std::vector<u8> pixel_shader() {
+        std::vector<u32> t{0x00000050u, 0u, 0x0100086Au};
+        std::vector<SoSigEl> in{{"SV_Position", 0, 1, 3, 0, 0xF}}, out;
+        const auto add = [&t](std::initializer_list<u32> more) { t.insert(t.end(), more); };
+        for (u32 o = 0; o < kTargets; ++o) {
+            add({0x03000862u, 0x001010F2u, o + 1u});  // dcl_input_ps constant v[o + 1]
+            in.push_back({"TEXCOORD", o, 0, 1, o + 1u, 0xF});
+            out.push_back({"SV_Target", o, 0, 1, o, 0xF});
+        }
+        for (u32 o = 0; o < kTargets; ++o) add({0x03000065u, 0x001020F2u, o});
+        for (u32 o = 0; o < kTargets; ++o) add({0x05000036u, 0x001020F2u, o, 0x00101E46u, o + 1u});
+        t.push_back(0x0100003Eu);
+        t[1] = static_cast<u32>(t.size());
+        return so_dxbc(t, in, out);
+    }
+
+    GuestAddr mapped(GuestAddr buffer) {
+        EXPECT_EQ(h.com(buffer, ResourceSlot::Map, {{0}, {0}, {kOut2}}), S_OK);
+        return h.read_ptr(kOut2);
+    }
+    GuestAddr filled(const void* data, usize bytes) {
+        const GuestAddr buffer = h.buffer(dev, D3D12_HEAP_TYPE_UPLOAD,
+                                          D3D12_RESOURCE_STATE_GENERIC_READ, bytes);
+        EXPECT_TRUE(h.memory.write_bytes(mapped(buffer), static_cast<const u8*>(data), bytes).is_ok());
+        return buffer;
+    }
+
+    void build() {
+        dev = h.device();
+        queue = h.queue(dev);
+        RootSignatureDesc rs;
+        rs.flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
+        for (u32 space = 0; space < 2; ++space) {
+            RootDescriptorRange range;
+            range.range_type = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+            range.num_descriptors = ~0u;
+            range.register_space = space;
+            RootParameter table;
+            table.parameter_type = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+            table.shader_visibility = space == 0 ? D3D12_SHADER_VISIBILITY_VERTEX
+                                                 : D3D12_SHADER_VISIBILITY_ALL;
+            table.ranges = {range};
+            rs.parameters.push_back(table);
+        }
+        std::vector<u8> blob;
+        std::string error;
+        ASSERT_EQ(serialize_root_signature(rs, ROOT_SIGNATURE_VERSION_1_0, blob, error), S_OK) << error;
+        ASSERT_TRUE(h.memory.write_bytes(kBlob, blob.data(), blob.size()).is_ok());
+        root = h.made(h.com(dev, DeviceSlot::CreateRootSignature,
+                            {{0}, {kBlob}, {blob.size()}, {h.iid(IID_ID3D12ROOTSIGNATURE)}, {kOut}}));
+
+        // Floats of few bits: every half of one is a finite number too.
+        words.resize(kSourceBytes / 4u);
+        for (u32 i = 0; i < words.size(); ++i) {
+            words[i] = std::bit_cast<u32>(static_cast<float>(1u + i * 37u % 251u) *
+                                          (i / 251u % 2u != 0 ? -0.125f : 4.f));
+        }
+        upload = filled(words.data(), kSourceBytes);
+        source = h.buffer(dev, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COPY_DEST, kSourceBytes);
+        const GuestAddr copy = h.list(dev);
+        (void)h.com(copy, GraphicsCommandListSlot::CopyBufferRegion,
+                    {{source}, Harness::wide(0), {upload}, Harness::wide(0), Harness::wide(kSourceBytes)});
+        h.transition(copy, source, D3D12_RESOURCE_STATE_COPY_DEST,
+                     D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE);
+        h.run(dev, queue, copy);
+
+        std::vector<u32> data, half;
+        std::vector<u16> apart, index;
+        for (u32 v = 0; v < kLead + kVertices; ++v) {
+            const u32 at = v < kLead ? 0u : v - kLead;
+            const u32 cell = at / 3u;
+            const float x = static_cast<float>(cell % kWidth) + (at % 3u == 1u ? 1.5f : 0.f);
+            const float y = static_cast<float>(cell / kWidth) + (at % 3u == 2u ? 1.5f : 0.f);
+            const u32 element = v < kLead ? 1u : element_of(cell);
+            for (const float f : {x / (kWidth / 2u) - 1.f, 1.f - y / (kHeight / 2u), 0.f, 1.f}) {
+                data.push_back(std::bit_cast<u32>(f));
+                half.push_back(std::bit_cast<u32>(f));
+            }
+            data.push_back(element);
+            half.push_back(element << 16u | 0xBEEFu);
+            apart.push_back(static_cast<u16>(element));
+        }
+        vertices = filled(data.data(), data.size() * 4u);
+        half_vertices = filled(half.data(), half.size() * 4u);
+        elements = filled(apart.data(), apart.size() * 2u);
+        // A triangle's first index names its last vertex.
+        for (u32 i = 0; i < kVertices; ++i) index.push_back(static_cast<u16>(kVertices - 1u - i));
+        indices = filled(index.data(), index.size() * 2u);
+        for (u32 i = 0; i < 256u; ++i) {
+            const float a = static_cast<float>(i + 1u);
+            // Every fifth instance's triangles are culled.
+            attributes.push_back({std::bit_cast<u32>(a), std::bit_cast<u32>(-a), std::bit_cast<u32>(a * 0.5f),
+                                  std::bit_cast<u32>(i % 5u == 2u ? -a : a)});
+        }
+        instances = filled(attributes.data(), attributes.size() * sizeof(Texel));
+        arguments = h.buffer(dev, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, 256);
+        mapped_arguments = mapped(arguments);
+        written_arguments = h.buffer(dev, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COPY_DEST, 256);
+
+        h.zero(kDesc2, 32);
+        h.w32(kDesc2, D3D12_INDIRECT_ARGUMENT_TYPE_DRAW_INDEXED);
+        const auto& cs = layout::D3D12_COMMAND_SIGNATURE_DESC[is64];
+        h.zero(kDesc, cs.size);
+        h.w32(kDesc + cs.ByteStride, 20);
+        h.w32(kDesc + cs.NumArgumentDescs, 1);
+        h.write_ptr(kDesc + cs.pArgumentDescs, kDesc2);
+        signature = h.made(h.com(dev, DeviceSlot::CreateCommandSignature,
+                                 {{kDesc}, {0}, {h.iid(IID_ID3D12COMMANDSIGNATURE)}, {kOut}}));
+        const auto& qh = layout::D3D12_QUERY_HEAP_DESC[is64];
+        h.zero(kDesc, qh.size);
+        h.w32(kDesc + qh.Type, D3D12_QUERY_HEAP_TYPE_PIPELINE_STATISTICS);
+        h.w32(kDesc + qh.Count, 1);
+        queries = h.made(h.com(dev, DeviceSlot::CreateQueryHeap,
+                               {{kDesc}, {h.iid(IID_ID3D12QUERYHEAP)}, {kOut}}));
+
+        rtv = h.cpu_start(h.heap(dev, D3D12_DESCRIPTOR_HEAP_TYPE_RTV, kTargets, false));
+        const auto increment = [&](u32 type) {
+            return static_cast<u32>(
+                h.com(dev, DeviceSlot::GetDescriptorHandleIncrementSize, {{type}}));
+        };
+        rtv_stride = increment(D3D12_DESCRIPTOR_HEAP_TYPE_RTV);
+        view_stride = increment(D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV);
+        for (u32 t = 0; t < kTargets; ++t) {
+            targets[t] = h.resource(dev, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_RENDER_TARGET,
+                                    D3D12_RESOURCE_DIMENSION_TEXTURE2D, kWidth, kHeight,
+                                    DXGI_FORMAT_R32G32B32A32_UINT,
+                                    D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET);
+            readbacks[t] = h.buffer(dev, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST,
+                                    kPitch * kHeight);
+            (void)h.com(dev, DeviceSlot::CreateRenderTargetView,
+                        {{targets[t]}, {0}, {rtv + t * rtv_stride}});
+            h.write_ptr(kRtvs + t * h.ptr_size(), rtv + t * rtv_stride);
+        }
+        descriptors = h.heap(dev, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 6, true);
+
+        const auto& vp = layout::D3D12_VIEWPORT[is64];
+        h.zero(kViewport, vp.size);
+        h.w32(kViewport + vp.Width, std::bit_cast<u32>(static_cast<float>(kWidth)));
+        h.w32(kViewport + vp.Height, std::bit_cast<u32>(static_cast<float>(kHeight)));
+        h.w32(kViewport + vp.MaxDepth, std::bit_cast<u32>(1.f));
+        const auto& rect = layout::D3D12_RECT[is64];
+        h.zero(kScissor, rect.size);
+        h.w32(kScissor + rect.right, kWidth);
+        h.w32(kScissor + rect.bottom, kHeight);
+        for (u32 c = 0; c < 4; ++c) h.w32(kClear + c * 4u, std::bit_cast<u32>(float{kUndrawn}));
+    }
+
+    GuestAddr pipeline(bool cull, Fetch fetch, u32 step_rate) {
+        const std::vector<u8> vs = vertex_shader(cull), ps = pixel_shader();
+        EXPECT_LT(vs.size(), kPs - kShader);
+        EXPECT_TRUE(h.memory.write_bytes(kShader, vs.data(), vs.size()).is_ok());
+        EXPECT_TRUE(h.memory.write_bytes(kPs, ps.data(), ps.size()).is_ok());
+        const auto& il = layout::D3D12_INPUT_ELEMENT_DESC[is64];
+        struct Element {
+            const char* name;
+            u32 format, slot, offset;
+        };
+        const Element layout_elements[] = {
+            {"POSITION", DXGI_FORMAT_R32G32B32A32_FLOAT, 0, 0},
+            {"ELEMENT", fetch == Fetch::Metal || fetch == Fetch::Pulled ? DXGI_FORMAT_R32_UINT
+                                                                        : DXGI_FORMAT_R16_UINT,
+             fetch == Fetch::Apart ? 2u : 0u,
+             fetch == Fetch::Half ? 18u : fetch == Fetch::Apart ? 0u : 16u},
+            {"INSTANCE", DXGI_FORMAT_R32G32B32A32_FLOAT, 1, 0},
+            {"UNREAD", DXGI_FORMAT_B8G8R8X8_UNORM, 0, 0},
+        };
+        const u32 count = fetch == Fetch::Metal ? 3u : 4u;
+        h.zero(kElements, static_cast<usize>(il.size) * count);
+        for (u32 e = 0; e < count; ++e) {
+            const Element& element = layout_elements[e];
+            const GuestAddr at = kElements + static_cast<GuestAddr>(il.size) * e;
+            EXPECT_TRUE(h.memory.write_bytes(kNames + e * 16u, reinterpret_cast<const u8*>(element.name),
+                                             std::strlen(element.name) + 1u).is_ok());
+            h.write_ptr(at + il.SemanticName, kNames + e * 16u);
+            h.w32(at + il.Format, element.format);
+            h.w32(at + il.InputSlot, element.slot);
+            h.w32(at + il.AlignedByteOffset, element.offset);
+            h.w32(at + il.InputSlotClass, e == 2 ? D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA
+                                                 : D3D12_INPUT_CLASSIFICATION_PER_VERTEX_DATA);
+            h.w32(at + il.InstanceDataStepRate, e == 2 ? step_rate : 0u);
+        }
+        const auto& gl = layout::D3D12_GRAPHICS_PIPELINE_STATE_DESC[is64];
+        const auto& blend = layout::D3D12_RENDER_TARGET_BLEND_DESC[is64];
+        h.zero(kDesc, gl.size);
+        h.write_ptr(kDesc + gl.pRootSignature, root);
+        h.write_ptr(kDesc + gl.VS_pShaderBytecode, kShader);
+        h.write_ptr(kDesc + gl.VS_BytecodeLength, vs.size());
+        h.write_ptr(kDesc + gl.PS_pShaderBytecode, kPs);
+        h.write_ptr(kDesc + gl.PS_BytecodeLength, ps.size());
+        h.w32(kDesc + gl.BlendState_RenderTarget + blend.RenderTargetWriteMask,
+              D3D12_COLOR_WRITE_ENABLE_ALL);
+        h.w32(kDesc + gl.SampleMask, ~0u);
+        h.w32(kDesc + gl.RasterizerState_FillMode, D3D12_FILL_MODE_SOLID);
+        h.w32(kDesc + gl.RasterizerState_CullMode, D3D12_CULL_MODE_NONE);
+        h.w32(kDesc + gl.RasterizerState_DepthClipEnable, 1);
+        h.write_ptr(kDesc + gl.InputLayout_pInputElementDescs, kElements);
+        h.w32(kDesc + gl.InputLayout_NumElements, count);
+        h.w32(kDesc + gl.PrimitiveTopologyType, D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE);
+        h.w32(kDesc + gl.NumRenderTargets, kTargets);
+        for (u32 t = 0; t < kTargets; ++t) {
+            h.w32(kDesc + gl.RTVFormats + t * 4u, DXGI_FORMAT_R32G32B32A32_UINT);
+        }
+        h.w32(kDesc + gl.SampleDesc_Count, 1);
+        const GuestAddr pso = h.made(h.com(dev, DeviceSlot::CreateGraphicsPipelineState,
+                                           {{kDesc}, {h.iid(IID_ID3D12PIPELINESTATE)}, {kOut}}));
+        // Whether a cull distance is an instance's own is known when it is built.
+        h.manager->frontend().ensure_backend_built(state(pso));
+        return pso;
+    }
+    PipelineState& state(GuestAddr pso) {
+        return *h.manager->frontend().find<PipelineState>(pso, Kind::PipelineState);
+    }
+
+    /// Descriptor 1 + k of the heap is view k.
+    void point(const Views& next) {
+        views = next;
+        for (u32 k = 0; k < views.size(); ++k) {
+            const View& v = views[k];
+            const auto& sl = layout::D3D12_SHADER_RESOURCE_VIEW_DESC[is64];
+            h.zero(kDesc, sl.size);
+            h.w32(kDesc + sl.Format, v.format);
+            h.w32(kDesc + sl.ViewDimension, D3D12_SRV_DIMENSION_BUFFER);
+            h.w32(kDesc + sl.Shader4ComponentMapping, v.mapping);
+            h.w64(kDesc + sl.Buffer_FirstElement, v.first);
+            h.w32(kDesc + sl.Buffer_NumElements, v.count);
+            (void)h.com(dev, DeviceSlot::CreateShaderResourceView,
+                        {{v.buffer}, {kDesc}, {h.cpu_start(descriptors) + (1u + k) * view_stride}});
+        }
+    }
+
+    GuestAddr record(const Draw& d) {
+        const GuestAddr list = h.list(dev, d.pso);
+        for (u32 t = 0; t < kTargets; ++t) {
+            (void)h.com(list, GraphicsCommandListSlot::ClearRenderTargetView,
+                        {{rtv + t * rtv_stride}, {kClear}, {0}, {0}});
+        }
+        (void)h.com(list, GraphicsCommandListSlot::RSSetViewports, {{1}, {kViewport}});
+        (void)h.com(list, GraphicsCommandListSlot::RSSetScissorRects, {{1}, {kScissor}});
+        (void)h.com(list, GraphicsCommandListSlot::IASetPrimitiveTopology,
+                    {{D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST}});
+        const auto& vb = layout::D3D12_VERTEX_BUFFER_VIEW[is64];
+        const auto stream = [&](u32 slot, GuestAddr buffer, u32 bytes, u32 stride) {
+            const GuestAddr at = kVbs + static_cast<GuestAddr>(vb.size) * slot;
+            h.w64(at + vb.BufferLocation, h.gpu_va(buffer));
+            h.w32(at + vb.SizeInBytes, bytes);
+            h.w32(at + vb.StrideInBytes, stride);
+        };
+        stream(0, d.fetch == Fetch::Half ? half_vertices : vertices,
+               (kLead + kVertices) * 20u - d.vertex_cut, 20);
+        stream(1, instances, d.instance_bytes, d.instance_stride);
+        stream(2, elements, (kLead + kVertices) * 2u, 2);
+        (void)h.com(list, GraphicsCommandListSlot::IASetVertexBuffers, {{0}, {3}, {kVbs}});
+        const auto& ib = layout::D3D12_INDEX_BUFFER_VIEW[is64];
+        h.w64(kIb + ib.BufferLocation, h.gpu_va(indices));
+        h.w32(kIb + ib.SizeInBytes, kVertices * 2u);
+        h.w32(kIb + ib.Format, DXGI_FORMAT_R16_UINT);
+        (void)h.com(list, GraphicsCommandListSlot::IASetIndexBuffer, {{kIb}});
+        (void)h.com(list, GraphicsCommandListSlot::SetGraphicsRootSignature, {{root}});
+        h.write_ptr(kArray, descriptors);
+        (void)h.com(list, GraphicsCommandListSlot::SetDescriptorHeaps, {{1}, {kArray}});
+        const u64 first = h.gpu_start(descriptors);
+        (void)h.com(list, GraphicsCommandListSlot::SetGraphicsRootDescriptorTable,
+                    {{0}, Harness::wide(first + view_stride)});
+        (void)h.com(list, GraphicsCommandListSlot::SetGraphicsRootDescriptorTable,
+                    {{1}, Harness::wide(first + 3u * view_stride)});
+        (void)h.com(list, GraphicsCommandListSlot::OMSetRenderTargets,
+                    {{kTargets}, {kRtvs}, {0}, {0}});
+        if (d.statistics) {
+            (void)h.com(list, GraphicsCommandListSlot::BeginQuery,
+                        {{queries}, {D3D12_QUERY_TYPE_PIPELINE_STATISTICS}, {0}});
+        }
+        if (d.indirect) {
+            const u32 args[5] = {kVertices, d.instances, 0, kLead, d.start_instance};
+            for (u32 w = 0; w < 5; ++w) h.w32(mapped_arguments + w * 4u, args[w]);
+            if (d.written) {
+                (void)h.com(list, GraphicsCommandListSlot::CopyBufferRegion,
+                            {{written_arguments}, Harness::wide(0), {arguments}, Harness::wide(0),
+                             Harness::wide(sizeof(args))});
+                h.transition(list, written_arguments, D3D12_RESOURCE_STATE_COPY_DEST,
+                             D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT);
+            }
+            (void)h.com(list, GraphicsCommandListSlot::ExecuteIndirect,
+                        {{signature}, {1}, {d.written ? written_arguments : arguments},
+                         Harness::wide(0), {0}, Harness::wide(0)});
+        } else if (d.indexed) {
+            (void)h.com(list, GraphicsCommandListSlot::DrawIndexedInstanced,
+                        {{kVertices}, {d.instances}, {0}, {kLead}, {d.start_instance}});
+        } else {
+            (void)h.com(list, GraphicsCommandListSlot::DrawInstanced,
+                        {{kVertices}, {d.instances}, {kLead}, {d.start_instance}});
+        }
+        if (d.statistics) {
+            (void)h.com(list, GraphicsCommandListSlot::EndQuery,
+                        {{queries}, {D3D12_QUERY_TYPE_PIPELINE_STATISTICS}, {0}});
+        }
+        if (d.written) {
+            h.transition(list, written_arguments, D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT,
+                         D3D12_RESOURCE_STATE_COPY_DEST);
+        }
+        for (u32 t = 0; t < kTargets; ++t) {
+            h.transition(list, targets[t], D3D12_RESOURCE_STATE_RENDER_TARGET,
+                         D3D12_RESOURCE_STATE_COPY_SOURCE);
+            h.copy_to_footprint(list, readbacks[t], targets[t], DXGI_FORMAT_R32G32B32A32_UINT, kWidth,
+                                kHeight);
+            h.transition(list, targets[t], D3D12_RESOURCE_STATE_COPY_SOURCE,
+                         D3D12_RESOURCE_STATE_RENDER_TARGET);
+        }
+        EXPECT_EQ(h.com(list, GraphicsCommandListSlot::Close, {}), S_OK);
+        h.manager->frontend().drain_close_translations();
+        return list;
+    }
+
+    /// What `ld` of @p view gives at @p element (D3D11.3 22.4.6).
+    Texel value(const View& view, u32 element) const {
+        if (view.buffer == 0) return {};
+        struct Shape {
+            u32 channels, bytes;
+            bool real;
+        };
+        const auto shape = [&]() -> Shape {
+            switch (view.format) {
+            case DXGI_FORMAT_R32G32B32A32_FLOAT: return {4, 4, true};
+            case DXGI_FORMAT_R32G32B32_FLOAT: return {3, 4, true};
+            case DXGI_FORMAT_R32G32_FLOAT: return {2, 4, true};
+            case DXGI_FORMAT_R32_FLOAT: return {1, 4, true};
+            case DXGI_FORMAT_R32G32B32A32_UINT: return {4, 4, false};
+            case DXGI_FORMAT_R32_UINT: return {1, 4, false};
+            case DXGI_FORMAT_R16G16_UINT: return {2, 2, false};
+            case DXGI_FORMAT_R8G8B8A8_UINT: return {4, 1, false};
+            default: ADD_FAILURE() << "format " << view.format; return {1, 4, false};
+            }
+        }();
+        const u32 one = shape.real ? 0x3F800000u : 1u;
+        Texel read{0u, 0u, 0u, one};
+        if (element < view.count) {
+            const u64 at = (view.first + element) * shape.channels * shape.bytes;
+            for (u32 c = 0; c < shape.channels; ++c) {
+                read[c] = 0;
+                std::memcpy(&read[c], reinterpret_cast<const u8*>(words.data()) + at + c * shape.bytes,
+                            shape.bytes);
+            }
+        } else if (shape.channels == 4) {
+            read[3] = 0;
+        }
+        Texel mapped_read{};
+        for (u32 c = 0; c < 4; ++c) {
+            const u32 from = view.mapping >> (c * 3u) & 7u;
+            mapped_read[c] = from < 4u ? read[from] : from == 4u ? 0u : one;
+        }
+        return mapped_read;
+    }
+
+    /// The targets have what the recorded draw @p d must have drawn.
+    void check(const Draw& d) {
+        std::array<std::vector<u8>, kTargets> got;
+        for (u32 t = 0; t < kTargets; ++t) got[t] = h.read_back(readbacks[t], kPitch * kHeight);
+        u32 wrong = 0, drawn = 0;
+        for (u32 instance = 0; instance < kInstances; ++instance) {
+            const u32 step = d.step_rate == 0 ? 0u : instance / d.step_rate;
+            const u64 at = u64{d.start_instance + step} * d.instance_stride;
+            const Texel attribute = at + 16u <= d.instance_bytes ? attributes[at / 16u] : Texel{};
+            const bool shown = instance < d.instances &&
+                               !(d.cull && std::bit_cast<float>(attribute[3]) < 0.f);
+            for (u32 cell = 0; cell < kCells; ++cell) {
+                // The provoking vertex, whose ELEMENT may lie past the view.
+                const u32 vertex = cell * 3u + (d.indexed ? 2u : 0u);
+                const bool cut = d.fetch != Fetch::Apart &&
+                                 (kLead + vertex) * 20u + 20u > (kLead + kVertices) * 20u - d.vertex_cut;
+                const u32 element = cut ? 0u : element_of(cell);
+                const Texel a = value(views[0], element), b = value(views[0], vertex);
+                const std::array<Texel, kTargets> want{
+                    Texel{a[0], a[1], b[0], b[1]}, element != 0 ? value(views[1], element) : Texel{},
+                    value(views[2], vertex), attribute};
+                drawn += shown ? 1u : 0u;
+                for (u32 t = 0; t < kTargets; ++t) {
+                    Texel texel{};
+                    std::memcpy(texel.data(),
+                                got[t].data() + (instance * (kCells / kWidth) + cell / kWidth) * kPitch +
+                                    cell % kWidth * sizeof(Texel),
+                                sizeof(Texel));
+                    const Texel expected = shown ? want[t] : Texel{kUndrawn, kUndrawn, kUndrawn, kUndrawn};
+                    if (texel == expected) continue;
+                    if (++wrong > 4) continue;
+                    ADD_FAILURE() << "target " << t << " instance " << instance << " cell " << cell
+                                  << " element " << element << " vertex " << vertex << std::hex << ": "
+                                  << texel[0] << ' ' << texel[1] << ' ' << texel[2] << ' ' << texel[3]
+                                  << ", not " << expected[0] << ' ' << expected[1] << ' ' << expected[2]
+                                  << ' ' << expected[3];
+                }
+            }
+        }
+        EXPECT_EQ(wrong, 0u) << "of " << drawn << " drawn";
+    }
+
+    /// Runs the closed @p list, checks what it drew, and says which programs
+    /// its draws took since the last call.
+    Programs execute(GuestAddr list, const Draw& d) {
+        namespace fp = ::vitreo::graphics::frame_profile;
+        h.run_closed(dev, queue, list);
+        std::array<char, 4096> reasons{};
+        fp::format_reasons(reasons.data(), reasons.size());
+        (void)fp::take();
+        check(d);
+        const auto count = [&](const char* reason) {
+            const char* const at = std::strstr(reasons.data(), reason);
+            return at != nullptr ? static_cast<u32>(std::atoi(at + std::strlen(reason))) : 0u;
+        };
+        return {count("vertex-record="), count("vertex-general=")};
+    }
+    Programs draw(const Draw& d) { return execute(record(d), d); }
+
+    /// @p text reads the draw's record as constant memory and each of its
+    /// three views once, the one a loop reads in front of the loop, and has
+    /// none of the reads a record replaces.
+    static void expect_record_reads(const std::string& text, bool looped) {
+        const usize loop = text.find("for (;;)");
+        EXPECT_EQ(loop != std::string::npos, looped) << text;
+        u32 view_loads = 0;
+        usize last = 0;
+        constexpr std::string_view kViewRead = "vitreo_typed_views._m0[";
+        for (usize at = text.find(kViewRead); at != std::string::npos; at = text.find(kViewRead, at + 1u)) {
+            ++view_loads;
+            last = at;
+        }
+        EXPECT_EQ(view_loads, 3u) << text;
+        EXPECT_LT(last, loop) << text;
+        std::istringstream lines(text);
+        for (std::string line; std::getline(lines, line);) {
+            if (line.find("vitreo_vertex_record [[buffer(") == std::string::npos) continue;
+            const usize at = line.find("vitreo_vertex_record [[buffer(");
+            EXPECT_NE(line.rfind("constant ", at), std::string::npos) << line;
+        }
+        EXPECT_EQ(text.find("vitreo_vertex_pull"), std::string::npos) << text;
+        EXPECT_EQ(text.find("vitreo_heap_window_side"), std::string::npos) << text;
+    }
+};
+
+// What a typed view reads does not depend on how the vertex shader gets to
+// it: through its texture and the draw's record, or, for a view no texture
+// stands for, by the program that converts raw memory. The views of one
+// pipeline change from draw to draw.
+TEST_P(D3D12MetalTest, VertexShaderReadsTypedViewsThroughTheDrawsRecord) {
+    using Rig = VertexRecordRig;
+    using Fetch = Rig::Fetch;
+    Rig r(*h, GetParam());
+    r.build();
+    if (HasFatalFailure()) return;
+    const GuestAddr gpu = r.source, cpu = r.upload;
+    constexpr u32 kSwapped = 1u | 0u << 3u | 3u << 6u | 2u << 9u | 1u << 12u;  // G R A B
+    const Rig::View plain{DXGI_FORMAT_R32_FLOAT, 5, 290, gpu};
+    const Rig::View ids{DXGI_FORMAT_R32_UINT, 1, 700, gpu};
+    struct Case {
+        const char* name;
+        Rig::Views views;
+        bool general;
+    };
+    const Case cases[] = {
+        {"off the texture's alignment", {{{DXGI_FORMAT_R32G32B32A32_FLOAT, 3, 250, gpu}, plain, ids}}, false},
+        {"other formats",
+         {{{DXGI_FORMAT_R32G32_FLOAT, 1, 300, gpu}, {DXGI_FORMAT_R32G32B32A32_FLOAT, 100, 299, gpu},
+           {DXGI_FORMAT_R8G8B8A8_UINT, 7, 768, gpu}}},
+         false},
+        {"memory the CPU writes",
+         {{{DXGI_FORMAT_R32_FLOAT, 40001, 300, cpu}, {DXGI_FORMAT_R32G32_FLOAT, 32000, 290, cpu},
+           {DXGI_FORMAT_R16G16_UINT, 64003, 700, cpu}}},
+         false},
+        {"no resource", {{{DXGI_FORMAT_R32_FLOAT, 0, 16, 0}, plain, {DXGI_FORMAT_R32_UINT, 0, 16, 0}}}, false},
+        {"a format without a texture", {{{DXGI_FORMAT_R32G32B32_FLOAT, 2, 270, gpu}, plain, ids}}, true},
+        {"a component mapping",
+         {{plain, {DXGI_FORMAT_R32G32B32A32_FLOAT, 3, 250, gpu, kSwapped}, ids}}, true},
+        {"textures again", {{plain, plain, ids}}, false},
+    };
+    for (const auto& [cull, fetch] : {std::pair{false, Fetch::Metal}, std::pair{false, Fetch::Pulled},
+                                      std::pair{true, Fetch::Half}}) {
+        SCOPED_TRACE(::testing::Message() << "cull distance " << cull << " fetch " << static_cast<int>(fetch));
+        const GuestAddr pso = r.pipeline(cull, fetch, 1);
+        const PipelineState& state = r.state(pso);
+        const Rig::Draw draw{.pso = pso, .fetch = fetch, .cull = cull, .instances = 3, .start_instance = 1};
+        for (const Case& c : cases) {
+            SCOPED_TRACE(c.name);
+            r.point(c.views);
+            EXPECT_EQ(r.draw(draw), (c.general ? Rig::Programs{0, 1} : Rig::Programs{1, 0}));
+            if (HasFailure()) return;
+        }
+        Rig::expect_record_reads((cull                     ? state.vertex_cull.native_instance_msl
+                                  : fetch == Fetch::Metal ? state.vs->msl
+                                                          : state.converted_vs_msl).str(), !cull);
+        // One other program, made for the draws that need it.
+        const PipelineState* const general = state.ready_general_vertex.load();
+        ASSERT_NE(general, nullptr);
+        EXPECT_TRUE(general->used.load());
+        EXPECT_TRUE(general->vs->vertex_record.empty());
+    }
+}
+
+// Vertex streams through the draw's record: step rates, StartInstanceLocation,
+// strides, a stride of 0, elements past the view of their slot (D3D11.3 8.12),
+// and a 16-bit stream, whose elements are not on whole dwords.
+TEST_P(D3D12MetalTest, VertexShaderReadsItsStreamsThroughTheDrawsRecord) {
+    using Rig = VertexRecordRig;
+    using Fetch = Rig::Fetch;
+    Rig r(*h, GetParam());
+    r.build();
+    if (HasFatalFailure()) return;
+    r.point({{{DXGI_FORMAT_R32G32B32A32_FLOAT, 3, 250, r.source}, {DXGI_FORMAT_R32_FLOAT, 5, 290, r.source},
+              {DXGI_FORMAT_R32_UINT, 1, 700, r.source}}});
+    for (const bool cull : {false, true}) {
+        for (const u32 step_rate : {0u, 1u, 2u}) {
+            const GuestAddr pso = r.pipeline(cull, Fetch::Half, step_rate);
+            const Rig::Draw base{.pso = pso, .fetch = Fetch::Half, .cull = cull, .step_rate = step_rate,
+                                 .instances = 4, .start_instance = 1};
+            const auto draw = [&](const char* name, Rig::Programs programs, auto&& change) {
+                SCOPED_TRACE(::testing::Message() << name << ", cull distance " << cull << ", step rate "
+                                                  << step_rate);
+                Rig::Draw d = base;
+                change(d);
+                EXPECT_EQ(r.draw(d), programs);
+            };
+            constexpr Rig::Programs kRecord{1, 0};
+            draw("plain", kRecord, [](Rig::Draw&) {});
+            draw("a wide stride", kRecord, [](Rig::Draw& d) { d.instance_stride = 32; });
+            draw("a stride of 0", kRecord, [](Rig::Draw& d) { d.instance_stride = 0; });
+            draw("a last element cut", kRecord, [](Rig::Draw& d) { d.instance_bytes = 3 * 16 + 12; });
+            draw("no element", kRecord, [](Rig::Draw& d) { d.instance_bytes = 12; });
+            draw("vertices cut", kRecord, [](Rig::Draw& d) { d.vertex_cut = 4; });
+            // Without an index buffer a cull distance is tested corner by
+            // corner, and beside a query in a pass of its own.
+            draw("no index buffer", cull ? Rig::Programs{} : kRecord, [](Rig::Draw& d) { d.indexed = false; });
+            draw("indirect", kRecord, [](Rig::Draw& d) { d.indirect = true; });
+            draw("indirect, written by the GPU", kRecord,
+                 [](Rig::Draw& d) { d.indirect = d.written = true; });
+            draw("counted by a query", cull ? Rig::Programs{} : kRecord,
+                 [](Rig::Draw& d) { d.statistics = true; });
+            if (HasFailure()) return;
+        }
+        SCOPED_TRACE("a 16-bit stream");
+        const Rig::Draw apart{.pso = r.pipeline(cull, Fetch::Apart, 1), .fetch = Fetch::Apart, .cull = cull,
+                              .instances = 4};
+        EXPECT_EQ(r.draw(apart), (Rig::Programs{0, 1}));
+    }
+}
+
+// Learn (D3D12_DESCRIPTOR_RANGE_FLAGS: descriptors are volatile by default): a
+// list reads the descriptors as they are when it is executed. A list translated
+// at Close names the slots of its views; what they hold may change, from one
+// texture to another or to a view only the other program reads.
+TEST_P(D3D12MetalTest, CloseTranslatedRecordFollowsTheViewsItRunsWith) {
+    using Rig = VertexRecordRig;
+    using Fetch = Rig::Fetch;
+    Rig r(*h, GetParam());
+    r.build();
+    if (HasFatalFailure()) return;
+    Frontend& frontend = h->manager->frontend();
+    const u64 translating = frontend.close_translating() ? 1u : 0u;
+    const Rig::View plain{DXGI_FORMAT_R32_FLOAT, 5, 290, r.source};
+    const Rig::View ids{DXGI_FORMAT_R32_UINT, 1, 700, r.source};
+    const Rig::Views first{{{DXGI_FORMAT_R32G32B32A32_FLOAT, 3, 250, r.source}, plain, ids}};
+    const Rig::Views second{{{DXGI_FORMAT_R32G32_FLOAT, 9, 280, r.upload},
+                             {DXGI_FORMAT_R32G32B32A32_FLOAT, 77, 200, r.source},
+                             {DXGI_FORMAT_R8G8B8A8_UINT, 100, 760, r.source}}};
+    const Rig::Views untextured{{plain, {DXGI_FORMAT_R32G32B32_FLOAT, 4, 290, r.source}, ids}};
+    for (const bool cull : {false, true}) {
+        SCOPED_TRACE(cull);
+        const Fetch fetch = cull ? Fetch::Half : Fetch::Metal;
+        const Rig::Draw d{.pso = r.pipeline(cull, fetch, 1), .fetch = fetch, .cull = cull, .instances = 2};
+        r.point(first);
+        const CloseCounts before(frontend);
+        const GuestAddr list = r.record(d);
+        EXPECT_EQ(frontend.m_close_translated.load() - before.translated, translating);
+        const auto stale = [&] { return frontend.m_close_stale.load() - before.stale; };
+        (void)r.execute(list, d);
+        r.point(second);
+        (void)r.execute(list, d);
+        (void)r.execute(list, d);
+        EXPECT_EQ(stale(), 0u) << "another view with a texture is read in place";
+        r.point(untextured);
+        EXPECT_EQ(r.execute(list, d).general, 1u);
+        EXPECT_EQ(stale(), translating);
+        r.point(first);
+        (void)r.execute(list, d);
+
+        // The program for any view reads the ones with textures as well.
+        r.point(untextured);
+        const u64 stale_before = frontend.m_close_stale.load();
+        const GuestAddr general = r.record(d);
+        (void)r.execute(general, d);
+        r.point(second);
+        (void)r.execute(general, d);
+        EXPECT_EQ(frontend.m_close_stale.load(), stale_before);
+    }
+}
+
 // cs_big's SM 5.1 declarations and scalar loads, with immediate register
 // indices 1 and 5 in the unbounded range and one thread storing both words.
 std::vector<u8> literal_root_table_shader(std::optional<u32> strided_input, bool overwrite) {
@@ -12312,11 +15632,11 @@ TEST_P(D3D12MetalTest, RuntimeCbvBoundUsesStageVisibleRootArguments) {
     execute(3u, 1u, words[2], words[1], enabled ? 0u : 1u);
 }
 
-// a22 "cbv" (tools/oracle_probe/d3d12_a22_heapwin_probe.c; reads 64/64 on
-// WARP and an RTX 4080 SUPER): resource binding tier 3 "full heap" CBVs. The
-// shader's last unbounded range is a ConstantBuffer array and it has a raw
-// UAV, whose view-size side buffer used to land inside a runtime CBV array
-// (Metal refused the argument buffer: "id set location ... minimum is ...").
+// The "cbv" case of tools/oracle_probe/d3d12_a22_heapwin_probe.c (reads 64/64
+// on WARP and an RTX 4080 SUPER): resource binding tier 3 "full heap" CBVs.
+// The shader's last unbounded range is a ConstantBuffer array and it has a raw
+// UAV, whose view-size side buffer must lie outside the runtime CBV array:
+// Metal refuses an argument buffer in which the two overlap.
 // 2000 CBVs, each 256 bytes of one upload buffer; thread t reads
 // cbs[(t * 37 + 5) % 2000].v.y.
 TEST_P(D3D12MetalTest, UnboundedCbvTableReadsTheWholeHeap) {
@@ -12490,11 +15810,940 @@ TEST_P(D3D12MetalTest, UnboundedCbvTableReadsTheWholeHeap) {
 }
 
 
-// a03 [samplers] on the GPU: a shader model 5.0 compute shader (cs_samplers)
-// samples through descriptor-table samplers whose BorderColor is none of
-// Metal's three colours. Windows (WARP and the RTX 4080) returns the colour
-// itself, (0.25, 0.5, 0.75, 1), for the border sample at (1.5, 0.25); the
-// translation's border twin carries it.
+// heapwin_cs_spans: structured and raw views of unbounded arrays, read up to
+// and past their ends. Learn (ld_structured, ld_raw): a word outside the view
+// reads 0, each word of a raw read on its own; a null view reads 0. A read
+// outside its view loads from the window's buffer of zeros instead, so a null
+// view's address 0 is never dereferenced.
+TEST_P(D3D12MetalTest, HeapWindowBufferReadsStopAtTheEndOfTheirView) {
+    constexpr u32 kViews = 4;
+    constexpr u32 kPairWords = 5;
+    constexpr u32 kWords = 256;
+    constexpr u32 kThreadWords = 32;
+    constexpr u32 kOutBytes = 8u * kViews * kThreadWords * 4u;
+    struct View {
+        u32 first;
+        u32 count;  // 0: a null view
+    };
+    constexpr std::array<View, kViews> pairs{{{1, 4}, {0, 0}, {3, 3}, {0, 40}}};
+    constexpr std::array<View, kViews> raws{{{4, 6}, {0, 0}, {0, 100}, {8, 9}}};
+    const GuestAddr dev = h->device();
+    const GuestAddr queue = h->queue(dev);
+
+    RootSignatureDesc rs;
+    RootParameter out_table;
+    out_table.parameter_type = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+    RootDescriptorRange out_range;
+    out_range.range_type = D3D12_DESCRIPTOR_RANGE_TYPE_UAV;
+    out_range.num_descriptors = 1;
+    out_table.ranges = {out_range};
+    RootParameter pick;
+    pick.parameter_type = D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS;
+    pick.shader_register = 0;
+    pick.register_space = 3;
+    pick.num_32bit_values = 1;
+    rs.parameters = {out_table, pick};
+    for (const u32 type : {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, D3D12_DESCRIPTOR_RANGE_TYPE_UAV}) {
+        for (const u32 space : {1u, 2u}) {
+            RootDescriptorRange range;
+            range.range_type = type;
+            range.num_descriptors = 0xFFFFFFFFu;
+            range.register_space = space;
+            RootParameter table;
+            table.parameter_type = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+            table.ranges = {range};
+            rs.parameters.push_back(table);
+        }
+    }
+    std::vector<u8> blob;
+    std::string error;
+    ASSERT_EQ(serialize_root_signature(rs, ROOT_SIGNATURE_VERSION_1_0, blob, error), S_OK)
+        << error;
+    ASSERT_TRUE(h->memory.write_bytes(kBlob, blob.data(), blob.size()).is_ok());
+    const GuestAddr root = h->made(h->com(dev, DeviceSlot::CreateRootSignature,
+        {{0}, {kBlob}, {blob.size()}, {h->iid(IID_ID3D12ROOTSIGNATURE)}, {kOut}}));
+    ASSERT_TRUE(
+        h->memory.write_bytes(kShader, heapwin_cs_spans, sizeof(heapwin_cs_spans)).is_ok());
+    const auto& cl = layout::D3D12_COMPUTE_PIPELINE_STATE_DESC[GetParam()];
+    h->zero(kDesc, cl.size);
+    h->write_ptr(kDesc + cl.pRootSignature, root);
+    h->write_ptr(kDesc + cl.CS_pShaderBytecode, kShader);
+    h->write_ptr(kDesc + cl.CS_BytecodeLength, sizeof(heapwin_cs_spans));
+    const GuestAddr pso = h->made(h->com(dev, DeviceSlot::CreateComputePipelineState,
+        {{kDesc}, {h->iid(IID_ID3D12PIPELINESTATE)}, {kOut}}));
+    ASSERT_NE(pso, 0u);
+
+    // Word w of the buffer under the SRVs is 0x10000 + w, under the UAVs
+    // 0x20000 + w.
+    const GuestAddr upload = h->buffer(dev, D3D12_HEAP_TYPE_UPLOAD,
+                                       D3D12_RESOURCE_STATE_GENERIC_READ, kWords * 4u);
+    const GuestAddr written = h->buffer(dev, D3D12_HEAP_TYPE_DEFAULT,
+                                        D3D12_RESOURCE_STATE_COPY_DEST, kWords * 4u,
+                                        D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+    const GuestAddr uav_upload = h->buffer(dev, D3D12_HEAP_TYPE_UPLOAD,
+                                           D3D12_RESOURCE_STATE_GENERIC_READ, kWords * 4u);
+    for (const auto& [resource, base] :
+         {std::pair{upload, 0x10000u}, std::pair{uav_upload, 0x20000u}}) {
+        ASSERT_EQ(h->com(resource, ResourceSlot::Map, {{0}, {0}, {kOut2}}), S_OK);
+        const GuestAddr mapped = h->read_ptr(kOut2);
+        for (u32 w = 0; w < kWords; ++w) h->w32(mapped + w * 4u, base + w);
+        (void)h->com(resource, ResourceSlot::Unmap, {{0}, {0}});
+    }
+    const GuestAddr out = h->buffer(dev, D3D12_HEAP_TYPE_DEFAULT,
+                                    D3D12_RESOURCE_STATE_UNORDERED_ACCESS, kOutBytes,
+                                    D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+    const GuestAddr readback = h->buffer(dev, D3D12_HEAP_TYPE_READBACK,
+                                         D3D12_RESOURCE_STATE_COPY_DEST, kOutBytes);
+
+    const GuestAddr heap =
+        h->heap(dev, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 1u + 4u * kViews, true);
+    const u64 increment = h->com(dev, DeviceSlot::GetDescriptorHandleIncrementSize,
+                                 {{D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV}});
+    const u64 cpu = h->cpu_start(heap);
+    const u64 gpu = h->gpu_start(heap);
+    const auto& sl = layout::D3D12_SHADER_RESOURCE_VIEW_DESC[GetParam()];
+    const auto& ul = layout::D3D12_UNORDERED_ACCESS_VIEW_DESC[GetParam()];
+    const auto write_view = [&](u32 slot, bool uav, bool raw, View view, GuestAddr resource) {
+        const GuestAddr target = view.count == 0 ? 0 : resource;
+        const u32 format = raw ? DXGI_FORMAT_R32_TYPELESS : DXGI_FORMAT_UNKNOWN;
+        const u32 stride = raw ? 0u : kPairWords * 4u;
+        const u32 count = std::max(view.count, 1u);
+        const u64 at = cpu + slot * increment;
+        if (uav) {
+            h->zero(kDesc, ul.size);
+            h->w32(kDesc + ul.Format, format);
+            h->w32(kDesc + ul.ViewDimension, D3D12_UAV_DIMENSION_BUFFER);
+            h->w64(kDesc + ul.Buffer_FirstElement, view.first);
+            h->w32(kDesc + ul.Buffer_NumElements, count);
+            h->w32(kDesc + ul.Buffer_StructureByteStride, stride);
+            h->w32(kDesc + ul.Buffer_Flags, raw ? D3D12_BUFFER_UAV_FLAG_RAW : 0u);
+            (void)h->com(dev, DeviceSlot::CreateUnorderedAccessView,
+                         {{target}, {0}, {kDesc}, {at}});
+            return;
+        }
+        h->zero(kDesc, sl.size);
+        h->w32(kDesc + sl.Format, format);
+        h->w32(kDesc + sl.ViewDimension, D3D12_SRV_DIMENSION_BUFFER);
+        h->w32(kDesc + sl.Shader4ComponentMapping, D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING);
+        h->w64(kDesc + sl.Buffer_FirstElement, view.first);
+        h->w32(kDesc + sl.Buffer_NumElements, count);
+        h->w32(kDesc + sl.Buffer_StructureByteStride, stride);
+        h->w32(kDesc + sl.Buffer_Flags, raw ? D3D12_BUFFER_SRV_FLAG_RAW : 0u);
+        (void)h->com(dev, DeviceSlot::CreateShaderResourceView, {{target}, {kDesc}, {at}});
+    };
+    write_view(0, true, true, {0, kOutBytes / 4u}, out);
+    for (u32 v = 0; v < kViews; ++v) {
+        write_view(1u + v, false, false, pairs[v], upload);
+        write_view(1u + kViews + v, false, true, raws[v], upload);
+        write_view(1u + 2u * kViews + v, true, false, pairs[v], written);
+        write_view(1u + 3u * kViews + v, true, true, raws[v], written);
+    }
+
+    for (u32 picked = 0; picked < kViews; ++picked) {
+        SCOPED_TRACE(picked);
+        const GuestAddr list = h->list(dev, pso);
+        if (picked == 0) {
+            (void)h->com(list, GraphicsCommandListSlot::CopyBufferRegion,
+                         {{written}, Harness::wide(0), {uav_upload}, Harness::wide(0),
+                          Harness::wide(kWords * 4u)});
+            h->transition(list, written, D3D12_RESOURCE_STATE_COPY_DEST,
+                          D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+        }
+        h->write_ptr(kArray, heap);
+        (void)h->com(list, GraphicsCommandListSlot::SetDescriptorHeaps, {{1}, {kArray}});
+        (void)h->com(list, GraphicsCommandListSlot::SetComputeRootSignature, {{root}});
+        (void)h->com(list, GraphicsCommandListSlot::SetComputeRootDescriptorTable,
+                     {{0}, Harness::wide(gpu)});
+        (void)h->com(list, GraphicsCommandListSlot::SetComputeRoot32BitConstant,
+                     {{1}, {picked}, {0}});
+        for (u32 table = 0; table < 4; ++table) {
+            (void)h->com(list, GraphicsCommandListSlot::SetComputeRootDescriptorTable,
+                         {{2u + table},
+                          Harness::wide(gpu + (1u + table * kViews) * increment)});
+        }
+        (void)h->com(list, GraphicsCommandListSlot::Dispatch, {{1}, {1}, {1}});
+        h->transition(list, out, D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+                      D3D12_RESOURCE_STATE_COPY_SOURCE);
+        (void)h->com(list, GraphicsCommandListSlot::CopyBufferRegion,
+                     {{readback}, Harness::wide(0), {out}, Harness::wide(0),
+                      Harness::wide(kOutBytes)});
+        h->transition(list, out, D3D12_RESOURCE_STATE_COPY_SOURCE,
+                      D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+        h->run(dev, queue, list);
+        const auto bytes = h->read_back(readback, kOutBytes);
+        std::vector<u32> got(kOutBytes / 4u);
+        std::memcpy(got.data(), bytes.data(), kOutBytes);
+
+        const auto pair_word = [&](View view, u32 element, u32 word, u32 base) {
+            return element < view.count ? base + (view.first + element) * kPairWords + word : 0u;
+        };
+        const auto raw_word = [&](View view, u32 word, u32 base) {
+            return word < view.count ? base + view.first + word : 0u;
+        };
+        for (u32 y = 0; y < kViews; ++y) {
+            for (u32 x = 0; x < 8; ++x) {
+                const u32* at = got.data() + (y * 8u + x) * kThreadWords;
+                for (u32 w = 0; w < kPairWords; ++w) {
+                    EXPECT_EQ(at[w], pair_word(pairs[y], x, w, 0x10000u))
+                        << "structured SRV " << y << " element " << x << " word " << w;
+                    EXPECT_EQ(at[9u + w], pair_word(pairs[y], x, w, 0x20000u))
+                        << "structured UAV " << y << " element " << x << " word " << w;
+                    EXPECT_EQ(at[18u + w], pair_word(pairs[picked], x, w, 0x10000u))
+                        << "picked structured SRV, element " << x << " word " << w;
+                }
+                for (u32 w = 0; w < 4; ++w) {
+                    EXPECT_EQ(at[5u + w], raw_word(raws[y], x + w, 0x10000u))
+                        << "raw SRV " << y << " word " << x << " + " << w;
+                    EXPECT_EQ(at[14u + w], raw_word(raws[y], x + w, 0x20000u))
+                        << "raw UAV " << y << " word " << x << " + " << w;
+                    EXPECT_EQ(at[23u + w], raw_word(raws[picked], x + w, 0x10000u))
+                        << "picked raw SRV, word " << x << " + " << w;
+                }
+            }
+        }
+    }
+}
+
+// The same rules for an address the program names as a literal: only the slot
+// of such a read depends on the bounds test, its address is read as written
+// (from the buffer of zeros when it is outside the view). Every read is made
+// a second time with its address in a register; both give the word the view
+// holds or 0. An element past 4 GiB of structures is outside every view.
+TEST_P(D3D12MetalTest, BufferReadsAtLiteralAddressesStopAtTheEndOfTheirView) {
+    using namespace sm5;
+    constexpr u32 kViews = 4;
+    constexpr u32 kStrideWords = 5;
+    constexpr u32 kWords = 2200;
+    constexpr u32 kStoreRaw = 166;
+    constexpr u32 kUav = 30;
+    struct View {
+        u32 first;
+        u32 count;  // 0: a null view
+    };
+    constexpr std::array<View, kViews> structures{{{1, 4}, {0, 0}, {3, 3}, {0, 400}}};
+    constexpr std::array<View, kViews> raws{{{4, 6}, {0, 0}, {0, 2100}, {8, 9}}};
+    struct Read {
+        u32 element;
+        u32 offset;
+    };
+    // The last ones reach past 2^32 before their fourth word.
+    constexpr std::array<Read, 16> structure_reads{{{0xFFFFFFFFu, 0}, {0xFFFFFFFFu, 12}, {0xFFFFFFFFu, 16},
+                                                    {0, 0}, {0, 4}, {0, 16}, {2, 0}, {2, 4},
+                                                    {2, 12}, {3, 4}, {3, 16}, {4, 0}, {204, 12},
+                                                    {204, 16}, {399, 4}, {0x80000000u, 0}}};
+    constexpr std::array<u32, 9> raw_reads{0, 8, 12, 20, 36, 4080, 4084, 8384, 0xFFFFFFF0u};
+    constexpr u32 kReads = 2u * kViews * (structure_reads.size() + raw_reads.size());
+    constexpr u32 kOutBytes = kReads * 16u;
+
+    Program p(kCs50);
+    p.global_flags_refactoring_allowed();
+    for (u32 v = 0; v < kViews; ++v) p.dcl_structured(v, kStrideWords * 4u);
+    for (u32 v = 0; v < kViews; ++v) p.dcl_raw(kViews + v);
+    p.dcl_uav_raw(0);
+    p.dcl_temps(2);
+    p.raw({opcode(155, 4), 1u, 1u, 1u});  // dcl_thread_group
+    std::vector<u32> expected;
+    const auto store = [&] {
+        p.op(kStoreRaw, {dst(kUav, 0, 0xF), immu(static_cast<u32>(expected.size() * 4u)),
+                         src(kTemp, 0, kXyzw)});
+    };
+    const auto expect_words = [&](u64 word, u64 view_words, u32 base) {
+        for (u32 w = 0; w < 4u; ++w) {
+            expected.push_back(word + w < view_words ? base + static_cast<u32>(word) + w : 0u);
+        }
+    };
+    for (u32 v = 0; v < kViews; ++v) {
+        for (const Read& read : structure_reads) {
+            for (const bool literal : {true, false}) {
+                p.op(kMov, {dst(kTemp, 1, 0xF), imm4(read.element, read.offset, 0, 0)});
+                p.op(kLdStructured, {dst(kTemp, 0, 0xF),
+                                     literal ? immu(read.element) : sel(kTemp, 1, 0),
+                                     literal ? immu(read.offset) : sel(kTemp, 1, 1),
+                                     src(kResource, v, kXyzw)});
+                store();
+                expect_words(u64{read.element} * kStrideWords + read.offset / 4u,
+                             structures[v].count * kStrideWords,
+                             0x10000u + structures[v].first * kStrideWords);
+            }
+        }
+        for (const u32 offset : raw_reads) {
+            for (const bool literal : {true, false}) {
+                p.op(kMov, {dst(kTemp, 1, 0xF), imm4(offset, 0, 0, 0)});
+                p.op(kLdRaw, {dst(kTemp, 0, 0xF), literal ? immu(offset) : sel(kTemp, 1, 0),
+                              src(kResource, kViews + v, kXyzw)});
+                store();
+                expect_words(offset / 4u, raws[v].count, 0x10000u + raws[v].first);
+            }
+        }
+    }
+    p.ret();
+    ASSERT_EQ(expected.size() * 4u, kOutBytes);
+    const std::vector<u8> code = shader(heapwin_cs_spans, sizeof(heapwin_cs_spans),
+                                        heapwin_cs_spans, sizeof(heapwin_cs_spans), p.finish());
+
+    const GuestAddr dev = h->device();
+    const GuestAddr queue = h->queue(dev);
+    RootSignatureDesc rs;
+    for (const auto& [type, count] : {std::pair{D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 1u},
+                                      std::pair{D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 2u * kViews}}) {
+        RootDescriptorRange range;
+        range.range_type = type;
+        range.num_descriptors = count;
+        RootParameter table;
+        table.parameter_type = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+        table.ranges = {range};
+        rs.parameters.push_back(table);
+    }
+    std::vector<u8> blob;
+    std::string error;
+    ASSERT_EQ(serialize_root_signature(rs, ROOT_SIGNATURE_VERSION_1_0, blob, error), S_OK)
+        << error;
+    ASSERT_TRUE(h->memory.write_bytes(kBlob, blob.data(), blob.size()).is_ok());
+    const GuestAddr root = h->made(h->com(dev, DeviceSlot::CreateRootSignature,
+        {{0}, {kBlob}, {blob.size()}, {h->iid(IID_ID3D12ROOTSIGNATURE)}, {kOut}}));
+    ASSERT_TRUE(h->memory.write_bytes(kShader, code.data(), code.size()).is_ok());
+    const auto& cl = layout::D3D12_COMPUTE_PIPELINE_STATE_DESC[GetParam()];
+    h->zero(kDesc, cl.size);
+    h->write_ptr(kDesc + cl.pRootSignature, root);
+    h->write_ptr(kDesc + cl.CS_pShaderBytecode, kShader);
+    h->write_ptr(kDesc + cl.CS_BytecodeLength, code.size());
+    const GuestAddr pso = h->made(h->com(dev, DeviceSlot::CreateComputePipelineState,
+        {{kDesc}, {h->iid(IID_ID3D12PIPELINESTATE)}, {kOut}}));
+    ASSERT_NE(pso, 0u);
+
+    // Word w of the buffer is 0x10000 + w.
+    const GuestAddr upload = h->buffer(dev, D3D12_HEAP_TYPE_UPLOAD,
+                                       D3D12_RESOURCE_STATE_GENERIC_READ, kWords * 4u);
+    ASSERT_EQ(h->com(upload, ResourceSlot::Map, {{0}, {0}, {kOut2}}), S_OK);
+    const GuestAddr mapped = h->read_ptr(kOut2);
+    for (u32 w = 0; w < kWords; ++w) h->w32(mapped + w * 4u, 0x10000u + w);
+    (void)h->com(upload, ResourceSlot::Unmap, {{0}, {0}});
+    const GuestAddr out = h->buffer(dev, D3D12_HEAP_TYPE_DEFAULT,
+                                    D3D12_RESOURCE_STATE_UNORDERED_ACCESS, kOutBytes,
+                                    D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+    const GuestAddr readback = h->buffer(dev, D3D12_HEAP_TYPE_READBACK,
+                                         D3D12_RESOURCE_STATE_COPY_DEST, kOutBytes);
+
+    const GuestAddr heap =
+        h->heap(dev, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 1u + 2u * kViews, true);
+    const u64 increment = h->com(dev, DeviceSlot::GetDescriptorHandleIncrementSize,
+                                 {{D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV}});
+    const u64 cpu = h->cpu_start(heap);
+    const u64 gpu = h->gpu_start(heap);
+    const auto& ul = layout::D3D12_UNORDERED_ACCESS_VIEW_DESC[GetParam()];
+    h->zero(kDesc, ul.size);
+    h->w32(kDesc + ul.Format, DXGI_FORMAT_R32_TYPELESS);
+    h->w32(kDesc + ul.ViewDimension, D3D12_UAV_DIMENSION_BUFFER);
+    h->w32(kDesc + ul.Buffer_NumElements, kOutBytes / 4u);
+    h->w32(kDesc + ul.Buffer_Flags, D3D12_BUFFER_UAV_FLAG_RAW);
+    (void)h->com(dev, DeviceSlot::CreateUnorderedAccessView, {{out}, {0}, {kDesc}, {cpu}});
+    const auto& sl = layout::D3D12_SHADER_RESOURCE_VIEW_DESC[GetParam()];
+    for (u32 k = 0; k < 2u * kViews; ++k) {
+        const bool raw = k >= kViews;
+        const View view = raw ? raws[k - kViews] : structures[k];
+        h->zero(kDesc, sl.size);
+        h->w32(kDesc + sl.Format, raw ? DXGI_FORMAT_R32_TYPELESS : DXGI_FORMAT_UNKNOWN);
+        h->w32(kDesc + sl.ViewDimension, D3D12_SRV_DIMENSION_BUFFER);
+        h->w32(kDesc + sl.Shader4ComponentMapping, D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING);
+        h->w64(kDesc + sl.Buffer_FirstElement, view.first);
+        h->w32(kDesc + sl.Buffer_NumElements, std::max(view.count, 1u));
+        h->w32(kDesc + sl.Buffer_StructureByteStride, raw ? 0u : kStrideWords * 4u);
+        h->w32(kDesc + sl.Buffer_Flags, raw ? D3D12_BUFFER_SRV_FLAG_RAW : 0u);
+        (void)h->com(dev, DeviceSlot::CreateShaderResourceView,
+                     {{view.count == 0 ? 0 : upload}, {kDesc}, {cpu + (1u + k) * increment}});
+    }
+
+    const GuestAddr list = h->list(dev, pso);
+    h->write_ptr(kArray, heap);
+    (void)h->com(list, GraphicsCommandListSlot::SetDescriptorHeaps, {{1}, {kArray}});
+    (void)h->com(list, GraphicsCommandListSlot::SetComputeRootSignature, {{root}});
+    (void)h->com(list, GraphicsCommandListSlot::SetComputeRootDescriptorTable,
+                 {{0}, Harness::wide(gpu)});
+    (void)h->com(list, GraphicsCommandListSlot::SetComputeRootDescriptorTable,
+                 {{1}, Harness::wide(gpu + increment)});
+    (void)h->com(list, GraphicsCommandListSlot::Dispatch, {{1}, {1}, {1}});
+    h->transition(list, out, D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+                  D3D12_RESOURCE_STATE_COPY_SOURCE);
+    (void)h->com(list, GraphicsCommandListSlot::CopyBufferRegion,
+                 {{readback}, Harness::wide(0), {out}, Harness::wide(0),
+                  Harness::wide(kOutBytes)});
+    h->run(dev, queue, list);
+    const auto bytes = h->read_back(readback, kOutBytes);
+    std::vector<u32> got(kOutBytes / 4u);
+    std::memcpy(got.data(), bytes.data(), kOutBytes);
+    constexpr u32 kViewReads = 2u * (structure_reads.size() + raw_reads.size());
+    for (usize w = 0; w < got.size(); ++w) {
+        const usize read = w / 4u;
+        EXPECT_EQ(got[w], expected[w])
+            << "view " << read / kViewReads << " read " << read % kViewReads / 2u
+            << (read % 2u == 0 ? " literal" : " in a register") << " word " << w % 4u;
+    }
+}
+
+// One DXGI format as its element bytes and channel bits (R, G, B, A: first bit
+// and width, 0 for a channel the format lacks).
+struct TypedFormat {
+    enum class Kind { Unorm, Snorm, Uint, Sint, Float, SharedExponent };
+    u32 format;
+    u32 bytes;
+    std::array<std::pair<u32, u32>, 4> channels;
+    Kind kind;
+    bool uav;  // also read through a UAV
+};
+
+TypedFormat equal_channels(u32 format, u32 count, u32 width, TypedFormat::Kind kind) {
+    TypedFormat f{format, count * width / 8u, {}, kind, true};
+    for (u32 c = 0; c < count; ++c) f.channels[c] = {c * width, width};
+    return f;
+}
+
+// D3D11.3 3.2.3: the register bits of one channel's code.
+u32 typed_channel_register_bits(TypedFormat::Kind kind, u32 code, u32 width) {
+    using Kind = TypedFormat::Kind;
+    const auto bits = [](float v) {
+        u32 b = 0;
+        std::memcpy(&b, &v, 4);
+        return b;
+    };
+    const i32 extended = static_cast<i32>(code << (32u - width)) >> (32u - width);
+    switch (kind) {
+    case Kind::Unorm:
+        return bits(static_cast<float>(code) / static_cast<float>((1u << width) - 1u));
+    case Kind::Snorm:
+        return bits(std::max(static_cast<float>(extended) /
+                                 static_cast<float>((1u << (width - 1u)) - 1u),
+                             -1.0f));
+    case Kind::Sint: return static_cast<u32>(extended);
+    case Kind::Float: {
+        if (width == 32) return code;
+        // FLOAT16 has a sign, FLOAT11 and FLOAT10 none; five exponent bits.
+        const bool sign = width == 16 && (code >> 15) != 0;
+        const u32 mantissa_bits = width == 16 ? 10u : width - 5u;
+        const u32 exponent = (code >> mantissa_bits) & 31u;
+        const u32 mantissa = code & ((1u << mantissa_bits) - 1u);
+        const float scale = static_cast<float>(1u << mantissa_bits);
+        float v = 0;
+        if (exponent == 31) {
+            v = mantissa != 0 ? std::numeric_limits<float>::quiet_NaN()
+                              : std::numeric_limits<float>::infinity();
+        } else if (exponent == 0) {
+            v = std::ldexp(static_cast<float>(mantissa) / scale, -14);
+        } else {
+            v = std::ldexp(1.0f + static_cast<float>(mantissa) / scale,
+                           static_cast<int>(exponent) - 15);
+        }
+        return bits(sign ? -v : v);
+    }
+    default: return code;
+    }
+}
+
+// A heap window holds every typed buffer view as memory, which the shader
+// decodes: a format CheckFeatureSupport names for a typed buffer
+// (D3D12_FORMAT_SUPPORT1_BUFFER, 0x1) needs a layout to decode it by.
+TEST_P(D3D12MetalTest, EveryTypedBufferFormatHasARawLayout) {
+    const auto& caps = h->manager->frontend().caps();
+    u32 formats = 0;
+    for (u32 format = 1; format <= 191u; ++format) {
+        if ((format_support(format, caps).support1 & 0x1u) == 0) continue;
+        ++formats;
+        EXPECT_NE(typed_raw_element_bytes(format), 0u) << "DXGI_FORMAT " << format;
+    }
+    EXPECT_GT(formats, 40u);
+}
+
+// heapwin_cs_typed_*: every element format of a typed buffer view, read as
+// memory through SRVs and UAVs of unbounded arrays. D3D11.3 3.2.3 converts the
+// channels; 19.1.3.3: a channel the format lacks reads 0, alpha 1; an element
+// past the view reads 0 in the channels the format has.
+TEST_P(D3D12MetalTest, HeapWindowTypedReadsConvertEveryFormat) {
+    using Kind = TypedFormat::Kind;
+    constexpr u32 kThreads = 64;
+    constexpr u32 kViewElements = 60;
+    constexpr u32 kFirst = 3;
+    constexpr u32 kDataBytes = 4096;
+    constexpr u32 kViews = 32;
+    constexpr u32 kOutBytes = kViews * kThreads * 32u;
+    // (A, 1, R, 0).
+    constexpr u32 kMapping = 3u | (5u << 3) | (0u << 6) | (4u << 9) | (1u << 12);
+    struct Family {
+        const char* name;
+        const unsigned char* code;
+        usize code_bytes;
+        bool integer;
+        std::vector<TypedFormat> formats;
+    };
+    const auto packed = [](u32 format, u32 bytes, std::array<std::pair<u32, u32>, 4> channels,
+                           Kind kind, bool uav) {
+        return TypedFormat{format, bytes, channels, kind, uav};
+    };
+    std::array<Family, 3> families{{
+        {"float", heapwin_cs_typed_f, sizeof(heapwin_cs_typed_f), false,
+         {equal_channels(DXGI_FORMAT_R32G32B32A32_FLOAT, 4, 32, Kind::Float),
+          equal_channels(DXGI_FORMAT_R32G32B32_FLOAT, 3, 32, Kind::Float),
+          equal_channels(DXGI_FORMAT_R32G32_FLOAT, 2, 32, Kind::Float),
+          equal_channels(DXGI_FORMAT_R32_FLOAT, 1, 32, Kind::Float),
+          equal_channels(DXGI_FORMAT_R16G16B16A16_FLOAT, 4, 16, Kind::Float),
+          equal_channels(DXGI_FORMAT_R16G16_FLOAT, 2, 16, Kind::Float),
+          equal_channels(DXGI_FORMAT_R16_FLOAT, 1, 16, Kind::Float),
+          equal_channels(DXGI_FORMAT_R16G16B16A16_UNORM, 4, 16, Kind::Unorm),
+          equal_channels(DXGI_FORMAT_R16G16_UNORM, 2, 16, Kind::Unorm),
+          equal_channels(DXGI_FORMAT_R16_UNORM, 1, 16, Kind::Unorm),
+          equal_channels(DXGI_FORMAT_R8G8B8A8_UNORM, 4, 8, Kind::Unorm),
+          equal_channels(DXGI_FORMAT_R8G8_UNORM, 2, 8, Kind::Unorm),
+          equal_channels(DXGI_FORMAT_R8_UNORM, 1, 8, Kind::Unorm),
+          equal_channels(DXGI_FORMAT_R16G16B16A16_SNORM, 4, 16, Kind::Snorm),
+          equal_channels(DXGI_FORMAT_R16G16_SNORM, 2, 16, Kind::Snorm),
+          equal_channels(DXGI_FORMAT_R16_SNORM, 1, 16, Kind::Snorm),
+          equal_channels(DXGI_FORMAT_R8G8B8A8_SNORM, 4, 8, Kind::Snorm),
+          equal_channels(DXGI_FORMAT_R8G8_SNORM, 2, 8, Kind::Snorm),
+          equal_channels(DXGI_FORMAT_R8_SNORM, 1, 8, Kind::Snorm),
+          packed(DXGI_FORMAT_R10G10B10A2_UNORM, 4, {{{0, 10}, {10, 10}, {20, 10}, {30, 2}}},
+                 Kind::Unorm, true),
+          packed(DXGI_FORMAT_R11G11B10_FLOAT, 4, {{{0, 11}, {11, 11}, {22, 10}, {0, 0}}},
+                 Kind::Float, true),
+          packed(DXGI_FORMAT_B8G8R8A8_UNORM, 4, {{{16, 8}, {8, 8}, {0, 8}, {24, 8}}},
+                 Kind::Unorm, false),
+          packed(DXGI_FORMAT_B8G8R8X8_UNORM, 4, {{{16, 8}, {8, 8}, {0, 8}, {0, 0}}},
+                 Kind::Unorm, false),
+          packed(DXGI_FORMAT_A8_UNORM, 1, {{{0, 0}, {0, 0}, {0, 0}, {0, 8}}}, Kind::Unorm,
+                 false),
+          packed(DXGI_FORMAT_R9G9B9E5_SHAREDEXP, 4, {{{0, 9}, {9, 9}, {18, 9}, {0, 0}}},
+                 Kind::SharedExponent, false)}},
+        {"uint", heapwin_cs_typed_u, sizeof(heapwin_cs_typed_u), true,
+         {equal_channels(DXGI_FORMAT_R32G32B32A32_UINT, 4, 32, Kind::Uint),
+          equal_channels(DXGI_FORMAT_R32G32B32_UINT, 3, 32, Kind::Uint),
+          equal_channels(DXGI_FORMAT_R32G32_UINT, 2, 32, Kind::Uint),
+          equal_channels(DXGI_FORMAT_R32_UINT, 1, 32, Kind::Uint),
+          equal_channels(DXGI_FORMAT_R16G16B16A16_UINT, 4, 16, Kind::Uint),
+          equal_channels(DXGI_FORMAT_R16G16_UINT, 2, 16, Kind::Uint),
+          equal_channels(DXGI_FORMAT_R16_UINT, 1, 16, Kind::Uint),
+          equal_channels(DXGI_FORMAT_R8G8B8A8_UINT, 4, 8, Kind::Uint),
+          equal_channels(DXGI_FORMAT_R8G8_UINT, 2, 8, Kind::Uint),
+          equal_channels(DXGI_FORMAT_R8_UINT, 1, 8, Kind::Uint),
+          packed(DXGI_FORMAT_R10G10B10A2_UINT, 4, {{{0, 10}, {10, 10}, {20, 10}, {30, 2}}},
+                 Kind::Uint, true)}},
+        {"sint", heapwin_cs_typed_i, sizeof(heapwin_cs_typed_i), true,
+         {equal_channels(DXGI_FORMAT_R32G32B32A32_SINT, 4, 32, Kind::Sint),
+          equal_channels(DXGI_FORMAT_R32G32B32_SINT, 3, 32, Kind::Sint),
+          equal_channels(DXGI_FORMAT_R32G32_SINT, 2, 32, Kind::Sint),
+          equal_channels(DXGI_FORMAT_R32_SINT, 1, 32, Kind::Sint),
+          equal_channels(DXGI_FORMAT_R16G16B16A16_SINT, 4, 16, Kind::Sint),
+          equal_channels(DXGI_FORMAT_R16G16_SINT, 2, 16, Kind::Sint),
+          equal_channels(DXGI_FORMAT_R16_SINT, 1, 16, Kind::Sint),
+          equal_channels(DXGI_FORMAT_R8G8B8A8_SINT, 4, 8, Kind::Sint),
+          equal_channels(DXGI_FORMAT_R8G8_SINT, 2, 8, Kind::Sint),
+          equal_channels(DXGI_FORMAT_R8_SINT, 1, 8, Kind::Sint)}},
+    }};
+
+    const GuestAddr dev = h->device();
+    const GuestAddr queue = h->queue(dev);
+    RootSignatureDesc rs;
+    const auto add_table = [&](u32 type, u32 count, u32 space) {
+        RootDescriptorRange range;
+        range.range_type = type;
+        range.num_descriptors = count;
+        range.register_space = space;
+        RootParameter table;
+        table.parameter_type = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+        table.ranges = {range};
+        rs.parameters.push_back(table);
+    };
+    add_table(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 1, 0);
+    add_table(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 0xFFFFFFFFu, 1);
+    add_table(D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 0xFFFFFFFFu, 1);
+    std::vector<u8> blob;
+    std::string error;
+    ASSERT_EQ(serialize_root_signature(rs, ROOT_SIGNATURE_VERSION_1_0, blob, error), S_OK)
+        << error;
+    ASSERT_TRUE(h->memory.write_bytes(kBlob, blob.data(), blob.size()).is_ok());
+    const GuestAddr root = h->made(h->com(dev, DeviceSlot::CreateRootSignature,
+        {{0}, {kBlob}, {blob.size()}, {h->iid(IID_ID3D12ROOTSIGNATURE)}, {kOut}}));
+
+    // Mixed bits, with every channel's extreme codes in the first elements.
+    std::array<u32, kDataBytes / 4u> data{};
+    u32 state = 0x9E3779B9u;
+    for (u32& word : data) {
+        state ^= state << 13;
+        state ^= state >> 17;
+        state ^= state << 5;
+        word = state;
+    }
+    constexpr std::array<u32, 12> kEdges{
+        0x00000000u, 0xFFFFFFFFu, 0x80008000u, 0x7FFF7FFFu, 0x80808080u, 0x7F7F7F7Fu,
+        0x7C007C00u, 0xFC00FC00u, 0x00010001u, 0x03FF03FFu, 0x81818181u, 0x04000400u};
+    std::copy(kEdges.begin(), kEdges.end(), data.begin() + 1);
+    std::copy(kEdges.begin(), kEdges.end(), data.begin() + 13);
+    const GuestAddr upload = h->buffer(dev, D3D12_HEAP_TYPE_UPLOAD,
+                                       D3D12_RESOURCE_STATE_GENERIC_READ, kDataBytes);
+    ASSERT_EQ(h->com(upload, ResourceSlot::Map, {{0}, {0}, {kOut2}}), S_OK);
+    const GuestAddr mapped = h->read_ptr(kOut2);
+    for (u32 w = 0; w < data.size(); ++w) h->w32(mapped + w * 4u, data[w]);
+    (void)h->com(upload, ResourceSlot::Unmap, {{0}, {0}});
+    const GuestAddr written = h->buffer(dev, D3D12_HEAP_TYPE_DEFAULT,
+                                        D3D12_RESOURCE_STATE_COPY_DEST, kDataBytes,
+                                        D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+    const GuestAddr out = h->buffer(dev, D3D12_HEAP_TYPE_DEFAULT,
+                                    D3D12_RESOURCE_STATE_UNORDERED_ACCESS, kOutBytes,
+                                    D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+    const GuestAddr readback = h->buffer(dev, D3D12_HEAP_TYPE_READBACK,
+                                         D3D12_RESOURCE_STATE_COPY_DEST, kOutBytes);
+    const u64 increment = h->com(dev, DeviceSlot::GetDescriptorHandleIncrementSize,
+                                 {{D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV}});
+    const auto& sl = layout::D3D12_SHADER_RESOURCE_VIEW_DESC[GetParam()];
+    const auto& ul = layout::D3D12_UNORDERED_ACCESS_VIEW_DESC[GetParam()];
+
+    bool copied = false;
+    for (const Family& family : families) {
+        SCOPED_TRACE(family.name);
+        // The last SRV is the first one again with another component mapping.
+        const u32 formats = static_cast<u32>(family.formats.size());
+        const u32 views = formats + 1u;
+        ASSERT_LE(views, kViews);
+        ASSERT_TRUE(h->memory.write_bytes(kShader, family.code, family.code_bytes).is_ok());
+        const auto& cl = layout::D3D12_COMPUTE_PIPELINE_STATE_DESC[GetParam()];
+        h->zero(kDesc, cl.size);
+        h->write_ptr(kDesc + cl.pRootSignature, root);
+        h->write_ptr(kDesc + cl.CS_pShaderBytecode, kShader);
+        h->write_ptr(kDesc + cl.CS_BytecodeLength, family.code_bytes);
+        const GuestAddr pso = h->made(h->com(dev, DeviceSlot::CreateComputePipelineState,
+            {{kDesc}, {h->iid(IID_ID3D12PIPELINESTATE)}, {kOut}}));
+        ASSERT_NE(pso, 0u);
+
+        const GuestAddr heap =
+            h->heap(dev, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 1u + 2u * kViews, true);
+        const u64 cpu = h->cpu_start(heap);
+        const u64 gpu = h->gpu_start(heap);
+        const auto write_uav = [&](u32 slot, GuestAddr resource, u32 format, u32 first,
+                                   u32 count, u32 flags) {
+            h->zero(kDesc, ul.size);
+            h->w32(kDesc + ul.Format, format);
+            h->w32(kDesc + ul.ViewDimension, D3D12_UAV_DIMENSION_BUFFER);
+            h->w64(kDesc + ul.Buffer_FirstElement, first);
+            h->w32(kDesc + ul.Buffer_NumElements, count);
+            h->w32(kDesc + ul.Buffer_Flags, flags);
+            (void)h->com(dev, DeviceSlot::CreateUnorderedAccessView,
+                         {{resource}, {0}, {kDesc}, {cpu + slot * increment}});
+        };
+        write_uav(0, out, DXGI_FORMAT_R32_TYPELESS, 0, kOutBytes / 4u, D3D12_BUFFER_UAV_FLAG_RAW);
+        for (u32 v = 0; v < views; ++v) {
+            const TypedFormat& f = family.formats[v % formats];
+            h->zero(kDesc, sl.size);
+            h->w32(kDesc + sl.Format, f.format);
+            h->w32(kDesc + sl.ViewDimension, D3D12_SRV_DIMENSION_BUFFER);
+            h->w32(kDesc + sl.Shader4ComponentMapping,
+                   v == formats ? kMapping : D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING);
+            h->w64(kDesc + sl.Buffer_FirstElement, kFirst);
+            h->w32(kDesc + sl.Buffer_NumElements, kViewElements);
+            (void)h->com(dev, DeviceSlot::CreateShaderResourceView,
+                         {{upload}, {kDesc}, {cpu + (1u + v) * increment}});
+            write_uav(1u + kViews + v, written, f.uav ? f.format : family.formats[0].format,
+                      kFirst, kViewElements, 0);
+        }
+
+        const GuestAddr list = h->list(dev, pso);
+        if (!copied) {
+            (void)h->com(list, GraphicsCommandListSlot::CopyBufferRegion,
+                         {{written}, Harness::wide(0), {upload}, Harness::wide(0),
+                          Harness::wide(kDataBytes)});
+            h->transition(list, written, D3D12_RESOURCE_STATE_COPY_DEST,
+                          D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+            copied = true;
+        }
+        h->write_ptr(kArray, heap);
+        (void)h->com(list, GraphicsCommandListSlot::SetDescriptorHeaps, {{1}, {kArray}});
+        (void)h->com(list, GraphicsCommandListSlot::SetComputeRootSignature, {{root}});
+        const std::array<u32, 3> tables{0u, 1u, 1u + kViews};
+        for (u32 t = 0; t < tables.size(); ++t) {
+            (void)h->com(list, GraphicsCommandListSlot::SetComputeRootDescriptorTable,
+                         {{t}, Harness::wide(gpu + tables[t] * increment)});
+        }
+        (void)h->com(list, GraphicsCommandListSlot::Dispatch, {{1}, {views}, {1}});
+        h->transition(list, out, D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+                      D3D12_RESOURCE_STATE_COPY_SOURCE);
+        (void)h->com(list, GraphicsCommandListSlot::CopyBufferRegion,
+                     {{readback}, Harness::wide(0), {out}, Harness::wide(0),
+                      Harness::wide(kOutBytes)});
+        h->transition(list, out, D3D12_RESOURCE_STATE_COPY_SOURCE,
+                      D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+        h->run(dev, queue, list);
+        const auto bytes = h->read_back(readback, kOutBytes);
+        std::vector<u32> got(kOutBytes / 4u);
+        std::memcpy(got.data(), bytes.data(), kOutBytes);
+
+        const u32 one = family.integer ? 1u : 0x3F800000u;
+        const auto expected = [&](const TypedFormat& f, u32 element) {
+            std::array<u32, 4> rgba{};
+            const bool inside = element < kViewElements;
+            const u8* at = reinterpret_cast<const u8*>(data.data()) +
+                           static_cast<usize>(kFirst + element) * f.bytes;
+            std::array<u32, 4> words{};
+            if (inside) std::memcpy(words.data(), at, f.bytes);
+            for (u32 c = 0; c < 4; ++c) {
+                const auto [bit, width] = f.channels[c];
+                if (width == 0) {
+                    rgba[c] = c == 3 ? one : 0u;
+                } else if (inside) {
+                    const u32 mask = width == 32 ? ~0u : (1u << width) - 1u;
+                    const u32 code = (words[bit / 32u] >> (bit % 32u)) & mask;
+                    if (f.kind == Kind::SharedExponent) {
+                        const float v = std::ldexp(static_cast<float>(code),
+                                                   static_cast<int>(words[0] >> 27) - 24);
+                        std::memcpy(&rgba[c], &v, 4);
+                    } else {
+                        rgba[c] = typed_channel_register_bits(f.kind, code, width);
+                    }
+                }
+            }
+            return rgba;
+        };
+        const auto same = [&](u32 a, u32 b) {
+            const auto nan = [](u32 v) { return (v & 0x7FFFFFFFu) > 0x7F800000u; };
+            return a == b || (!family.integer && nan(a) && nan(b));
+        };
+        for (u32 v = 0; v < views; ++v) {
+            const TypedFormat& f = family.formats[v % formats];
+            for (u32 t = 0; t < kThreads; ++t) {
+                const u32* at = got.data() + (v * kThreads + t) * 8u;
+                std::array<u32, 4> want = expected(f, t);
+                if (v == formats) want = {want[3], one, want[0], 0u};
+                const std::array<u32, 4> uav =
+                    expected(f.uav ? f : family.formats[0], t);
+                for (u32 c = 0; c < 4; ++c) {
+                    EXPECT_TRUE(same(at[c], want[c]))
+                        << "SRV view " << v << " format " << f.format << " element " << t
+                        << " channel " << c << ": " << std::hex << at[c] << " for " << want[c];
+                    EXPECT_TRUE(same(at[4u + c], uav[c]))
+                        << "UAV view " << v << " format " << f.format << " element " << t
+                        << " channel " << c << ": " << std::hex << at[4u + c] << " for "
+                        << uav[c];
+                }
+            }
+        }
+    }
+}
+
+// D3D11.3 3.2.3: the code a store writes for register bits @p value.
+u32 typed_channel_stored_code(TypedFormat::Kind kind, u32 value, u32 width) {
+    using Kind = TypedFormat::Kind;
+    float f = 0;
+    std::memcpy(&f, &value, 4);
+    const u32 ones = width == 32 ? ~0u : (1u << width) - 1u;
+    const i32 top = static_cast<i32>(ones >> 1);
+    const i32 bits = static_cast<i32>(value);
+    switch (kind) {
+    case Kind::Unorm:
+        return static_cast<u32>(
+            std::floor(std::clamp(f, 0.0f, 1.0f) * static_cast<float>(ones) + 0.5f));
+    case Kind::Snorm:
+        return static_cast<u32>(static_cast<i32>(
+                   std::round(std::clamp(f, -1.0f, 1.0f) * static_cast<float>(top)))) & ones;
+    case Kind::Uint: return std::min(value, ones);
+    case Kind::Sint: return static_cast<u32>(std::clamp(bits, -top - 1, top)) & ones;
+    default:
+        if (width == 32 || (value & 0x7FFFFFFFu) == 0) return value >> (32u - width);
+        // A value FLOAT16 represents exactly as a normal number.
+        return ((value >> 16) & 0x8000u) | ((((value >> 23) & 0xFFu) - 112u) << 10) |
+               ((value >> 13) & 0x3FFu);
+    }
+}
+
+// heapwin_cs_store_*: typed stores through UAVs of unbounded arrays, from a
+// first element that does not start on a four-byte boundary when the element
+// is smaller. Learn (store_uav_typed): an element past the view writes
+// nothing; every byte outside the written elements keeps its value.
+TEST_P(D3D12MetalTest, HeapWindowTypedStoresWriteOnlyTheirElements) {
+    using Kind = TypedFormat::Kind;
+    constexpr u32 kThreads = 16;
+    constexpr u32 kViewElements = 12;
+    constexpr u32 kFirst = 3;
+    constexpr u32 kRegionBytes = 512;
+    constexpr u32 kViews = 16;
+    constexpr u32 kDataBytes = kViews * kRegionBytes;
+    constexpr u32 kFill = 0xA5u;
+    struct Family {
+        const char* name;
+        const unsigned char* code;
+        usize code_bytes;
+        std::array<u32, 8> values;
+        std::vector<TypedFormat> formats;
+    };
+    const auto bits = [](float v) {
+        u32 b = 0;
+        std::memcpy(&b, &v, 4);
+        return b;
+    };
+    TypedFormat rgb10a2{DXGI_FORMAT_R10G10B10A2_UNORM, 4,
+                        {{{0, 10}, {10, 10}, {20, 10}, {30, 2}}}, Kind::Unorm, true};
+    const std::array<Family, 3> families{{
+        {"float", heapwin_cs_store_f, sizeof(heapwin_cs_store_f),
+         {bits(-1.5f), bits(0.25f), bits(1.0f), bits(-0.625f), bits(0.0f), bits(2.5f),
+          bits(0.75f), bits(-1.0f)},
+         {equal_channels(DXGI_FORMAT_R8_UNORM, 1, 8, Kind::Unorm),
+          equal_channels(DXGI_FORMAT_R8G8_UNORM, 2, 8, Kind::Unorm),
+          equal_channels(DXGI_FORMAT_R8G8B8A8_UNORM, 4, 8, Kind::Unorm),
+          equal_channels(DXGI_FORMAT_R8_SNORM, 1, 8, Kind::Snorm),
+          equal_channels(DXGI_FORMAT_R8G8_SNORM, 2, 8, Kind::Snorm),
+          equal_channels(DXGI_FORMAT_R16_UNORM, 1, 16, Kind::Unorm),
+          equal_channels(DXGI_FORMAT_R16G16_UNORM, 2, 16, Kind::Unorm),
+          equal_channels(DXGI_FORMAT_R16_SNORM, 1, 16, Kind::Snorm),
+          equal_channels(DXGI_FORMAT_R16_FLOAT, 1, 16, Kind::Float),
+          equal_channels(DXGI_FORMAT_R16G16_FLOAT, 2, 16, Kind::Float),
+          equal_channels(DXGI_FORMAT_R16G16B16A16_FLOAT, 4, 16, Kind::Float),
+          equal_channels(DXGI_FORMAT_R32_FLOAT, 1, 32, Kind::Float),
+          equal_channels(DXGI_FORMAT_R32G32B32A32_FLOAT, 4, 32, Kind::Float), rgb10a2}},
+        {"uint", heapwin_cs_store_u, sizeof(heapwin_cs_store_u),
+         {0u, 1u, 0x7Fu, 0x80u, 0xFFu, 0x1234u, 0xFFFFu, 0x89ABCDEFu},
+         {equal_channels(DXGI_FORMAT_R8_UINT, 1, 8, Kind::Uint),
+          equal_channels(DXGI_FORMAT_R8G8_UINT, 2, 8, Kind::Uint),
+          equal_channels(DXGI_FORMAT_R8G8B8A8_UINT, 4, 8, Kind::Uint),
+          equal_channels(DXGI_FORMAT_R16_UINT, 1, 16, Kind::Uint),
+          equal_channels(DXGI_FORMAT_R16G16_UINT, 2, 16, Kind::Uint),
+          equal_channels(DXGI_FORMAT_R16G16B16A16_UINT, 4, 16, Kind::Uint),
+          equal_channels(DXGI_FORMAT_R32_UINT, 1, 32, Kind::Uint)}},
+        {"sint", heapwin_cs_store_i, sizeof(heapwin_cs_store_i),
+         {0u, 0xFFFFFFFFu, 0x7Fu, 0xFFFFFF7Fu, 0x1234u, 0xFFFF0000u, 0x7FFFFFFFu, 5u},
+         {equal_channels(DXGI_FORMAT_R8_SINT, 1, 8, Kind::Sint),
+          equal_channels(DXGI_FORMAT_R8G8_SINT, 2, 8, Kind::Sint),
+          equal_channels(DXGI_FORMAT_R16_SINT, 1, 16, Kind::Sint),
+          equal_channels(DXGI_FORMAT_R16G16_SINT, 2, 16, Kind::Sint),
+          equal_channels(DXGI_FORMAT_R32_SINT, 1, 32, Kind::Sint)}},
+    }};
+
+    const GuestAddr dev = h->device();
+    const GuestAddr queue = h->queue(dev);
+    RootSignatureDesc rs;
+    for (const auto& [type, count, space] :
+         {std::tuple{D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1u, 0u},
+          std::tuple{D3D12_DESCRIPTOR_RANGE_TYPE_UAV, 0xFFFFFFFFu, 1u}}) {
+        RootDescriptorRange range;
+        range.range_type = type;
+        range.num_descriptors = count;
+        range.register_space = space;
+        RootParameter table;
+        table.parameter_type = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+        table.ranges = {range};
+        rs.parameters.push_back(table);
+    }
+    std::vector<u8> blob;
+    std::string error;
+    ASSERT_EQ(serialize_root_signature(rs, ROOT_SIGNATURE_VERSION_1_0, blob, error), S_OK)
+        << error;
+    ASSERT_TRUE(h->memory.write_bytes(kBlob, blob.data(), blob.size()).is_ok());
+    const GuestAddr root = h->made(h->com(dev, DeviceSlot::CreateRootSignature,
+        {{0}, {kBlob}, {blob.size()}, {h->iid(IID_ID3D12ROOTSIGNATURE)}, {kOut}}));
+    const u64 increment = h->com(dev, DeviceSlot::GetDescriptorHandleIncrementSize,
+                                 {{D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV}});
+    const auto& sl = layout::D3D12_SHADER_RESOURCE_VIEW_DESC[GetParam()];
+    const auto& ul = layout::D3D12_UNORDERED_ACCESS_VIEW_DESC[GetParam()];
+
+    for (const Family& family : families) {
+        SCOPED_TRACE(family.name);
+        const u32 views = static_cast<u32>(family.formats.size());
+        ASSERT_LE(views, kViews);
+        ASSERT_TRUE(h->memory.write_bytes(kShader, family.code, family.code_bytes).is_ok());
+        const auto& cl = layout::D3D12_COMPUTE_PIPELINE_STATE_DESC[GetParam()];
+        h->zero(kDesc, cl.size);
+        h->write_ptr(kDesc + cl.pRootSignature, root);
+        h->write_ptr(kDesc + cl.CS_pShaderBytecode, kShader);
+        h->write_ptr(kDesc + cl.CS_BytecodeLength, family.code_bytes);
+        const GuestAddr pso = h->made(h->com(dev, DeviceSlot::CreateComputePipelineState,
+            {{kDesc}, {h->iid(IID_ID3D12PIPELINESTATE)}, {kOut}}));
+        ASSERT_NE(pso, 0u);
+
+        // The stored values, then the bytes the buffer starts with.
+        constexpr u32 kSourceBytes = kThreads * 16u;
+        std::array<u32, kThreads * 4u> source{};
+        for (u32 w = 0; w < source.size(); ++w) source[w] = family.values[(w * 5u + w / 8u) % 8u];
+        const GuestAddr upload = h->buffer(dev, D3D12_HEAP_TYPE_UPLOAD,
+                                           D3D12_RESOURCE_STATE_GENERIC_READ,
+                                           kSourceBytes + kDataBytes);
+        ASSERT_EQ(h->com(upload, ResourceSlot::Map, {{0}, {0}, {kOut2}}), S_OK);
+        const GuestAddr mapped = h->read_ptr(kOut2);
+        for (u32 w = 0; w < source.size(); ++w) h->w32(mapped + w * 4u, source[w]);
+        for (u32 at = 0; at < kDataBytes; at += 4u) {
+            h->w32(mapped + kSourceBytes + at, kFill * 0x01010101u);
+        }
+        (void)h->com(upload, ResourceSlot::Unmap, {{0}, {0}});
+        const GuestAddr data = h->buffer(dev, D3D12_HEAP_TYPE_DEFAULT,
+                                         D3D12_RESOURCE_STATE_COPY_DEST, kDataBytes,
+                                         D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+        const GuestAddr readback = h->buffer(dev, D3D12_HEAP_TYPE_READBACK,
+                                             D3D12_RESOURCE_STATE_COPY_DEST, kDataBytes);
+
+        const GuestAddr heap =
+            h->heap(dev, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 1u + kViews, true);
+        const u64 cpu = h->cpu_start(heap);
+        const u64 gpu = h->gpu_start(heap);
+        h->zero(kDesc, sl.size);
+        h->w32(kDesc + sl.Format, DXGI_FORMAT_R32_TYPELESS);
+        h->w32(kDesc + sl.ViewDimension, D3D12_SRV_DIMENSION_BUFFER);
+        h->w32(kDesc + sl.Shader4ComponentMapping, D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING);
+        h->w32(kDesc + sl.Buffer_NumElements, kSourceBytes / 4u);
+        h->w32(kDesc + sl.Buffer_Flags, D3D12_BUFFER_SRV_FLAG_RAW);
+        (void)h->com(dev, DeviceSlot::CreateShaderResourceView, {{upload}, {kDesc}, {cpu}});
+        const auto first_element = [&](u32 v) {
+            return v * kRegionBytes / family.formats[v].bytes + kFirst;
+        };
+        for (u32 v = 0; v < views; ++v) {
+            h->zero(kDesc, ul.size);
+            h->w32(kDesc + ul.Format, family.formats[v].format);
+            h->w32(kDesc + ul.ViewDimension, D3D12_UAV_DIMENSION_BUFFER);
+            h->w64(kDesc + ul.Buffer_FirstElement, first_element(v));
+            h->w32(kDesc + ul.Buffer_NumElements, kViewElements);
+            (void)h->com(dev, DeviceSlot::CreateUnorderedAccessView,
+                         {{data}, {0}, {kDesc}, {cpu + (1u + v) * increment}});
+        }
+
+        const GuestAddr list = h->list(dev, pso);
+        (void)h->com(list, GraphicsCommandListSlot::CopyBufferRegion,
+                     {{data}, Harness::wide(0), {upload}, Harness::wide(kSourceBytes),
+                      Harness::wide(kDataBytes)});
+        h->transition(list, data, D3D12_RESOURCE_STATE_COPY_DEST,
+                      D3D12_RESOURCE_STATE_UNORDERED_ACCESS);
+        h->write_ptr(kArray, heap);
+        (void)h->com(list, GraphicsCommandListSlot::SetDescriptorHeaps, {{1}, {kArray}});
+        (void)h->com(list, GraphicsCommandListSlot::SetComputeRootSignature, {{root}});
+        for (u32 t = 0; t < 2; ++t) {
+            (void)h->com(list, GraphicsCommandListSlot::SetComputeRootDescriptorTable,
+                         {{t}, Harness::wide(gpu + t * increment)});
+        }
+        (void)h->com(list, GraphicsCommandListSlot::Dispatch, {{1}, {views}, {1}});
+        h->transition(list, data, D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+                      D3D12_RESOURCE_STATE_COPY_SOURCE);
+        (void)h->com(list, GraphicsCommandListSlot::CopyBufferRegion,
+                     {{readback}, Harness::wide(0), {data}, Harness::wide(0),
+                      Harness::wide(kDataBytes)});
+        h->run(dev, queue, list);
+        const auto got = h->read_back(readback, kDataBytes);
+
+        for (u32 v = 0; v < views; ++v) {
+            const TypedFormat& f = family.formats[v];
+            std::vector<u8> want(kRegionBytes, static_cast<u8>(kFill));
+            for (u32 e = 0; e < kViewElements; ++e) {
+                std::array<u32, 4> words{};
+                for (u32 c = 0; c < 4; ++c) {
+                    const auto [bit, width] = f.channels[c];
+                    if (width == 0) continue;
+                    words[bit / 32u] |=
+                        typed_channel_stored_code(f.kind, source[e * 4u + c], width)
+                        << (bit % 32u);
+                }
+                std::memcpy(want.data() + (kFirst + e) * f.bytes, words.data(), f.bytes);
+            }
+            for (u32 b = 0; b < kRegionBytes; ++b) {
+                EXPECT_EQ(got[v * kRegionBytes + b], want[b])
+                    << "format " << f.format << " byte " << b;
+            }
+        }
+    }
+}
+
+// tools/oracle_probe/d3d12_a03_descriptors_probe.c on the GPU: its shader
+// model 5.0 compute shader (cs_samplers) samples through descriptor-table
+// samplers whose BorderColor is none of Metal's three colours. Windows (WARP
+// and the RTX 4080) returns the colour itself, (0.25, 0.5, 0.75, 1), for the
+// border sample at (1.5, 0.25); the translation's border twin carries it.
 TEST_P(D3D12MetalTest, ShaderModel50DescriptorSamplerKeepsACustomBorderColour) {
     const GuestAddr dev = h->device();
     const GuestAddr queue = h->queue(dev);
@@ -13638,8 +17887,12 @@ TEST(D3D12RecordingPool, ReturnsFromAnotherThreadRaceResetsSafely) {
 // hull, tessellator, domain) is recorded before it opens
 // (Replayer::hoist_window), so a run of them does not store and reload every
 // attachment per draw. Each draw must still read its own state: its vertex
-// buffer, its tessellation factors (root constants; 0 culls the patch), and
-// vertices a copy inside the run rewrites after its barrier.
+// buffer, its tessellation factors (root constants; 0 culls the patch), its
+// number of instances, and vertices a copy inside the run rewrites after its
+// barrier. Each step of the expansion runs for all the draws of a run, with
+// one barrier before the next step. Lists translated at Close share the
+// memory between those steps: the second list of a call must not write it
+// before the first one's draws have read it.
 // VITREO_D3D12_TESS_BENCH=<frames> draws 40 dense draws at 2560x1440 instead.
 TEST_P(D3D12MetalTest, TessellatedDrawsShareTheirRenderPass) {
     const char* bench_text = std::getenv("VITREO_D3D12_TESS_BENCH");
@@ -13756,6 +18009,14 @@ TEST_P(D3D12MetalTest, TessellatedDrawsShareTheirRenderPass) {
     for (u32 q = 0; q < quads; ++q) {
         for (const u32 i : {0u, 1u, 2u, 2u, 1u, 3u}) indices.push_back(static_cast<u16>(q * 4u + i));
     }
+    const u32 index_count = static_cast<u32>(indices.size());
+    // The same as 32-bit values behind them, for the instanced draws.
+    const usize wide_offset = indices.size() * sizeof(u16);
+    ASSERT_EQ(wide_offset % 4u, 0u);
+    for (u32 i = 0; i < index_count; ++i) {
+        indices.push_back(indices[i]);
+        indices.push_back(0);
+    }
     const auto upload = [&](const void* data, usize bytes) {
         const GuestAddr b = h->buffer(dev, D3D12_HEAP_TYPE_UPLOAD,
                                       D3D12_RESOURCE_STATE_GENERIC_READ, bytes);
@@ -13786,9 +18047,6 @@ TEST_P(D3D12MetalTest, TessellatedDrawsShareTheirRenderPass) {
         h->run(dev, queue, list);
     }
     const auto& ib = layout::D3D12_INDEX_BUFFER_VIEW[GetParam()];
-    h->w64(kIb + ib.BufferLocation, h->gpu_va(ibuf));
-    h->w32(kIb + ib.SizeInBytes, static_cast<u32>(indices.size() * sizeof(u16)));
-    h->w32(kIb + ib.Format, DXGI_FORMAT_R16_UINT);
 
     const auto& vp = layout::D3D12_VIEWPORT[GetParam()];
     h->w32(kView + vp.Width, std::bit_cast<u32>(static_cast<float>(width)));
@@ -13812,10 +18070,14 @@ TEST_P(D3D12MetalTest, TessellatedDrawsShareTheirRenderPass) {
     const auto culled = [&](u32 d) { return d % 5u == 3u; };
     constexpr u32 kRewritten = 9;  // this draw's vertices come from draw 0's
     const auto& vb = layout::D3D12_VERTEX_BUFFER_VIEW[GetParam()];
-    const auto frame = [&](bool rewrite) {
+    // A closed list with every step-th draw from `first` on. The first of a
+    // frame's `step` lists clears the target, the last copies it out.
+    const auto record = [&](bool rewrite, u32 first, u32 step) {
         const GuestAddr list = h->list(dev, pso);
-        (void)h->com(list, GraphicsCommandListSlot::ClearRenderTargetView,
-                     {{rtv}, {kClear}, {0}, {0}});
+        if (first == 0) {
+            (void)h->com(list, GraphicsCommandListSlot::ClearRenderTargetView,
+                         {{rtv}, {kClear}, {0}, {0}});
+        }
         (void)h->com(list, GraphicsCommandListSlot::RSSetViewports, {{1}, {kView}});
         (void)h->com(list, GraphicsCommandListSlot::RSSetScissorRects, {{1}, {kScissor}});
         (void)h->com(list, GraphicsCommandListSlot::IASetPrimitiveTopology,
@@ -13823,8 +18085,7 @@ TEST_P(D3D12MetalTest, TessellatedDrawsShareTheirRenderPass) {
         (void)h->com(list, GraphicsCommandListSlot::SetGraphicsRootSignature, {{root}});
         (void)h->com(list, GraphicsCommandListSlot::OMSetRenderTargets,
                      {{1}, {kRtvSlot}, {0}, {0}});
-        (void)h->com(list, GraphicsCommandListSlot::IASetIndexBuffer, {{kIb}});
-        for (u32 d = 0; d < draws; ++d) {
+        for (u32 d = first; d < draws; d += step) {
             if (rewrite && d == kRewritten) {
                 h->transition(list, vbuf, D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER,
                               D3D12_RESOURCE_STATE_COPY_DEST);
@@ -13842,19 +18103,32 @@ TEST_P(D3D12MetalTest, TessellatedDrawsShareTheirRenderPass) {
             h->w32(kVb + vb.SizeInBytes, static_cast<u32>(draw_bytes));
             h->w32(kVb + vb.StrideInBytes, 32);
             (void)h->com(list, GraphicsCommandListSlot::IASetVertexBuffers, {{0}, {1}, {kVb}});
+            const bool instanced = !bench && d % 4u == 2u;
+            h->w64(kIb + ib.BufferLocation, h->gpu_va(ibuf) + (instanced ? wide_offset : 0));
+            h->w32(kIb + ib.SizeInBytes, index_count * (instanced ? 4u : 2u));
+            h->w32(kIb + ib.Format, instanced ? DXGI_FORMAT_R32_UINT : DXGI_FORMAT_R16_UINT);
+            (void)h->com(list, GraphicsCommandListSlot::IASetIndexBuffer, {{kIb}});
             (void)h->com(list, GraphicsCommandListSlot::DrawIndexedInstanced,
-                         {{static_cast<u32>(indices.size())}, {1}, {0}, {0}, {0}});
+                         {{index_count}, {instanced ? 3u : 1u}, {0}, {0}, {0}});
         }
-        h->transition(list, color, D3D12_RESOURCE_STATE_RENDER_TARGET,
-                      D3D12_RESOURCE_STATE_COPY_SOURCE);
-        h->copy_to_footprint(list, color_out, color, DXGI_FORMAT_R8G8B8A8_UNORM, width, height,
-                             0, row);
-        h->transition(list, color, D3D12_RESOURCE_STATE_COPY_SOURCE,
-                      D3D12_RESOURCE_STATE_RENDER_TARGET);
-        h->run(dev, queue, list);
+        if (first + 1 == step) {
+            h->transition(list, color, D3D12_RESOURCE_STATE_RENDER_TARGET,
+                          D3D12_RESOURCE_STATE_COPY_SOURCE);
+            h->copy_to_footprint(list, color_out, color, DXGI_FORMAT_R8G8B8A8_UNORM, width, height,
+                                 0, row);
+            h->transition(list, color, D3D12_RESOURCE_STATE_COPY_SOURCE,
+                          D3D12_RESOURCE_STATE_RENDER_TARGET);
+        }
+        EXPECT_EQ(h->com(list, GraphicsCommandListSlot::Close, {}), S_OK);
+        return list;
+    };
+    const auto frame = [&](bool rewrite) {
+        const GuestAddr list = record(rewrite, 0, 1);
+        h->run_closed(dev, queue, list);
     };
     auto& stream = ::vitreo::graphics::MetalSubmitQueue::instance();
     const u64 before = stream.begin_passes_encoded();
+    const u64 barriers_before = stream.dispatch_barriers();
     const auto began = std::chrono::steady_clock::now();
     const int frames = std::max(bench, 1);
     for (int i = 0; i < frames; ++i) frame(false);
@@ -13862,8 +18136,10 @@ TEST_P(D3D12MetalTest, TessellatedDrawsShareTheirRenderPass) {
     if (bench) {
         const double ms = std::chrono::duration<double, std::milli>(
                               std::chrono::steady_clock::now() - began).count();
-        std::fprintf(stderr, "tess bench: %.2f ms a frame, %.1f passes a frame\n",
-                     ms / frames, static_cast<double>(passes) / frames);
+        std::fprintf(stderr,
+                     "tess bench: %.2f ms a frame, %.1f passes, %.1f dispatch barriers a frame\n",
+                     ms / frames, static_cast<double>(passes) / frames,
+                     static_cast<double>(stream.dispatch_barriers() - barriers_before) / frames);
     }
     const auto check = [&](bool rewritten) {
         const std::vector<u8> pixels = h->read_back(color_out, usize{row} * height);
@@ -13882,16 +18158,37 @@ TEST_P(D3D12MetalTest, TessellatedDrawsShareTheirRenderPass) {
     // target, share theirs or not by the queue's merging rules.
     if (!bench) {
         EXPECT_LE(passes, draws + 2u);
+        EXPECT_LE(stream.dispatch_barriers() - barriers_before, 6u);
+        Frontend& frontend = h->manager->frontend();
+        const u64 translated = frontend.m_close_translated.load();
+        const u64 stale = frontend.m_close_stale.load();
+        const std::array<GuestAddr, 2> halves{record(false, 0, 2), record(false, 1, 2)};
+        // The second time the lists are replayed: their operations wrote
+        // over the control words they start from.
+        for (u32 run = 0; run < 2; ++run) {
+            SCOPED_TRACE(run);
+            for (u32 i = 0; i < 2; ++i) {
+                h->write_ptr(kArray + i * (GetParam() ? 8u : 4u), halves[i]);
+            }
+            (void)h->com(queue, CommandQueueSlot::ExecuteCommandLists, {{2}, {kArray}});
+            frontend.drain_submissions();
+            ASSERT_TRUE(frontend.m_backend.wait_idle());
+            check(false);
+            if (frontend.close_translating()) {
+                EXPECT_EQ(frontend.m_close_translated.load() - translated, 2u);
+                EXPECT_FALSE(frontend.m_translated_scratch.empty());
+            }
+        }
+        EXPECT_EQ(frontend.m_close_stale.load(), stale);
         frame(true);
         check(true);
         // And with every list translated when it executes, not at Close.
-        h->manager->frontend().m_close_translate_off = true;
+        frontend.m_close_translate_off = true;
         frame(false);
         check(true);  // the vertices stay rewritten
         frame(true);
         check(true);
         // Their control blocks serve the next frame's draws.
-        Frontend& frontend = h->manager->frontend();
         ASSERT_TRUE(frontend.m_backend.wait_idle());
         const usize blocks = frontend.m_lowered_small.size();
         EXPECT_GE(blocks, usize{draws});
@@ -14107,5 +18404,1651 @@ TEST_P(D3D12MetalTest, ConvertedVertexInputKeepsTheRootSignatureBindings) {
         EXPECT_EQ(pixel, (std::array<float, 4>{11.f, 22.f, 33.f, 44.f}));
     }
 }
+
+namespace {
+
+// =============================================================================
+// Vertex stages wait for what they read, and for nothing else
+// (d3d12_replay_access.cpp)
+// =============================================================================
+
+// Learn ("Using resource barriers to synchronize resource states"): barriers
+// order the accesses to one resource; work that shares none may overlap.
+//
+// Every producer below loops for milliseconds before it writes, so a vertex
+// stage that does not wait for it draws with what was there before (kOld).
+// What the recorder says of the last vertex stage's waits is checked as well:
+// it shows which work a vertex stage ran beside, without a clock.
+class D3D12VertexWaitTest : public D3D12MetalTest {
+protected:
+    static constexpr u32 kOld = 0x111u, kNew = 0x222u;
+    static constexpr u32 kExtent = 4, kPitch = D3D12_TEXTURE_DATA_PITCH_ALIGNMENT;
+    static constexpr u32 kFormat = DXGI_FORMAT_R32_UINT;
+    static constexpr u32 kTarget = D3D12_RESOURCE_STATE_RENDER_TARGET;
+    static constexpr u32 kUav = D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
+    static constexpr u32 kShaderRead =
+        D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
+    static constexpr u32 kBytes = D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT;
+    /// Rounds of a producer's loop, each 16000 of an inner one: about 4 ms.
+    static constexpr u32 kLong = 64;
+
+    /// How the draws under test read a buffer (or, kTexture, a texture).
+    /// (...AndView: constants of a shader that reads another buffer too.)
+    enum class Read : u8 {
+        Table, Root, RootConstants, TableConstants, RootConstantsAndView, TableConstantsAndView,
+        Vertices, Indices, Arguments, IndexedArguments, Count, Texture
+    };
+    static constexpr usize kReads = 12;
+    static constexpr std::array kBufferReads{
+        Read::Table,     Read::Root,          Read::RootConstants, Read::TableConstants,
+        Read::RootConstantsAndView, Read::TableConstantsAndView,   Read::Vertices, Read::Indices,
+        Read::Arguments, Read::IndexedArguments, Read::Count};
+    static constexpr bool from_a_table(Read read) {
+        return read == Read::TableConstants || read == Read::TableConstantsAndView;
+    }
+    static constexpr bool and_view(Read read) {
+        return read == Read::RootConstantsAndView || read == Read::TableConstantsAndView;
+    }
+
+    static constexpr u32 state_of(Read read) {
+        switch (read) {
+        case Read::RootConstants:
+        case Read::TableConstants:
+        case Read::RootConstantsAndView:
+        case Read::TableConstantsAndView:
+        case Read::Vertices: return D3D12_RESOURCE_STATE_VERTEX_AND_CONSTANT_BUFFER;
+        case Read::Indices: return D3D12_RESOURCE_STATE_INDEX_BUFFER;
+        case Read::Arguments:
+        case Read::IndexedArguments:
+        case Read::Count: return D3D12_RESOURCE_STATE_INDIRECT_ARGUMENT;
+        default: return kShaderRead;
+        }
+    }
+
+    // Root parameters of the graphics signature.
+    enum : u32 { kTable, kRootSrv, kRootCbv, kConstantsTable, kConstants, kRootUav };
+
+    struct Target {
+        GuestAddr texture{0};
+        u64 rtv{0};
+    };
+
+    void SetUp() override {
+        D3D12MetalTest::SetUp();
+        if (IsSkipped()) return;
+        dev = h->device();
+        queue = h->queue(dev);
+        increment = h->com(dev, DeviceSlot::GetDescriptorHandleIncrementSize,
+                           {{D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV}});
+        const auto parameter = [](u32 type, u32 reg, u32 words = 0) {
+            RootParameter p;
+            p.parameter_type = type;
+            p.shader_register = reg;
+            p.num_32bit_values = words;
+            return p;
+        };
+        const auto table = [](u32 type, u32 reg) {
+            RootParameter p;
+            p.parameter_type = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+            RootDescriptorRange range;
+            range.range_type = type;
+            range.num_descriptors = 1;
+            range.base_shader_register = reg;
+            p.ranges.push_back(range);
+            return p;
+        };
+        root = root_signature({table(D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 0),
+                               parameter(D3D12_ROOT_PARAMETER_TYPE_SRV, 1),
+                               parameter(D3D12_ROOT_PARAMETER_TYPE_CBV, 0),
+                               table(D3D12_DESCRIPTOR_RANGE_TYPE_CBV, 1),
+                               parameter(D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS, 2, 2),
+                               parameter(D3D12_ROOT_PARAMETER_TYPE_UAV, 1)});
+        compute_root = root_signature({parameter(D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS, 0, 1),
+                                       parameter(D3D12_ROOT_PARAMETER_TYPE_SRV, 0),
+                                       parameter(D3D12_ROOT_PARAMETER_TYPE_UAV, 0)});
+        copy_pso = compute_pipeline(copy_shader(), compute_root);
+
+        // Two triangles over the whole target, the first with kOld, the
+        // second with kNew at every vertex.
+        constexpr std::array<float, 24> positions{-1, -1, 0, 1, 3, -1, 0, 1, -1, 3, 0, 1,
+                                                  -1, -1, 0, 1, 3, -1, 0, 1, -1, 3, 0, 1};
+        vertices = upload(positions.data(), sizeof(positions));
+        const std::array<u32, 6> values{kOld, kOld, kOld, kNew, kNew, kNew};
+        attributes = upload(values.data(), sizeof(values));
+        const std::array<u32, 6> in_order{0, 1, 2, 3, 4, 5};
+        indices = upload(in_order.data(), sizeof(in_order));
+        const std::array<u32, 4> second{3, 1, 3, 0};
+        arguments = upload(second.data(), sizeof(second));
+        const std::array<u32, 4> nothing{};
+        zeros = upload(nothing.data(), sizeof(nothing));
+
+        rtvs = h->cpu_start(h->heap(dev, D3D12_DESCRIPTOR_HEAP_TYPE_RTV, 8, false));
+        views = h->heap(dev, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 512, true);
+        target = render_target();
+        side = render_target();
+        readback = h->buffer(dev, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST,
+                             kPitch * kExtent);
+        draws = command_signature(D3D12_INDIRECT_ARGUMENT_TYPE_DRAW, 16);
+        indexed_draws = command_signature(D3D12_INDIRECT_ARGUMENT_TYPE_DRAW_INDEXED, 20);
+
+        const auto& view = layout::D3D12_VIEWPORT[GetParam()];
+        h->zero(kView, view.size);
+        h->w32(kView + view.Width, std::bit_cast<u32>(float{kExtent}));
+        h->w32(kView + view.Height, std::bit_cast<u32>(float{kExtent}));
+        h->w32(kView + view.MaxDepth, std::bit_cast<u32>(1.f));
+        const auto& rect = layout::D3D12_RECT[GetParam()];
+        h->zero(kRect, rect.size);
+        h->w32(kRect + rect.right, kExtent);
+        h->w32(kRect + rect.bottom, kExtent);
+    }
+
+    // -- Shaders ------------------------------------------------------------
+
+    static constexpr u32 kBreakc = 3, kEndLoop = 22, kIadd = 30, kLoop = 48, kLt = 49, kOr = 60,
+                         kUge = 80, kStoreRaw = 166, kUavOperand = 30;
+
+    /// r0.y = 0 after @p rounds of a loop that no compiler can see through.
+    static void spin(sm5::Program& p, const sm5::Operand& rounds) {
+        using namespace sm5;
+        const auto loop = [&](u32 counter, const Operand& end, const auto& body) {
+            p.op(kMov, {dst(kTemp, 0, 1u << counter), immu(0)});
+            p.op(kLoop, {});
+            p.op(kUge, {dst(kTemp, 1, 1), sel(kTemp, 0, counter), end});
+            p.op(kBreakc, {sel(kTemp, 1, 0)}, 0x80);  // breakc_nz
+            body();
+            p.op(kIadd, {dst(kTemp, 0, 1u << counter), sel(kTemp, 0, counter), immu(1)});
+            p.op(kEndLoop, {});
+        };
+        p.op(kMov, {dst(kTemp, 0, 2), imm(1.f)});
+        loop(0, rounds, [&] {
+            loop(2, immu(16000), [&] {
+                p.op(kMad, {dst(kTemp, 0, 2), sel(kTemp, 0, 1), imm(1.0000001f), imm(0.0001f)});
+            });
+        });
+        // The sum is positive.
+        p.op(kLt, {dst(kTemp, 0, 2), sel(kTemp, 0, 1), imm(0.f)});
+    }
+
+    /// Copies 64 bytes from t0 to u0 after b0[0].x rounds.
+    static std::vector<u8> copy_shader() {
+        using namespace sm5;
+        Program p(kCs50);
+        p.global_flags_refactoring_allowed();
+        p.dcl_constant_buffer(0, 1);
+        p.dcl_raw(0);
+        p.dcl_uav_raw(0);
+        p.dcl_temps(3);
+        p.raw({0x0400009Bu, 1u, 1u, 1u});  // dcl_thread_group
+        spin(p, cbc(0, 0, 0));
+        for (u32 at = 0; at < 64; at += 16) {
+            p.op(kLdRaw, {dst(kTemp, 2, 0xF), immu(at), src(kResource, 0, kXyzw)});
+            p.op(kOr, {dst(kTemp, 2, 0xF), src(kTemp, 2, kXyzw), src(kTemp, 0, swizzle(1, 1, 1, 1))});
+            p.op(kStoreRaw, {dst(kUavOperand, 0, 0xF), immu(at), src(kTemp, 2, kXyzw)});
+        }
+        p.ret();
+        return compute_dxbc(p.finish());
+    }
+
+    static std::vector<SoSigEl> vertex_output() {
+        return {{"SV_Position", 0, 1, 3, 0, 0xF}, {"VALUE", 0, 0, 1, 1, 0x1}};
+    }
+
+    /// Passes the position on, and the value it reads as @p read. With
+    /// @p stores it also writes b2[0].y to u1 after b2[0].x rounds; with
+    /// @p culls it has a cull distance, which keeps every triangle.
+    static std::vector<u8> vertex_shader(Read read, bool stores = false, bool culls = false) {
+        using namespace sm5;
+        Program p(kVs50);
+        p.global_flags_refactoring_allowed();
+        const u32 table_register = read == Read::Root ? 1u : 0u;
+        const u32 constants = from_a_table(read) ? 1u : 0u;
+        bool attribute = false;
+        switch (read) {
+        case Read::Table:
+        case Read::Root: p.dcl_raw(table_register); break;
+        case Read::RootConstants:
+        case Read::TableConstants: p.dcl_constant_buffer(constants, 1); break;
+        case Read::RootConstantsAndView:
+        case Read::TableConstantsAndView:
+            p.dcl_constant_buffer(constants, 1);
+            p.dcl_raw(1);
+            break;
+        case Read::Texture:  // dcl_resource_texture2d (uint,uint,uint,uint) t0
+            p.raw({opcode(kDclResource, 4, kDimTexture2D), 0x00107000u, 0u, 0x4444u});
+            break;
+        default: attribute = true; break;
+        }
+        if (stores) {
+            p.dcl_constant_buffer(2, 1);
+            p.dcl_uav_raw(1);
+        }
+        p.dcl_input(0, 0xF);
+        if (attribute) p.dcl_input(1, 0x1);
+        p.dcl_output_position(0);
+        p.dcl_output(1, 0x1);
+        if (culls) p.raw({opcode(kDclOutputSiv, 4), 0x00102012u, 2u, 3u});  // o2.x, cull_distance
+        p.dcl_temps(3);
+        if (stores) {
+            spin(p, cbc(2, 0, 0));
+            p.op(kOr, {dst(kTemp, 0, 0xF), src(kTemp, 0, swizzle(1, 1, 1, 1)), cb(2, 0, swizzle(1, 1, 1, 1))});
+            p.op(kStoreRaw, {dst(kUavOperand, 1, 0xF), immu(0), src(kTemp, 0, kXyzw)});
+        }
+        p.op(kMov, {dst(kOutput, 0, 0xF), src(kInput, 0, kXyzw)});
+        if (culls) p.op(kMov, {dst(kOutput, 2, 1), sel(kInput, 0, 3)});
+        switch (read) {
+        case Read::Table:
+        case Read::Root:
+            p.op(kLdRaw, {dst(kTemp, 2, 1), immu(0), src(kResource, table_register, kXxxx)});
+            break;
+        case Read::RootConstants:
+        case Read::TableConstants: p.op(kMov, {dst(kTemp, 2, 1), cbc(constants, 0, 0)}); break;
+        case Read::RootConstantsAndView:
+        case Read::TableConstantsAndView:
+            p.op(kLdRaw, {dst(kTemp, 2, 1), immu(0), src(kResource, 1, kXxxx)});
+            p.op(kOr, {dst(kTemp, 2, 1), sel(kTemp, 2, 0), cbc(constants, 0, 0)});
+            break;
+        case Read::Texture:
+            p.op(kLd, {dst(kTemp, 2, 1), imm4(0, 0, 0, 0), src(kResource, 0, kXyzw)});
+            break;
+        default: p.op(kMov, {dst(kTemp, 2, 1), sel(kInput, 1, 0)}); break;
+        }
+        p.op(kMov, {dst(kOutput, 1, 1), sel(kTemp, 2, 0)});
+        p.ret();
+        auto output = vertex_output();
+        if (culls) output.push_back({"SV_CullDistance", 0, 3, 3, 2, 0x1});
+        return so_dxbc(p.finish(), {{"POSITION", 0, 0, 3, 0, 0xF}, {"VALUE", 0, 0, 1, 1, 0x1}}, output);
+    }
+
+    enum class Pixel : u8 { Draws, DrawsLate, StoresLate };
+
+    /// Draws the value of the vertices, or b2[0].y after b2[0].x rounds, or
+    /// writes that to u1 and draws the value of the vertices.
+    static std::vector<u8> pixel_shader(Pixel kind) {
+        using namespace sm5;
+        Program p(kPs50);
+        p.global_flags_refactoring_allowed();
+        if (kind != Pixel::Draws) p.dcl_constant_buffer(2, 1);
+        if (kind == Pixel::StoresLate) p.dcl_uav_raw(1);
+        p.dcl_input_ps(1, 0x1, kInterpolationConstant);
+        p.dcl_output(0, 0x1);
+        p.dcl_temps(2);
+        if (kind != Pixel::Draws) {
+            spin(p, cbc(2, 0, 0));
+            p.op(kOr, {dst(kTemp, 0, 0xF), src(kTemp, 0, swizzle(1, 1, 1, 1)), cb(2, 0, swizzle(1, 1, 1, 1))});
+        }
+        if (kind == Pixel::StoresLate) {
+            p.op(kStoreRaw, {dst(kUavOperand, 1, 0xF), immu(0), src(kTemp, 0, kXyzw)});
+        }
+        p.op(kMov, {dst(kOutput, 0, 1), kind == Pixel::DrawsLate ? sel(kTemp, 0, 0) : sel(kInput, 1, 0)});
+        p.ret();
+        return so_dxbc(p.finish(), {{"SV_Position", 0, 1, 3, 0, 0x0}, {"VALUE", 0, 0, 1, 1, 0x1}},
+                       {{"SV_Target", 0, 0, 1, 0, 0x1}});
+    }
+
+    // -- Objects ------------------------------------------------------------
+
+    GuestAddr root_signature(std::vector<RootParameter> parameters, u32 version = ROOT_SIGNATURE_VERSION_1_0) {
+        RootSignatureDesc desc;
+        desc.version = version;
+        desc.flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT;
+        desc.parameters = std::move(parameters);
+        std::vector<u8> blob;
+        std::string error;
+        EXPECT_EQ(serialize_root_signature(desc, version, blob, error), S_OK) << error;
+        EXPECT_TRUE(h->memory.write_bytes(kBlob, blob.data(), blob.size()).is_ok());
+        return h->made(h->com(dev, DeviceSlot::CreateRootSignature,
+                              {{0}, {kBlob}, {blob.size()}, {h->iid(IID_ID3D12ROOTSIGNATURE)}, {kOut}}));
+    }
+
+    GuestAddr compute_pipeline(const std::vector<u8>& cs, GuestAddr signature) {
+        EXPECT_TRUE(h->memory.write_bytes(kShader, cs.data(), cs.size()).is_ok());
+        const auto& cl = layout::D3D12_COMPUTE_PIPELINE_STATE_DESC[GetParam()];
+        h->zero(kDesc, cl.size);
+        h->write_ptr(kDesc + cl.pRootSignature, signature);
+        h->write_ptr(kDesc + cl.CS_pShaderBytecode, kShader);
+        h->write_ptr(kDesc + cl.CS_BytecodeLength, cs.size());
+        return h->made(h->com(dev, DeviceSlot::CreateComputePipelineState,
+                              {{kDesc}, {h->iid(IID_ID3D12PIPELINESTATE)}, {kOut}}));
+    }
+
+    GuestAddr pipeline(const std::vector<u8>& vs, const std::vector<u8>& ps, GuestAddr signature) {
+        constexpr GuestAddr kPs = kShader + 0x2000, kElements = kData + 0x17100, kNames = kData + 0x17180;
+        EXPECT_TRUE(h->memory.write_bytes(kShader, vs.data(), vs.size()).is_ok());
+        EXPECT_TRUE(h->memory.write_bytes(kPs, ps.data(), ps.size()).is_ok());
+        EXPECT_TRUE(h->memory.write_bytes(kNames, reinterpret_cast<const u8*>("POSITION\0VALUE"), 15).is_ok());
+        const auto& il = layout::D3D12_INPUT_ELEMENT_DESC[GetParam()];
+        h->zero(kElements, 2 * il.size);
+        h->write_ptr(kElements + il.SemanticName, kNames);
+        h->w32(kElements + il.Format, DXGI_FORMAT_R32G32B32A32_FLOAT);
+        h->write_ptr(kElements + il.size + il.SemanticName, kNames + 9);
+        h->w32(kElements + il.size + il.Format, DXGI_FORMAT_R32_UINT);
+        h->w32(kElements + il.size + il.InputSlot, 1);
+        const auto& gl = layout::D3D12_GRAPHICS_PIPELINE_STATE_DESC[GetParam()];
+        h->zero(kDesc, gl.size);
+        h->write_ptr(kDesc + gl.pRootSignature, signature);
+        h->write_ptr(kDesc + gl.VS_pShaderBytecode, kShader);
+        h->write_ptr(kDesc + gl.VS_BytecodeLength, vs.size());
+        h->write_ptr(kDesc + gl.PS_pShaderBytecode, kPs);
+        h->write_ptr(kDesc + gl.PS_BytecodeLength, ps.size());
+        h->write_ptr(kDesc + gl.InputLayout_pInputElementDescs, kElements);
+        h->w32(kDesc + gl.InputLayout_NumElements, 2);
+        h->w32(kDesc + gl.BlendState_RenderTarget +
+                   layout::D3D12_RENDER_TARGET_BLEND_DESC[GetParam()].RenderTargetWriteMask,
+               D3D12_COLOR_WRITE_ENABLE_ALL);
+        h->w32(kDesc + gl.SampleMask, ~0u);
+        h->w32(kDesc + gl.RasterizerState_FillMode, D3D12_FILL_MODE_SOLID);
+        h->w32(kDesc + gl.RasterizerState_CullMode, D3D12_CULL_MODE_NONE);
+        h->w32(kDesc + gl.RasterizerState_DepthClipEnable, 1);
+        h->w32(kDesc + gl.PrimitiveTopologyType, D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE);
+        h->w32(kDesc + gl.NumRenderTargets, 1);
+        h->w32(kDesc + gl.RTVFormats, kFormat);
+        h->w32(kDesc + gl.SampleDesc_Count, 1);
+        return h->made(h->com(dev, DeviceSlot::CreateGraphicsPipelineState,
+                              {{kDesc}, {h->iid(IID_ID3D12PIPELINESTATE)}, {kOut}}));
+    }
+
+    /// The pipeline whose vertices read as @p read.
+    GuestAddr reader(Read read) {
+        const Read shader = read >= Read::Vertices && read != Read::Texture ? Read::Vertices : read;
+        GuestAddr& pso = readers[static_cast<usize>(shader)];
+        if (pso == 0) pso = pipeline(vertex_shader(shader), pixel_shader(Pixel::Draws), root);
+        return pso;
+    }
+
+    GuestAddr command_signature(u32 type, u32 stride) {
+        h->zero(kDesc2, 32);
+        h->w32(kDesc2, type);
+        const auto& sl = layout::D3D12_COMMAND_SIGNATURE_DESC[GetParam()];
+        h->zero(kDesc, sl.size);
+        h->w32(kDesc + sl.ByteStride, stride);
+        h->w32(kDesc + sl.NumArgumentDescs, 1);
+        h->write_ptr(kDesc + sl.pArgumentDescs, kDesc2);
+        return h->made(h->com(dev, DeviceSlot::CreateCommandSignature,
+                              {{kDesc}, {0}, {h->iid(IID_ID3D12COMMANDSIGNATURE)}, {kOut}}));
+    }
+
+    GuestAddr upload(const void* data, usize bytes) {
+        const GuestAddr buffer =
+            h->buffer(dev, D3D12_HEAP_TYPE_UPLOAD, D3D12_RESOURCE_STATE_GENERIC_READ, kBytes);
+        EXPECT_EQ(h->com(buffer, ResourceSlot::Map, {{0}, {0}, {kOut2}}), S_OK);
+        EXPECT_TRUE(h->memory.write_bytes(h->read_ptr(kOut2), static_cast<const u8*>(data), bytes).is_ok());
+        return buffer;
+    }
+
+    /// The content of a buffer read as @p read that makes a draw show kNew,
+    /// or something else.
+    GuestAddr content(Read read, bool shows_new) {
+        GuestAddr& buffer = contents[static_cast<usize>(read)][shows_new ? 1 : 0];
+        if (buffer != 0) return buffer;
+        const u32 first = shows_new ? 3u : 0u, value = shows_new ? kNew : kOld;
+        std::array<u32, 16> words{};
+        switch (read) {
+        case Read::Indices: words = {first, first + 1u, first + 2u}; break;
+        case Read::Arguments:
+        case Read::IndexedArguments: words = {3u, 1u, first}; break;
+        case Read::Count: words = {shows_new ? 1u : 0u}; break;
+        default: words = {value, value, value}; break;
+        }
+        return buffer = upload(words.data(), sizeof(words));
+    }
+
+    /// A buffer the GPU writes, holding the content that does not show kNew.
+    GuestAddr stale(Read read, u32 flags = D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS) {
+        const GuestAddr buffer =
+            h->buffer(dev, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON, kBytes, flags);
+        make_stale(buffer, read);
+        return buffer;
+    }
+    void make_stale(GuestAddr buffer, Read read) {
+        const GuestAddr list = h->list(dev);
+        copy(list, buffer, content(read, false));
+        h->run(dev, queue, list);
+    }
+
+    Target render_target() {
+        Target made;
+        made.texture = h->resource(dev, D3D12_HEAP_TYPE_DEFAULT, kTarget, D3D12_RESOURCE_DIMENSION_TEXTURE2D,
+                                   kExtent, kExtent, kFormat, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET);
+        made.rtv = rtvs + next_rtv++ * h->com(dev, DeviceSlot::GetDescriptorHandleIncrementSize,
+                                              {{D3D12_DESCRIPTOR_HEAP_TYPE_RTV}});
+        (void)h->com(dev, DeviceSlot::CreateRenderTargetView, {{made.texture}, {0}, {made.rtv}});
+        return made;
+    }
+
+    /// A view of @p resource for a shader that reads it as @p read.
+    void write_view(u64 handle, GuestAddr resource, Read read) {
+        if (from_a_table(read)) {
+            const auto& cv = layout::D3D12_CONSTANT_BUFFER_VIEW_DESC[GetParam()];
+            h->zero(kDesc, cv.size);
+            h->w64(kDesc + cv.BufferLocation, h->gpu_va(resource));
+            h->w32(kDesc + cv.SizeInBytes, kBytes);
+            (void)h->com(dev, DeviceSlot::CreateConstantBufferView, {{kDesc}, {handle}});
+            return;
+        }
+        if (read == Read::Texture) {
+            (void)h->com(dev, DeviceSlot::CreateShaderResourceView, {{resource}, {0}, {handle}});
+            return;
+        }
+        const auto& sv = layout::D3D12_SHADER_RESOURCE_VIEW_DESC[GetParam()];
+        h->zero(kDesc, sv.size);
+        h->w32(kDesc + sv.Format, read == Read::Table ? DXGI_FORMAT_R32_TYPELESS : DXGI_FORMAT_R32_UINT);
+        h->w32(kDesc + sv.ViewDimension, D3D12_SRV_DIMENSION_BUFFER);
+        h->w32(kDesc + sv.Shader4ComponentMapping, D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING);
+        h->w32(kDesc + sv.Buffer_NumElements, 4);
+        if (read == Read::Table) h->w32(kDesc + sv.Buffer_Flags, D3D12_BUFFER_SRV_FLAG_RAW);
+        (void)h->com(dev, DeviceSlot::CreateShaderResourceView, {{resource}, {kDesc}, {handle}});
+    }
+    u32 view(GuestAddr resource, Read read) {
+        const u32 slot = next_view++;
+        write_view(h->cpu_start(views) + slot * increment, resource, read);
+        return slot;
+    }
+
+    // -- Recording ----------------------------------------------------------
+
+    void op(GuestAddr list, usize slot, std::vector<Harness::Arg> args) { (void)h->com(list, slot, std::move(args)); }
+
+    void copy(GuestAddr list, GuestAddr to, GuestAddr from) {
+        op(list, GraphicsCommandListSlot::CopyBufferRegion,
+           {{to}, Harness::wide(0), {from}, Harness::wide(0), Harness::wide(64)});
+    }
+
+    /// Copy @p from to @p to at @p offset, which is in the UAV state, after
+    /// @p rounds.
+    void dispatch(GuestAddr list, GuestAddr to, GuestAddr from, u32 rounds = kLong, u32 offset = 0) {
+        op(list, GraphicsCommandListSlot::SetComputeRootSignature, {{compute_root}});
+        op(list, GraphicsCommandListSlot::SetPipelineState, {{copy_pso}});
+        op(list, GraphicsCommandListSlot::SetComputeRoot32BitConstant, {{0}, {rounds}, {0}});
+        op(list, GraphicsCommandListSlot::SetComputeRootShaderResourceView, {{1}, Harness::wide(h->gpu_va(from))});
+        op(list, GraphicsCommandListSlot::SetComputeRootUnorderedAccessView,
+           {{2}, Harness::wide(h->gpu_va(to) + offset)});
+        op(list, GraphicsCommandListSlot::Dispatch, {{1}, {1}, {1}});
+    }
+
+    /// The same through @p staging, whose content is then copied, unless that
+    /// is null. The state this leaves @p to in.
+    u32 write_late(GuestAddr list, GuestAddr to, GuestAddr from, GuestAddr staging) {
+        if (staging == 0) {
+            dispatch(list, to, from);
+            return kUav;
+        }
+        dispatch(list, staging, from);
+        h->transition(list, staging, kUav, D3D12_RESOURCE_STATE_COPY_SOURCE);
+        copy(list, to, staging);
+        return D3D12_RESOURCE_STATE_COPY_DEST;
+    }
+
+    void graphics_state(GuestAddr list, GuestAddr pso, const Target& into, GuestAddr signature) {
+        op(list, GraphicsCommandListSlot::SetPipelineState, {{pso}});
+        op(list, GraphicsCommandListSlot::SetGraphicsRootSignature, {{signature}});
+        h->write_ptr(kArray, views);
+        op(list, GraphicsCommandListSlot::SetDescriptorHeaps, {{1}, {kArray}});
+        op(list, GraphicsCommandListSlot::RSSetViewports, {{1}, {kView}});
+        op(list, GraphicsCommandListSlot::RSSetScissorRects, {{1}, {kRect}});
+        h->write_ptr(kArray, into.rtv);
+        op(list, GraphicsCommandListSlot::OMSetRenderTargets, {{1}, {kArray}, {0}, {0}});
+        input(list, attributes);
+    }
+
+    /// Topology and vertex buffers, the values from @p values.
+    void input(GuestAddr list, GuestAddr values) {
+        op(list, GraphicsCommandListSlot::IASetPrimitiveTopology, {{D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST}});
+        const auto& vb = layout::D3D12_VERTEX_BUFFER_VIEW[GetParam()];
+        const std::array<std::pair<GuestAddr, u32>, 2> streams{{{vertices, 16u}, {values, 4u}}};
+        for (u32 k = 0; k < 2; ++k) {
+            const GuestAddr at = kArray + k * vb.size;
+            h->w64(at + vb.BufferLocation, h->gpu_va(streams[k].first));
+            h->w32(at + vb.SizeInBytes, 6 * streams[k].second);
+            h->w32(at + vb.StrideInBytes, streams[k].second);
+        }
+        op(list, GraphicsCommandListSlot::IASetVertexBuffers, {{0}, {2}, {kArray}});
+    }
+
+    void index_buffer(GuestAddr list, GuestAddr buffer) {
+        const auto& ib = layout::D3D12_INDEX_BUFFER_VIEW[GetParam()];
+        h->w64(kArray + ib.BufferLocation, h->gpu_va(buffer));
+        h->w32(kArray + ib.SizeInBytes, 24);
+        h->w32(kArray + ib.Format, DXGI_FORMAT_R32_UINT);
+        op(list, GraphicsCommandListSlot::IASetIndexBuffer, {{kArray}});
+    }
+
+    /// Draw what the vertex stage reads from @p source as @p read.
+    void draw(GuestAddr list, Read read, GuestAddr source, const Target& into, std::optional<u32> slot = {}) {
+        graphics_state(list, reader(read), into, root);
+        const auto table = [&](u32 parameter) {
+            const u32 at = slot ? *slot : view(source, read);
+            op(list, GraphicsCommandListSlot::SetGraphicsRootDescriptorTable,
+               {{parameter}, Harness::wide(h->gpu_start(views) + at * increment)});
+        };
+        const auto execute = [&](GuestAddr signature, GuestAddr args, GuestAddr count) {
+            op(list, GraphicsCommandListSlot::ExecuteIndirect,
+               {{signature}, {1}, {args}, Harness::wide(0), {count}, Harness::wide(0)});
+        };
+        if (and_view(read)) {
+            op(list, GraphicsCommandListSlot::SetGraphicsRootShaderResourceView,
+               {{kRootSrv}, Harness::wide(h->gpu_va(zeros))});
+        }
+        switch (read) {
+        case Read::Table:
+        case Read::Texture: table(kTable); break;
+        case Read::TableConstants:
+        case Read::TableConstantsAndView: table(kConstantsTable); break;
+        case Read::Root:
+            op(list, GraphicsCommandListSlot::SetGraphicsRootShaderResourceView,
+               {{kRootSrv}, Harness::wide(h->gpu_va(source))});
+            break;
+        case Read::RootConstants:
+        case Read::RootConstantsAndView:
+            op(list, GraphicsCommandListSlot::SetGraphicsRootConstantBufferView,
+               {{kRootCbv}, Harness::wide(h->gpu_va(source))});
+            break;
+        case Read::Vertices: input(list, source); break;
+        case Read::Indices:
+            index_buffer(list, source);
+            return op(list, GraphicsCommandListSlot::DrawIndexedInstanced, {{3}, {1}, {0}, {0}, {0}});
+        case Read::Arguments: return execute(draws, source, 0);
+        case Read::IndexedArguments:
+            index_buffer(list, indices);
+            return execute(indexed_draws, source, 0);
+        case Read::Count: return execute(draws, arguments, source);
+        }
+        op(list, GraphicsCommandListSlot::DrawInstanced, {{3}, {1}, {0}, {0}});
+    }
+
+    /// A draw of @p pso that takes @p rounds and leaves @p value in its
+    /// target, or in @p stored (in the UAV state).
+    void draw_late(GuestAddr list, GuestAddr pso, const Target& into, u32 value, GuestAddr stored = 0,
+                   u32 rounds = kLong) {
+        graphics_state(list, pso, into, root);
+        op(list, GraphicsCommandListSlot::SetGraphicsRoot32BitConstant, {{kConstants}, {rounds}, {0}});
+        op(list, GraphicsCommandListSlot::SetGraphicsRoot32BitConstant, {{kConstants}, {value}, {1}});
+        if (stored != 0) {
+            op(list, GraphicsCommandListSlot::SetGraphicsRootUnorderedAccessView,
+               {{kRootUav}, Harness::wide(h->gpu_va(stored))});
+        }
+        op(list, GraphicsCommandListSlot::DrawInstanced, {{3}, {1}, {0}, {0}});
+    }
+    GuestAddr late_pixels(Pixel kind) {
+        GuestAddr& pso = late[kind == Pixel::StoresLate ? 1 : 0];
+        if (pso == 0) pso = pipeline(vertex_shader(Read::Vertices), pixel_shader(kind), root);
+        return pso;
+    }
+
+    /// Clear the target, so that a draw which draws nothing shows.
+    void clear(GuestAddr list) { clear(list, target, 0); }
+    void clear(GuestAddr list, const Target& into, u32 value) {
+        h->zero(kArray, 16);
+        h->w32(kArray, std::bit_cast<u32>(static_cast<float>(value)));
+        op(list, GraphicsCommandListSlot::ClearRenderTargetView, {{into.rtv}, {kArray}, {0}, {0}});
+    }
+
+    /// Close @p list, let a worker translate it when @p translate says so.
+    void close(GuestAddr list, bool translate) {
+        Frontend& frontend = h->manager->frontend();
+        frontend.m_close_translate_off = !translate;
+        const u64 before = frontend.m_close_translated.load();
+        ASSERT_EQ(h->com(list, GraphicsCommandListSlot::Close, {}), S_OK);
+        frontend.drain_close_translations();
+        EXPECT_EQ(frontend.m_close_translated.load() - before,
+                  translate && frontend.close_translating() ? 1u : 0u);
+    }
+
+    /// Execute a closed list without waiting for it.
+    void execute(GuestAddr on, GuestAddr list) {
+        h->write_ptr(kArray, list);
+        op(on, CommandQueueSlot::ExecuteCommandLists, {{1}, {kArray}});
+    }
+
+    /// The last list of a test ends in the copy of the target.
+    void finish(GuestAddr list, bool translate) {
+        h->transition(list, target.texture, kTarget, D3D12_RESOURCE_STATE_COPY_SOURCE);
+        h->copy_to_footprint(list, readback, target.texture, kFormat, kExtent, kExtent);
+        h->transition(list, target.texture, D3D12_RESOURCE_STATE_COPY_SOURCE, kTarget);
+        close(list, translate);
+    }
+
+    /// What every pixel of the target holds; ~0 when they differ.
+    u32 drawn() {
+        const std::vector<u8> bytes = h->read_back(readback, kPitch * kExtent);
+        u32 first = 0;
+        std::memcpy(&first, bytes.data(), 4);
+        for (u32 y = 0; y < kExtent; ++y) {
+            for (u32 x = 0; x < kExtent; ++x) {
+                u32 value = 0;
+                std::memcpy(&value, bytes.data() + y * kPitch + x * 4, 4);
+                if (value != first) return ~0u;
+            }
+        }
+        return first;
+    }
+
+    /// Positions of the queue's fragment stages and compute or copy work.
+    struct Position {
+        u64 fragment{0};
+        u64 compute{0};
+    };
+    static const ::vitreo::graphics::MetalCommandRecorder& recorder() {
+        return *::vitreo::graphics::MetalSubmitQueue::instance().recorder_for_test();
+    }
+    /// What was complete before the last vertex stage began.
+    static Position waited() {
+        const auto& covers = recorder().last_vertex_covers();
+        return {covers[1], covers[2]};
+    }
+    /// Where the GPU wrote @p resource last.
+    Position written(GuestAddr resource) {
+        Frontend& frontend = h->manager->frontend();
+        const FrontendLock lock(frontend);
+        const Resource* const r = frontend.find<Resource>(resource, Kind::Resource);
+        Position last;
+        for (const auto* mark : r->write_marks) {
+            last.fragment = std::max(last.fragment, recorder().sequence_of(mark->fragment.load()));
+            last.compute = std::max(last.compute, recorder().sequence_of(mark->compute.load()));
+        }
+        return last;
+    }
+
+    // -- Two buffers in the same memory --------------------------------------
+
+    GuestAddr buffer_heap() {
+        const auto& hd = layout::D3D12_HEAP_DESC[GetParam()];
+        h->zero(kDesc, hd.size);
+        h->w64(kDesc + hd.SizeInBytes, 2 * D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT);
+        h->w32(kDesc + hd.Properties_Type, D3D12_HEAP_TYPE_DEFAULT);
+        h->w32(kDesc + hd.Flags, D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS);
+        return h->made(h->com(dev, DeviceSlot::CreateHeap, {{kDesc}, {h->iid(IID_ID3D12HEAP)}, {kOut}}));
+    }
+    GuestAddr place(GuestAddr heap, u64 offset, u32 flags) {
+        const auto& rd = layout::D3D12_RESOURCE_DESC[GetParam()];
+        h->zero(kDesc, rd.size);
+        h->w32(kDesc + rd.Dimension, D3D12_RESOURCE_DIMENSION_BUFFER);
+        h->w64(kDesc + rd.Width, kBytes);
+        h->w32(kDesc + rd.Height, 1);
+        EXPECT_TRUE(h->memory.write_u16(kDesc + rd.DepthOrArraySize, 1).is_ok());
+        EXPECT_TRUE(h->memory.write_u16(kDesc + rd.MipLevels, 1).is_ok());
+        h->w32(kDesc + rd.SampleDesc_Count, 1);
+        h->w32(kDesc + rd.Layout, D3D12_TEXTURE_LAYOUT_ROW_MAJOR);
+        h->w32(kDesc + rd.Flags, flags);
+        return h->made(h->com(dev, DeviceSlot::CreatePlacedResource,
+                              {{heap}, Harness::wide(offset), {kDesc}, {D3D12_RESOURCE_STATE_COMMON}, {0},
+                               {h->iid(IID_ID3D12RESOURCE)}, {kOut}}));
+    }
+    void alias(GuestAddr list, GuestAddr before, GuestAddr after) {
+        const auto& rb = layout::D3D12_RESOURCE_BARRIER[GetParam()];
+        h->zero(kDesc, rb.size);
+        h->w32(kDesc + rb.Type, D3D12_RESOURCE_BARRIER_TYPE_ALIASING);
+        h->write_ptr(kDesc + rb.Aliasing_pResourceBefore, before);
+        h->write_ptr(kDesc + rb.Aliasing_pResourceAfter, after);
+        op(list, GraphicsCommandListSlot::ResourceBarrier, {{1}, {kDesc}});
+    }
+
+    void uav_barrier(GuestAddr list, GuestAddr resource) {
+        const auto& rb = layout::D3D12_RESOURCE_BARRIER[GetParam()];
+        h->zero(kDesc, rb.size);
+        h->w32(kDesc + rb.Type, D3D12_RESOURCE_BARRIER_TYPE_UAV);
+        h->write_ptr(kDesc + rb.UAV_pResource, resource);
+        op(list, GraphicsCommandListSlot::ResourceBarrier, {{1}, {kDesc}});
+    }
+
+    // -- A queue with an order of its own ------------------------------------
+
+    GuestAddr high_priority_queue() {
+        const auto& ql = layout::D3D12_COMMAND_QUEUE_DESC[GetParam()];
+        h->zero(kDesc, ql.size);
+        h->w32(kDesc + ql.Priority, D3D12_COMMAND_QUEUE_PRIORITY_HIGH);
+        return h->made(h->com(dev, DeviceSlot::CreateCommandQueue,
+                              {{kDesc}, {h->iid(IID_ID3D12COMMANDQUEUE)}, {kOut}}));
+    }
+
+    static constexpr GuestAddr kView = kData + 0x17000, kRect = kData + 0x17040;
+
+    GuestAddr dev{0}, queue{0}, root{0}, compute_root{0}, copy_pso{0};
+    GuestAddr vertices{0}, attributes{0}, indices{0}, arguments{0}, zeros{0}, readback{0}, views{0};
+    GuestAddr draws{0}, indexed_draws{0};
+    u64 increment{0}, rtvs{0};
+    u32 next_rtv{0}, next_view{0};
+    Target target, side;
+    std::array<GuestAddr, kReads> readers{};
+    std::array<GuestAddr, 2> late{};
+    std::array<std::array<GuestAddr, 2>, kReads> contents{};
+};
+
+INSTANTIATE_TEST_SUITE_P(Bitness, D3D12VertexWaitTest, ::testing::Values(true, false),
+                         [](const auto& info) { return info.param ? "x64" : "x86"; });
+
+const char* name_of(bool translate) { return translate ? "translated at Close" : "replayed"; }
+
+TEST_P(D3D12VertexWaitTest, WaitsForTheDispatchThatWroteWhatItReads) {
+    for (const bool translate : {false, true}) {
+        for (const Read read : kBufferReads) {
+            SCOPED_TRACE(std::string(name_of(translate)) + ", read " + std::to_string(static_cast<u32>(read)));
+            const GuestAddr data = stale(read);
+            const GuestAddr list = h->list(dev);
+            clear(list);
+            dispatch(list, data, content(read, true));
+            h->transition(list, data, kUav, state_of(read));
+            draw(list, read, data, target);
+            finish(list, translate);
+            h->run_closed(dev, queue, list);
+            EXPECT_EQ(drawn(), kNew);
+            EXPECT_NE(written(data).compute, 0u);
+            EXPECT_GE(waited().compute, written(data).compute);
+        }
+    }
+}
+
+// Learn ("Implicit state transitions"): a buffer decays to COMMON at the end
+// of ExecuteCommandLists, and the next list reads it without a barrier.
+TEST_P(D3D12VertexWaitTest, WaitsForTheListBeforeWithoutABarrier) {
+    for (const bool translate : {false, true}) {
+        for (const Read read : kBufferReads) {
+            SCOPED_TRACE(std::string(name_of(translate)) + ", read " + std::to_string(static_cast<u32>(read)));
+            const GuestAddr data = stale(read);
+            const GuestAddr first = h->list(dev), second = h->list(dev);
+            clear(first);
+            dispatch(first, data, content(read, true));
+            close(first, translate);
+            draw(second, read, data, target);
+            finish(second, translate);
+            execute(queue, first);
+            h->run_closed(dev, queue, second);
+            EXPECT_EQ(drawn(), kNew);
+            EXPECT_GE(waited().compute, written(data).compute);
+        }
+    }
+}
+
+// A copy into a buffer, which may be one no shader can write: that has no
+// mark, so the copy counts as writing anything.
+TEST_P(D3D12VertexWaitTest, WaitsForTheCopyThatWroteWhatItReads) {
+    const GuestAddr staging =
+        h->buffer(dev, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COMMON, kBytes,
+                  D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+    for (const bool translate : {false, true}) {
+        for (const u32 flags : {u32{D3D12_RESOURCE_FLAG_NONE}, u32{D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS}}) {
+            for (const Read read : {Read::Table, Read::Vertices, Read::Arguments}) {
+                SCOPED_TRACE(std::string(name_of(translate)) + ", flags " + std::to_string(flags) + ", read " +
+                             std::to_string(static_cast<u32>(read)));
+                const GuestAddr data = stale(read, flags);
+                const GuestAddr list = h->list(dev);
+                clear(list);
+                dispatch(list, staging, content(read, true));
+                h->transition(list, staging, kUav, D3D12_RESOURCE_STATE_COPY_SOURCE);
+                copy(list, data, staging);
+                h->transition(list, data, D3D12_RESOURCE_STATE_COPY_DEST, state_of(read));
+                draw(list, read, data, target);
+                finish(list, translate);
+                h->run_closed(dev, queue, list);
+                EXPECT_EQ(drawn(), kNew);
+                // The copy follows the dispatch.
+                EXPECT_GT(waited().compute, written(staging).compute);
+            }
+        }
+    }
+}
+
+TEST_P(D3D12VertexWaitTest, WaitsForTheRenderTargetItReads) {
+    const Target source = render_target();
+    for (const bool translate : {false, true}) {
+        SCOPED_TRACE(name_of(translate));
+        GuestAddr list = h->list(dev);
+        draw_late(list, late_pixels(Pixel::DrawsLate), source, kOld, 0, 1);
+        h->run(dev, queue, list);
+        list = h->list(dev);
+        draw_late(list, late_pixels(Pixel::DrawsLate), source, kNew);
+        h->transition(list, source.texture, kTarget, kShaderRead);
+        draw(list, Read::Texture, source.texture, target);
+        h->transition(list, source.texture, kShaderRead, kTarget);
+        finish(list, translate);
+        h->run_closed(dev, queue, list);
+        EXPECT_EQ(drawn(), kNew);
+        EXPECT_NE(written(source.texture).fragment, 0u);
+        EXPECT_GE(waited().fragment, written(source.texture).fragment);
+    }
+}
+
+// The second time the draw that writes goes on in the encoder of one before
+// it. The third time it has the render target of the one that reads: a Metal
+// encoder runs all its vertex stages before its fragment stages, so those two
+// cannot share one.
+TEST_P(D3D12VertexWaitTest, WaitsForThePixelShaderThatWroteWhatItReads) {
+    const GuestAddr quiet = stale(Read::Table);
+    for (const bool translate : {false, true}) {
+        for (const u32 where : {0u, 1u, 2u}) {
+            SCOPED_TRACE(std::string(name_of(translate)) + ", case " + std::to_string(where));
+            const GuestAddr data = stale(Read::Table);
+            const GuestAddr list = h->list(dev);
+            clear(list);
+            if (where == 1) {
+                draw(list, Read::Table, quiet, side);
+                h->transition(list, quiet, kShaderRead, D3D12_RESOURCE_STATE_COPY_SOURCE);
+            }
+            draw_late(list, late_pixels(Pixel::StoresLate), where == 2 ? target : side, kNew, data);
+            h->transition(list, data, kUav, kShaderRead);
+            draw(list, Read::Table, data, target);
+            finish(list, translate);
+            h->run_closed(dev, queue, list);
+            EXPECT_EQ(drawn(), kNew);
+            EXPECT_NE(written(data).fragment, 0u);
+            EXPECT_GE(waited().fragment, written(data).fragment);
+        }
+    }
+}
+
+// A draw whose vertex shader writes says nothing of what it reaches; the
+// vertex stages after it wait for it whatever they read.
+TEST_P(D3D12VertexWaitTest, WaitsForTheVertexShaderThatWroteWhatItReads) {
+    const GuestAddr writer =
+        pipeline(vertex_shader(Read::Vertices, true), pixel_shader(Pixel::Draws), root);
+    for (const bool translate : {false, true}) {
+        SCOPED_TRACE(name_of(translate));
+        const GuestAddr data = stale(Read::Table);
+        const GuestAddr list = h->list(dev);
+        clear(list);
+        // macOS stops a vertex stage that computes for longer: one in four
+        // fresh processes with kLong, with nothing but Metal as well.
+        draw_late(list, writer, side, kNew, data, kLong / 8);
+        h->transition(list, data, kUav, kShaderRead);
+        draw(list, Read::Table, data, target);
+        finish(list, translate);
+        h->run_closed(dev, queue, list);
+        EXPECT_EQ(drawn(), kNew);
+        // The pass right before it.
+        EXPECT_EQ(waited().fragment + 1u, written(target.texture).fragment);
+    }
+}
+
+// What a vertex stage does not read it runs beside: here a dispatch and a
+// render pass between it and the dispatch that wrote its buffer, both of which
+// a barrier names for every shader stage.
+TEST_P(D3D12VertexWaitTest, RunsBesideTheWorkItReadsNothingOf) {
+    const GuestAddr data = stale(Read::Table), other = stale(Read::Table);
+    for (const bool translate : {false, true}) {
+        for (const bool apart : {false, true}) {
+            SCOPED_TRACE(std::string(name_of(translate)) + (apart ? ", a list of its own" : ""));
+            make_stale(data, Read::Table);
+            GuestAddr list = h->list(dev);
+            clear(list);
+            dispatch(list, data, content(Read::Table, true), 1);
+            h->transition(list, data, kUav, kShaderRead);
+            draw_late(list, late_pixels(Pixel::DrawsLate), side, kOld);
+            h->transition(list, side.texture, kTarget, kShaderRead);
+            dispatch(list, other, content(Read::Table, true));
+            h->transition(list, other, kUav, kShaderRead);
+            if (apart) {
+                close(list, translate);
+                execute(queue, list);
+                list = h->list(dev);
+            }
+            draw(list, Read::Table, data, target);
+            h->transition(list, side.texture, kShaderRead, kTarget);
+            finish(list, translate);
+            h->run_closed(dev, queue, list);
+            EXPECT_EQ(drawn(), kNew);
+            EXPECT_GE(waited().compute, written(data).compute);
+            EXPECT_LT(waited().compute, written(other).compute);
+            EXPECT_LT(waited().fragment, written(side.texture).fragment);
+        }
+    }
+}
+
+// A vertex shader with a cull distance makes two draws of one: the first
+// writes the indexes of the triangles it keeps. Both read what the draw reads,
+// and nothing else.
+TEST_P(D3D12VertexWaitTest, WaitsForWhatADrawThatCullsTrianglesReads) {
+    const Frontend& frontend = h->manager->frontend();
+    for (const Read shader : {Read::Table, Read::Vertices}) {
+        readers[static_cast<usize>(shader)] =
+            pipeline(vertex_shader(shader, false, true), pixel_shader(Pixel::Draws), root);
+    }
+    const GuestAddr other = stale(Read::Table);
+    for (const bool translate : {false, true}) {
+        for (const Read read : {Read::Table, Read::Vertices, Read::Indices}) {
+            SCOPED_TRACE(std::string(name_of(translate)) + ", read " + std::to_string(static_cast<u32>(read)));
+            const GuestAddr data = stale(read);
+            const u64 before = frontend.m_cull_index_draws.load();
+            const GuestAddr list = h->list(dev);
+            clear(list);
+            dispatch(list, data, content(read, true));
+            h->transition(list, data, kUav, state_of(read));
+            draw(list, Read::Vertices, attributes, side);  // apart from the next dispatch
+            dispatch(list, other, content(Read::Table, true));
+            h->transition(list, other, kUav, kShaderRead);
+            draw(list, read, data, target);
+            finish(list, translate);
+            h->run_closed(dev, queue, list);
+            EXPECT_EQ(frontend.m_cull_index_draws.load(), before + 2u);
+            EXPECT_EQ(drawn(), kNew);
+            EXPECT_GE(waited().compute, written(data).compute);
+            EXPECT_LT(waited().compute, written(other).compute);
+        }
+    }
+}
+
+// The lists of a HIGH priority queue run beside those of the others: what one
+// rewinds, the GPU may still be reading for the other.
+TEST_P(D3D12VertexWaitTest, EachStreamOfListsHasDrawMemoryOfItsOwn) {
+    Frontend& frontend = h->manager->frontend();
+    const GuestAddr list = h->list(dev);
+    clear(list);
+    h->run(dev, queue, list);
+    ::vitreo::graphics::BackendBuffer* buffers[4]{};
+    u64 offsets[4]{};
+    for (usize i = 0; i < 4; ++i) {
+        frontend.m_independent_work = i % 2 != 0;
+        frontend.lowered_scratch_rewind();
+        ASSERT_TRUE(frontend.lowered_scratch(256, buffers[i], offsets[i])) << i;
+    }
+    frontend.m_independent_work = false;
+    EXPECT_NE(buffers[0], buffers[1]);
+    for (const usize i : {0u, 1u}) {
+        EXPECT_EQ(buffers[i], buffers[i + 2]);
+        EXPECT_EQ(offsets[i], offsets[i + 2]);
+    }
+}
+
+// The memory the indexes of such a draw go through belongs to the GPU's work,
+// not to the list: a program keeps thousands of lists it ran and has not reset,
+// and closes many ahead. A list that runs again draws the same.
+TEST_P(D3D12VertexWaitTest, AListThatRanHoldsNoMemoryOfItsDraws) {
+    constexpr u32 kLists = 64;
+    constexpr u64 kMiB = u64{1} << 20;
+    const Frontend& frontend = h->manager->frontend();
+    const auto allocated = [&] {
+        EXPECT_TRUE(h->manager->frontend().m_backend.wait_idle());
+        ::vitreo::graphics::BackendVideoMemoryInfo info{};
+        EXPECT_TRUE(h->manager->frontend().m_backend.query_video_memory(info));
+        return info.current_usage;
+    };
+    readers[static_cast<usize>(Read::Vertices)] =
+        pipeline(vertex_shader(Read::Vertices, false, true), pixel_shader(Pixel::Draws), root);
+    // Clears the target to 0 and draws the first triangle, which is kOld.
+    const auto closed = [&](u32 draws_in_it = 1) {
+        const GuestAddr list = h->list(dev);
+        clear(list);
+        for (u32 i = 0; i < draws_in_it; ++i) draw(list, Read::Vertices, attributes, target);
+        finish(list, true);
+        return list;
+    };
+    const u64 translated = frontend.m_close_translated.load();
+    const u64 indexed = frontend.m_cull_index_draws.load();
+    // What the first lists make stays: pipelines, tables, the first chunks.
+    for (u32 i = 0; i < 4; ++i) h->run_closed(dev, queue, closed());
+    const u64 start = allocated();
+
+    std::vector<GuestAddr> lists;
+    for (u32 i = 0; i < kLists; ++i) {
+        lists.push_back(closed());
+        h->run_closed(dev, queue, lists.back());
+        ASSERT_EQ(drawn(), kOld);
+    }
+    EXPECT_LT(allocated(), start + kLists / 4u * kMiB) << "lists that ran, one after the other";
+
+    for (u32 round = 0; round < 2; ++round) {
+        std::vector<GuestAddr> ahead;
+        for (u32 i = 0; i < kLists; ++i) ahead.push_back(closed(1u + i % 5u));
+        EXPECT_LT(allocated(), start + kLists * 2u * kMiB) << "lists closed ahead";
+        for (const GuestAddr list : ahead) h->run_closed(dev, queue, list);
+        EXPECT_EQ(drawn(), kOld);
+    }
+    // Each of them needs its own again.
+    for (u32 i = 0; i < 3; ++i) {
+        h->run_closed(dev, queue, lists[i]);
+        EXPECT_EQ(drawn(), kOld);
+        h->run_closed(dev, queue, lists[i]);
+        EXPECT_EQ(drawn(), kOld);
+    }
+    EXPECT_GE(frontend.m_close_translated.load() - translated, 3u * kLists);
+    EXPECT_GE(frontend.m_cull_index_draws.load() - indexed, 3u * kLists);
+}
+
+// DirectX-Specs (Resource Binding, "Descriptors Volatile"): the program may
+// write a descriptor until it executes the list that reads it.
+TEST_P(D3D12VertexWaitTest, FollowsAViewWrittenAfterClose) {
+    const GuestAddr data = stale(Read::Table), quiet = stale(Read::Table);
+    for (const bool translate : {false, true}) {
+        SCOPED_TRACE(name_of(translate));
+        make_stale(data, Read::Table);
+        const u32 slot = view(quiet, Read::Table);
+        const GuestAddr list = h->list(dev);
+        clear(list);
+        dispatch(list, data, content(Read::Table, true));
+        h->transition(list, data, kUav, kShaderRead);
+        draw(list, Read::Table, quiet, target, slot);
+        finish(list, translate);
+        write_view(h->cpu_start(views) + slot * increment, data, Read::Table);
+        h->run_closed(dev, queue, list);
+        EXPECT_EQ(drawn(), kNew);
+        EXPECT_GE(waited().compute, written(data).compute);
+    }
+}
+
+// What a pass read is remembered for the draws of that pass alone: a later one
+// that reads the same waits for what wrote it meanwhile.
+TEST_P(D3D12VertexWaitTest, WaitsInEveryPassThatReadsIt) {
+    for (const bool translate : {false, true}) {
+        for (const Read read : kBufferReads) {
+            SCOPED_TRACE(std::string(name_of(translate)) + ", read " + std::to_string(static_cast<u32>(read)));
+            const GuestAddr data = stale(read);
+            const GuestAddr list = h->list(dev);
+            clear(list);
+            draw(list, read, data, side);
+            h->transition(list, data, state_of(read), kUav);
+            dispatch(list, data, content(read, true));
+            h->transition(list, data, kUav, state_of(read));
+            draw(list, read, data, target);
+            finish(list, translate);
+            h->run_closed(dev, queue, list);
+            EXPECT_EQ(drawn(), kNew);
+            EXPECT_GE(waited().compute, written(data).compute);
+        }
+    }
+}
+
+// Learn (ID3D12Device::CreatePlacedResource): two buffers over the same memory
+// see each other's data; an aliasing barrier orders their use.
+TEST_P(D3D12VertexWaitTest, WaitsForAWriteThroughAnotherBufferInTheSameMemory) {
+    const GuestAddr heap = buffer_heap();
+    const GuestAddr writes = place(heap, 0, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+    const GuestAddr reads = place(heap, 0, D3D12_RESOURCE_FLAG_NONE);
+    const GuestAddr beside = place(heap, D3D12_DEFAULT_RESOURCE_PLACEMENT_ALIGNMENT,
+                                   D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+    for (const bool translate : {false, true}) {
+        for (const GuestAddr staging : {GuestAddr{0}, stale(Read::Table)}) {
+            for (const Read read : {Read::Table, Read::Root, Read::Vertices}) {
+                SCOPED_TRACE(std::string(name_of(translate)) + (staging != 0 ? ", copied" : "") + ", read " +
+                             std::to_string(static_cast<u32>(read)));
+                make_stale(writes, read);
+                const GuestAddr list = h->list(dev);
+                clear(list);
+                const u32 state = write_late(list, writes, content(read, true), staging);
+                h->transition(list, writes, state, D3D12_RESOURCE_STATE_COMMON);
+                alias(list, writes, reads);
+                draw(list, read, reads, target);
+                finish(list, translate);
+                h->run_closed(dev, queue, list);
+                EXPECT_EQ(drawn(), kNew);
+                EXPECT_EQ(written(reads).compute, written(writes).compute);
+                EXPECT_GE(waited().compute, written(writes).compute);
+                EXPECT_NE(written(beside).compute, written(writes).compute);
+            }
+        }
+    }
+}
+
+// A bundle's draws read through the bindings of the list that executes it.
+// Such a list is not translated at Close.
+TEST_P(D3D12VertexWaitTest, WaitsInABundle) {
+    const GuestAddr data = stale(Read::Table);
+    const GuestAddr allocator = h->made(h->com(dev, DeviceSlot::CreateCommandAllocator,
+        {{D3D12_COMMAND_LIST_TYPE_BUNDLE}, {h->iid(IID_ID3D12COMMANDALLOCATOR)}, {kOut}}));
+    const GuestAddr bundle = h->made(h->com(dev, DeviceSlot::CreateCommandList,
+        {{0}, {D3D12_COMMAND_LIST_TYPE_BUNDLE}, {allocator}, {reader(Read::Table)},
+         {h->iid(IID_ID3D12GRAPHICSCOMMANDLIST)}, {kOut}}));
+    input(bundle, attributes);
+    op(bundle, GraphicsCommandListSlot::DrawInstanced, {{3}, {1}, {0}, {0}});
+    ASSERT_EQ(h->com(bundle, GraphicsCommandListSlot::Close, {}), S_OK);
+    const GuestAddr list = h->list(dev);
+    clear(list);
+    dispatch(list, data, content(Read::Table, true));
+    h->transition(list, data, kUav, kShaderRead);
+    graphics_state(list, reader(Read::Table), target, root);
+    op(list, GraphicsCommandListSlot::SetGraphicsRootDescriptorTable,
+       {{kTable}, Harness::wide(h->gpu_start(views) + view(data, Read::Table) * increment)});
+    op(list, GraphicsCommandListSlot::ExecuteBundle, {{bundle}});
+    finish(list, false);
+    h->run_closed(dev, queue, list);
+    EXPECT_EQ(drawn(), kNew);
+    EXPECT_GE(waited().compute, written(data).compute);
+}
+
+// More encoders between the writer and the reader than the recorder keeps
+// fences of.
+TEST_P(D3D12VertexWaitTest, WaitsForAWriterFarBack) {
+    const GuestAddr data = stale(Read::Table), other = stale(Read::Table);
+    const GuestAddr list = h->list(dev);
+    clear(list);
+    dispatch(list, data, content(Read::Table, true));
+    h->transition(list, data, kUav, kShaderRead);
+    for (u32 k = 0; k < 150; ++k) {
+        dispatch(list, other, content(Read::Table, true), 0);
+        h->transition(list, other, kUav, kShaderRead);
+        draw(list, Read::Table, other, side);
+        h->transition(list, other, kShaderRead, kUav);
+    }
+    draw(list, Read::Table, data, target);
+    finish(list, false);
+    h->run_closed(dev, queue, list);
+    EXPECT_EQ(drawn(), kNew);
+    EXPECT_GE(waited().compute, written(data).compute);
+}
+
+// Learn (ID3D12CommandQueue::Wait): the later work of a queue runs once the
+// fence has the value. A HIGH priority queue has an order of its own, which
+// says nothing in the normal queue's.
+TEST_P(D3D12VertexWaitTest, WaitsForAnotherQueueThroughItsFence) {
+    const GuestAddr high = high_priority_queue();
+    const GuestAddr fence = h->made(h->com(dev, DeviceSlot::CreateFence,
+        {Harness::wide(0), {0}, {h->iid(IID_ID3D12FENCE)}, {kOut}}));
+    const GuestAddr data = stale(Read::Table);
+    u64 value = 0;
+    for (const bool translate : {false, true}) {
+        SCOPED_TRACE(name_of(translate));
+        make_stale(data, Read::Table);
+        const GuestAddr first = h->list(dev), second = h->list(dev);
+        dispatch(first, data, content(Read::Table, true));
+        close(first, translate);
+        clear(second);
+        draw(second, Read::Table, data, target);
+        finish(second, translate);
+        ++value;
+        execute(high, first);
+        ASSERT_EQ(h->com(high, CommandQueueSlot::Signal, {{fence}, Harness::wide(value)}), S_OK);
+        ASSERT_EQ(h->com(queue, CommandQueueSlot::Wait, {{fence}, Harness::wide(value)}), S_OK);
+        h->run_closed(dev, queue, second);
+        EXPECT_EQ(drawn(), kNew);
+    }
+}
+
+// Learn (D3D12_RESOURCE_FLAG_ALLOW_SIMULTANEOUS_ACCESS, which buffers imply):
+// one queue may write a part of a buffer while another uses the rest. The other
+// queue's write says nothing of when this queue's own is done.
+TEST_P(D3D12VertexWaitTest, WaitsForItsOwnWriteWhereAnotherQueueWroteToo) {
+    const GuestAddr high = high_priority_queue();
+    for (const bool translate : {false, true}) {
+        SCOPED_TRACE(name_of(translate));
+        const GuestAddr data = stale(Read::Table);
+        const u64 before = written(data).compute;
+        const GuestAddr own = h->list(dev), others = h->list(dev), reads = h->list(dev);
+        clear(own);
+        dispatch(own, data, content(Read::Table, true), 4 * kLong);
+        close(own, translate);
+        dispatch(others, data, content(Read::Table, true), 0, kBytes / 2);
+        close(others, translate);
+        draw(reads, Read::Table, data, target);
+        finish(reads, translate);
+        // Each queue is encoded on a thread of its own: this one's first.
+        execute(queue, own);
+        const auto until = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+        while (written(data).compute <= before && std::chrono::steady_clock::now() < until) {
+            std::this_thread::sleep_for(std::chrono::microseconds(100));
+        }
+        const u64 wrote = written(data).compute;
+        ASSERT_GT(wrote, before);
+        h->run_closed(dev, high, others);
+        EXPECT_EQ(written(data).compute, 0u) << "the other queue's was meant to be the last";
+        h->run_closed(dev, queue, reads);
+        EXPECT_EQ(drawn(), kNew);
+        EXPECT_GE(waited().compute, wrote);
+    }
+}
+
+// The buffer the GPU writes the memory through may be made after the list that
+// reads it was closed, and translated.
+TEST_P(D3D12VertexWaitTest, WaitsForAWriteThroughABufferMadeAfterItsList) {
+    const GuestAddr heap = buffer_heap();
+    const GuestAddr reads = place(heap, 0, D3D12_RESOURCE_FLAG_NONE);
+    for (const bool translate : {false, true}) {
+        for (const GuestAddr staging : {GuestAddr{0}, stale(Read::Table)}) {
+            for (const Read read : {Read::Table, Read::Root, Read::Vertices}) {
+                SCOPED_TRACE(std::string(name_of(translate)) + (staging != 0 ? ", copied" : "") + ", read " +
+                             std::to_string(static_cast<u32>(read)));
+                const GuestAddr second = h->list(dev);
+                clear(second);
+                draw(second, read, reads, target);
+                finish(second, translate);
+                const GuestAddr writes = place(heap, 0, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS);
+                make_stale(writes, read);
+                const GuestAddr first = h->list(dev);
+                const u32 state = write_late(first, writes, content(read, true), staging);
+                h->transition(first, writes, state, D3D12_RESOURCE_STATE_COMMON);
+                alias(first, writes, reads);
+                close(first, translate);
+                execute(queue, first);
+                h->run_closed(dev, queue, second);
+                EXPECT_EQ(drawn(), kNew);
+                EXPECT_GE(waited().compute, written(writes).compute);
+            }
+        }
+    }
+}
+
+// Passes with the same targets go on in one encoder, whose vertex stages then
+// wait for what the draws of each read.
+TEST_P(D3D12VertexWaitTest, WaitsForWhatEveryPassOfItsEncoderReads) {
+    auto& metal = ::vitreo::graphics::MetalSubmitQueue::instance();
+    const auto merged = [&] { return metal.passes_continued() + metal.passes_folded(); };
+    // The first half of a split barrier orders nothing (Learn, "Split
+    // barriers"). Two lists are what one pass recorded by several threads is.
+    enum class Between : u8 { Barrier, HalfABarrier, HalfABarrierInAQuery, Lists, ListsAndBarrier };
+    const auto& qh = layout::D3D12_QUERY_HEAP_DESC[GetParam()];
+    h->zero(kDesc, qh.size);
+    h->w32(kDesc + qh.Type, D3D12_QUERY_HEAP_TYPE_OCCLUSION);
+    h->w32(kDesc + qh.Count, 1);
+    const GuestAddr queries = h->made(h->com(dev, DeviceSlot::CreateQueryHeap,
+                                             {{kDesc}, {h->iid(IID_ID3D12QUERYHEAP)}, {kOut}}));
+    const auto query = [&](GuestAddr list, usize slot) {
+        op(list, slot, {{queries}, {D3D12_QUERY_TYPE_OCCLUSION}, {0}});
+    };
+    for (const bool translate : {false, true}) {
+        for (const Between between : {Between::Barrier, Between::HalfABarrier, Between::HalfABarrierInAQuery,
+                                      Between::Lists, Between::ListsAndBarrier}) {
+            for (const Read read : kBufferReads) {
+                SCOPED_TRACE(std::string(name_of(translate)) + ", between " +
+                             std::to_string(static_cast<u32>(between)) + ", read " +
+                             std::to_string(static_cast<u32>(read)));
+                const GuestAddr data = stale(read), quiet = stale(read), other = stale(Read::Table);
+                const bool half = between == Between::HalfABarrier || between == Between::HalfABarrierInAQuery;
+                const bool lists = between == Between::Lists || between == Between::ListsAndBarrier;
+                const u32 before = D3D12_RESOURCE_STATE_COMMON, after = D3D12_RESOURCE_STATE_COPY_DEST;
+                const u64 merged_before = merged();
+                GuestAddr list = h->list(dev);
+                clear(list);
+                dispatch(list, data, content(read, true));
+                h->transition(list, data, kUav, state_of(read));
+                if (between == Between::HalfABarrierInAQuery) query(list, GraphicsCommandListSlot::BeginQuery);
+                draw(list, read, quiet, target);
+                if (between != Between::Lists) {  // ends the pass, not its encoder
+                    h->transition(list, other, before, after,
+                                  half ? D3D12_RESOURCE_BARRIER_FLAG_BEGIN_ONLY : D3D12_RESOURCE_BARRIER_FLAG_NONE);
+                }
+                if (lists) {
+                    const GuestAddr first = list;
+                    close(first, translate);
+                    list = h->list(dev);
+                    draw(list, read, data, target);
+                    close(list, translate);
+                    h->write_ptr(kArray, first);
+                    h->write_ptr(kArray + (GetParam() ? 8u : 4u), list);
+                    op(queue, CommandQueueSlot::ExecuteCommandLists, {{2}, {kArray}});
+                    list = h->list(dev);
+                } else {
+                    draw(list, read, data, target);
+                    if (between == Between::HalfABarrierInAQuery) query(list, GraphicsCommandListSlot::EndQuery);
+                    if (half) h->transition(list, other, before, after, D3D12_RESOURCE_BARRIER_FLAG_END_ONLY);
+                }
+                finish(list, translate);
+                h->run_closed(dev, queue, list);
+                EXPECT_EQ(drawn(), kNew);
+                EXPECT_GE(waited().compute, written(data).compute);
+                // A count takes a dispatch of its own. Indirect arguments are
+                // checked before the encoder begins, as far ahead as the next
+                // barrier.
+                const bool barrier = between == Between::Barrier || between == Between::ListsAndBarrier;
+                if (read < Read::Arguments || (read != Read::Count && !barrier)) {
+                    EXPECT_GT(merged(), merged_before) << "the two passes were meant to share an encoder";
+                }
+            }
+        }
+    }
+}
+
+// Clears and copies write as well; here each replaces what a long draw or
+// dispatch before it left (kOld again).
+TEST_P(D3D12VertexWaitTest, WaitsForTheClearOrCopyOfWhatItReads) {
+    const Target source = render_target(), fresh = render_target();
+    const GuestAddr data = stale(Read::Table);
+    const GuestAddr offline = h->cpu_start(h->heap(dev, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 1, false));
+    const u32 slot = next_view++;
+    const auto& uv = layout::D3D12_UNORDERED_ACCESS_VIEW_DESC[GetParam()];
+    for (const u64 handle : {u64{offline}, h->cpu_start(views) + slot * increment}) {
+        h->zero(kDesc, uv.size);
+        h->w32(kDesc + uv.Format, DXGI_FORMAT_R32_UINT);
+        h->w32(kDesc + uv.ViewDimension, D3D12_UAV_DIMENSION_BUFFER);
+        h->w32(kDesc + uv.Buffer_NumElements, 4);
+        op(dev, DeviceSlot::CreateUnorderedAccessView, {{data}, {0}, {kDesc}, {handle}});
+    }
+    GuestAddr list = h->list(dev);
+    draw_late(list, late_pixels(Pixel::DrawsLate), fresh, kNew, 0, 1);
+    h->transition(list, fresh.texture, kTarget, D3D12_RESOURCE_STATE_COPY_SOURCE);
+    h->run(dev, queue, list);
+    for (const bool translate : {false, true}) {
+        SCOPED_TRACE(name_of(translate));
+        for (const bool copies : {false, true}) {
+            SCOPED_TRACE(copies ? "copied texture" : "cleared texture");
+            list = h->list(dev);
+            clear(list);
+            draw_late(list, late_pixels(Pixel::DrawsLate), source, kOld);
+            u32 state = kTarget;
+            if (copies) {
+                state = D3D12_RESOURCE_STATE_COPY_DEST;
+                h->transition(list, source.texture, kTarget, state);
+                op(list, GraphicsCommandListSlot::CopyResource, {{source.texture}, {fresh.texture}});
+            } else {
+                clear(list, source, kNew);
+            }
+            h->transition(list, source.texture, state, kShaderRead);
+            draw(list, Read::Texture, source.texture, target);
+            h->transition(list, source.texture, kShaderRead, kTarget);
+            finish(list, translate);
+            h->run_closed(dev, queue, list);
+            EXPECT_EQ(drawn(), kNew);
+            EXPECT_GE(waited().fragment, written(source.texture).fragment);
+            EXPECT_GE(waited().compute, written(source.texture).compute);
+        }
+        SCOPED_TRACE("cleared buffer");
+        make_stale(data, Read::Table);
+        list = h->list(dev);
+        clear(list);
+        dispatch(list, data, content(Read::Table, false));
+        uav_barrier(list, data);
+        h->write_ptr(kArray, views);
+        op(list, GraphicsCommandListSlot::SetDescriptorHeaps, {{1}, {kArray}});
+        h->zero(kDesc2, 16);
+        h->w32(kDesc2, kNew);
+        op(list, GraphicsCommandListSlot::ClearUnorderedAccessViewUint,
+           {Harness::wide(h->gpu_start(views) + slot * increment), {offline}, {data}, {kDesc2}, {0}, {0}});
+        h->transition(list, data, kUav, kShaderRead);
+        draw(list, Read::Table, data, target);
+        finish(list, translate);
+        h->run_closed(dev, queue, list);
+        EXPECT_EQ(drawn(), kNew);
+        EXPECT_NE(written(data).compute, 0u);
+        EXPECT_GE(waited().compute, written(data).compute);
+    }
+}
+
+/// Vertex shaders that read an unbounded array of the heap at 19 * min(X, B),
+/// where X is what its first element holds and B the word of a constant buffer
+/// that the shader clamps X with (runtime_cbv_bound_program).
+class D3D12WideVertexWaitTest : public D3D12VertexWaitTest {
+protected:
+    static constexpr u32 kSlots = 80, kBoundWord = 11u * 4u + 1u;
+
+    /// @p textures: the array is one of Texture2D, not of typed buffers.
+    /// @p count: its size (0: unbounded).
+    void build(bool textures, u32 constants_flags = D3D12_ROOT_DESCRIPTOR_FLAG_DATA_VOLATILE, u32 count = 0) {
+        RootParameter table;
+        table.parameter_type = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
+        RootDescriptorRange range;
+        range.range_type = D3D12_DESCRIPTOR_RANGE_TYPE_SRV;
+        range.num_descriptors = UINT32_MAX;
+        range.flags = D3D12_DESCRIPTOR_RANGE_FLAG_DESCRIPTORS_VOLATILE;
+        table.ranges = {range};
+        RootParameter constants;
+        constants.parameter_type = D3D12_ROOT_PARAMETER_TYPE_CBV;
+        constants.shader_visibility = D3D12_SHADER_VISIBILITY_VERTEX;
+        constants.flags = constants_flags;
+        wide_root = root_signature({table, constants}, ROOT_SIGNATURE_VERSION_1_1);
+        auto program = runtime_cbv_bound_program(0x00010051u,
+            {0x0300005Fu, 0x001010F2u, 0u, 0x04000067u, 0x001020F2u, 0u, 1u, 0x03000065u, 0x00102012u, 1u},
+            {0x05000036u, 0x001020F2u, 0u, 0x00101E46u, 0u, 0x05000036u, 0x00102012u, 1u, 0x0010000Au, 0u});
+        const auto declaration = std::find(program.begin(), program.end(), 0x07000858u);
+        ASSERT_NE(declaration, program.end());
+        if (textures) *declaration = 0x07001858u;
+        if (count != 0) declaration[4] = count - 1u;
+        wide_pso = pipeline(so_dxbc(program, {{"POSITION", 0, 0, 3, 0, 0xF}, {"VALUE", 0, 0, 1, 1, 0x1}},
+                                    vertex_output()),
+                            pixel_shader(Pixel::Draws), wide_root);
+        const std::array<u32, 4> zero{};
+        bound = upload(zero.data(), sizeof(zero));
+        ASSERT_EQ(h->com(bound, ResourceSlot::Map, {{0}, {0}, {kOut2}}), S_OK);
+        mapped = h->read_ptr(kOut2);
+        // Written to a heap of the CPU's and copied, as programs do.
+        staged = h->cpu_start(h->heap(dev, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, kSlots, false));
+    }
+
+    void set(u32 slot, GuestAddr resource, Read read) {
+        write_view(staged + slot * increment, resource, read);
+        op(dev, DeviceSlot::CopyDescriptorsSimple,
+           {{1}, {h->cpu_start(views) + (kFirst + slot) * increment}, {staged + slot * increment},
+            {D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV}});
+    }
+
+    void draw_wide(GuestAddr list) { draw_wide(list, target, kFirst); }
+    /// The array begins at slot @p first of the heap.
+    void draw_wide(GuestAddr list, const Target& into, u32 first) {
+        graphics_state(list, wide_pso, into, wide_root);
+        op(list, GraphicsCommandListSlot::SetGraphicsRootDescriptorTable,
+           {{0}, Harness::wide(h->gpu_start(views) + first * increment)});
+        op(list, GraphicsCommandListSlot::SetGraphicsRootConstantBufferView,
+           {{1}, Harness::wide(h->gpu_va(bound))});
+        op(list, GraphicsCommandListSlot::DrawInstanced, {{3}, {1}, {0}, {0}});
+    }
+
+    static constexpr u32 kFirst = 200;
+    GuestAddr wide_root{0}, wide_pso{0}, bound{0};
+    GuestAddr mapped{0};
+    u64 staged{0};
+};
+
+INSTANTIATE_TEST_SUITE_P(Bitness, D3D12WideVertexWaitTest, ::testing::Values(true, false),
+                         [](const auto& info) { return info.param ? "x64" : "x86"; });
+
+// The bound is read when the list is executed: the program may write it until
+// then.
+TEST_P(D3D12WideVertexWaitTest, WaitsForWhatTheBoundLetsItReach) {
+    build(false);
+    if (HasFatalFailure()) return;
+    const std::array<u32, 4> three{3, 3, 3, 3};
+    const GuestAddr data = stale(Read::Table), other = stale(Read::Table);
+    // Buffers cannot be read through a texture's view: the array skips it.
+    set(0, upload(three.data(), sizeof(three)), Read::Root);
+    set(5, side.texture, Read::Texture);
+    set(19, data, Read::Root);
+    set(57, other, Read::Root);
+    const bool bounded = switches::d3d12::d3d12_runtime_table_window_reach.enabled();
+    for (const bool translate : {false, true}) {
+        for (const u32 limit : {1u, 3u}) {
+            SCOPED_TRACE(std::string(name_of(translate)) + ", bound " + std::to_string(limit));
+            const GuestAddr read = limit == 1 ? data : other;
+            make_stale(data, Read::Table);
+            make_stale(other, Read::Table);
+            const GuestAddr list = h->list(dev);
+            clear(list);
+            dispatch(list, data, content(Read::Table, true), limit == 1 ? kLong : 1);
+            h->transition(list, data, kUav, kShaderRead);
+            draw_late(list, late_pixels(Pixel::DrawsLate), side, kOld);
+            h->transition(list, side.texture, kTarget, kShaderRead);
+            dispatch(list, other, content(Read::Table, true));
+            h->transition(list, other, kUav, kShaderRead);
+            draw_wide(list);
+            h->transition(list, side.texture, kShaderRead, kTarget);
+            h->w32(mapped + kBoundWord * 4u, 4u - limit);
+            finish(list, translate);
+            h->w32(mapped + kBoundWord * 4u, limit);
+            h->run_closed(dev, queue, list);
+            EXPECT_EQ(drawn(), kNew);
+            EXPECT_GE(waited().compute, written(read).compute);
+            EXPECT_LT(written(data).compute, written(other).compute);
+            if (bounded && limit == 1) {
+                EXPECT_LT(waited().compute, written(other).compute);
+                EXPECT_LT(waited().fragment, written(side.texture).fragment);
+            }
+        }
+    }
+}
+
+// A triangle list with adjacency is drawn from a capture of its vertices, by
+// another translation of the vertex shader that is bound as the pipeline's own
+// is: it reads the same constants through a root descriptor.
+TEST_P(D3D12WideVertexWaitTest, CapturedVerticesReadTheirRootConstants) {
+    build(false);
+    if (HasFatalFailure()) return;
+    const std::array<u32, 4> three{3, 3, 3, 3};
+    const std::array<u32, 6> corners{0, 0, 1, 1, 2, 2};
+    const GuestAddr adjacent = upload(corners.data(), sizeof(corners));
+    set(0, upload(three.data(), sizeof(three)), Read::Root);
+    set(57, content(Read::Table, true), Read::Root);
+    h->w32(mapped + kBoundWord * 4u, 3);
+    const GuestAddr list = h->list(dev);
+    clear(list);
+    graphics_state(list, wide_pso, target, wide_root);
+    op(list, GraphicsCommandListSlot::SetGraphicsRootDescriptorTable,
+       {{0}, Harness::wide(h->gpu_start(views) + kFirst * increment)});
+    op(list, GraphicsCommandListSlot::SetGraphicsRootConstantBufferView,
+       {{1}, Harness::wide(h->gpu_va(bound))});
+    op(list, GraphicsCommandListSlot::IASetPrimitiveTopology,
+       {{D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST_ADJ}});
+    index_buffer(list, adjacent);
+    op(list, GraphicsCommandListSlot::DrawIndexedInstanced, {{6}, {1}, {0}, {0}, {0}});
+    finish(list, false);
+    h->run_closed(dev, queue, list);
+    EXPECT_EQ(drawn(), kNew);
+}
+
+// Without a bound that holds until the GPU is done, the array reaches the rest
+// of the heap.
+TEST_P(D3D12WideVertexWaitTest, WaitsForEveryViewOfAnUnboundedArray) {
+    build(false, D3D12_ROOT_DESCRIPTOR_FLAG_DATA_STATIC_WHILE_SET_AT_EXECUTE);
+    if (HasFatalFailure()) return;
+    const std::array<u32, 4> three{3, 3, 3, 3};
+    const GuestAddr data = stale(Read::Table);
+    set(0, upload(three.data(), sizeof(three)), Read::Root);
+    set(57, upload(three.data(), sizeof(three)), Read::Root);
+    h->w32(mapped + kBoundWord * 4u, 3);
+    for (const bool translate : {false, true}) {
+        SCOPED_TRACE(name_of(translate));
+        make_stale(data, Read::Table);
+        const GuestAddr list = h->list(dev);
+        clear(list);
+        dispatch(list, data, content(Read::Table, true));
+        h->transition(list, data, kUav, kShaderRead);
+        draw_wide(list);
+        finish(list, translate);
+        // Written after Close, far from the other views.
+        set(57, data, Read::Root);
+        h->run_closed(dev, queue, list);
+        EXPECT_EQ(drawn(), kNew);
+        EXPECT_GE(waited().compute, written(data).compute);
+        set(57, upload(three.data(), sizeof(three)), Read::Root);
+    }
+}
+
+// A few views are looked at when the list is translated, and again when one of
+// them was written since.
+TEST_P(D3D12WideVertexWaitTest, FollowsAShortArrayWrittenAfterClose) {
+    build(false, D3D12_ROOT_DESCRIPTOR_FLAG_DATA_VOLATILE, 20);
+    if (HasFatalFailure()) return;
+    const std::array<u32, 4> one{1, 1, 1, 1};
+    const GuestAddr data = stale(Read::Table), quiet = stale(Read::Table);
+    set(0, upload(one.data(), sizeof(one)), Read::Root);
+    h->w32(mapped + kBoundWord * 4u, 1);
+    for (const bool translate : {false, true}) {
+        SCOPED_TRACE(name_of(translate));
+        make_stale(data, Read::Table);
+        set(19, quiet, Read::Root);
+        const GuestAddr list = h->list(dev);
+        clear(list);
+        dispatch(list, data, content(Read::Table, true));
+        h->transition(list, data, kUav, kShaderRead);
+        draw_wide(list);
+        finish(list, translate);
+        set(19, data, Read::Root);
+        h->run_closed(dev, queue, list);
+        EXPECT_EQ(drawn(), kNew);
+        EXPECT_GE(waited().compute, written(data).compute);
+    }
+}
+
+// What the array of an earlier draw reached is remembered for the draws after
+// it. An array that only resembles it is looked at by itself.
+TEST_P(D3D12WideVertexWaitTest, WaitsForWhatAnArrayLikeAnEarlierOneReads) {
+    enum class Like : u8 { AShorterOne, OneOfAnotherPass, OneInAnotherHeap, OneOfAnotherKind, OneFurtherOn, Count };
+    const std::array<u32, 4> one{1, 1, 1, 1};
+    const GuestAddr other = h->heap(dev, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, 512, true);
+    const Target source = render_target(), index = render_target();
+    const GuestAddr first = upload(one.data(), sizeof(one)), quiet = stale(Read::Table);
+    const auto array = [&](bool textures, u32 count, u32 limit) {
+        build(textures, D3D12_ROOT_DESCRIPTOR_FLAG_DATA_STATIC_WHILE_SET_AT_EXECUTE, count);
+        h->w32(mapped + kBoundWord * 4u, limit);
+    };
+    const auto put = [&](u32 slot, GuestAddr resource, Read read) {
+        write_view(h->cpu_start(views) + slot * increment, resource, read);
+    };
+    for (u32 run = 0; run < 4u * static_cast<u32>(Like::Count); ++run) {
+        const bool translate = (run & 1u) != 0;
+        const u32 count = (run & 2u) != 0 ? 0u : 20u;  // 0: the rest of the heap
+        const Like like = static_cast<Like>(run / 4u);
+        SCOPED_TRACE(std::string(name_of(translate)) + ", " + std::to_string(count) + " views, like " +
+                     std::to_string(run / 4u));
+        const bool textures = like == Like::OneOfAnotherKind;
+        const GuestAddr data = stale(Read::Table);
+        array(false, like == Like::AShorterOne ? 10u : count, like == Like::AShorterOne ? 0u : 1u);
+        if (HasFatalFailure()) return;
+        const u32 at = like == Like::OneFurtherOn ? kFirst - 32u : kFirst;
+        const auto read_data = [&] {
+            put(at, textures ? index.texture : first, textures ? Read::Texture : Read::Root);
+            put(at + 19u, textures ? source.texture : data, textures ? Read::Texture : Read::Root);
+        };
+        put(kFirst, first, Read::Root);
+        put(kFirst + 19u, quiet, Read::Root);
+        if (like != Like::OneInAnotherHeap) read_data();
+        const GuestAddr list = h->list(dev);
+        clear(list);
+        if (textures) {
+            draw_late(list, late_pixels(Pixel::DrawsLate), index, 1, 0, 1);
+            h->transition(list, index.texture, kTarget, kShaderRead);
+            draw_late(list, late_pixels(Pixel::DrawsLate), source, kNew);
+            h->transition(list, source.texture, kTarget, kShaderRead);
+        } else {
+            if (like == Like::OneOfAnotherPass) {
+                draw_wide(list, side, kFirst);
+                h->transition(list, data, kShaderRead, kUav);
+            }
+            dispatch(list, data, content(Read::Table, true));
+            h->transition(list, data, kUav, kShaderRead);
+        }
+        // A buffer's array finds no view of its kind where textures are.
+        if (like != Like::OneOfAnotherPass) draw_wide(list);
+        const GuestAddr before = views;
+        if (like == Like::OneInAnotherHeap) {
+            views = other;
+            read_data();
+        }
+        if (textures || like == Like::AShorterOne) array(textures, count, 1);
+        if (HasFatalFailure()) return;
+        draw_wide(list, target, at);
+        views = before;
+        if (textures) {
+            h->transition(list, index.texture, kShaderRead, kTarget);
+            h->transition(list, source.texture, kShaderRead, kTarget);
+        }
+        finish(list, translate);
+        h->run_closed(dev, queue, list);
+        EXPECT_EQ(drawn(), kNew);
+        const Position last = written(textures ? source.texture : data);
+        EXPECT_GE(waited().compute, last.compute);
+        EXPECT_GE(waited().fragment, last.fragment);
+    }
+}
+
+// Learn (D3D12_RESOURCE_STATES): a subresource that is written is in no state
+// that lets it be read, so the target of a pass is not among what an array
+// reaches there.
+TEST_P(D3D12WideVertexWaitTest, DoesNotWaitForTheTargetItsPassWrites) {
+    build(true);
+    if (HasFatalFailure()) return;
+    const Target source = render_target(), index = render_target();
+    set(0, index.texture, Read::Texture);
+    set(19, source.texture, Read::Texture);
+    set(57, target.texture, Read::Texture);
+    h->w32(mapped + kBoundWord * 4u, 3);
+    for (const bool translate : {false, true}) {
+        SCOPED_TRACE(name_of(translate));
+        GuestAddr list = h->list(dev);
+        draw_late(list, late_pixels(Pixel::DrawsLate), index, 1, 0, 1);
+        h->transition(list, index.texture, kTarget, kShaderRead);
+        draw_late(list, late_pixels(Pixel::DrawsLate), source, kNew);
+        h->transition(list, source.texture, kTarget, kShaderRead);
+        clear(list);
+        draw_late(list, late_pixels(Pixel::DrawsLate), target, kOld);
+        // Ends the encoder of the pass before.
+        draw_late(list, late_pixels(Pixel::DrawsLate), side, kOld, 0, 1);
+        const u64 before = written(target.texture).fragment;
+        draw_wide(list);
+        h->transition(list, index.texture, kShaderRead, kTarget);
+        h->transition(list, source.texture, kShaderRead, kTarget);
+        finish(list, translate);
+        h->run_closed(dev, queue, list);
+        EXPECT_EQ(drawn(), kNew);
+        EXPECT_GE(waited().fragment, written(source.texture).fragment);
+        EXPECT_GT(written(side.texture).fragment, written(source.texture).fragment + 1u);
+        EXPECT_LE(waited().fragment, written(source.texture).fragment);
+        EXPECT_GT(written(target.texture).fragment, before);
+    }
+}
+
+}  // namespace
 
 }  // namespace vitreo::winapi

@@ -49,6 +49,19 @@ u32 DxbcTranslator::vertex_pull_fetch_index(const VertexPullElement& element) {
     auto& b = m_builder;
     const auto cu = [&](u32 v) { return b.emit_constant_int(m_type_uint, v); };
     u32 index = 0;
+    if (element.per_instance && m_options.vertex_direct) {
+        // The draw's own first instance: the record has no other.
+        const auto input = [&](SpvBuiltIn builtin, const char* name) {
+            return b.emit_load(m_type_uint, builtin_input(builtin, name));
+        };
+        if (element.step_rate == 1) return input(SpvBuiltIn::InstanceIndex, "vitreo_pull_instance_index");
+        const u32 base = input(SpvBuiltIn::BaseInstance, "vitreo_base_instance");
+        if (element.step_rate == 0) return base;
+        const u32 instance = b.emit_isub(
+            m_type_uint, input(SpvBuiltIn::InstanceIndex, "vitreo_pull_instance_index"), base);
+        return b.emit_iadd(m_type_uint, base,
+                           b.emit_udiv(m_type_uint, instance, cu(element.step_rate)));
+    }
     if (!element.per_instance) {
         index = b.emit_load(m_type_uint,
                             builtin_input(SpvBuiltIn::VertexIndex,
@@ -95,6 +108,28 @@ u32 DxbcTranslator::vertex_pull_fetch_index(const VertexPullElement& element) {
     return index;
 }
 
+namespace {
+/// {an element's size, the size of each of its reads}: a packed kind is read
+/// at once, a uniform one channel by channel.
+[[nodiscard]] std::pair<u32, u32> vertex_pull_bytes(const VertexPullElement& element) {
+    switch (element.kind) {
+    case VertexPullKind::Float:
+    case VertexPullKind::Half:
+    case VertexPullKind::UInt:
+    case VertexPullKind::SInt:
+    case VertexPullKind::UNorm:
+    case VertexPullKind::SNorm:
+        return {element.components * (element.bits / 8u), element.bits / 8u};
+    case VertexPullKind::UNormB5G6R5:
+    case VertexPullKind::UNormB5G5R5A1:
+    case VertexPullKind::UNormB4G4R4A4:
+        return {2u, 2u};
+    default:
+        return {4u, 4u};
+    }
+}
+}  // namespace
+
 u32 DxbcTranslator::vertex_pull_inside(const VertexPullElement& element,
                                        u32 rel_small, u32 rel_lo, u32 size) {
     auto& b = m_builder;
@@ -103,16 +138,7 @@ u32 DxbcTranslator::vertex_pull_inside(const VertexPullElement& element,
     // element that does not lie wholly inside the view's SizeInBytes reads
     // 0 in every channel it has -- one ending half-way through the view
     // too -- and the format's defaults in the channels it lacks.
-    const u32 element_bytes =
-        (element.kind == VertexPullKind::Float || element.kind == VertexPullKind::Half ||
-         element.kind == VertexPullKind::UInt || element.kind == VertexPullKind::SInt ||
-         element.kind == VertexPullKind::UNorm || element.kind == VertexPullKind::SNorm)
-            ? element.components * (element.bits / 8u)
-        : (element.kind == VertexPullKind::UNormB5G6R5 ||
-           element.kind == VertexPullKind::UNormB5G5R5A1 ||
-           element.kind == VertexPullKind::UNormB4G4R4A4)
-            ? 2u
-            : 4u;
+    const u32 element_bytes = vertex_pull_bytes(element).first;
     // rel_lo + element_bytes <= size, without overflow.
     const u32 inside = b.emit_logical(
         SpvOp::OpLogicalAnd, m_type_bool,
@@ -133,6 +159,16 @@ u32 DxbcTranslator::vertex_pull_element(const VertexPullElement& element) {
         return b.emit_constant_float(m_type_float, v);
     };
     vertex_pull_ensure_types();
+    const auto [element_bytes, read_bytes] = vertex_pull_bytes(element);
+    if (element_bytes == 0 || element_bytes > 16u) return 0;
+    // Direct: the dwords the element lies in, and where it starts in the
+    // first. One with a read across two of them keeps its own offset, which
+    // no draw's record can have.
+    std::array<u32, 4> direct{};
+    const u32 skip = element.offset % read_bytes == 0 ? element.offset % 4u : 0u;
+    if (m_options.vertex_direct) {
+        direct = vertex_direct_dwords(element, element_bytes, skip, vertex_pull_fetch_index(element));
+    }
     const auto table_word = [&](u32 word) {
         return b.emit_load(
             m_type_uint,
@@ -155,34 +191,33 @@ u32 DxbcTranslator::vertex_pull_element(const VertexPullElement& element) {
         return {lo, b.emit_iadd(m_type_uint, a.hi, carry)};
     };
 
-    // The fetch index.
-    const u32 index = vertex_pull_fetch_index(element);
-    const u32 address_lo = table_word(0);
-    const u32 address_hi = table_word(1);
-    const u32 stride = table_word(2);
-    const u32 size = table_word(3);
-    // Byte of the element from the slot's address, 64-bit.
-    const u32 product = b.emit_umul_extended(m_type_add_carry, index, stride);
-    U64 rel{b.emit_composite_extract(m_type_uint, product, {0}),
-            b.emit_composite_extract(m_type_uint, product, {1})};
-    rel = add64(rel, cu(element.offset));
-    // rel.hi of the sum can only grow past 0 by the carry; a wrap of the
-    // 32-bit product's own high word into the add is impossible (< 2^32 *
-    // 2^32 fits in 64 bits, and the offset is < 2^32).
-    const U64 address = [&] {
+    // The element's address and whether it is inside the slot's view.
+    U64 address{};
+    u32 inside = 0;
+    if (!m_options.vertex_direct) {
+        const u32 index = vertex_pull_fetch_index(element);
+        const u32 address_lo = table_word(0);
+        const u32 address_hi = table_word(1);
+        const u32 stride = table_word(2);
+        const u32 size = table_word(3);
+        // Byte of the element from the slot's address, 64-bit.
+        const u32 product = b.emit_umul_extended(m_type_add_carry, index, stride);
+        U64 rel{b.emit_composite_extract(m_type_uint, product, {0}),
+                b.emit_composite_extract(m_type_uint, product, {1})};
+        rel = add64(rel, cu(element.offset));
+        // rel.hi of the sum can only grow past 0 by the carry; a wrap of the
+        // 32-bit product's own high word into the add is impossible (< 2^32 *
+        // 2^32 fits in 64 bits, and the offset is < 2^32).
         const u32 sum = b.allocate_id();
         b.set_section(SpirvBuilder::Section::Functions);
         b.emit(SpvOp::OpIAddCarry, {m_type_add_carry, sum, address_lo, rel.lo});
-        const u32 lo = b.emit_composite_extract(m_type_uint, sum, {0});
+        address.lo = b.emit_composite_extract(m_type_uint, sum, {0});
         const u32 carry = b.emit_composite_extract(m_type_uint, sum, {1});
-        return U64{lo, b.emit_iadd(m_type_uint,
-                                   b.emit_iadd(m_type_uint, address_hi, rel.hi),
-                                   carry)};
-    }();
-    const u32 rel_small = b.emit_integer_compare(SpvOp::OpIEqual, m_type_bool,
-                                                 rel.hi, m_const_u0);
-
-    const u32 inside = vertex_pull_inside(element, rel_small, rel.lo, size);
+        address.hi = b.emit_iadd(m_type_uint, b.emit_iadd(m_type_uint, address_hi, rel.hi), carry);
+        const u32 rel_small = b.emit_integer_compare(SpvOp::OpIEqual, m_type_bool,
+                                                     rel.hi, m_const_u0);
+        inside = vertex_pull_inside(element, rel_small, rel.lo, size);
+    }
     // The `bytes` (1..4) little-endian bytes at element byte `delta`, or 0
     // when the element is outside the view.
     const auto load_word = [&](U64 at) {
@@ -193,6 +228,17 @@ u32 DxbcTranslator::vertex_pull_element(const VertexPullElement& element) {
         return b.emit_load_aligned(m_type_uint, pointer, 4u);
     };
     const auto read = [&](u32 delta, u32 bytes) -> u32 {
+        if (m_options.vertex_direct) {
+            // Every channel lies in one dword.
+            const u32 at = skip + delta;
+            u32 value = direct[at / 4u];
+            if (at % 4u != 0) {
+                value = b.emit_shift_right_logical(m_type_uint, value, cu(at % 4u * 8u));
+            }
+            return bytes == 4u ? value
+                               : b.emit_bitwise_and(m_type_uint, value,
+                                                    cu((1u << (bytes * 8u)) - 1u));
+        }
         const u32 read_block = b.allocate_id();
         const u32 outside_block = b.allocate_id();
         const u32 merge = b.allocate_id();
@@ -417,12 +463,14 @@ bool DxbcTranslator::emit_vertex_pull_prologue() {
             m_entry_interface.push_back(var);
         }
     };
-    if (m_vertex_pull_table == 0) {
-        m_vertex_pull_table = declare_expansion_buffer(
-            m_type_uint, 4u, "vitreo_vertex_pull", VERTEX_PULL_TABLE_BINDING,
-            /*read_only=*/true);
+    if (!m_options.vertex_direct) {
+        if (m_vertex_pull_table == 0) {
+            m_vertex_pull_table = declare_expansion_buffer(
+                m_type_uint, 4u, "vitreo_vertex_pull", VERTEX_PULL_TABLE_BINDING,
+                /*read_only=*/true);
+        }
+        add_interface(m_vertex_pull_table);
     }
-    add_interface(m_vertex_pull_table);
     if (start_from_header) {
         const u32 start = builtin_input(SpvBuiltIn::BaseInstance, "vitreo_base_instance");
         add_interface(start);

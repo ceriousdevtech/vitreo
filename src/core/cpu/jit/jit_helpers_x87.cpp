@@ -14,6 +14,7 @@
 #include "jit_helpers.hpp"
 #include "core/math/x87_transcendental.hpp"
 #include "core/math/host_fenv.hpp"
+#include "core/cpu/x87_moves.hpp"
 #include "../seh/seh32.hpp"
 
 #include <cmath>
@@ -23,6 +24,7 @@
 namespace vitreo::cpu::jit {
 
 extern "C" JitFpuStoreResult jit_fpu_peek_m32(CpuState* cpu) {
+    const X87MoveEnvironment environment(*cpu);
     // A store narrows, and narrowing obeys RC. See FpuState::store_m32.
     const float stored = cpu->fpu.store_m32(cpu->fpu.read_src(0));
     u32 bits = 0;
@@ -31,6 +33,7 @@ extern "C" JitFpuStoreResult jit_fpu_peek_m32(CpuState* cpu) {
 }
 
 extern "C" JitFpuStoreResult jit_fpu_peek_m64(CpuState* cpu) {
+    const X87MoveEnvironment environment(*cpu);
     const double stored = cpu->fpu.store_m64(cpu->fpu.read_src(0));
     u64 bits = 0;
     std::memcpy(&bits, &stored, sizeof(bits));

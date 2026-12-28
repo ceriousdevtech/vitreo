@@ -93,7 +93,8 @@ protected:
         if (setup) setup(jcpu);
         // An arena retirement between compile and entry (the suite can leave
         // the arena near its budget) returns StaleCode before any guest
-        // instruction runs; the dispatcher recompiles and re-enters, so do we.
+        // instruction runs; the dispatcher recompiles and re-enters, and so
+        // does this loop.
         auto jit_result = JitExecResult::StaleCode;
         for (int attempt = 0;
              attempt < 3 && jit_result == JitExecResult::StaleCode; ++attempt) {
@@ -284,7 +285,7 @@ TEST_F(JitLockPrefixTest, LockCmpxchgMatch) {
 }
 
 TEST_F(JitLockPrefixTest, LockCmpxchgMatchViaEdi) {
-    // Qt QBasicMutex::lock: LOCK CMPXCHG [EDI], EDX with EAX=0, EDX=1.
+    // Take a free mutex word: LOCK CMPXCHG [EDI], EDX with EAX=0, EDX=1.
     // F0 0F B1 17 = LOCK CMPXCHG [EDI], EDX
     check_parity(
         {0xF0, 0x0F, 0xB1, 0x17},
@@ -300,7 +301,7 @@ TEST_F(JitLockPrefixTest, LockCmpxchgMatchViaEdi) {
 }
 
 TEST_F(JitLockPrefixTest, LockCmpxchgThenMovEdxUnlockedMutex) {
-    // Qt5 QMutex::unlock: xor edx,edx; mov eax,1; lock cmpxchg [ecx],edx; mov edx,eax
+    // Release a mutex word: xor edx,edx; mov eax,1; lock cmpxchg [ecx],edx; mov edx,eax
     // Intel SDM Vol. 2 CMPXCHG: on mismatch EAX becomes the memory value so the
     // following MOV sees 0, not a stale pinned EAX from the MOV EAX,1.
     check_parity(
@@ -395,7 +396,7 @@ TEST_F(JitLockPrefixTest, LockCmpxchg8bMismatch) {
 }
 
 // ============================================================================
-// LOCK OR / LOCK AND [m32] -- Chromium AtomicFlagSet / WorkQueueSets
+// LOCK OR / LOCK AND [m32]: set and clear bits of an atomic flag word
 // ============================================================================
 
 TEST_F(JitLockPrefixTest, LockOrMem32Imm8) {
@@ -432,7 +433,7 @@ TEST_F(JitLockPrefixTest, LockAndMem32Reg) {
 
 TEST_F(JitLockPrefixTest, LockAndMem16Imm8) {
     // 66 F0 83 25 00200000 FE = LOCK AND WORD PTR [0x2000], 0xFFFE
-    // (imm8 sign-extended; Chromium 16-bit atomic flag clear)
+    // (imm8 sign-extended; clears one bit of a 16-bit atomic flag word)
     check_parity(
         {0x66, 0xF0, 0x83, 0x25, 0x00, 0x20, 0x00, 0x00, 0xFE},
         [this](CpuState&) {
@@ -538,7 +539,7 @@ TEST(JitLockPrefixCrossProcessTest, LockOrIsAtomicOnSharedMapping) {
 
 // Intel SDM Vol. 2 LOCK: unmapped dest is #PF, not a completed RMW. A silent
 // helper return leaves EDX/EAX stale so a later instruction in the same block
-// runs as if the XADD succeeded (Qt QMutex unlock at [d_ptr+0xc] with d_ptr=0).
+// runs as if the XADD succeeded (a mutex unlock at [d_ptr+0xc] with d_ptr=0).
 TEST_F(JitLockPrefixTest, LockXaddUnmappedRaisesAccessViolationAndStopsBlock) {
     // F0 0F C1 0D 0C000000 = LOCK XADD [0xC], ECX
     // B8 78563412          = MOV EAX, 0x12345678
@@ -626,9 +627,9 @@ TEST(JitLockPrefixCrossProcessTest, LockInc64IsAtomicOnSharedMapping) {
 // lock to a bus lock -- it is not a fault, and the operation is still atomic.
 // Vitreo has no host atomic for a split operand, so every LOCK helper falls
 // back to a plain read/modify/write serialized on the process-wide LOCK mutex.
-// That whole fallback half of jit_helpers_lock.cpp had no test: every existing
-// case above uses a naturally aligned address, so only the std::atomic_ref
-// fast paths were ever exercised.
+// The cases above use naturally aligned addresses, so they take only the
+// std::atomic_ref fast paths of jit_helpers_lock.cpp. The cases below take the
+// fallback.
 //
 // 0x2001 is odd, so it is unaligned for the 2-, 4- and 8-byte widths at once.
 // ============================================================================
@@ -985,21 +986,21 @@ TEST_F(JitLockPrefixTest, LockBtFamily64Unaligned) {
     ASSERT_TRUE(m_memory->write_u64(kUnaligned, 0).is_ok());
 
     // Bit 70 of the string based at 0x2001 is byte 0x2001 + 8 = 0x2009, bit 6.
-    jit_lock_bts64(&cpu, m_memory.get(), kUnaligned, 70);
+    jit_lock_bts64(&cpu, m_memory.get(), kUnaligned, 70, 8);
     cpu.materialize_lazy_flags();
     EXPECT_FALSE(cpu.flags.cf()) << "BTS reports the PREVIOUS bit in CF";
     EXPECT_EQ(m_memory->read_u8(0x2009).value_or(0), 0x40u);
 
-    jit_lock_bts64(&cpu, m_memory.get(), kUnaligned, 70);
+    jit_lock_bts64(&cpu, m_memory.get(), kUnaligned, 70, 8);
     cpu.materialize_lazy_flags();
     EXPECT_TRUE(cpu.flags.cf());
 
-    jit_lock_btc64(&cpu, m_memory.get(), kUnaligned, 70);
+    jit_lock_btc64(&cpu, m_memory.get(), kUnaligned, 70, 8);
     cpu.materialize_lazy_flags();
     EXPECT_TRUE(cpu.flags.cf());
     EXPECT_EQ(m_memory->read_u8(0x2009).value_or(0xFF), 0x00u);
 
-    jit_lock_btr64(&cpu, m_memory.get(), kUnaligned, 70);
+    jit_lock_btr64(&cpu, m_memory.get(), kUnaligned, 70, 8);
     cpu.materialize_lazy_flags();
     EXPECT_FALSE(cpu.flags.cf());
     EXPECT_EQ(m_memory->read_u8(0x2009).value_or(0xFF), 0x00u);
@@ -1049,8 +1050,8 @@ TEST_F(JitLockPrefixTest, LockCmpxchg16bUnalignedRaisesAccessViolation) {
 // ---------------------------------------------------------------------------
 // Write-watch: the helpers call record_store() before taking the mutex, and an
 // unaligned operand can straddle two guest pages. A GC reading GetWriteWatch
-// treats an unmarked page as clean and frees live objects
-// (getwritewatch_gc_landmine), so both pages must be marked.
+// treats an unmarked page as clean and frees live objects, so both pages must
+// be marked.
 // ---------------------------------------------------------------------------
 
 TEST_F(JitLockPrefixTest, UnalignedLockAdd32SpanningPagesMarksBothPages) {
@@ -1108,7 +1109,7 @@ TEST_F(JitLockPrefixTest, UnalignedLockBts64MarksTheComputedBytesPage) {
     WriteWatchScope watch(0x1000, 0x10000);
     CpuState cpu;
     cpu.init_long_mode();
-    jit_lock_bts64(&cpu, m_memory.get(), kUnaligned, bit);
+    jit_lock_bts64(&cpu, m_memory.get(), kUnaligned, bit, 8);
     ASSERT_FALSE(cpu.pending_raise.active);
     EXPECT_EQ(m_memory->read_u8(touched).value_or(0xFF), 0x01u);
     EXPECT_TRUE(watch.page_dirty(touched & ~0xFFFull));
@@ -1128,9 +1129,9 @@ TEST_F(JitLockPrefixTest, UnalignedGuestAddressReachesTheSplitLockFallback) {
 }
 
 // Intel SDM Vol. 2 CMPXCHG8B / Vol. 3 paging: an unreadable m64 operand faults.
-// The unlocked helper used to `return` silently on the failed read, leaving ZF
-// and EDX:EAX holding the previous instruction's values -- a guest CAS loop
-// then reads a stale answer as a completed exchange.
+// The unlocked helper must not return silently on the failed read: ZF and
+// EDX:EAX would keep the previous instruction's values, and a guest CAS loop
+// would read a stale answer as a completed exchange.
 TEST_F(JitLockPrefixTest, UnlockedCmpxchg8bUnmappedRaisesAccessViolation) {
     CpuState cpu;
     cpu.init_protected_mode();
@@ -1160,8 +1161,9 @@ TEST_F(JitLockPrefixTest, LockedCmpxchg8bUnmappedRaisesAccessViolation) {
 // serves the aligned host-mapped case with one host atomic and everything else
 // with a non-atomic RMW through GuestMemory, so only the second kind needs
 // mutual exclusion. These tests pin both halves of that: the fast path must
-// take no exclusive lock at all (that was 24.7% of non-parked time in a
-// 32-thread Battle.net renderer), and the fallback must still exclude it.
+// take no exclusive lock at all (such a lock can take a quarter of the
+// non-parked time of a 32-thread program), and the fallback must still exclude
+// it.
 // ============================================================================
 
 #include <atomic>
@@ -1191,8 +1193,8 @@ bool mutex_is_held_from_another_thread() {
 
 }  // namespace
 
-// The whole point of the change: an aligned, host-mapped operand is served by
-// a host atomic, so it must not serialize on the process-wide mutex.
+// An aligned, host-mapped operand is served by a host atomic, so it must not
+// serialize on the process-wide mutex.
 TEST(LockPrefixGuardTest, AtomicOperandTakesNoExclusiveLock) {
     if (vitreo::cpu::lock_prefix_force_exclusive()) {
         GTEST_SKIP() << "VITREO_LOCK_PREFIX_EXCLUSIVE forces the path this "
@@ -1425,7 +1427,7 @@ TEST(LockPrefixGuardTest, NestedGuardsReleaseCleanly) {
 // Contended-LOCK throughput. DISABLED by default: it is a measurement, not an
 // assertion, and its result depends on the host's core count and load.
 //
-// Run both ways to A/B the fast path against the old always-exclusive mutex:
+// Run both ways to compare the fast path with an always-exclusive mutex:
 //   ./vitreo_cpu_tests --gtest_also_run_disabled_tests \
 //       --gtest_filter='*LockThroughput*'
 //   VITREO_LOCK_PREFIX_EXCLUSIVE=1 ./vitreo_cpu_tests ... (same)
@@ -1439,7 +1441,7 @@ TEST(LockPrefixGuardTest, DISABLED_LockThroughputUnderContention) {
     ASSERT_TRUE(memory.map_region(0x1000, 0x10000,
                                   MemoryProtection::ReadWrite).is_ok());
     // Each thread gets its own naturally aligned word, so the guest-visible
-    // work is uncontended: anything we measure is Vitreo's own serialization,
+    // work is uncontended: the measured cost is Vitreo's own serialization,
     // not cache-line contention between the guest's own atomics.
     std::atomic<bool> go{false};
     std::vector<std::thread> threads;

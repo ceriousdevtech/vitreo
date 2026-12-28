@@ -232,9 +232,34 @@ private:
     /// Cleared at the start of every compile_instruction.
     bool m_vex_bridge_source_proven{false};
 
-    // Generated code with a pre-decoded delegate embeds a pointer owned by
-    // one BasicBlock and therefore cannot be shared through the process memo.
+    // The block hands an instruction to the interpreter with its decoded
+    // record. The records are written when the block is placed, so its
+    // emitted words alone are not the whole translation: the translation
+    // store and an image leave such a block out.
     bool m_has_predecoded_delegate{false};
+
+    /// One interpreter delegate of the block being compiled: the word that
+    /// loads the record's address, and the record.
+    struct DelegateSite {
+        usize word;
+        DecodedInstruction insn;
+    };
+    std::vector<DelegateSite> m_delegate_sites;
+    /// First word of the room reserve_delegate_records() made.
+    usize m_delegate_records_pos{0};
+    /// What a delegate emits for that load until the record has an address:
+    /// ADR X2, #0, which nothing else emits.
+    static constexpr u32 kDelegateRecordLoad = 0x10000002u;
+
+    void note_delegate_site(const DecodedInstruction& insn);
+    /// Make room behind the block's last word for the records of its
+    /// delegates.
+    void reserve_delegate_records();
+    /// Write the records into the placed block and point the delegates at
+    /// them. @p base, @p split_bytes and @p cold_delta_bytes are the
+    /// block's placement.
+    void write_delegate_records(u8* base, u32 split_bytes,
+                                u32 cold_delta_bytes);
 
     // Storage for compiled blocks.
     //

@@ -159,6 +159,55 @@ ProcessRegistration& ProcessRegistration::operator=(
     return *this;
 }
 
+namespace {
+
+/// The process the record at @p path describes; nullopt when it is no record
+/// or its process has ended.
+std::optional<ProcessSnapshotEntry> read_record(const fs::path& path) {
+    std::ifstream in(path, std::ios::binary);
+    if (!in) return std::nullopt;
+    RegistryRecord record{};
+    in.read(reinterpret_cast<char*>(&record), sizeof(record));
+    if (!in || record.magic != kRegistryMagic ||
+        (record.version != kRegistryVersion && record.version != 3 &&
+         record.version != 2) ||
+        record.pid == 0 || record.image_name_size >= kMaxImageName ||
+        record.image_path_size >= kMaxImagePath) {
+        return std::nullopt;
+    }
+    u32 primary_thread_id = 0;
+    u32 guest_pid = 0;
+    u32 guest_parent_pid = 0;
+    if (record.version >= 3) {
+        in.read(reinterpret_cast<char*>(&primary_thread_id), sizeof(primary_thread_id));
+    }
+    if (record.version >= 4) {
+        in.read(reinterpret_cast<char*>(&guest_pid), sizeof(guest_pid));
+        in.read(reinterpret_cast<char*>(&guest_parent_pid),
+                sizeof(guest_parent_pid));
+    }
+    std::string image_name(record.image_name_size, '\0');
+    in.read(image_name.data(), static_cast<std::streamsize>(image_name.size()));
+    std::string image_path(record.image_path_size, '\0');
+    in.read(image_path.data(), static_cast<std::streamsize>(image_path.size()));
+    if (!in || image_name.empty() || image_path.empty() ||
+        !process_is_live(static_cast<pid_t>(record.pid))) {
+        return std::nullopt;
+    }
+    // v2/v3 stored the host pid in the guest-visible field. Keep those
+    // records readable, and publish a real client ID only from v4.
+    return ProcessSnapshotEntry{
+        record.version >= 4 && guest_pid != 0 ? guest_pid : record.pid,
+        record.version >= 4 ? guest_parent_pid : record.parent_pid,
+        std::move(image_name),
+        std::move(image_path),
+        primary_thread_id,
+        record.pid,
+    };
+}
+
+} // namespace
+
 std::vector<ProcessSnapshotEntry> list_processes(
     const std::string& capsule_root) {
     std::vector<ProcessSnapshotEntry> result;
@@ -172,61 +221,12 @@ std::vector<ProcessSnapshotEntry> list_processes(
             ec.clear();
             continue;
         }
-
-        RegistryRecord record{};
-        u32 primary_thread_id = 0;
-        u32 guest_pid = 0;
-        u32 guest_parent_pid = 0;
-        std::string image_name;
-        std::string image_path;
-        std::ifstream in(item.path(), std::ios::binary);
-        if (in) {
-            in.read(reinterpret_cast<char*>(&record), sizeof(record));
-            if (in && record.magic == kRegistryMagic &&
-                (record.version == kRegistryVersion || record.version == 3 ||
-                 record.version == 2) && record.pid != 0 &&
-                record.image_name_size < kMaxImageName &&
-                record.image_path_size < kMaxImagePath) {
-                if (record.version >= 3) {
-                    in.read(reinterpret_cast<char*>(&primary_thread_id), sizeof(primary_thread_id));
-                }
-                if (record.version >= 4) {
-                    in.read(reinterpret_cast<char*>(&guest_pid), sizeof(guest_pid));
-                    in.read(reinterpret_cast<char*>(&guest_parent_pid),
-                            sizeof(guest_parent_pid));
-                }
-                image_name.resize(record.image_name_size);
-                in.read(image_name.data(),
-                        static_cast<std::streamsize>(image_name.size()));
-                image_path.resize(record.image_path_size);
-                in.read(image_path.data(),
-                        static_cast<std::streamsize>(image_path.size()));
-            }
-        }
-
-        if (!in || image_name.empty() || image_path.empty() ||
-            !process_is_live(static_cast<pid_t>(record.pid))) {
+        if (auto process = read_record(item.path())) {
+            result.push_back(std::move(*process));
+        } else {
             fs::remove(item.path(), ec);
             ec.clear();
-            continue;
         }
-
-        // v2/v3 stored the host pid in the guest-visible field. Keep those
-        // records readable, and publish a real client ID only from v4.
-        const u32 windows_pid = record.version >= 4 && guest_pid != 0
-                                    ? guest_pid
-                                    : record.pid;
-        const u32 windows_parent = record.version >= 4
-                                       ? guest_parent_pid
-                                       : record.parent_pid;
-        result.push_back(ProcessSnapshotEntry{
-            windows_pid,
-            windows_parent,
-            std::move(image_name),
-            std::move(image_path),
-            primary_thread_id,
-            record.pid,
-        });
     }
 
     std::sort(result.begin(), result.end(),
@@ -251,10 +251,12 @@ u32 windows_process_id_for_host(u32 host_pid) {
     if (host_pid == static_cast<u32>(::getpid())) return guest_process_id();
     const char* scope = std::getenv("VITREO_IPC_SCOPE");
     if (scope == nullptr || *scope == '\0') return 0;
-    for (const auto& process : list_processes(scope)) {
-        if (process.host_pid == host_pid && process.pid != 0) return process.pid;
-    }
-    return 0;
+    // Each record is named after its host pid, so one file is enough.
+    // GetWindowThreadProcessId asks this for every window of another process,
+    // and reading every record each time would be slow.
+    const auto process =
+        read_record(registry_directory(scope) + "/" + std::to_string(host_pid));
+    return process && process->host_pid == host_pid ? process->pid : 0;
 }
 
 std::optional<u64> host_process_start_filetime(u32 host_pid) {

@@ -28,6 +28,7 @@
 #include "winapi/kernel32/process/process.hpp"
 
 #include <cstring>
+#include <optional>
 #include <thread>
 #include <vector>
 
@@ -264,7 +265,7 @@ struct CallbackOutcome {
 };
 
 // Two calls on one worker thread so the second sees the first's block cache.
-CallbackOutcome run_callback_twice(GuestAddr region, u32 salt) {
+CallbackOutcome run_callback_twice(GuestAddr region, u32 salt, bool run_once = false) {
     CallbackOutcome out;
     GuestMemory memory;
     EXPECT_TRUE(memory.map_region(region, 0x10000,
@@ -283,6 +284,8 @@ CallbackOutcome run_callback_twice(GuestAddr region, u32 salt) {
 
     std::thread worker([&] {
         init_thread_jit_state(memory);
+        std::optional<JitCompiler::RunOnceCode> once;
+        if (run_once) once.emplace();
         const usize before = vitreo::cpu::jit::JitCodeArena::arena_bytes_used();
         out.first = run_guest_callback(cpu, memory, registry, process_mgr,
                                        code, args, 2, true, &out.completed_first);
@@ -321,12 +324,36 @@ TEST(JitHotThresholdTest, CallbackPathCompilesFirstExecutionAtThresholdOne) {
         << "an already-compiled block was compiled again";
 }
 
+// A function out of an _initterm or atexit table: its blocks are interpreted
+// while they are new, and only on the thread that runs the table.
+TEST(JitHotThresholdTest, RunOnceCodeIsInterpretedWhileItIsNew) {
+    if (!jit_backend_present()) GTEST_SKIP() << "no ARM64 JIT backend";
+    ThresholdScope scope(1);
+    const CallbackOutcome out = run_callback_twice(0x003A0000, 0x00012353, true);
+    EXPECT_TRUE(out.completed_first);
+    EXPECT_EQ(out.first, 1000u + 24u + 0x00012353u);
+    EXPECT_EQ(out.second, out.first);
+    EXPECT_EQ(out.delta_after_second, 0u) << "a function that runs once was compiled";
+    // The scope ended with the worker: the same code compiles at first sight.
+    EXPECT_GT(run_callback_twice(0x003A0000, 0x00012353).delta_after_first, 0u);
+}
+
+TEST(JitHotThresholdTest, ALoopInRunOnceCodeStillCompiles) {
+    if (!jit_backend_present()) GTEST_SKIP() << "no ARM64 JIT backend";
+    ThresholdScope scope(1);
+    const JitCompiler::RunOnceCode once;
+    const RunOutcome out = run_main_loop(0x003B0000, 2, 4, 0x00012354);
+    expect_program_outcome(out, 4, 0x00012354);
+    EXPECT_GT(out.arena_delta, 0u) << "the loop body ran six times uncompiled";
+}
+
 // ===========================================================================
 // Shared compiled-block table: what N threads executing the same code
 // actually duplicate.
 //
 // One GuestMemory, one copy of loop_program, N run_execution_loop calls each
-// with its own stack/data -- the shape of StarCraft II's shader-compiler pool.
+// with its own stack/data -- the shape of a worker pool, such as the threads
+// with which a game compiles its shaders.
 // Two arms in one process, at disjoint addresses so the table is empty for
 // each: adoption OFF (every thread's cold miss decodes, interprets the block
 // to the hot threshold, then compile() consults the memo) and adoption ON
@@ -502,8 +529,10 @@ void verify_evicted_hotness_compiles(bool rewrite) {
     const GuestAddr address = rewrite ? 0x00521000 : 0x00511000;
     ASSERT_TRUE(memory.map_region(address, 0x2000,
                                   MemoryProtection::ReadWriteExecute));
-    // mov eax, 0x13579 ; jmp next instruction
-    const u8 program[] = {0xB8, 0x79, 0x35, 0x01, 0, 0xEB, 0};
+    // mov eax, 0x13579 ; jmp to the page behind the next (a nearer forward
+    // jump does not end a block)
+    constexpr u32 kDistance = 0x2000;
+    const u8 program[] = {0xB8, 0x79, 0x35, 0x01, 0, 0xE9, 0, kDistance >> 8, 0, 0};
     ASSERT_TRUE(memory.write_bytes(address, program, sizeof(program)));
     ASSERT_TRUE(memory.write_bytes(address + 0x1000, program, sizeof(program)));
     cpu::CpuState state;
@@ -551,7 +580,7 @@ void verify_evicted_hotness_compiles(bool rewrite) {
     state.gpr.rax = 0;
     EXPECT_EQ(compiler.execute(*native, state), cpu::jit::JitExecResult::Continue);
     EXPECT_EQ(state.gpr.rax, expected);
-    EXPECT_EQ(state.rip, address + sizeof(program));
+    EXPECT_EQ(state.rip, address + sizeof(program) + kDistance);
 }
 
 } // namespace

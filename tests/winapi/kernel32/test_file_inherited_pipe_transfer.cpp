@@ -77,12 +77,12 @@ TEST(InheritedFileHandleList, FileHandleImportsAtSameNumericValue) {
     ::rmdir(root.c_str());
 }
 
-// Chromium hands a child its Mojo channel by opening \\.\pipe\mojo.<pid>.<n>,
-// marking that client handle inheritable, and passing its numeric value in
-// --mojo-platform-channel-handle. Serialization used to skip any connected
-// endpoint that had a name, so the child received nothing at that handle and
-// its service exited. Re-opening by name would create a *different*
-// connection, so the live socket must travel.
+// A browser engine hands a child process its IPC channel by opening a named
+// pipe, marking that client handle inheritable, and passing its numeric value
+// on the child's command line. A connected endpoint must therefore be
+// serialized even when it has a name: a child that finds nothing at that
+// handle exits. Re-opening by name would create a *different* connection, so
+// the live socket must travel.
 TEST_F(FileConsoleBridgeTest, InheritableNamedPipeClientTransfersConnection) {
     FileManager parent(vfs, handles, guest_mem);
     const std::string pipe_name =
@@ -111,7 +111,7 @@ TEST_F(FileConsoleBridgeTest, InheritableNamedPipeClientTransfersConnection) {
         HandleTable child_handles;
         FileManager child(vfs, child_handles, guest_mem);
         if (!child.import_inherited_named_pipes(descriptors)) _exit(10);
-        // Chromium indexes the handle by its numeric value, so it must land
+        // The child finds the handle by its numeric value, so it must land
         // at exactly the handle the parent advertised.
         if (child_handles.get_type(client) != HandleType::Pipe) _exit(11);
         if (!child.read_file(client, kBufAddr, 4, kWrittenAddr)) _exit(12);

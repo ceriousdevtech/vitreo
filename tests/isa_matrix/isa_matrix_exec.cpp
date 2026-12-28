@@ -110,25 +110,23 @@ bool touches_stack(const FormCase& fc) {
 /// Whether this form has a 128-bit MEMORY operand, and therefore deserves an
 /// input class whose effective address is deliberately off 16-byte alignment.
 ///
-/// This used to be a hardcoded list of eleven opcodes -- the MOV*A* family,
-/// MOVNT*, FXSAVE/FXRSTOR. That was wrong twice over.
+/// The predicate is the operand, not a list of opcodes (the MOV*A* family,
+/// MOVNT*, FXSAVE/FXRSTOR), for two reasons.
 ///
-/// It was wrong about the RULE: alignment is a property of the OPERAND, not
-/// the opcode. Measured on silicon (tools/oracle_probe/sse_align_probe.c), a
-/// misaligned m128 faults on XORPS, PXOR, PAND, POR, PADDB, PMULLW, PACKSSWB,
-/// PSLLW, PCMPEQB and every other legacy packed form -- not just the aligned
-/// moves. None of those were on the list.
+/// The RULE: alignment is a property of the OPERAND, not the opcode. Measured
+/// on silicon (tools/oracle_probe/sse_align_probe.c), a misaligned m128 faults
+/// on XORPS, PXOR, PAND, POR, PADDB, PMULLW, PACKSSWB, PSLLW, PCMPEQB and every
+/// other legacy packed form -- not just the aligned moves.
 ///
-/// And it was wrong about the CONSEQUENCE: every form off the list had its
-/// address solved onto `kScratch`, which is 16-byte aligned, so the sweep
-/// could not see an alignment defect on them AT ALL -- in either direction. A
-/// lowering that forgot the check compared equal, and so did one that
-/// FABRICATED a fault on a VEX form that architecturally permits misalignment.
-/// The second is not hypothetical: a `VPXOR xmm2, xmm1, [rdi]` raising a bogus
-/// #GP killed Steam at startup, deterministically, and this sweep reported
-/// zero fault divergences while it did.
+/// The CONSEQUENCE: a form off such a list has its address solved onto
+/// `kScratch`, which is 16-byte aligned, so the sweep cannot see an alignment
+/// defect on it AT ALL -- in either direction. A lowering that forgets the
+/// check compares equal, and so does one that FABRICATES a fault on a VEX form
+/// that architecturally permits misalignment: a `VPXOR xmm2, xmm1, [rdi]` that
+/// raises a bogus #GP ends a program while the sweep reports zero fault
+/// divergences.
 ///
-/// The predicate is now the operand, so both directions are exercised. The
+/// With the operand as the predicate both directions are exercised. The
 /// sweep does not need to know which answer is correct -- it compares the two
 /// engines, and the interpreter is the reference.
 bool has_m128_operand(const DecodedInstruction& d) {

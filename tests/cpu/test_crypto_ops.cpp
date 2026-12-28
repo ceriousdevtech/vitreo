@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// Crypto instruction tests -- AES-NI, SHA, PCLMULQDQ (CPU-047)
+// Crypto instruction tests -- AES-NI, SHA, PCLMULQDQ
 //
 // Tests the interpreter's crypto_ops.cpp implementation which previously
 // had ZERO test coverage across 658 lines of code.

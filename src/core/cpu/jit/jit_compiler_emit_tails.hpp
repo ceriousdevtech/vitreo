@@ -46,6 +46,10 @@
 
     /// Publish a BT/BTS/BTR/BTC tested bit (0/1 in `bit_reg`) as CF.
     void emit_bt_write_cf(u8 bit_reg);
+    /// The same in front of the write-back: an instruction that `stores` keeps
+    /// the bit for emit_bt_cf_after_store, which every store to memory needs.
+    void emit_bt_cf_before_write(u8 bit_reg, bool stores);
+    void emit_bt_cf_after_store(u8 bit_reg);
 
     /// Emit: update RIP to a new guest address
     void emit_update_rip(u64 new_rip);
@@ -815,6 +819,8 @@ private:
         bool wide{false};
         bool src_imm{false};       ///< the record's source is `imm`
         u64 imm{0};
+        bool has_recipe{false};    ///< ... or makes with `recipe`
+        ir::FlagRecoveryPlan recipe{};
         u16 xmm_dirty{0};          ///< homes the edge stores to CpuState
         u64 part_start{0};         ///< start of the trace part it leaves
         u32 part{0};               ///< 0: the block; k: continuation k - 1
@@ -909,6 +915,7 @@ private:
         u8 target_reg{0};
         u64 ic_site{0};
         u64 seg_start{0};
+        u32 ret_release{0};  ///< m_ret_release of the RET
     };
     std::vector<InlineRetMiss> m_inline_ret_misses;
     /// The miss paths of a CALL r/m inline-cache tail whose hop BLR is
@@ -991,6 +998,9 @@ private:
     /// instruction (any branch, CALL, RET, POPF/IRET/INT/SYSCALL...).
     bool cont_decode_segment(u64 start, BasicBlock& out);
     [[nodiscard]] bool cont_call_opcode(Opcode op) const noexcept;
+    /// Whether @p seg's code may begin with a word that linking rewrites: a
+    /// direct link's guard, or the branch of a mid-block Jcc.
+    [[nodiscard]] static bool part_may_begin_with_link(const BasicBlock& seg) noexcept;
     /// Reset the per-block flow state for a segment starting at seg.
     void cont_begin_segment(const BasicBlock& seg, bool stencils);
     /// Out-of-line CALL fallbacks and ordinary continuations (hot tail).
@@ -1066,7 +1076,8 @@ private:
     /// Uses X3, X4, X17.
     /// @p words_to_bl: words between the end of the push and the BL
     /// (VITREO_JIT_CALL_HEAD_PATCH puts the 4-word link guard there).
-    void emit_shadow_tab_push(u32 words_to_bl = 0);
+    /// 32-bit code writes the CALL's return address @p ret_rip as a constant.
+    void emit_shadow_tab_push(u64 ret_rip, u32 words_to_bl = 0);
     /// X@p dst = the return RIP a CALL has just stored at guest [RSP].
     void emit_load_pushed_return_rip(u8 dst);
     /// The register that still holds the return RIP the CALL has just stored,

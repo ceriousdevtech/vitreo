@@ -52,10 +52,29 @@ public:
         return false;
     }
     virtual void set_frame(HWND hwnd, const Rect& rect) = 0;
+    /// The window style (GWL_STYLE) its frame is drawn for from now on. Learn
+    /// SetWindowLong: a new frame style takes effect with the next
+    /// SetWindowPos that has SWP_FRAMECHANGED.
+    virtual void set_frame_style(HWND hwnd, u32 style) {
+        (void)hwnd;
+        (void)style;
+    }
+    /// Whether the client area of the exclusive full-screen window @p hwnd is
+    /// the guest's whole screen. Not any more once its display mode was given
+    /// back, also if the host leaves it on a screen of its own: it is where
+    /// its rectangle says again.
+    virtual void set_guest_screen(HWND hwnd, bool covers) {
+        (void)hwnd;
+        (void)covers;
+    }
     virtual Rect zoom_window(HWND hwnd) = 0;
     virtual void set_minimized(HWND hwnd, bool minimized) = 0;
     virtual bool exchange_app_active(bool active) = 0;
     virtual void set_active_hwnd(HWND hwnd) = 0;
+    /// This application was the active one and another has taken its place. A
+    /// window the guest activates meanwhile is its thread's active window,
+    /// not the foreground window. False before the first activation.
+    [[nodiscard]] virtual bool lost_foreground() const { return false; }
 
     virtual void get_screen_size(i32& out_w, i32& out_h) const = 0;
     [[nodiscard]] virtual MonitorInfo get_primary_monitor_info() const = 0;

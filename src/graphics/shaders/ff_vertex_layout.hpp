@@ -10,7 +10,7 @@
 /// their `[[attribute(n)]]` slots in that order, so the enumeration below is
 /// the single definition of both the memory layout and the attribute numbering.
 
-#include "graphics/contracts/backend_device.hpp"
+#include "graphics/contracts/backend_bindings.hpp"
 
 #include <vector>
 

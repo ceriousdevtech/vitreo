@@ -11,10 +11,10 @@
 /// at a guest address, every other thread can reuse the same arena pointer
 /// instead of re-decoding and re-emitting it.
 ///
-/// Extracted from JitCompiler for the same reason as JitCodeArena: this is
-/// **process-wide state, and a compiler is not.** All of it is static, it
-/// outlives every JitCompiler, and it was previously indistinguishable from
-/// the per-block emission state in the same class.
+/// It is separate from JitCompiler for the same reason as JitCodeArena: this is
+/// **process-wide state, and a compiler is not.** All of it is static and it
+/// outlives every JitCompiler, so it must not be mixed with the per-block
+/// emission state of that class.
 ///
 /// The cut is between the STORE and the compiler's ADOPTION of what it finds.
 /// Looking a block up, publishing one, purging records for an executable write
@@ -28,6 +28,7 @@
 #include <core/cpu/jit/block_cache.hpp>
 #include <core/memory/guest_memory.hpp>
 #include <core/cpu/jit/jit_memo_lock.hpp>
+#include <core/cpu/jit/packed_nodes.hpp>
 
 #include <array>
 #include <atomic>
@@ -42,9 +43,8 @@ namespace vitreo::cpu::jit {
 
 struct CompileFlightState;
 
-/// Self-modifying-code demotion accounting (defined in
-/// constructor_destructor.cpp). See the comment there for why the existing
-/// 32-message log cap left the size of the demoted set invisible.
+/// Self-modifying-code demotion accounting: counts one block that is
+/// interpreted from now on (defined in constructor_destructor.cpp).
 void smc_note_demote() noexcept;
 
 /// Drop every inline continuation compiled from @p memory (jit_direct_link.cpp).
@@ -53,7 +53,7 @@ void forget_inline_cont_sites(const GuestMemory* memory) noexcept;
 /// The process-wide compiled-block store. All state is static.
 class JitCompileMemo {
 public:
-    // ---- Process-wide compiled-block memo (Stage A2) ----
+    // ---- Process-wide compiled-block memo ----
     // Many worker threads execute the same guest code (CRT init, schannel,
     // winhttp, kernel32 helpers, …).  Without sharing, every thread re-decodes
     // and re-codegens those blocks, wasting CPU and arena bytes.
@@ -61,18 +61,10 @@ public:
     // compiled by any thread, every other thread can reuse the same arena
     // pointer.
     //
-    // A block with pre-decoded delegates embeds `&instructions[i]` -- the one
-    // genuinely thread-owned thing in generated code, since everything else
-    // reaches per-thread state through the pinned CpuState (X19) and
-    // JitContext (X20). Such blocks used to be excluded outright, which on a
-    // multi-process browser startup is a large share of all compiles. They
-    // are shareable if the memo record itself owns the decoded array, because
-    // the array is immutable (DecodedInsns is copy-on-write) and the key
-    // already pins the exact guest bytes it was decoded from -- so the
-    // reusing thread's own decode would be byte-identical to it.
-    // `CompiledRecord::insns` holds
-    // that ownership and `publish_compiled` adopts the array into the
-    // reusing thread's cache entry.
+    // Generated code reaches per-thread state through the pinned CpuState
+    // (X19) and JitContext (X20), and what an interpreter delegate reads lies
+    // in the arena behind the block's own code, so nothing in a translation
+    // belongs to the thread that made it.
     //
     // Arena code is shared RX. Direct-link tails patch MOV immediates in
     // that shared copy (generation + arena target); they never embed a
@@ -103,9 +95,9 @@ public:
         // so a policy missing from this tuple lets one configuration serve its
         // code to another and an A/B measures whichever arm compiled first.
         u32 ir_policy;
-        // X15 is the check map or the JIT view: code from one cannot run
-        // under the other.
-        bool linear64_jit_view;
+        // Accesses through the JIT view, which only a process that has it can
+        // make (JitConfig::jit_view).
+        bool jit_view;
         // L3: API-call tails carry the in-chain thunk stub
         // (JitCompiler::inchain_thunks_codegen) or the plain dispatcher
         // exit. The two codegen modes must never serve each other's code.
@@ -148,7 +140,7 @@ public:
                     (hash << 6) + (hash >> 2);
             hash ^= std::hash<u32>{}(key.relayout_epoch) + 0x9e3779b9u +
                     (hash << 6) + (hash >> 2);
-            hash ^= std::hash<bool>{}(key.linear64_jit_view) + 0x9e3779b9u +
+            hash ^= std::hash<bool>{}(key.jit_view) + 0x9e3779b9u +
                     (hash << 6) + (hash >> 2);
             hash ^= std::hash<bool>{}(key.inchain_thunks) + 0x9e3779b9u +
                     (hash << 6) + (hash >> 2);
@@ -195,24 +187,11 @@ public:
         u32 gen_offset{0};
         u64 target{0};
     };
-    // Field order is by size so the record packs into 96 bytes: it is held
-    // once per translation for the process lifetime (a browser renderer
-    // carries ~250k), so every padding byte here is paid 250k times. The record's
-    // pin layout is `CompiledKey::pin_layout` and is not duplicated.
-    struct CompiledRecord {
+    /// A translation as the memo hands it out. Its pin layout is
+    /// `CompiledKey::pin_layout`; its links are asked for on their own
+    /// (CompiledTable::copy_links).
+    struct CompiledFacts {
         void* code{nullptr};
-        // Patchable direct-edge slots in `code` (byte offsets, one per
-        // constant forward edge). Stored so a memo reuse can still patch the
-        // shared arena copy -- never a heap pointer.
-        std::vector<DirectLinkMeta> links;
-        // Strong reference to the decoded array whose element addresses this
-        // block's interpreter-delegate stencils baked in. Non-null only for
-        // delegate-bearing blocks. This is what makes such a block shareable:
-        // the arena bytes are thread-neutral, but they dereference this exact
-        // allocation, so the memo must own it for as long as the record can
-        // hand the code to another thread. Fully native blocks keep this null
-        // and cost the memo nothing.
-        std::shared_ptr<const DecodedInsns::Storage> insns;
         // The guest address space whose code pages this record retains
         // (see `retain_jit_code_page`). Null once that GuestMemory has been
         // torn down, at which point there is nothing left to release.
@@ -231,121 +210,192 @@ public:
         // these from here; the key already pins (address, bytes, size,
         // mode), of which the shape is a pure function.
         u32   instruction_count{0};
-        // Bytes charged to the retained-IR budget for `insns` (0 when none).
-        // A decoded array is instruction_count * sizeof(DecodedInstruction),
-        // far below 4 GiB, so 32 bits hold it.
-        u32   ir_bytes{0};
         u16   terminal_opcode{0};   ///< DIAGNOSTIC: opcode that ends the block
         bool  requires_protection_lease{false};
         bool  ends_with_branch{false};
         u16   cold_offset{0};       ///< CompiledBlock::cold_offset
         u16   cold_size{0};         ///< CompiledBlock::cold_size
+        bool  has_delegate{false};  ///< CompiledBlock::has_delegate
     };
-    static_assert(sizeof(CompiledRecord) == 96,
-                  "CompiledRecord is held per translation for the process "
-                  "lifetime; a new field must not reintroduce padding");
+    /// The same with its links, as it is published and adopted.
+    struct CompiledRecord : CompiledFacts {
+        // Patchable direct-edge slots in `code` (byte offsets, one per
+        // constant forward edge). Stored so a memo reuse can still patch the
+        // shared arena copy -- never a heap pointer.
+        std::vector<DirectLinkMeta> links;
+    };
 
     struct CompiledEntry {
         CompiledKey key;
-        CompiledRecord record;
+        CompiledFacts record;
+        u32 number{0};  ///< the table's name for it
     };
 
-    /// Every translation published at one guest start address.
+    /// The translations of one shard by guest start address.
     ///
-    /// Almost every address has exactly one (the memo key pins the bytes and
-    /// the emission policy, and both are constant for the life of a loaded
-    /// image), so that one lives inline in the map node. A second variant at
-    /// the same address -- a recompile after an executable write -- spills to
-    /// a heap vector.
+    /// A process keeps each one for its lifetime, and a large one has close
+    /// to a million, so they are stored packed: what many share (the emission
+    /// policy and the address space) is a number in a small table, and the one
+    /// or two links most have lie in the entry. An address with more than one
+    /// translation -- a recompile after an executable write, another tier --
+    /// has them in a chain, oldest first.
     ///
-    /// Before this the memo was three tables per record: a key-indexed map
-    /// of records, an address-indexed map of key vectors, and the key vector
-    /// itself. The second and third existed only to answer "any translation
-    /// at this RIP?" for the cold-path probe and to reach the record from a
-    /// page purge; keyed by address, the primary map answers both. Measured
-    /// in the footprint harness (tests/cpu/test_jit_memory_footprint.cpp):
-    /// 3 allocations / 318 bytes per record -> 1 / ~190.
-    class CompiledList {
+    /// Visitors get an unpacked copy. The shard's lock guards the table: held
+    /// shared for the const members, exclusively for the others.
+    class CompiledTable {
     public:
-        CompiledList() = default;
-        CompiledList(CompiledList&&) noexcept = default;
-        CompiledList& operator=(CompiledList&&) noexcept = default;
-        CompiledList(const CompiledList&) = delete;
-        CompiledList& operator=(const CompiledList&) = delete;
-
-        [[nodiscard]] bool empty() const noexcept { return m_count == 0; }
-        [[nodiscard]] usize size() const noexcept { return m_count; }
-
-        /// The entry whose key equals @p key, or null.
-        [[nodiscard]] CompiledEntry* find(const CompiledKey& key) noexcept {
-            if (m_count == 0) return nullptr;
-            if (m_first.key == key) return &m_first;
-            if (m_more) {
-                for (CompiledEntry& e : *m_more) {
-                    if (e.key == key) return &e;
+        [[nodiscard]] bool empty() const noexcept { return m_index.size() == 0; }
+        [[nodiscard]] bool contains(GuestAddr addr) const noexcept { return first(addr) != 0; }
+        /// How many translations there are of @p addr.
+        [[nodiscard]] usize count(GuestAddr addr) const noexcept {
+            usize n = 0;
+            for (u32 at = first(addr); at != 0; at = record(at).next) ++n;
+            return n;
+        }
+        /// The translation whose key equals @p key.
+        [[nodiscard]] bool find(const CompiledKey& key, CompiledEntry& out) const noexcept {
+            for (u32 at = first(key.start_addr); at != 0; at = record(at).next) {
+                const PackedRecord& candidate = record(at);
+                if (candidate.code_hash != key.code_hash ||
+                    candidate.guest_size != key.guest_size ||
+                    m_common[candidate.common].key != policy_of(key)) {
+                    continue;
                 }
+                unpack(at, out);
+                return true;
             }
-            return nullptr;
+            return false;
         }
-
-        /// Append. The caller has checked that @p key is absent. Returns the
-        /// stored entry; the reference is valid until the next push/erase.
-        CompiledEntry& push(CompiledKey key, CompiledRecord&& record) {
-            if (m_count == 0) {
-                m_first.key = key;
-                m_first.record = std::move(record);
-                m_count = 1;
-                return m_first;
-            }
-            if (!m_more) m_more = std::make_unique<std::vector<CompiledEntry>>();
-            m_more->push_back(CompiledEntry{key, std::move(record)});
-            ++m_count;
-            return m_more->back();
-        }
-
-        /// Visit every entry; @p fn returns true to erase that entry. The
-        /// record of an erased entry is destroyed before the next visit.
         template <typename F>
-        void erase_if(F&& fn) {
-            if (m_count == 0) return;
-            if (m_more) {
-                std::erase_if(*m_more, [&](CompiledEntry& e) { return fn(e); });
-                if (m_more->empty()) m_more.reset();
-            }
-            if (fn(m_first)) {
-                if (!m_more) {
-                    m_first = CompiledEntry{};
-                    m_count = 0;
-                    return;
-                }
-                m_first = std::move(m_more->back());
-                m_more->pop_back();
-                if (m_more->empty()) m_more.reset();
-            }
-            m_count = 1 + (m_more ? static_cast<u32>(m_more->size()) : 0);
-        }
-
-        template <typename F>
-        void for_each(F&& fn) {
-            if (m_count == 0) return;
-            fn(m_first);
-            if (m_more) {
-                for (CompiledEntry& e : *m_more) fn(e);
+        void for_each_at(GuestAddr addr, F&& fn) const {
+            CompiledEntry entry;
+            for (u32 at = first(addr); at != 0; at = record(at).next) {
+                unpack(at, entry);
+                fn(std::as_const(entry));
             }
         }
         template <typename F>
         void for_each(F&& fn) const {
-            if (m_count == 0) return;
-            fn(m_first);
-            if (m_more) {
-                for (const CompiledEntry& e : *m_more) fn(e);
+            CompiledEntry entry;
+            m_index.for_each([&](u32 head) {
+                for (u32 at = head; at != 0; at = record(at).next) {
+                    unpack(at, entry);
+                    fn(std::as_const(entry));
+                }
+            });
+        }
+        /// Replaces @p out by the links of @p entry, which is in the table.
+        void copy_links(const CompiledEntry& entry,
+                        std::vector<DirectLinkMeta>& out) const;
+
+        /// Adds a translation. The table must not hold its key. False when
+        /// there is no room for it.
+        bool add(const CompiledKey& key, const CompiledRecord& added);
+        /// Removes the translations of @p addr for which @p retire returns
+        /// true. It is asked once for each.
+        template <typename F>
+        void erase_if(GuestAddr addr, F&& retire) {
+            CompiledEntry entry;
+            u32 previous = 0;
+            for (u32 at = first(addr); at != 0;) {
+                const u32 next = record(at).next;
+                unpack(at, entry);
+                if (retire(std::as_const(entry))) {
+                    unchain(addr, previous, at);
+                } else {
+                    previous = at;
+                }
+                at = next;
             }
         }
+        void clear() noexcept;
 
     private:
-        CompiledEntry m_first{};
-        std::unique_ptr<std::vector<CompiledEntry>> m_more;
-        u32 m_count{0};
+        /// What a translation shares with many others.
+        struct Common {
+            CompiledKey key;  ///< without its address, hash and size
+            GuestMemory* memory;
+            bool operator==(const Common&) const = default;
+        };
+        struct PackedLink {
+            i32 target;       ///< from the block's start
+            u16 patch_words;  ///< the offsets in instructions
+            u16 gen_words;
+        };
+        static constexpr u32 kLinksInside = 2;
+        /// PackedRecord::link_count: the links lie in LinkNodes from
+        /// `first_link_node` on.
+        static constexpr u8 kLinksOutside = 0xFF;
+        struct PackedRecord {
+            GuestAddr start_addr;
+            u64 code_hash;
+            void* code;
+            u64 arena_generation;
+            u32 next;  ///< translation of the same address, or 0
+            u32 guest_size;
+            u32 code_size;
+            u32 native_insns;
+            u32 link_code_offset;
+            u32 call_code_offset;
+            u32 instruction_count;
+            u16 common;  ///< in m_common
+            u16 terminal_opcode;
+            u16 cold_offset;
+            u16 cold_size;
+            u8 requires_protection_lease : 1;
+            u8 ends_with_branch : 1;
+            u8 has_delegate : 1;
+            u8 link_count;
+            union {
+                PackedLink links[kLinksInside];
+                u32 first_link_node;
+            };
+        };
+        static_assert(sizeof(PackedRecord) == 88,
+                      "held per translation for the process lifetime");
+        /// Links that are too many or too wide for their record.
+        struct LinkNode {
+            u32 next;
+            u32 count;
+            DirectLinkMeta links[5];
+        };
+        union Node {
+            PackedRecord record;
+            LinkNode links;
+        };
+        static_assert(sizeof(Node) == sizeof(PackedRecord));
+        struct AddressOf {
+            const NodePool<Node>& nodes;
+            GuestAddr operator()(u32 number) const noexcept {
+                return nodes.at(number).record.start_addr;
+            }
+        };
+
+        [[nodiscard]] PackedRecord& record(u32 number) const noexcept {
+            return m_nodes.at(number).record;
+        }
+        [[nodiscard]] u32 first(GuestAddr addr) const noexcept {
+            return m_index.find(addr, AddressOf{m_nodes});
+        }
+        void unpack(u32 number, CompiledEntry& out) const noexcept;
+        /// @p key without what a PackedRecord holds of it.
+        [[nodiscard]] static CompiledKey policy_of(CompiledKey key) noexcept {
+            key.start_addr = 0;
+            key.code_hash = 0;
+            key.guest_size = 0;
+            return key;
+        }
+        /// Takes @p number out of the chain of @p addr and frees it.
+        void unchain(GuestAddr addr, u32 previous, u32 number) noexcept;
+        [[nodiscard]] bool pack_links(PackedRecord& into,
+                                      const std::vector<DirectLinkMeta>& links);
+        void free_links(const PackedRecord& of) noexcept;
+        /// Its place in m_common; -1 when that is full.
+        [[nodiscard]] i32 common_number(const CompiledKey& key, GuestMemory* memory);
+
+        NodePool<Node> m_nodes;
+        AddressIndex m_index;
+        std::vector<Common> m_common;
     };
 
     // Count changes between compiled byte identities, process-wide. A writer
@@ -374,8 +424,8 @@ public:
     /// START PAGE (shard_index), so every per-address operation -- compile
     /// probe, cold adoption, SMC acceptance, publication -- takes exactly one
     /// shard lock, and blocks on one page share it. A single process-wide
-    /// lock here was a handoff convoy in a 70-thread browser helper (11 threads
-    /// parked on it at 11% CPU).
+    /// lock here becomes a handoff convoy in a process with many guest threads
+    /// (measured with 70 threads: 11 parked on it at 11% CPU).
     ///
     /// Operations over the whole store visit shards in index order. Those
     /// that must be atomic over the store (clear_compile_memo,
@@ -387,8 +437,8 @@ public:
         /// probe (exact key), the dispatcher's cold-path probe ("is any
         /// translation of the block at this RIP published?", asked before
         /// the block is decoded, when the full key is not yet known) and the
-        /// page purge below, all from one node.
-        std::unordered_map<GuestAddr, CompiledList> compiled;
+        /// page purge below.
+        CompiledTable compiled;
         /// Arena generation -> addresses published in that generation.
         /// Each fresh bump allocation can publish once. Addresses removed by
         /// executable writes remain here until the generation retires, so the
@@ -437,27 +487,28 @@ public:
         return s_shards[shard_index(start_addr)];
     }
 
-    /// Release everything a record derived outside its list entry: its guest
-    /// page retains, its page-index membership (only when it was the LAST
+    /// Release everything a record derived outside its table entry: its guest
+    /// page retains and its page-index membership (only when it was the LAST
     /// translation at its address, since the page index is keyed by start
-    /// address) and its retained-IR budget. The caller then drops the entry
-    /// from its CompiledList. Caller holds @p shard's lock exclusively.
+    /// address). The caller then drops the entry from the table. Caller holds
+    /// @p shard's lock exclusively.
     static void release_record_locked(Shard& shard, const CompiledKey& key,
-                                      CompiledRecord& record,
+                                      GuestMemory* memory,
                                       bool last_at_addr) noexcept;
-    static bool make_room_for_key_locked(Shard& shard, CompiledList& list,
+    static bool make_room_for_key_locked(Shard& shard,
                                          const CompiledKey& key) noexcept;
-    /// Erase every record in @p shard for which @p retire returns true,
-    /// releasing each through release_record_locked. Caller holds @p shard's
-    /// lock exclusively.
+    /// Erase the records at @p addr in @p shard for which @p retire returns
+    /// true, releasing each through release_record_locked. Caller holds
+    /// @p shard's lock exclusively.
     template <typename F>
-    static void erase_records_locked(Shard& shard, F&& retire) noexcept;
+    static usize erase_records_at_locked(Shard& shard, GuestAddr addr,
+                                         F&& retire) noexcept;
     /// Add a freshly inserted record to the page index, and retain its guest
     /// code pages unless the caller already did (@p pages_retained). Caller
     /// holds @p shard's lock exclusively.
     static void index_compiled_record_locked(Shard& shard,
                                              const CompiledKey& key,
-                                             CompiledRecord& record,
+                                             const CompiledFacts& record,
                                              bool pages_retained) noexcept;
     /// Retain / release every guest page [key.start_addr, +guest_size)
     /// touches in @p memory's code-page map. No memo lock is needed.
@@ -482,6 +533,11 @@ public:
         std::shared_lock<JitMemoLock> lock(shard.lock, std::try_to_lock);
         return lock.owns_lock() && !shard.compiled.contains(address);
     }
+
+    /// Whether some thread's dispatcher compiled the code at @p address as a
+    /// block of its own that others may link to, in the mode @p is_64bit says,
+    /// and that translation is still live.
+    [[nodiscard]] static bool has_live_translation(GuestAddr address, bool is_64bit) noexcept;
 
     /// Enable the process-wide compile memo.  Call once from the main
     /// runtime after JIT init.  Tests should not enable this.
@@ -583,9 +639,9 @@ public:
         GuestAddr addr, u64 code_hash, bool& tracked) noexcept;
 
     /// Publish the translation @p build fills in, unless an equal key is
-    /// already published, the arena chunk holding @p code no longer carries
-    /// @p generation, or the retained-IR budget refuses @p ir_bytes. The
-    /// record is built and the map node allocated before the shard's
+    /// already published or the arena chunk holding @p code no longer
+    /// carries @p generation. The
+    /// record is built before the shard's
     /// exclusive lock is taken; under it every refusal condition is
     /// re-checked, so an insert racing the retirement observer (which
     /// write-locks every shard after the generation moved) either precedes
@@ -595,9 +651,9 @@ public:
     /// @return true when the record was inserted
     template <typename Build>
     static bool publish_record(const CompiledKey& key, const void* code,
-                               u64 generation, usize ir_bytes, Build&& build) {
+                               u64 generation, Build&& build) {
         return publish_record_impl(
-            key, code, generation, ir_bytes,
+            key, code, generation,
             [](void* ctx, CompiledRecord& record) {
                 (*static_cast<std::remove_reference_t<Build>*>(ctx))(record);
             },
@@ -615,8 +671,8 @@ public:
 private:
     using BuildRecordFn = void (*)(void* ctx, CompiledRecord& record);
     static bool publish_record_impl(const CompiledKey& key, const void* code,
-                                    u64 generation, usize ir_bytes,
-                                    BuildRecordFn build, void* ctx);
+                                    u64 generation, BuildRecordFn build,
+                                    void* ctx);
 };
 
 }  // namespace vitreo::cpu::jit

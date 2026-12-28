@@ -697,6 +697,9 @@ void JitCompiler::xmm_dse_resolve() {
             // At the guest address itself: a refused one leaves every register
             // as it was.
             if (m_cfg.linear64_jit_view && decode_direct_access(w)) continue;
+            if (!m_block_is_64bit && m_cfg.linear32_jit_view && decode_direct32_access(w)) {
+                continue;
+            }
             if (rn == 16 || rn == 17) {
                 // A guest address: ADD Xrn, X14, Xm (LSL #0), possibly
                 // advanced by ADD Xrn, Xrn, #imm, with only loads/stores

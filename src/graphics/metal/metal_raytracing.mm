@@ -277,6 +277,9 @@ struct ConvertParams {
     u32 count, bottom_levels;
 };
 
+// Layouts only: metal_raytracing() makes the class below on macOS 14 and later.
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wunguarded-availability-new"
 static_assert(sizeof(MTLIndirectAccelerationStructureInstanceDescriptor) == 72);
 static_assert(offsetof(MTLIndirectAccelerationStructureInstanceDescriptor, options) == 48);
 static_assert(offsetof(MTLIndirectAccelerationStructureInstanceDescriptor, mask) == 52);
@@ -285,6 +288,7 @@ static_assert(offsetof(MTLIndirectAccelerationStructureInstanceDescriptor,
 static_assert(offsetof(MTLIndirectAccelerationStructureInstanceDescriptor, userID) == 60);
 static_assert(offsetof(MTLIndirectAccelerationStructureInstanceDescriptor,
                        accelerationStructureID) == 64);
+#pragma clang diagnostic pop
 
 /// A guest buffer as a pass binds it: the MTLBuffer, the 16-byte-aligned
 /// binding offset and the byte distance from there to the wanted offset.
@@ -371,7 +375,7 @@ void keep_until_complete(id<MTLCommandBuffer> cb, std::shared_ptr<Keep> keep) {
     }];
 }
 
-class MetalRaytracing final : public BackendRaytracing {
+class API_AVAILABLE(macos(14.0)) MetalRaytracing final : public BackendRaytracing {
 public:
     explicit MetalRaytracing(id<MTLDevice> device) : m_device(device) {}
 
@@ -704,7 +708,8 @@ private:
             usage |= MTLAccelerationStructureUsagePreferFastBuild;
         }
         if ((build.flags & kRtBuildMinimizeMemory) != 0) {
-            usage |= MTLAccelerationStructureUsageMinimizeMemory;
+            // A hint; before macOS 26 Metal has no such option.
+            if (@available(macOS 26.0, *)) usage |= MTLAccelerationStructureUsageMinimizeMemory;
         }
         if (build.top_level) {
             MTLInstanceAccelerationStructureDescriptor* desc =
@@ -873,10 +878,12 @@ MetalAccelerationStructure::~MetalAccelerationStructure() {
 
 BackendRaytracing* metal_raytracing(void* device) {
     static std::once_flag once;
-    static MetalRaytracing* rt = nullptr;
+    static BackendRaytracing* rt = nullptr;
     std::call_once(once, [&] {
         id<MTLDevice> dev = (__bridge id<MTLDevice>)device;
-        if (dev != nil && dev.supportsRaytracing) rt = new MetalRaytracing(dev);
+        if (dev == nil || !dev.supportsRaytracing) return;
+        // Instances are indirect descriptors, which came with macOS 14.
+        if (@available(macOS 14.0, *)) rt = new MetalRaytracing(dev);
     });
     return rt;
 }

@@ -1,4 +1,5 @@
 #include "msctf.hpp"
+#include "tsf.hpp"
 
 #include <atomic>
 #include <memory>
@@ -297,11 +298,12 @@ std::optional<StoredInputScope> stored_input_scope(u32 hwnd) {
     return out;
 }
 
-DllExports create_msctf_thunks(windowing::HwndManager* hwnd_mgr) {
+DllExports create_msctf_thunks(windowing::HwndManager* hwnd_mgr, ComCoreManager* com) {
     DllExports exports;
     exports.entries.reserve(4);
 
     append_rows(exports, kMsctfExports, std::make_shared<MsctfCtx>(MsctfCtx{hwnd_mgr}));
+    if (com != nullptr) append_tsf_thunks(exports, *com);
     return exports;
 }
 

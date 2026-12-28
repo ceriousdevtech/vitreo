@@ -418,11 +418,12 @@ private:
         /// d3d11_share_ers_probe).
         bool shared_opening{false};
         /// Reused staging buffer for Unmap read-back, mirroring Buffer's.
-        /// This used to be a `std::vector<u8>` constructed inside Unmap, so
-        /// every frame upload paid a multi-megabyte malloc AND a zero-fill of
-        /// memory that was overwritten on the very next line. Measured on a
-        /// Battle.net session: ID3D11DeviceContext::Unmap was 30,358 calls at
-        /// 255 us each = 7.8 s of guest-thread time.
+        /// With a `std::vector<u8>` constructed inside Unmap, every frame
+        /// upload would pay a multi-megabyte malloc AND a zero-fill of
+        /// memory that is overwritten on the very next line (measured with a
+        /// launcher's embedded browser: 30,358 calls of
+        /// ID3D11DeviceContext::Unmap at 255 us each = 7.8 s of guest-thread
+        /// time).
         std::vector<u8> map_scratch;
         std::vector<SubresourceStorage> subresources;
         u32 row_pitch{0};

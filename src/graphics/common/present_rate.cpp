@@ -52,6 +52,9 @@ std::atomic<PresentApi> g_recent_api{PresentApi::None};
 std::atomic<u64> g_recent_ns[kRecentSlots]{};
 std::atomic<u64> g_recent_count{0};
 std::atomic<u64> g_recent_size{0};  // width << 32 | height
+// The same for the pictures frame generation shows; the lowest bit: generated.
+std::atomic<u64> g_shown_ns[kRecentSlots]{};
+std::atomic<u64> g_shown_count{0};
 
 State& state() {
     static State s;
@@ -186,8 +189,31 @@ usize recent_frame_intervals_ms(u64 now, u64 window_ns, float* out,
     return written;
 }
 
+void note_shown_picture(bool generated) noexcept {
+    const u64 slot = g_shown_count.fetch_add(1, std::memory_order_relaxed);
+    g_shown_ns[slot % kRecentSlots].store((now_ns() & ~u64{1}) | (generated ? 1 : 0), std::memory_order_release);
+}
+
+ShownPictures shown_pictures(u64 now) noexcept {
+    ShownPictures shown;
+    const u64 count = g_shown_count.load(std::memory_order_acquire);
+    const u64 window_start = now > kRecentWindowNs ? now - kRecentWindowNs : 0;
+    const u64 oldest = count > kRecentSlots ? count - kRecentSlots : 0;
+    for (u64 i = count; i > oldest; --i) {
+        const u64 entry = g_shown_ns[(i - 1) % kRecentSlots].load(std::memory_order_acquire);
+        const u64 at = entry & ~u64{1};
+        if (at == 0 || at > now) continue;  // a slot still being written
+        if (at < window_start) break;
+        ++shown.all;
+        shown.generated += entry & 1;
+    }
+    return shown;
+}
+
 void reset_present_rate_for_testing() noexcept {
     for (auto& slot : g_recent_ns) slot.store(0, std::memory_order_relaxed);
+    for (auto& slot : g_shown_ns) slot.store(0, std::memory_order_relaxed);
+    g_shown_count.store(0, std::memory_order_relaxed);
     g_recent_count.store(0, std::memory_order_relaxed);
     g_recent_api.store(PresentApi::None, std::memory_order_relaxed);
     g_recent_size.store(0, std::memory_order_relaxed);

@@ -27,6 +27,7 @@
 #include "core/cpu/state/cpu_state.hpp"
 
 #include <atomic>
+#include <chrono>
 #include <memory>
 #include <pthread.h>
 #include <unordered_map>
@@ -59,6 +60,8 @@ public:
         /// name is the guest thread description, host_thread_name.hpp).
         pthread_t host = nullptr;
         int suspend_depth = 0;           ///< outstanding SuspendThread calls
+        /// request_rest: no guest code before this. The epoch when none.
+        std::chrono::steady_clock::time_point rest_until{};
         bool parked = false;             ///< runner is stopped at a checkpoint
         /// Crossed for every API thunk, so these counters must not require the
         /// slot mutex unless a suspend is actually pending.
@@ -131,6 +134,9 @@ public:
             return host_call_depth.load() > guest_base_depth.load();
         }
         void park_slow();
+        /// Lowers park_flag unless something still needs the thread to stop.
+        /// Caller holds `mu`.
+        void settle_park_flag() noexcept;
         friend class ThreadSuspendRegistry;
         friend class PublishGuard;
     };
@@ -278,6 +284,15 @@ public:
 
     /// ResumeThread: decrement suspend depth; wake the target at zero.
     void request_resume(u32 tid);
+
+    /// Vitreo's own scheduling, not a guest's (hidden_work.hpp): thread @p tid
+    /// runs no guest code before @p until, from its next checkpoint on. The
+    /// guest cannot tell it from a thread that waits for a processor: suspending,
+    /// redirecting and ending it work as they do while it runs, and no wait of
+    /// its own is cut short. Untracked threads are left alone.
+    void request_rest(u32 tid, std::chrono::steady_clock::time_point until);
+    /// Ends every rest now.
+    void end_rests();
 
     /// GetThreadContext: copy the target's captured (or best-effort live)
     /// register file into @p out. Returns false if the thread is untracked.

@@ -207,11 +207,13 @@ public:
         return com(f, fence, FenceSlot::GetCompletedValue, {}, true);
     }
 
-    /// A DIRECT queue: D3D12_COMMAND_QUEUE_DESC is four 32-bit fields, all
-    /// zero (DIRECT, normal priority, no flags, node 0) on x86 and x64.
-    GuestAddr queue(Frame& f, GuestAddr dev) {
-        const std::array<u8, 16> desc{};
-        EXPECT_TRUE(memory.write_bytes(f.values(), desc.data(), desc.size())
+    /// A DIRECT queue: D3D12_COMMAND_QUEUE_DESC is four 32-bit fields
+    /// (DIRECT, the priority, no flags, node 0) on x86 and x64.
+    GuestAddr queue(Frame& f, GuestAddr dev,
+                    u32 priority = D3D12_COMMAND_QUEUE_PRIORITY_NORMAL) {
+        const std::array<u32, 4> desc{0u, priority, 0u, 0u};
+        EXPECT_TRUE(memory.write_bytes(f.values(), reinterpret_cast<const Byte*>(desc.data()),
+                                       sizeof(desc))
                         .is_ok());
         (void)memory.write_bytes(f.iid(), reinterpret_cast<const Byte*>(&IID_ID3D12COMMANDQUEUE),
                                  sizeof(IID_ID3D12COMMANDQUEUE));
@@ -823,6 +825,74 @@ TEST(GpuFenceWait, FenceEventIsSetWhileASubmissionCompletionIsPending) {
     }
     signaler.cancel(fence.get());
     signaler.set_signal_function(nullptr);
+}
+
+// Learn, D3D12_COMMAND_QUEUE_PRIORITY_HIGH: such a queue runs beside the
+// others; only fences order them. A program that composes its frames there
+// waits for that work on the CPU while another queue still renders.
+TEST_P(D3D12FenceWaitTest, HighPriorityQueueDoesNotWaitForNormalOnes) {
+    const GuestAddr normal = h->queue(caller, dev);
+    const GuestAddr high = h->queue(caller, dev, D3D12_COMMAND_QUEUE_PRIORITY_HIGH);
+    ASSERT_NE(normal, 0u);
+    ASSERT_NE(high, 0u);
+    const GuestAddr gate = h->fence(caller, dev, 0);
+    const GuestAddr rendered = h->fence(caller, dev, 0);
+    const GuestAddr composed = h->fence(caller, dev, 0);
+    const auto held = timeline_of(gate);
+    const auto rendered_at = timeline_of(rendered);
+    const auto composed_at = timeline_of(composed);
+    ASSERT_TRUE(held && rendered_at && composed_at);
+    {
+        // As if a queue had submitted the signal: the wait goes to the GPU,
+        // where it stands for the long work of a frame.
+        Frontend& frontend = h->manager->frontend();
+        const FrontendLock lock(frontend);
+        frontend.find<Fence>(gate, Kind::Fence)->timeline->submitted.store(1);
+    }
+    using Queue = CommandQueueSlot;
+    const auto op = [&](GuestAddr queue, usize slot, GuestAddr fence, u64 value) {
+        EXPECT_EQ(h->hr(caller, queue, slot, {{fence}, Harness::wide(value)}), kSOk);
+    };
+    op(normal, Queue::Wait, gate, 1);
+    op(normal, Queue::Signal, rendered, 1);
+    op(high, Queue::Signal, composed, 1);
+    EXPECT_TRUE(composed_at->wait_cpu(1, 10'000'000'000ull))
+        << "the HIGH queue waited for the normal one";
+    EXPECT_EQ(rendered_at->completed_value(), 0u);
+    // A wait on the other queue's fence is still one.
+    op(high, Queue::Wait, rendered, 1);
+    op(high, Queue::Signal, composed, 2);
+    EXPECT_FALSE(composed_at->wait_cpu(2, 50'000'000ull));
+    // And the other way round.
+    op(normal, Queue::Wait, composed, 2);
+    op(normal, Queue::Signal, rendered, 2);
+    ASSERT_TRUE(held->signal_cpu(1));
+    EXPECT_TRUE(rendered_at->wait_cpu(2, 10'000'000'000ull));
+    EXPECT_EQ(composed_at->completed_value(), 2u);
+}
+
+// What frees a frame of a HIGH queue's swap chain does not queue behind the
+// normal queues' completions.
+TEST(GpuFenceWait, IndependentActionsDoNotWaitForOthers) {
+    struct Gate final : ::vitreo::graphics::GpuCompletion {
+        std::shared_future<void> open;
+        bool wait() override {
+            open.wait();
+            return true;
+        }
+    };
+    auto& signaler = GpuEventSignaler::instance();
+    std::promise<void> release_first, release_second, first, second;
+    auto blocked = std::make_shared<Gate>();
+    blocked->open = release_first.get_future().share();
+    auto ready = std::make_shared<Gate>();
+    ready->open = release_second.get_future().share();
+    release_second.set_value();
+    signaler.run_after(blocked, [&] { first.set_value(); });
+    signaler.run_after(ready, [&] { second.set_value(); }, GpuEventSignaler::Order::Independent);
+    EXPECT_EQ(second.get_future().wait_for(kWatchdog), std::future_status::ready);
+    release_first.set_value();
+    first.get_future().wait();
 }
 
 // TerminateThread's exit callback wakes the terminated thread's blocking

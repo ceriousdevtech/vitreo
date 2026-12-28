@@ -2,8 +2,12 @@
 /// @brief Monitors, virtual-screen metrics and display-mode switching: GetSystemMetrics,
 ///        MonitorFromPoint, GetMonitorInfo, exclusive display modes, DisplayConfig.
 
+#include <cstdio>
+#include <map>
 #include <set>
+#include <string>
 #include <tuple>
+#include <utility>
 #include "user32_ext_thunk_harness.hpp"
 #include "winapi/common/virtual_display_modes.hpp"
 
@@ -353,8 +357,10 @@ TEST_F(User32ExtThunkTest, ExclusiveDisplayModeSwitchIsPublishedAndRestored) {
                                 hwnd, 0x007Eu, 32u, (720u << 16) | 1280u}));
     // Then the SetWindowPos sequence over the mode; its WM_SIZE comes from
     // DefWindowProc, which this procedure does not call, so none is posted.
+    // The topmost place is asked for once more at the end.
     EXPECT_EQ(std::get<1>(sent[1]), WM::WINDOWPOSCHANGING);
-    EXPECT_EQ(std::get<1>(sent.back()), WM::WINDOWPOSCHANGED);
+    EXPECT_EQ(std::get<1>(sent[sent.size() - 2]), WM::WINDOWPOSCHANGED);
+    EXPECT_EQ(std::get<1>(sent.back()), WM::WINDOWPOSCHANGING);
     const WindowData* win = hwnd_mgr_.find(hwnd);
     ASSERT_NE(win, nullptr);
     EXPECT_EQ(win->rect.left, 0);
@@ -641,48 +647,361 @@ TEST_F(User32ExtThunkTest, EveryModeIsListedAtTheRatesThatCanBeSet) {
     EXPECT_EQ(field(kRate), native);
 }
 
-// Without DXGI_SWAP_CHAIN_FLAG_ALLOW_MODE_SWITCH "DXGI defaults to the desktop
-// resolution" (Learn, DXGI best practices): the window covers the output
-// and gets WM_SIZE; the resolution does not change, so no WM_DISPLAYCHANGE.
-TEST_F(User32ExtThunkTest, ExclusiveDisplayWithoutModeSwitchOnlyCoversOutput) {
-    WindowData data{};
-    data.parent = HWND_DESKTOP;
-    data.wndproc = 0x401000;
-    data.style = WS::POPUP | WS::VISIBLE;
-    data.visible = true;
-    data.rect = {100, 100, 740, 580};
-    data.client_rect = {0, 0, 640, 480};
-    const HWND hwnd = hwnd_mgr_.create(data);
-    MessageSendManager message_send(hwnd_mgr_, queue_, bridge_);
-    std::vector<u32> sent;
-    message_send.set_wndproc_callback(
-        [&](HWND, u32 message, u64, u64, u64) {
-            sent.push_back(message);
-            return 0u;
-        });
-    mgr_->set_message_send_manager(&message_send);
+// tools/oracle_probe/dxgi_fullscreen_refused_probe.expected: what windows hear
+// when SetFullscreenState goes full screen and back without a mode change. The
+// tests write the messages in the words of that file, without the window that
+// "after=" names there.
+class ExclusiveDisplayMessagesTest : public User32ExtThunkTest,
+                                     public ::testing::WithParamInterface<bool> {
+protected:
+    using Rect = windowing::Rect;  // the system headers have one too
 
-    ASSERT_TRUE(mgr_->enter_exclusive_display(hwnd, {0, 0, 1600, 900}, 1600,
-                                              900, false));
-    EXPECT_FALSE(mgr_->virtual_display_size().has_value());
-    EXPECT_EQ(std::count(sent.begin(), sent.end(), 0x007Eu), 0);
-    const WindowData* win = hwnd_mgr_.find(hwnd);
-    ASSERT_NE(win, nullptr);
-    EXPECT_EQ(win->rect.width(), 1600);
-    EXPECT_EQ(win->client_rect.height(), 900);
-    // Placed with the SetWindowPos sequence (WM_SIZE via DefWindowProc).
-    EXPECT_NE(std::find(sent.begin(), sent.end(), WM::WINDOWPOSCHANGED), sent.end());
+    void SetUp() override {
+        User32ExtThunkTest::SetUp();
+        constexpr GuestAddr kScratch = 0x200000;
+        ASSERT_TRUE(memory_.map_region(kScratch, 0x40000, MemoryProtection::ReadWrite).is_ok());
+        mgr_->set_thread_scratch(kScratch, 0x40000);
+        mgr_->set_is_64bit(GetParam());
+        default_proc_.set_is_64bit(GetParam());
+        default_proc_.set_message_send_manager(&message_send_);
+        default_proc_.set_focus_window(
+            [this](HWND hwnd) { (void)mgr_->set_keyboard_focus(hwnd, true); });
+        message_send_.set_wndproc_callback(
+            [this](HWND hwnd, u32 message, u64 wparam, u64 lparam, u64) -> u64 {
+                std::string line = line_of(message, wparam, lparam);
+                if (!line.empty()) heard_[hwnd].push_back(std::move(line));
+                return default_proc_.def_window_proc(hwnd, message, wparam, lparam);
+            });
+        mgr_->set_message_send_manager(&message_send_);
+        const MonitorInfo primary = bridge_.get_primary_monitor_info();
+        desk_ = {0, 0, primary.right - primary.left, primary.bottom - primary.top};
+        ASSERT_GT(desk_.width(), 640);
+        ASSERT_GT(desk_.height(), 400);
+    }
 
-    sent.clear();
-    mgr_->leave_exclusive_display(hwnd, false,
-                                  windowing::Rect{100, 100, 740, 580});
-    EXPECT_EQ(std::count(sent.begin(), sent.end(), 0x007Eu), 0);
-    EXPECT_EQ(win->rect.left, 100);
-    EXPECT_EQ(win->rect.width(), 640);
-    EXPECT_FALSE(mgr_->enter_exclusive_display(0xBAD0, {0, 0, 10, 10}, 10, 10,
-                                               false))
+    void TearDown() override {
+        mgr_->set_message_send_manager(nullptr);
+        (void)bridge_.exchange_app_active(false);
+    }
+
+    static std::string size_of(i32 width, i32 height) {
+        return std::to_string(width) + "x" + std::to_string(height);
+    }
+    std::string display_change() const {
+        return "WM_DISPLAYCHANGE 32 " + size_of(desk_.width(), desk_.height());
+    }
+
+    std::string line_of(u32 message, u64 wparam, u64 lparam) {
+        const i32 low = static_cast<i16>(lparam & 0xFFFF);
+        const i32 high = static_cast<i16>((lparam >> 16) & 0xFFFF);
+        const u32 w = static_cast<u32>(wparam);
+        const auto word = [&](u32 offset) {
+            char text[16];
+            std::snprintf(text, sizeof text, "%08x", memory_.read_u32(lparam + offset).value_or(0));
+            return std::string(text);
+        };
+        // WINDOWPOS.flags, the last four digits.
+        const auto flags = [&] { return word(GetParam() ? 32u : 24u).substr(4); };
+        switch (message) {
+        case 0x0003: return "WM_MOVE " + std::to_string(low) + "," + std::to_string(high);
+        case 0x0005: return "WM_SIZE " + std::to_string(w) + " " + size_of(low, high);
+        case 0x0006: return "WM_ACTIVATE " + std::to_string(w & 0xFFFF);
+        case 0x0007: return "WM_SETFOCUS";
+        case 0x0008: return "WM_KILLFOCUS";
+        case 0x001C: return "WM_ACTIVATEAPP " + std::to_string(w);
+        case 0x0046: return "WM_WINDOWPOSCHANGING flags=" + flags();
+        case 0x0047: return "WM_WINDOWPOSCHANGED flags=" + flags();
+        case 0x007D:
+            return (static_cast<i32>(w) == -16 ? "WM_STYLECHANGED style "
+                                               : "WM_STYLECHANGED exstyle ") +
+                   word(0) + " to " + word(4);
+        case 0x007E: return "WM_DISPLAYCHANGE " + std::to_string(w) + " " + size_of(low, high);
+        case 0x0083: return "WM_NCCALCSIZE " + std::to_string(w);
+        case 0x0086: return "WM_NCACTIVATE " + std::to_string(w);
+        default: return {};
+        }
+    }
+
+    HWND window(u32 style, u32 ex_style, Rect rect, i32 border = 0, u32 thread = 0) {
+        WindowData data{};
+        data.parent = HWND_DESKTOP;
+        data.wndproc = 0x401000;
+        data.style = style;
+        data.ex_style = ex_style;
+        data.visible = true;
+        data.enabled = true;
+        data.maximized = (style & WS::MAXIMIZE) != 0;
+        data.owner_thread_id =
+            thread != 0 ? thread : ThreadManager::get_current_thread_id_static();
+        data.rect = rect;
+        data.client_rect = {0, 0, rect.width() - 2 * border, rect.height() - 2 * border};
+        data.client_offset = {border, border};
+        return hwnd_mgr_.create(data);
+    }
+
+    using Lines = std::vector<std::string>;
+    Lines told(HWND hwnd) { return std::exchange(heard_[hwnd], {}); }
+    u32 style(HWND hwnd) { return hwnd_mgr_.find(hwnd)->style; }
+    u32 ex_style(HWND hwnd) { return hwnd_mgr_.find(hwnd)->ex_style; }
+
+    void enter(HWND hwnd, bool dxgi = true) {
+        ASSERT_TRUE(mgr_->enter_exclusive_display(hwnd, desk_, static_cast<u32>(desk_.width()),
+                                                  static_cast<u32>(desk_.height()), false, dxgi));
+        EXPECT_FALSE(mgr_->virtual_display_size().has_value());
+        EXPECT_EQ(hwnd_mgr_.find(hwnd)->rect.width(), desk_.width());
+        EXPECT_EQ(hwnd_mgr_.find(hwnd)->rect.height(), desk_.height());
+    }
+
+    static constexpr Rect kSmall{40, 40, 680, 400};
+    Rect desk_{};
+    std::map<HWND, Lines> heard_;
+    MessageSendManager message_send_{hwnd_mgr_, queue_, bridge_};
+    DefWindowProcManager default_proc_{hwnd_mgr_, queue_, memory_};
+};
+INSTANTIATE_TEST_SUITE_P(Bitness, ExclusiveDisplayMessagesTest, ::testing::Bool(),
+                         [](const auto& test) { return test.param ? "x64" : "x86"; });
+
+// The window covers the display already: no WM_SIZE in either direction, but
+// WM_DISPLAYCHANGE, although the mode stays the same.
+TEST_P(ExclusiveDisplayMessagesTest, AWindowThatCoversTheDisplayHearsOfItsTransitions) {
+    const HWND w = window(0x94000000u, 0, desk_);
+    enter(w);
+    EXPECT_EQ(told(w), (Lines{display_change(),
+                              "WM_STYLECHANGED style 94000000 to 14000000",
+                              "WM_STYLECHANGED exstyle 00000000 to 00000000",
+                              "WM_WINDOWPOSCHANGING flags=0030",
+                              "WM_NCCALCSIZE 1",
+                              "WM_WINDOWPOSCHANGED flags=1833",
+                              "WM_WINDOWPOSCHANGING flags=0013"}));
+    EXPECT_EQ(style(w), 0x14000000u);
+    EXPECT_EQ(ex_style(w), 0x8u);
+
+    mgr_->leave_exclusive_display(w, false, desk_);
+    EXPECT_EQ(told(w), (Lines{display_change(),
+                              "WM_STYLECHANGED style 14000000 to 94000000",
+                              "WM_STYLECHANGED exstyle 00000008 to 00000008",
+                              "WM_WINDOWPOSCHANGING flags=0010",
+                              "WM_WINDOWPOSCHANGED flags=1813"}));
+    EXPECT_EQ(style(w), 0x94000000u);
+    EXPECT_EQ(ex_style(w), 0u);
+}
+
+TEST_P(ExclusiveDisplayMessagesTest, ASmallWindowIsSizedToTheDisplayAndBack) {
+    const HWND w = window(0x94000000u, 0, kSmall);
+    enter(w);
+    EXPECT_EQ(told(w), (Lines{display_change(),
+                              "WM_STYLECHANGED style 94000000 to 14000000",
+                              "WM_STYLECHANGED exstyle 00000000 to 00000000",
+                              "WM_WINDOWPOSCHANGING flags=0030",
+                              "WM_NCCALCSIZE 1",
+                              "WM_WINDOWPOSCHANGED flags=0030",
+                              "WM_MOVE 0,0",
+                              "WM_SIZE 0 " + size_of(desk_.width(), desk_.height()),
+                              "WM_WINDOWPOSCHANGING flags=0013"}));
+    mgr_->leave_exclusive_display(w, false, kSmall);
+    EXPECT_EQ(told(w), (Lines{display_change(),
+                              "WM_STYLECHANGED style 14000000 to 94000000",
+                              "WM_STYLECHANGED exstyle 00000008 to 00000008",
+                              "WM_WINDOWPOSCHANGING flags=0010",
+                              "WM_NCCALCSIZE 1",
+                              "WM_WINDOWPOSCHANGED flags=0010",
+                              "WM_MOVE 40,40",
+                              "WM_SIZE 0 640x360"}));
+    EXPECT_FALSE(mgr_->enter_exclusive_display(0xBAD0, {0, 0, 10, 10}, 10, 10, false))
         << "not a window";
-    mgr_->set_message_send_manager(nullptr);
+}
+
+// Case y: the frame styles go, the others stay, and a window that was topmost
+// before stays so.
+TEST_P(ExclusiveDisplayMessagesTest, ATopmostWindowStaysTopmost) {
+    const HWND w = window(0x94880000u, 0x88u, kSmall, 1);
+    enter(w);
+    EXPECT_EQ(told(w), (Lines{display_change(),
+                              "WM_STYLECHANGED style 94880000 to 14000000",
+                              "WM_STYLECHANGED exstyle 00000088 to 00000008",
+                              "WM_WINDOWPOSCHANGING flags=0030",
+                              "WM_NCCALCSIZE 1",
+                              "WM_WINDOWPOSCHANGED flags=0034",
+                              "WM_MOVE 0,0",
+                              "WM_SIZE 0 " + size_of(desk_.width(), desk_.height()),
+                              "WM_WINDOWPOSCHANGING flags=0013"}));
+    mgr_->leave_exclusive_display(w, false, kSmall);
+    EXPECT_EQ(told(w), (Lines{display_change(),
+                              "WM_STYLECHANGED style 14000000 to 94880000",
+                              "WM_STYLECHANGED exstyle 00000008 to 00000088",
+                              "WM_WINDOWPOSCHANGING flags=0014",
+                              "WM_NCCALCSIZE 1",
+                              "WM_WINDOWPOSCHANGED flags=0014",
+                              "WM_MOVE 41,41",
+                              "WM_SIZE 0 638x358"}));
+    EXPECT_EQ(ex_style(w), 0x88u);
+}
+
+TEST_P(ExclusiveDisplayMessagesTest, TheFrameStylesGoAndComeBack) {
+    struct Row {
+        u32 style, ex_style, full_style, full_ex_style;
+    };
+    for (const Row& row : {Row{0x14CF0000u, 0x00000100u, 0x14000000u, 0x00000008u},
+                           Row{0x15CF0000u, 0x00040100u, 0x15000000u, 0x00040008u},
+                           Row{0x16FF0000u, 0x00040311u, 0x16300000u, 0x00040018u},
+                           Row{0x96400000u, 0x00020000u, 0x16000000u, 0x00020008u}}) {
+        SCOPED_TRACE(row.style);
+        const HWND w = window(row.style, row.ex_style, kSmall);
+        enter(w);
+        EXPECT_EQ(style(w), row.full_style);
+        EXPECT_EQ(ex_style(w), row.full_ex_style);
+        mgr_->leave_exclusive_display(w, false, kSmall);
+        EXPECT_EQ(style(w), row.style);
+        EXPECT_EQ(ex_style(w), row.ex_style);
+    }
+
+    // Styles the application sets in full screen stay, and it is not told.
+    const HWND w = window(0x14CF0000u, 0x100u, kSmall);
+    enter(w);
+    u32 previous = 0;
+    ASSERT_TRUE(mgr_->change_window_style(w, false, 0x16800000u, previous));
+    ASSERT_TRUE(mgr_->change_window_style(w, true, 0x18u, previous));
+    (void)told(w);
+    mgr_->leave_exclusive_display(w, false, kSmall);
+    EXPECT_EQ(told(w), (Lines{display_change(),
+                              "WM_WINDOWPOSCHANGING flags=0010",
+                              "WM_NCCALCSIZE 1",
+                              "WM_WINDOWPOSCHANGED flags=0010",
+                              "WM_MOVE 41,41",
+                              "WM_SIZE 0 638x358"}));
+    EXPECT_EQ(style(w), 0x16800000u);
+    EXPECT_EQ(ex_style(w), 0x10u);
+}
+
+// Case y, a window with a caption: it hears of its new frame when its thread
+// looks at the messages, in both directions. Its own rectangle covers the
+// display here, so nothing else makes its client area again.
+TEST_P(ExclusiveDisplayMessagesTest, AFrameThatGoesOrComesIsAnnouncedAfterwards) {
+    const u32 previous_thread = ThreadManager::get_current_thread_id_static();
+    ThreadManager::set_current_thread_id(5);
+    const HWND w = window(0x14CF0000u, 0x100u, desk_, 1, 5);
+    enter(w);
+    (void)told(w);
+    EXPECT_TRUE(queue_.dispatch_sent_messages(5));
+    EXPECT_EQ(told(w), (Lines{"WM_WINDOWPOSCHANGING flags=0037", "WM_NCCALCSIZE 1",
+                              "WM_WINDOWPOSCHANGED flags=1837"}));
+    EXPECT_EQ(hwnd_mgr_.find(w)->client_rect.width(), desk_.width());
+
+    mgr_->leave_exclusive_display(w, false, desk_);
+    (void)told(w);
+    EXPECT_TRUE(queue_.dispatch_sent_messages(5));
+    // The frame takes its place from the client area: neither SWP_NOCLIENTSIZE
+    // nor SWP_NOCLIENTMOVE is set, and the window hears of both.
+    const auto client = hwnd_mgr_.find(w)->client_rect;
+    EXPECT_LT(client.width(), desk_.width());
+    EXPECT_LT(client.height(), desk_.height());
+    const Lines heard = told(w);
+    ASSERT_EQ(heard.size(), 5u);
+    EXPECT_EQ(heard[0], "WM_WINDOWPOSCHANGING flags=0037");
+    EXPECT_EQ(heard[1], "WM_NCCALCSIZE 1");
+    EXPECT_EQ(heard[2], "WM_WINDOWPOSCHANGED flags=0037");
+    EXPECT_TRUE(heard[3].starts_with("WM_MOVE "));
+    EXPECT_EQ(heard[4], "WM_SIZE 0 " + std::to_string(client.width()) + "x" +
+                            std::to_string(client.height()));
+
+    const HWND bordered = window(0x94880000u, 0x88u, kSmall, 1, 5);
+    enter(bordered);
+    mgr_->leave_exclusive_display(bordered, false, kSmall);
+    EXPECT_FALSE(queue_.dispatch_sent_messages(5)) << "a border alone is no such frame";
+    ThreadManager::set_current_thread_id(previous_thread);
+}
+
+// WM_DISPLAYCHANGE goes to every top-level window (cases o and i). The thread
+// that changes the display does not wait for a window of another thread, which
+// may be waiting for this one.
+TEST_P(ExclusiveDisplayMessagesTest, EveryTopLevelWindowHearsOfTheTransition) {
+    const u32 previous_thread = ThreadManager::get_current_thread_id_static();
+    ThreadManager::set_current_thread_id(5);
+    const HWND other = window(0x94000000u, 0, {500, 300, 700, 500}, 0, 5);
+    const HWND w = window(0x94000000u, 0, desk_, 0, 5);
+    const HWND elsewhere = window(0x94000000u, 0, {500, 300, 700, 500}, 0, 7);
+    const auto expect_heard = [&](const char* when) {
+        SCOPED_TRACE(when);
+        EXPECT_EQ(told(other), (Lines{display_change()}));
+        EXPECT_TRUE(told(elsewhere).empty()) << "the caller waited for another thread";
+        ThreadManager::set_current_thread_id(7);
+        EXPECT_TRUE(queue_.dispatch_sent_messages(7));
+        ThreadManager::set_current_thread_id(5);
+        EXPECT_EQ(told(elsewhere), (Lines{display_change()}));
+    };
+    enter(w);
+    expect_heard("TRUE");
+    mgr_->leave_exclusive_display(w, false, desk_);
+    expect_heard("FALSE");
+    ThreadManager::set_current_thread_id(previous_thread);
+}
+
+// Without WS_POPUP the window is an overlapped one, whose size DefWindowProc
+// limits (WM_GETMINMAXINFO): to the whole desktop, not to the primary display.
+TEST_P(ExclusiveDisplayMessagesTest, AWindowCoversADisplayLargerThanThePrimary) {
+    const Rect output{desk_.right, 0, desk_.right + 8000, 5000};
+    default_proc_.set_windowpos_scratch(0xA000);
+    default_proc_.set_virtual_screen([&] { return Rect{0, 0, output.right, output.bottom}; });
+    const HWND w = window(0x94000000u, 0, kSmall);
+    ASSERT_TRUE(mgr_->enter_exclusive_display(w, output, 8000, 5000, false));
+    EXPECT_EQ(hwnd_mgr_.find(w)->rect.left, output.left);
+    EXPECT_EQ(hwnd_mgr_.find(w)->rect.width(), 8000);
+    EXPECT_EQ(hwnd_mgr_.find(w)->client_rect.height(), 5000);
+    mgr_->leave_exclusive_display(w, false, kSmall);
+    EXPECT_EQ(hwnd_mgr_.find(w)->rect.width(), 640);
+}
+
+// The Vulkan extension shares the display's owner, not DXGI's messages.
+TEST_P(ExclusiveDisplayMessagesTest, AVulkanWindowOnlyCoversTheOutput) {
+    const HWND w = window(0x94000000u, 0, kSmall);
+    enter(w, /*dxgi=*/false);
+    const Lines entering = told(w);
+    EXPECT_EQ(std::ranges::count(entering, display_change()), 0);
+    EXPECT_EQ(std::ranges::count(entering, std::string("WM_WINDOWPOSCHANGED flags=0034")), 1);
+    EXPECT_EQ(style(w), 0x94000000u);
+    EXPECT_EQ(ex_style(w), 0u);
+    mgr_->leave_exclusive_display(w, false, kSmall);
+    const Lines leaving = told(w);
+    EXPECT_EQ(std::ranges::count(leaving, display_change()), 0);
+    EXPECT_EQ(hwnd_mgr_.find(w)->rect.left, 40);
+    EXPECT_EQ(hwnd_mgr_.find(w)->rect.width(), 640);
+}
+
+// SetFullscreenState(TRUE) asks for the foreground as SetForegroundWindow
+// does. While the user is in another application the window only becomes the
+// active one of its thread (case b), and hears nothing the next time. When the
+// user comes back it is told so, and that it is on top.
+TEST_P(ExclusiveDisplayMessagesTest, TheForegroundIsAskedForAndNotTaken) {
+    const HWND other = window(0x94000000u, 0, {500, 300, 700, 500});
+    const HWND w = window(0x94000000u, 0, desk_);
+    ASSERT_TRUE(mgr_->activate_application(other));
+    (void)told(other);
+    (void)told(w);
+    EXPECT_TRUE(mgr_->take_foreground(w)) << "this application has the foreground";
+    EXPECT_EQ(told(other), (Lines{"WM_NCACTIVATE 0", "WM_ACTIVATE 0", "WM_KILLFOCUS"}));
+    EXPECT_EQ(told(w), (Lines{"WM_NCACTIVATE 1", "WM_ACTIVATE 1", "WM_SETFOCUS"}));
+
+    bridge_.on_app_did_resign_active();
+    ASSERT_TRUE(mgr_->set_application_active(w, false));
+    (void)told(w);
+    EXPECT_FALSE(mgr_->take_foreground(w));
+    EXPECT_FALSE(mgr_->application_active());
+    EXPECT_EQ(told(w), (Lines{"WM_ACTIVATEAPP 1", "WM_NCACTIVATE 0", "WM_ACTIVATE 1",
+                              "WM_SETFOCUS"}));
+    EXPECT_FALSE(mgr_->take_foreground(w));
+    EXPECT_TRUE(told(w).empty());
+
+    bridge_.on_app_did_become_active();
+    ASSERT_TRUE(mgr_->set_application_active(w, true));
+    EXPECT_EQ(told(w), (Lines{"WM_NCACTIVATE 1", "WM_WINDOWPOSCHANGING flags=0003",
+                              "WM_WINDOWPOSCHANGED flags=1803"}));
+    EXPECT_TRUE(mgr_->take_foreground(w));
+    EXPECT_TRUE(told(w).empty());
+
+    ASSERT_TRUE(hwnd_mgr_.update_geometry(other, [](auto& data) { data.minimized = true; }));
+    EXPECT_FALSE(mgr_->take_foreground(other)) << "minimized";
+    EXPECT_EQ(mgr_->active_window(), w);
+    EXPECT_FALSE(mgr_->take_foreground(0xBAD0));
 }
 
 TEST_F(User32ExtThunkTest, DisplayConfigBufferSizesMatchActiveMonitors) {
@@ -724,9 +1043,8 @@ TEST_F(User32ExtThunkTest, DisplayConfigBufferSizesMatchActiveMonitors) {
 }
 
 // GetMonitorInfoA/W(NULL, &mi): FALSE with ERROR_INVALID_MONITOR_HANDLE
-// (1461), measured on Windows 11 x64. The thunk used ERROR_INVALID_GROUPNAME,
-// whose constant was itself wrong (1453 = ERROR_WORKING_SET_QUOTA; the real
-// ERROR_INVALID_GROUPNAME is 1209).
+// (1461), measured on Windows 11 x64. ERROR_INVALID_GROUPNAME is another code,
+// 1209 (1453 is ERROR_WORKING_SET_QUOTA).
 TEST_F(User32ExtThunkTest, GetMonitorInfoNullMonitorIsInvalidMonitorHandle) {
     Marshaler m(memory_);
     m.attach_cpu(cpu_);
@@ -745,7 +1063,7 @@ TEST_F(User32ExtThunkTest, GetMonitorInfoNullMonitorIsInvalidMonitorHandle) {
 
 TEST_F(User32ExtThunkTest, GetMonitorInfoExFillsDeviceName) {
     // Learn: MONITORINFOEXW is 104 bytes (MONITORINFO + WCHAR szDevice[32]).
-    // Chromium feeds that string to EnumDisplayDevicesW.
+    // A program can pass that string to EnumDisplayDevicesW.
     Marshaler m(memory_);
     m.attach_cpu(cpu_);
 

@@ -7,10 +7,10 @@
 /// reaches the backend until ExecuteCommandLists replays it
 /// (d3d12_replay.cpp). That is what lets descriptor tables be resolved at
 /// execution, as D3D12 requires: an application may rewrite a descriptor after
-/// recording the draw that reads it and before executing the list (PLAN
-/// decision 6). The CPU descriptors a method takes BY HANDLE -- render
-/// targets, depth-stencil, clears -- are read when the method is called, as
-/// Learn says they are ("the descriptor ... can be reused immediately").
+/// recording the draw that reads it and before executing the list. The CPU
+/// descriptors a method takes BY HANDLE -- render targets, depth-stencil,
+/// clears -- are read when the method is called, as Learn says they are ("the
+/// descriptor ... can be reused immediately").
 ///
 /// Recording methods return void. One that cannot be honoured records the
 /// error Close then returns (Learn, Close: E_INVALIDARG for an invalid
@@ -727,7 +727,7 @@ void Frontend::prepare_closed_compute_bindings(Recording& rec) {
                             pipeline.pso, pipeline.serial, Kind::PipelineState);
                         const auto* signature = find_serial<RootSignature>(
                             root.root, root.serial, Kind::RootSignature);
-                        if (pso != nullptr && pso->compute && pso->cs.present &&
+                        if (pso != nullptr && pso->compute && pso->cs->present &&
                             signature != nullptr && signature->layout != nullptr) {
                             if (auto plan = make_closed_compute_binding_plan(*pso, *signature)) {
                                 it->second = static_cast<u32>(rec.compute_binding_plans.size());
@@ -1178,10 +1178,13 @@ void Frontend::record_resource_barrier(CommandListRecordState& st) {
             b.clear();
         }
     } clear_scratch{attachment_textures, alias_scope};
+    GuestFields<512> in(*this);
+    const u32 batch = static_cast<u32>(in.kCapacity / l.size);
     for (u32 index = 0; index < count; ++index) {
         const GuestAddr b = at + index * l.size;
-        const u32 type = read_u32(b + l.Type);
-        const u32 flags = read_u32(b + l.Flags);
+        if (index % batch == 0) in.load(b, std::min(batch, count - index) * l.size);
+        const u32 type = in.read_u32(b + l.Type);
+        const u32 flags = in.read_u32(b + l.Flags);
         if (flags > (D3D12_RESOURCE_BARRIER_FLAG_BEGIN_ONLY |
                      D3D12_RESOURCE_BARRIER_FLAG_END_ONLY) ||
             flags == (D3D12_RESOURCE_BARRIER_FLAG_BEGIN_ONLY |
@@ -1190,17 +1193,16 @@ void Frontend::record_resource_barrier(CommandListRecordState& st) {
             return;
         }
         if (type == D3D12_RESOURCE_BARRIER_TYPE_TRANSITION) {
-            GuestAddr address = 0;
-            (void)read_pointer(b + l.Transition_pResource, address);
+            const GuestAddr address = in.read_pointer(b + l.Transition_pResource);
             const Resource* r = find<Resource>(address, Kind::Resource);
             if (r == nullptr) {
                 record_error(list, E_INVALIDARG, name,
                              "transition of a non-resource");
                 return;
             }
-            const u32 subresource = read_u32(b + l.Transition_Subresource);
-            const u32 before = read_u32(b + l.Transition_StateBefore);
-            const u32 after = read_u32(b + l.Transition_StateAfter);
+            const u32 subresource = in.read_u32(b + l.Transition_Subresource);
+            const u32 before = in.read_u32(b + l.Transition_StateBefore);
+            const u32 after = in.read_u32(b + l.Transition_StateAfter);
             // Consumers after it run in fragment stages or copies only.
             constexpr u32 kFragmentSide =
                 D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE |
@@ -1261,8 +1263,7 @@ void Frontend::record_resource_barrier(CommandListRecordState& st) {
             // Learn (D3D12_RESOURCE_UAV_BARRIER): NULL for every UAV
             // access, else a resource that can be one (measured, a04
             // close_rules "UAV barrier on UPLOAD buffer").
-            GuestAddr address = 0;
-            (void)read_pointer(b + l.UAV_pResource, address);
+            const GuestAddr address = in.read_pointer(b + l.UAV_pResource);
             if (address != 0) {
                 const Resource* r = find<Resource>(address, Kind::Resource);
                 if (r == nullptr ||
@@ -1286,8 +1287,7 @@ void Frontend::record_resource_barrier(CommandListRecordState& st) {
             std::vector<std::weak_ptr<::vitreo::graphics::BackendTexture2D>> alias_textures;
             for (const u32 offset : {l.Aliasing_pResourceBefore,
                                      l.Aliasing_pResourceAfter}) {
-                GuestAddr address = 0;
-                (void)read_pointer(b + offset, address);
+                const GuestAddr address = in.read_pointer(b + offset);
                 if (address == 0) {
                     known_alias_scope = false;
                     continue;
@@ -1494,9 +1494,10 @@ void Frontend::record_set_index_buffer(CommandListRecordState& st) {
     cmd::SetIndexBuffer ib{0, 0, 0};
     if (view != 0) {
         const auto& l = layout::D3D12_INDEX_BUFFER_VIEW[m_is_64bit];
-        ib.va = read_u64(view + l.BufferLocation);
-        ib.size = read_u32(view + l.SizeInBytes);
-        ib.format = read_u32(view + l.Format);
+        const GuestFields<16> in(*this, view, l.size);
+        ib.va = in.read_u64(view + l.BufferLocation);
+        ib.size = in.read_u32(view + l.SizeInBytes);
+        ib.format = in.read_u32(view + l.Format);
         // Learn: R16_UINT or R32_UINT.
         if (ib.format != DXGI_FORMAT_R16_UINT &&
             ib.format != DXGI_FORMAT_R32_UINT) {
@@ -1526,15 +1527,16 @@ void Frontend::record_set_vertex_buffers(CommandListRecordState& st) {
     const u32 kept = start >= slots ? 0u : std::min(count, slots - start);
     const auto& l = layout::D3D12_VERTEX_BUFFER_VIEW[m_is_64bit];
     VertexBufferView* const out = rec.vertex_buffers.allocate(kept);
-    for (u32 index = 0; index < kept; ++index) {
-        VertexBufferView v{};
-        if (views != 0) {
+    if (views == 0) {
+        std::fill_n(out, kept, VertexBufferView{});
+    } else {
+        const GuestFields<D3D12_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT * 16u> in(*this, views,
+                                                                            kept * l.size);
+        for (u32 index = 0; index < kept; ++index) {
             const GuestAddr at = views + index * l.size;
-            v.va = read_u64(at + l.BufferLocation);
-            v.size = read_u32(at + l.SizeInBytes);
-            v.stride = read_u32(at + l.StrideInBytes);
+            out[index] = {in.read_u64(at + l.BufferLocation), in.read_u32(at + l.SizeInBytes),
+                          in.read_u32(at + l.StrideInBytes)};
         }
-        out[index] = v;
     }
     rec.commands.emplace_back(
         cmd::SetVertexBuffers{start, std::span<const VertexBufferView>(out, kept)});

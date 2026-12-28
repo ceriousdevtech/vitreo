@@ -41,6 +41,13 @@ class BackendAccelerationStructure;  // backend_raytracing.hpp
 /// t# / u# register capacity. A t# slot names a texture, a structured buffer,
 /// or a typed buffer -- never more than one -- so the three share this numbering.
 constexpr unsigned BACKEND_MAX_TEXTURE_SLOTS = 8;
+/// The s# registers above that window of a stage that has sixteen of them and
+/// no u# registers: s8..s15 of a Direct3D 9 pixel shader (Learn, "ps_2_0
+/// Registers" and "ps_3_0 Registers": sixteen samplers). They take the texture
+/// indices u0..u7 have in the other APIs and the sampler indices of the border
+/// twins, so a draw has these (BackendDrawCall::upper_fragment_textures) or
+/// those, never both.
+constexpr unsigned BACKEND_UPPER_TEXTURE_SLOTS = 8;
 /// b# register capacity.
 constexpr unsigned BACKEND_MAX_CONSTANT_BUFFER_SLOTS = 4;
 // BACKEND_MAX_VERTEX_BUFFERS is the Windows input-slot count. It lives next
@@ -128,6 +135,11 @@ constexpr unsigned BACKEND_TEXTURE_INDEX_LIMIT =
 /// 16 sampler indices.
 constexpr unsigned BACKEND_BORDER_TWIN_SAMPLER_BASE = BACKEND_MAX_TEXTURE_SLOTS;
 constexpr unsigned BACKEND_METAL_SAMPLER_ARGUMENT_LIMIT = 16;
+static_assert(BACKEND_MAX_TEXTURE_SLOTS + BACKEND_UPPER_TEXTURE_SLOTS <=
+                      BACKEND_METAL_SAMPLER_ARGUMENT_LIMIT &&
+                  BACKEND_MAX_TEXTURE_SLOTS + BACKEND_UPPER_TEXTURE_SLOTS <=
+                      BACKEND_TEXTURE_INDEX_LIMIT,
+              "s8..s15 must fit the indices the encoder binds");
 static_assert(BACKEND_BORDER_TWIN_SAMPLER_BASE + BACKEND_MAX_TEXTURE_SLOTS <=
                   BACKEND_METAL_SAMPLER_ARGUMENT_LIMIT,
               "border twins must fit Metal's 16 sampler indices");
@@ -315,6 +327,12 @@ static_assert(BACKEND_DESCRIPTOR_SET_UAV < BACKEND_MAX_DESCRIPTOR_SETS);
 /// argument buffer instead of a snapshot. Read-only, as the t# set.
 constexpr unsigned BACKEND_DESCRIPTOR_SET_HEAP_WINDOW = 4;
 static_assert(BACKEND_DESCRIPTOR_SET_HEAP_WINDOW < BACKEND_MAX_DESCRIPTOR_SETS);
+/// The flat t# slots (BackendDrawCall::vertex_srv_buffers) whose buffer indices
+/// a vertex shader that fetches through its draw's record reads beside its
+/// tables (DxbcTranslationOptions::vertex_direct): the record, and the heap
+/// window's typed views.
+constexpr unsigned BACKEND_VERTEX_RECORD_SRV_SLOT = 1;
+constexpr unsigned BACKEND_TYPED_VIEWS_SRV_SLOT = 2;
 
 /// Metal buffer index descriptor set `n` binds its argument buffer at.
 ///
@@ -331,6 +349,11 @@ static_assert(BACKEND_DESCRIPTOR_TABLE_BUFFER_BASE +
                   BACKEND_VERTEX_BUFFER_BASE,
               "descriptor-table argument buffers must not collide with the "
               "input-assembler streams, which both binding modes need");
+static_assert(BACKEND_SRV_BUFFER_BASE + BACKEND_VERTEX_RECORD_SRV_SLOT >=
+                      BACKEND_DESCRIPTOR_TABLE_BUFFER_BASE + BACKEND_D3D_DESCRIPTOR_SETS &&
+                  BACKEND_TYPED_VIEWS_SRV_SLOT != BACKEND_VERTEX_RECORD_SRV_SLOT &&
+                  BACKEND_TYPED_VIEWS_SRV_SLOT < BACKEND_MAX_TEXTURE_SLOTS,
+              "the draw's record must not overlap D3D's descriptor tables");
 
 // The Vulkan frontend's own index map (D3D's is unchanged by it). A
 // VkDescriptorSet is one argument buffer: set n is table n, at

@@ -717,6 +717,20 @@ void msvcrt__seh_filter_dll(Marshaler& m) {
     m.set_return(0);  // EXCEPTION_CONTINUE_SEARCH
 }
 
+// _beginthread(ex): the UCRT holds a reference on the module of the thread
+// procedure until the procedure returns or _endthread(ex) ends it, so a DLL
+// stays loaded while a thread of it runs (Windows SDK ucrt/startup/thread.cpp;
+// crt_thread_module_ref_probe). msvcrt.dll holds none.
+GuestAddr hold_procedure_module(ThreadManager& tm, GuestAddr start) {
+    const auto& references = tm.module_references();
+    return references.acquire && CrtDllFlavorScope::current() == CrtDllFlavor::Ucrt
+        ? references.acquire(start) : 0;
+}
+
+void release_procedure_module(ThreadManager& tm, GuestAddr module) {
+    if (module != 0) tm.module_references().release(module);
+}
+
 // uintptr_t _beginthread(void (__cdecl* start)(void*), unsigned stack,
 //                        void* arglist) -> handle, or (uintptr_t)-1L
 // Learn: on error returns -1L (all bits on x64) with errno set; a NULL
@@ -735,14 +749,21 @@ void msvcrt__beginthread(Marshaler& m, CrtProcessCtx& c) {
         m.set_return(failure);
         return;
     }
+    const GuestAddr module = hold_procedure_module(c.tm, start);
     u32 tid_val = 0;
     const Handle h = c.tm.create_thread(stack_size, start, param, 0,
                                       &tid_val);
     if (h == INVALID_HANDLE || h == 0) {
+        release_procedure_module(c.tm, module);
         c.memory_manager.set_errno(EAGAIN_VALUE);
         m.set_return(failure);
         return;
     }
+    // Learn: _endthread closes the thread's handle, _endthreadex does not.
+    c.tm.set_procedure_end(tid_val, [&tm = c.tm, h, module] {
+        tm.close_thread_handle(h);
+        release_procedure_module(tm, module);
+    });
     if (auto* gt = c.tm.get_thread(tid_val)) gt->launched = true;
     c.tm.run_async(tid_val, start, param);
     m.set_return(static_cast<u64>(h));
@@ -1140,12 +1161,17 @@ void msvcrt__beginthreadex(Marshaler& m, CrtProcessCtx& c) {
         return;
     }
 
+    const GuestAddr module = hold_procedure_module(c.tm, start);
     u32 tid_val = 0;
     const Handle h = c.tm.create_thread(stack_size, start, param, flags, &tid_val);
     if (h == INVALID_HANDLE || h == 0) {
+        release_procedure_module(c.tm, module);
         c.memory_manager.set_errno(EAGAIN_VALUE);
         m.set_return(0);
         return;
+    }
+    if (module != 0) {
+        c.tm.set_procedure_end(tid_val, [&tm = c.tm, module] { release_procedure_module(tm, module); });
     }
     if (tid_ptr != 0) {
         (void)m.write_u32(tid_ptr, tid_val);
@@ -1164,11 +1190,13 @@ void msvcrt__beginthreadex(Marshaler& m, CrtProcessCtx& c) {
 // returns to the caller (crt_ucrt_rt_probe: endthreadex exit=7
 // after_end_ran=0).
 void msvcrt__endthreadex(Marshaler& m, CrtProcessCtx& c) {
+    ThreadManager::run_procedure_end();
     c.tm.exit_current_thread_noreturn(m, static_cast<u32>(m.arg(0)));
 }
 
 // void _endthread(void) -- same, exit code 0.
 void msvcrt__endthread(Marshaler& m, CrtProcessCtx& c) {
+    ThreadManager::run_procedure_end();
     c.tm.exit_current_thread_noreturn(m, 0);
 }
 

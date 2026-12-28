@@ -291,8 +291,9 @@ TEST_F(DirectSoundManagerTest, PrimaryBufferRejectsDirectWrites) {
 
 TEST_F(DirectSoundManagerTest, PrimaryBufferAcceptsDx7DescriptorSize) {
     const GuestAddr object = create_device();
-    // DX7+ DSBUFFERDESC is 36 bytes (includes guid3DAlgorithm). RCT3 creates
-    // its primary buffer this way with DSBCAPS_PRIMARYBUFFER|DSBCAPS_CTRL3D.
+    // DX7+ DSBUFFERDESC is 36 bytes (includes guid3DAlgorithm). A program with
+    // 3D sound creates its primary buffer this way with
+    // DSBCAPS_PRIMARYBUFFER|DSBCAPS_CTRL3D.
     ASSERT_TRUE(memory.write_u32(SCRATCH + 0x140, 36).is_ok());
     ASSERT_TRUE(memory.write_u32(
                     SCRATCH + 0x144,
@@ -314,8 +315,8 @@ TEST_F(DirectSoundManagerTest, PrimaryBufferAcceptsDx7DescriptorSize) {
     EXPECT_EQ(manager.create_sound_buffer(object, SCRATCH + 0x140, SCRATCH + 8, 0),
               dsound::E_INVALIDARG);
 
-    // IID_IDirectSound3DListener -- RCT3 QIs this immediately after creating
-    // the CTRL3D primary and later calls SetAllParameters on it.
+    // IID_IDirectSound3DListener: the CTRL3D primary buffer supplies it through
+    // QueryInterface, and SetAllParameters works on it.
     constexpr std::array<u8, 16> iid_listener{
         0x84, 0xFA, 0x9A, 0x27, 0x81, 0x49, 0xCE, 0x11,
         0xA5, 0x21, 0x00, 0x20, 0xAF, 0x0B, 0xE5, 0x60};

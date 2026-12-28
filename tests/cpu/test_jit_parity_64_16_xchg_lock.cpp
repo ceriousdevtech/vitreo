@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT vs Interpreter parity tests -- 64-bit long mode (CPU-048):
+// JIT vs Interpreter parity tests -- 64-bit long mode:
 // XCHG/XADD/CMPXCHG, ADC/SBB imm32 and LOCK atomics.
 
 #include "jit_parity_64_fixture.hpp"
@@ -206,7 +206,8 @@ TEST_F(JitParity64Test, LockIncRm64) {
 }
 
 TEST_F(JitParity64Test, LockIncRm32JneReadsResultFlags) {
-    // Chromium's atomic refcount increment is exactly this boundary:
+    // An atomic refcount increment that checks for overflow compiles to exactly
+    // this boundary:
     //   lock inc dword ptr [rax]
     //   jne  normal_path
     // INC preserves CF but replaces ZF/SF/OF/AF/PF.  The locked helper writes

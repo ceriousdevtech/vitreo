@@ -70,15 +70,13 @@ public:
     /// makes it look close: emitted code is already position-independent for
     /// almost everything -- per-thread state is reached through pinned X19
     /// (CpuState) and X20 (JitContext), and nearly every helper call is
-    /// `LDR X16,[X20,#off]; BLR X16`. Three things still bind a compiled block
-    /// to one process, and all three are enumerable rather than vague:
+    /// `LDR X16,[X20,#off]; BLR X16`. Two things still bind a compiled block
+    /// to one process, and both are enumerable rather than vague:
     ///
     ///   1. 49 emit sites bake an absolute host function address as a
     ///      MOVZ/MOVK run into X16 (this is why the emission golden test
     ///      resolves those through dladdr rather than hashing them).
-    ///   2. Interpreter-delegate stencils bake `&instructions[i]`, a heap
-    ///      pointer.
-    ///   3. Direct-link tails patch MOV immediates holding arena target
+    ///   2. Direct-link tails patch MOV immediates holding arena target
     ///      addresses, and the arena base differs per process.
     ///
     /// Plus the host constraint: MAP_JIT is per-process, so cross-process
@@ -133,6 +131,9 @@ public:
     /// needed while it was used, and code counts as used only when it runs
     /// from now on.
     static void set_behind_game(bool behind) noexcept;
+    [[nodiscard]] static bool behind_game() noexcept {
+        return s_behind_game.load(std::memory_order_relaxed);
+    }
     /// Behind a game, one step of giving back the code that no longer runs:
     /// what earlier steps retired is cleaned up and its pages released, then
     /// up to @p chunks more are retired, least used first, until

@@ -265,6 +265,15 @@ bool HandleTable::set_flags(Handle h, u32 mask, u32 flags) {
     return true;
 }
 
+bool HandleTable::set_access(Handle h, u32 access) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const auto it = handles_.find(h);
+    if (it == handles_.end()) return false;
+    it->second.access = access;
+    publish(h, it->second);
+    return true;
+}
+
 usize HandleTable::count() const {
     std::lock_guard<std::mutex> lock(mutex_);
     return handles_.size();

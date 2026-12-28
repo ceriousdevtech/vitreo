@@ -5,6 +5,7 @@
 #include "winapi/graphics/d3d9/d3d9_state.hpp"
 #include "vitreo/com_iids.hpp"
 #include "winapi/graphics/d3d9/d3d9_switches.hpp"
+#include "winapi/graphics/d3d9/d3d9_in_chain.hpp"
 #include "winapi/graphics/d3d9/d3d9_frame_dump.hpp"
 #include "winapi/graphics/d3d9/d3d9_resources_internal.hpp"
 
@@ -53,6 +54,12 @@ constexpr GuestAddr LOCK_REGION_MIN = 0x50000000;
 /// while the process still has user VA (Learn: E_OUTOFMEMORY / D3DERR_).
 constexpr GuestAddr LOCK_REGION_PREFERRED_END = 0x60000000;
 constexpr GuestAddr LOCK_REGION_SEARCH_END = 0x7F000000;
+/// Where the search goes on when that range is full too: the address space
+/// above 2 GiB, which only a large-address-aware image is given (GuestMemory
+/// ends at the process's highest user address), then the space below the
+/// window. Address space the process may use is never "out of memory".
+constexpr GuestAddr LOCK_REGION_HIGH_MIN = 0x80000000;
+constexpr GuestAddr LOCK_REGION_LOW_MIN = 0x00010000;
 
 constexpr u32 D3DADAPTER_IDENTIFIER9_SIZE = 1100;
 constexpr u32 D3DENUM_WHQL_LEVEL = 0x2;
@@ -454,22 +461,30 @@ u32 D3D9Manager::alloc_com_object(D3D9InterfaceId iface, u32 device) {
 }
 
 D3D9Manager::ComObject* D3D9Manager::find(u32 object, D3D9InterfaceId iface) {
-    const auto found = m_objects.find(object);
-    if (found == m_objects.end() || found->second.iface != iface) {
-        return nullptr;
-    }
-    return &found->second;
+    ComObject* const found = find_any(object);
+    return found != nullptr && found->iface == iface ? found : nullptr;
 }
 
 D3D9Manager::ComObject* D3D9Manager::find_any(u32 object) {
+    Lookup& recent = lookup_of(object);
+    if (recent.id == object && recent.object != nullptr) return recent.object;
     const auto found = m_objects.find(object);
-    return found == m_objects.end() ? nullptr : &found->second;
+    if (found == m_objects.end()) return nullptr;
+    recent = {object, &found->second};
+    return &found->second;
 }
 
 u32 D3D9Manager::add_ref(u32 object) {
     ComObject* entry = find_any(object);
     if (entry == nullptr) return 0;
     return ++entry->ref_count;
+}
+
+void D3D9Manager::set_reference(u32& slot, u32 object) {
+    if (slot == object) return;
+    if (object != 0) (void)add_ref(object);
+    const u32 previous = std::exchange(slot, object);
+    if (previous != 0) (void)release(previous);
 }
 
 u32 D3D9Manager::release(u32 object) {
@@ -493,7 +508,7 @@ u32 D3D9Manager::release(u32 object) {
 }
 
 bool D3D9Manager::object_interface(u32 object, D3D9InterfaceId& iface) {
-    std::lock_guard<std::recursive_mutex> lock(m_mutex);
+    std::lock_guard<RecursiveLock> lock(m_mutex);
     const ComObject* entry = find_any(object);
     if (entry == nullptr) return false;
     iface = entry->iface;
@@ -544,6 +559,9 @@ void D3D9Manager::destroy_object(u32 object) {
                 clear_exclusive_fullscreen();
             }
         }
+        if (const auto recording = std::move(entry.device_state->recording)) {
+            release_state_block(*recording);
+        }
         // The implicit swap chain, back buffer, and depth stencil are owned by
         // the device: Windows destroys them with it.
         if (entry.device_state->vertex_declaration != 0) {
@@ -573,13 +591,20 @@ void D3D9Manager::destroy_object(u32 object) {
                 (void)release(entry.device_state->render_target_surfaces[i]);
             }
         }
-        const std::array<u32, 4> owned{
+        const std::array<u32, 5> owned{
             entry.device_state->implicit_swap_chain,
             entry.device_state->back_buffer_surface,
+            entry.device_state->implicit_depth_stencil_surface,
             entry.device_state->depth_stencil_surface,
             entry.device_state->render_target_surface};
         d3d9_cs_drain(true);
         flush_render_pass(*entry.device_state);
+        for (DeviceState::TransientBuffer* transient :
+             {&entry.device_state->transient_vertices,
+              &entry.device_state->transient_indices}) {
+            const u32 buffer = std::exchange(transient->object, 0u);
+            if (buffer != 0) (void)release(buffer);
+        }
         entry.device_state->pipelines.clear();
         entry.device_state->draw_reuse = {};
         entry.device_state->vs_const_dirty = true;
@@ -634,39 +659,13 @@ void D3D9Manager::destroy_object(u32 object) {
             }
         }
     }
-    if (entry.state_block) {
-        StateBlockState& block = *entry.state_block;
-        if (block.has_vertex_shader && block.vertex_shader != 0) {
-            (void)release(block.vertex_shader);
-        }
-        if (block.has_pixel_shader && block.pixel_shader != 0) {
-            (void)release(block.pixel_shader);
-        }
-        if (block.has_vertex_declaration &&
-            block.vertex_declaration != 0) {
-            (void)release(block.vertex_declaration);
-        }
-        if (block.has_textures) {
-            for (u32 stage = 0; stage < D3D9_MAX_SAMPLERS; ++stage) {
-                if (block.texture_included[stage] &&
-                    block.textures[stage] != 0) {
-                    (void)release(block.textures[stage]);
-                }
-            }
-            for (u32 stage = 0; stage < D3D9_VERTEX_TEXTURE_SAMPLER_COUNT;
-                 ++stage) {
-                if (block.vertex_texture_included[stage] &&
-                    block.vertex_textures[stage] != 0) {
-                    (void)release(block.vertex_textures[stage]);
-                }
-            }
-        }
-    }
+    if (entry.state_block) release_state_block(*entry.state_block);
 
     // Leave the IUnknown vtable in guest memory. Release is `call [vtable+8]`;
     // storing 0 here turns a stale Release into a GP at address 8 (tutorial
     // quit). impl_method already returns 0 for AddRef/Release on a pointer
     // that is no longer in m_objects; the thunks must stay reachable.
+    if (Lookup& recent = lookup_of(object); recent.id == object) recent = {};
     m_objects.erase(object);
     m_free_obj_addrs.push_back(object);
     VITREO_TRACE("[d3d9] destroyed object=0x%08x\n", object);
@@ -678,30 +677,45 @@ GuestAddr D3D9Manager::map_lock_region(usize bytes) {
     const usize page = 0x1000;
     const usize rounded = (bytes + page - 1) & ~(page - 1);
 
-    GuestAddr search_end = LOCK_REGION_SEARCH_END;
-    if (m_memory->maximum_user_address() != 0) {
-        const GuestAddr user_end = m_memory->maximum_user_address() + 1u;
-        if (user_end < search_end) {
-            search_end = user_end;
+    struct SearchRange {
+        GuestAddr first;
+        GuestAddr end;
+    };
+    const GuestAddr user_end = m_memory->maximum_user_address() != 0
+                                   ? m_memory->maximum_user_address() + 1u
+                                   : GuestAddr{0x100000000ull};
+    const std::array<SearchRange, 3> ranges{{
+        {LOCK_REGION_MIN, std::min(LOCK_REGION_SEARCH_END, user_end)},
+        {LOCK_REGION_HIGH_MIN, user_end},
+        {LOCK_REGION_LOW_MIN, std::min(LOCK_REGION_MIN, user_end)},
+    }};
+    for (const SearchRange& range : ranges) {
+        GuestAddr minimum = range.first;
+        while (minimum < range.end) {
+            const GuestAddr base = m_memory->find_free_gap(minimum, rounded);
+            if (base == 0 || base >= range.end ||
+                rounded > range.end - base) {
+                break;
+            }
+            if (m_memory->map_region(base, rounded,
+                                     MemoryProtection::ReadWrite).is_ok()) {
+                if (base < LOCK_REGION_MIN ||
+                    base >= LOCK_REGION_PREFERRED_END) {
+                    VITREO_TRACE("[d3d9] lock region fallback base=0x%llx "
+                                 "bytes=%zu (preferred window full)\n",
+                                 static_cast<unsigned long long>(base),
+                                 rounded);
+                }
+                return base;
+            }
+            minimum = base + rounded;
         }
     }
-
-    GuestAddr minimum = LOCK_REGION_MIN;
-    while (minimum < search_end) {
-        const GuestAddr base = m_memory->find_free_gap(minimum, rounded);
-        if (base == 0 || base >= search_end) {
-            return 0;
-        }
-        if (m_memory->map_region(base, rounded,
-                                 MemoryProtection::ReadWrite).is_ok()) {
-            if (base >= LOCK_REGION_PREFERRED_END) {
-                VITREO_TRACE("[d3d9] lock region fallback base=0x%llx "
-                             "bytes=%zu (preferred window full)\n",
-                             static_cast<unsigned long long>(base), rounded);
-            }
-            return base;
-        }
-        minimum = base + rounded;
+    static std::atomic<u32> reported{0};
+    if (reported.fetch_add(1, std::memory_order_relaxed) < 8) {
+        std::fprintf(stderr,
+                     "[d3d9] no free guest address range for %zu bytes of "
+                     "resource memory\n", rounded);
     }
     return 0;
 }
@@ -933,7 +947,7 @@ void d3d9_log_unimplemented_once(const char* api, const char* what) {
 }
 
 u32 D3D9Manager::direct3d_create9(u32 sdk_version) {
-    std::lock_guard<std::recursive_mutex> lock(m_mutex);
+    std::lock_guard<RecursiveLock> lock(m_mutex);
     VITREO_TRACE("[d3d9] Direct3DCreate9(SDKVersion=%u)\n", sdk_version);
     // Arm here rather than at CreateDevice: a run that never reaches a
     // device still reports whether the dump is available.
@@ -1058,7 +1072,7 @@ void record_d3d9_state_use(D3D9StateKind kind, u32 index,
     }
 }
 
-thread_local std::unique_lock<std::recursive_mutex>*
+thread_local std::unique_lock<RecursiveLock>*
     D3D9Manager::t_active_lock = nullptr;
 
 D3D9Manager::UnlockDuringBlockingCall::UnlockDuringBlockingCall()
@@ -1077,17 +1091,102 @@ D3D9Manager::UnlockDuringBlockingCall::~UnlockDuringBlockingCall() {
     if (m_lock != nullptr) m_lock->lock();
 }
 
+/// What a draw reads from the device, for the line that names a refused one.
+std::string D3D9Manager::draw_state_text(u32 device) {
+    const ComObject* const entry = find(device, D3D9InterfaceId::Device);
+    if (entry == nullptr || !entry->device_state) return {};
+    const DeviceState& state = *entry->device_state;
+    char text[160];
+    std::snprintf(text, sizeof text, " scene=%d fvf=%x decl=%d vs=%d ps=%d", state.in_scene ? 1 : 0, state.fvf,
+                  state.vertex_declaration != 0, state.vertex_shader != 0, state.pixel_shader != 0);
+    std::string out = text;
+    const ComObject* const indices = state.indices != 0 ? find_any(state.indices) : nullptr;
+    std::snprintf(text, sizeof text, " indices=%lld",
+                  indices != nullptr && indices->buffer ? static_cast<long long>(indices->buffer->length) : -1ll);
+    out += text;
+    std::array<u32, D3D9_MAX_STREAMS> declared{};
+    if (const ComObject* const decl = state.vertex_declaration != 0 ? find_any(state.vertex_declaration) : nullptr;
+        decl != nullptr && decl->vertex_declaration) {
+        declared = decl->vertex_declaration->stream_strides;
+    }
+    for (u32 slot = 0; slot < D3D9_MAX_STREAMS; ++slot) {
+        const DeviceState::StreamSource& stream = state.streams[slot];
+        if (stream.buffer == 0 && declared[slot] == 0) continue;
+        const ComObject* const buffer = stream.buffer != 0 ? find_any(stream.buffer) : nullptr;
+        std::snprintf(text, sizeof text, " stream%u(length=%lld offset=%u stride=%u declared=%u freq=%x)", slot,
+                      buffer != nullptr && buffer->buffer ? static_cast<long long>(buffer->buffer->length) : -1ll,
+                      stream.offset, stream.stride, declared[slot], stream.frequency);
+        out += text;
+    }
+    return out;
+}
+
+void D3D9Manager::log_invalid_call(Marshaler& m, D3D9InterfaceId iface, usize slot) {
+    usize count = 0;
+    const D3D9MethodDesc* methods = d3d9_interface_methods(iface, count);
+    if (slot >= count) return;
+    std::string objects, arguments;
+    const usize arg_count = methods[slot].stdcall_bytes / 4;
+    for (usize i = 1; i < arg_count && i < 10; ++i) {
+        const u64 value = m.arg(i);
+        char text[160];
+        std::snprintf(text, sizeof text, " %llx", static_cast<unsigned long long>(value));
+        arguments += text;
+        const ComObject* object = value >> 32 == 0 ? find_any(static_cast<u32>(value)) : nullptr;
+        if (object != nullptr && object->surface) {
+            const SurfaceState& s = *object->surface;
+            std::snprintf(text, sizeof text, " arg%zu=surface(%ux%u fmt=%u usage=%x pool=%u ms=%u kind=%d level=%u%s)",
+                          i, s.width, s.height, s.format, s.usage, s.pool, s.multi_sample_type,
+                          static_cast<int>(s.kind), s.level, s.locked ? " locked" : "");
+            objects += text;
+        } else if (object != nullptr && object->texture) {
+            const TextureState& t = *object->texture;
+            std::snprintf(text, sizeof text, " arg%zu=texture(%ux%u levels=%u fmt=%u usage=%x pool=%u%s)",
+                          i, t.width, t.height, t.levels, t.format, t.usage, t.pool, t.cube ? " cube" : "");
+            objects += text;
+        } else if (object != nullptr && object->buffer) {
+            std::snprintf(text, sizeof text, " arg%zu=buffer(%u bytes)", i,
+                          static_cast<u32>(object->buffer->length));
+            objects += text;
+        }
+    }
+    if (iface == D3D9InterfaceId::Device && slot >= 81 && slot <= 84) {
+        objects += draw_state_text(static_cast<u32>(m.arg_ptr(0)));
+    }
+    static std::mutex mutex;
+    static std::map<std::string, u32> seen;
+    const std::string what = std::string("IDirect3D") + d3d9_interface_name(iface) + "9::" + methods[slot].name;
+    std::lock_guard<std::mutex> lock(mutex);
+    if (seen[what] >= 8 || !seen.emplace(what + ":" + objects, 1).second) return;
+    ++seen[what];
+    std::fprintf(stderr, "[d3d9] %s -> D3DERR_INVALIDCALL args%s%s\n", what.c_str(), arguments.c_str(),
+                 objects.c_str());
+}
+
 void D3D9Manager::impl_method(Marshaler& m, D3D9InterfaceId iface,
                               usize slot) {
-    std::unique_lock<std::recursive_mutex> lock(m_mutex);
+    std::unique_lock<RecursiveLock> lock(m_mutex);
     // Publish this frame's lock so the Present path can drop it around the
     // vsync wait, and restore whatever an outer frame published on the way out.
-    std::unique_lock<std::recursive_mutex>* const previous_lock = t_active_lock;
+    std::unique_lock<RecursiveLock>* const previous_lock = t_active_lock;
     t_active_lock = &lock;
     struct RestoreActiveLock {
-        std::unique_lock<std::recursive_mutex>* previous;
+        std::unique_lock<RecursiveLock>* previous;
         ~RestoreActiveLock() { t_active_lock = previous; }
     } restore_active_lock{previous_lock};
+    // A program that checks its calls stops on this answer; the debug runtime
+    // names the call, so do that here.
+    struct ReportInvalidCall {
+        D3D9Manager& manager;
+        Marshaler& m;
+        D3D9InterfaceId iface;
+        usize slot;
+        ~ReportInvalidCall() {
+            if (static_cast<u32>(m.return_value()) == D3DERR_INVALIDCALL) [[unlikely]] {
+                manager.log_invalid_call(m, iface, slot);
+            }
+        }
+    } report_invalid_call{*this, m, iface, slot};
     const u32 self = static_cast<u32>(m.arg_ptr(0));
     if (d3d9_coverage_enabled()) {
         const u32 i = static_cast<u32>(iface);
@@ -1787,8 +1886,8 @@ static void impl_Direct3D9EnableMaximizedWindowedModeShim(Marshaler& m) {
 // 29 GetStatus, 30 QueryRepeatFrame, 31 SetMarker, 32 SetOptions,
 // 33 SetRegion. All are WINAPI, so each must remove exactly its argument
 // bytes: a missing export is bound to a fail stub that cannot know its
-// arity, which left Goat Simulator's SetOptions(1) argument on the stack
-// and failed the caller's /GS check.
+// arity, so it would leave the argument of SetOptions(1) on the stack and
+// the caller's /GS check would fail.
 // No profiler is attached, so GetStatus is 0 and the event calls do
 // not record. BeginEvent/EndEvent return -1 in that case (the documented
 // failure value of BeginEvent), QueryRepeatFrame returns FALSE, and
@@ -1847,6 +1946,27 @@ constexpr ExportRow<D3D9Manager> kD3d9Exports[] = {
 };
 }  // namespace
 
+namespace {
+
+/// DirectHandler::slot of a D3D9 COM method: its interface and vtable slot.
+[[nodiscard]] constexpr u32 com_method_id(D3D9InterfaceId iface,
+                                          usize slot) noexcept {
+    return static_cast<u32>(iface) << 16 | static_cast<u32>(slot);
+}
+
+/// A COM method as its export's direct entry (DirectHandler).
+void d3d9_com_method(void* context, Marshaler& m, u32 id) {
+    static_cast<D3D9Manager*>(context)->impl_method(
+        m, static_cast<D3D9InterfaceId>(id >> 16), id & 0xFFFFu);
+}
+
+[[nodiscard]] bool d3d9_brief_com_method(void* context, Marshaler& m, u32 id) {
+    return static_cast<D3D9Manager*>(context)->brief_method(
+        m, static_cast<D3D9InterfaceId>(id >> 16), id & 0xFFFFu);
+}
+
+}  // namespace
+
 DllExports create_d3d9_thunks(D3D9Manager& manager) {
     DllExports exports;
     append_rows(exports, kD3d9Exports, manager);
@@ -1856,6 +1976,22 @@ DllExports create_d3d9_thunks(D3D9Manager& manager) {
         usize count = 0;
         const D3D9MethodDesc* methods = d3d9_interface_methods(iface, count);
         for (usize slot = 0; slot < count; ++slot) {
+            const InChainClass in_chain = d3d9_method_in_chain_class(iface, slot);
+            if (in_chain_eligible(in_chain)) {
+                DirectHandler direct{&d3d9_com_method, &manager,
+                                     com_method_id(iface, slot)};
+                // The brief form skips what these two diagnostics record.
+                if (d3d9_method_is_brief(iface, slot) &&
+                    !d3d9_coverage_enabled() &&
+                    !d3d9_resources_detail::d3d9_texture_lifetime_diag_enabled()) {
+                    direct.brief = &d3d9_brief_com_method;
+                    direct.leaf = d3d9_method_is_leaf(iface, slot);
+                }
+                exports.entries.push_back(make_direct_export(
+                    d3d9_method_export_name(iface, slot), direct,
+                    methods[slot].stdcall_bytes, in_chain));
+                continue;
+            }
             exports.entries.push_back(ExportEntry{
                 d3d9_method_export_name(iface, slot), 0,
                 [&manager, iface, slot](Marshaler& m) {

@@ -13,7 +13,8 @@
 /// of its d3d11_array_window_probe.expected (Windows, WARP; x86 == x64). Not
 /// compared: the compute SampleLevel records (cs_ld2d [3], cs_ld2da [6] and
 /// [7]), which read through an unbound sampler -- the default-sampler
-/// contract, a separate gap.
+/// contract, a separate gap. The typeless B8G8R8A8 / B8G8R8X8 test draws with
+/// the same shaders and takes its values from the sRGB functions.
 
 #include <gtest/gtest.h>
 
@@ -26,6 +27,7 @@
 #include <fstream>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace vitreo::winapi::d3d11_test {
@@ -213,6 +215,59 @@ TEST_F(ArrayWindowTest, ShaderChangesWithUnchangedViewBindingsMatchWarp) {
     expect_ps_with_bound_views(ps_array, "srv b ps Texture2DArray [0]");
     expect_ps_with_bound_views(ps_flat, "srv b ps Texture2D Load");
     expect_ps_with_bound_views(ps_array, "srv b ps Texture2DArray [0]");
+}
+
+// A typeless B8G8R8A8 / B8G8R8X8 texture is read and rendered through UNORM
+// and sRGB views of the same bytes. The sRGB view decodes 0xBC to 0.503 and
+// 0x89 to 0.250 and encodes them back; alpha is linear, and B8G8R8X8, which
+// has none, reads 1 (D3D11.3 functional spec 19.1.3.3).
+TEST_F(ArrayWindowTest, TypelessBgraIsReadAndRenderedInBothMemberFormats) {
+    struct Case {
+        u32 typeless, unorm, srgb;
+        u32 alpha;  // what a read gives for the stored byte 0x11
+    };
+    std::array<u32, kSide * kSide> stored{};
+    stored.fill(0x11BC89FFu);  // B, G, R, A (or X) from the low byte
+    const GuestAddr ps = shader(15, g_ps_ld2d, sizeof(g_ps_ld2d));
+    ASSERT_NE(ps, 0u);
+    for (const Case& c : {Case{90, 87, 91, 0x11}, Case{92, 88, 93, 0xFF}}) {
+        SCOPED_TRACE(c.typeless);
+        const GuestAddr source =
+            texture(kSide, kSide, 1, 1, c.typeless, D3D11_USAGE_DEFAULT,
+                    D3D11_BIND_RENDER_TARGET | D3D11_BIND_SHADER_RESOURCE, 0,
+                    {{put(stored), kSide * 4}});
+        const GuestAddr target =
+            texture(kSide, kSide, 1, 1, kRgba8Unorm, D3D11_USAGE_DEFAULT,
+                    D3D11_BIND_RENDER_TARGET, 0);
+        ASSERT_TRUE(source != 0 && target != 0);
+        const std::array<u64, 1> targets{render_target_view(target, kRgba8Unorm, 0)};
+        for (const auto& [format, rgb] : {std::pair<u32, u32>{c.unorm, 0xFF89BCu},
+                                          std::pair<u32, u32>{c.srgb, 0xFF4080u}}) {
+            SCOPED_TRACE(format);
+            const std::array<u64, 1> views{texture_srv(source, format, 1)};
+            context_call(8, {0, 1, put(views)});  // PSSetShaderResources
+            pipeline(ps);
+            if (HasFatalFailure()) return;
+            viewport(0, 0, kSide, kSide);
+            context_call(33, {1, put(targets), 0});  // OMSetRenderTargets
+            draw();
+            context_call(33, {0, 0, 0});
+            const std::array<u64, 1> none{0};
+            context_call(8, {0, 1, put(none)});
+            for (const u32 texel : read_uint_level(target, kRgba8Unorm, kSide, kSide, 1, 0)) {
+                ASSERT_EQ(texel, c.alpha << 24 | rgb) << std::hex << texel;
+            }
+        }
+        // A clear through each view, read back as bytes.
+        const std::array<float, 4> colour{0.5f, 0.25f, 1.0f, 1.0f};
+        for (const auto& [format, rgb] : {std::pair<u32, u32>{c.srgb, 0xBC89FFu},
+                                          std::pair<u32, u32>{c.unorm, 0x8040FFu}}) {
+            context_call(50, {render_target_view(source, format, 0), put(colour)});
+            for (const u32 texel : read_uint_level(source, c.typeless, kSide, kSide, 1, 0)) {
+                ASSERT_EQ(texel & 0xFFFFFFu, rgb) << "view format " << format << std::hex << " " << texel;
+            }
+        }
+    }
 }
 
 TEST_F(ArrayWindowTest, ViewWindowsAndDeclaredDimensionsMatchWarp) {

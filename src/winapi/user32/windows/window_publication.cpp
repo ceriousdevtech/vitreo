@@ -8,6 +8,7 @@
 #include "ipc/hwnd_registry.hpp"
 #include "platform/macos/guest_app_bundle.hpp"
 #include "windowing/model/hwnd_manager.hpp"
+#include "windowing/contracts/pointer_state.hpp"
 
 #include <mutex>
 #include <utility>
@@ -82,7 +83,15 @@ void publish_window_attributes(const windowing::HwndManager& hwnd_mgr, windowing
     a.maximized = win->maximized;
     a.unicode = win->unicode;
     a.game = platform::guest_is_game();
-    ipc::hwnd_registry_set_attributes(static_cast<u32>(hwnd), a);
+    // Another thread may change the pointer's state meanwhile. It stores the flag
+    // (tell_pointer_hidden) before it writes the attribute, so reading the flag
+    // again after the write makes sure that the newest state is written last.
+    for (bool again = false;; again = true) {
+        a.pointer_hidden = windowing::pointer_told_hidden();
+        ipc::hwnd_registry_set_attributes(static_cast<u32>(hwnd), a);
+        if (again) ipc::hwnd_registry_scene_changed();
+        if (windowing::pointer_told_hidden() == a.pointer_hidden) break;
+    }
 }
 
 }  // namespace vitreo::winapi::user32

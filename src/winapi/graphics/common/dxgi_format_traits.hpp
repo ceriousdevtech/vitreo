@@ -85,6 +85,16 @@ inline constexpr DxgiTypelessFamily DXGI_TYPELESS_FAMILIES[] = {
     return family != nullptr && family->typeless == format;
 }
 
+/// Whether the members of typeless @p format are one UNORM format and its
+/// sRGB twin, uncompressed: B8G8R8A8 and B8G8R8X8. Metal views a texture
+/// stored in the UNORM member as either without PixelFormatView, for which it
+/// would keep the texture uncompressed. Only a UAV may name another format,
+/// R32_UINT (Learn, "Unpacking and Packing DXGI_FORMAT for In-Place Image
+/// Editing").
+[[nodiscard]] inline constexpr bool dxgi_typeless_unorm_srgb(u32 format) noexcept {
+    return format == 90u || format == 92u;
+}
+
 /// A two-plane format of a depth-stencil cast family: depth in plane 0,
 /// stencil in plane 1 (R32G8X24 19-22, R24G8 44-47). The two-plane video
 /// formats (NV12, P010, P016, NV11) have no cast family and are excluded.

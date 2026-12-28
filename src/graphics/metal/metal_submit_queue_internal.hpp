@@ -48,8 +48,7 @@ inline bool draw_writes(const CsDraw& draw) {
         if (counter != nullptr) return true;
     }
     if (draw.ps_statistics != nullptr) return true;
-    for (usize i = graphics::BACKEND_UAV_TEXTURE_BASE;
-         i < draw.textures.size(); ++i) {
+    for (usize i = draw.uav_texture_base; i < draw.textures.size(); ++i) {
         if (draw.textures[i] != nullptr) return true;
     }
     return draw.vs_descriptor_tables[graphics::BACKEND_DESCRIPTOR_SET_UAV] !=
@@ -92,8 +91,7 @@ inline bool draw_uav_orders(const CsDraw& draw) {
     for (void* counter : draw.ps_uav_counter) {
         if (counter != nullptr) return true;
     }
-    for (usize i = graphics::BACKEND_UAV_TEXTURE_BASE;
-         i < draw.textures.size(); ++i) {
+    for (usize i = draw.uav_texture_base; i < draw.textures.size(); ++i) {
         if (draw.textures[i] != nullptr) return true;
     }
     return draw.vs_descriptor_tables[graphics::BACKEND_DESCRIPTOR_SET_UAV] !=
@@ -189,7 +187,8 @@ constexpr u16 kFResidentReadCount = kFIndirectReadOnly + 1;  ///< a = count
 /// kFResident).
 constexpr u16 kFWriteRanges = kFResidentReadCount + 1;
 constexpr u32 kWriteRangesKnown = 0x80000000u;
-constexpr u16 kFieldCount = kFWriteRanges + 1;
+constexpr u16 kFUavTextureBase = kFWriteRanges + 1;  ///< a = CsDrawState::uav_texture_base
+constexpr u16 kFieldCount = kFUavTextureBase + 1;
 
 // metal_submit_queue_delta_apply.mm:
 void reset_draw(CsDraw& draw);

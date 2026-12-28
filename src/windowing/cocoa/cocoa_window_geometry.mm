@@ -311,7 +311,7 @@ void CocoaBridge::set_frame(HWND hwnd, const Rect& rect) {
         const bool on_monitor = guest_rect_intersects_any_monitor(rect);
         if (auto* vtr = [win isKindOfClass:[VtrWindow class]]
                 ? static_cast<VtrWindow*>(win) : nil) {
-            vtr.allowOffscreenFrame = !on_monitor;
+            vtr.allowOffscreenFrame = keeps_guest_place(it->second.guest_style, rect);
         }
         set_suppress_resize_notify(true);
         if (!on_monitor || !it->second.visible) {

@@ -74,7 +74,7 @@ void JitCompiler::emit_linear64_load256(u8 vec_lo, u8 vec_hi, u8 addr_arm_reg,
         emit_linear64_vec256_guard(stub);
         emit(arm64::add_x(17, REG_LINEAR_BASE, 9));
         emit(arm64::ldp_q_off(vec_lo, vec_hi, 17, 0));
-        emit_vector_tso_fence();
+        if (vector_access_fenced(false)) emit_vector_tso_fence();
         stub.return_pos = m_code_buf.size();
         stub.helper_off = JIT_CTX_OFF_READ64;
         stub.width = 32;
@@ -149,7 +149,7 @@ void JitCompiler::emit_linear64_store256(u8 vec_lo, u8 vec_hi, u8 addr_arm_reg,
     if (m_cfg.linear64_hw_protect) {
         ColdMemStub stub;
         emit_linear64_vec256_guard(stub);
-        emit_vector_tso_fence();
+        if (vector_access_fenced(true)) emit_vector_tso_fence();
         emit(arm64::add_x(17, REG_LINEAR_BASE, 9));
         emit(arm64::stp_q_off(vec_lo, vec_hi, 17, 0));
         stub.return_pos = m_code_buf.size();

@@ -10,6 +10,7 @@
 /// Split out of cocoa_bridge.mm, which was 7,624 lines. These are CocoaBridge
 /// methods defined in a separate translation unit; the class is unchanged.
 
+#include "windowing/cocoa/cocoa_frame_generation.h"
 #include "windowing/cocoa/cocoa_frame_limit.h"
 #include "windowing/cocoa/cocoa_perf_overlay.h"
 #import <Cocoa/Cocoa.h>
@@ -118,6 +119,7 @@ void* CocoaBridge::native_presentation_view(HWND hwnd) {
             place_surface(content, presentation_view);
             result = (__bridge void*)presentation_view;
             vtr_frame_limit_load();
+            vtr_frame_generation_load();
             vtr_perf_overlay_attach((__bridge void*)content);
             sync_borderless_fullscreen(hwnd);
             if (!m_cursor_hidden && m_custom_ns_cursor) {

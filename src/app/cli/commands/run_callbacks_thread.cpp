@@ -13,12 +13,21 @@
 
 #include <memory>
 #include <thread>
+#include <utility>
 
 namespace vitreo::cli {
 
 void install_thread_callbacks(
     GuestMemory& memory, RuntimeContext& ctx, bool is_64bit,
     u64 peb_address) {
+    ctx.thread_mgr.set_module_references({
+        [&modules = ctx.module_mgr](GuestAddr address) -> GuestAddr {
+            const auto found = modules.module_for_address(address);
+            const GuestAddr base = found.info != nullptr ? found.info->base_address : 0;
+            return base != 0 && modules.acquire_module_reference(base, false) ? base : 0;
+        },
+        [&modules = ctx.module_mgr](GuestAddr module) { (void)modules.free_library(module); }});
+
     // CreateThread builds the new thread's stack, TEB and TLS before it
     // returns (so an allocation failure fails the call, and a CREATE_SUSPENDED
     // thread already has the start context GetThreadContext reports).
@@ -104,6 +113,8 @@ void install_thread_callbacks(
                          : create_guest_thread_context(memory, ctx, params, tid);
             if (!gtc.valid()) return;
             if (gt) gt->launch_context.reset();
+            std::function<void()> procedure_end =
+                gt ? std::exchange(gt->procedure_end, nullptr) : nullptr;
 
             if (gt) gt->stack_base = gtc.stack_base;
             // A CREATE_SUSPENDED thread whose context SetThreadContext changed
@@ -123,10 +134,11 @@ void install_thread_callbacks(
 
             // Launch a real host thread. ThreadManager retains the joinable
             // owner so no worker can outlive RuntimeContext.
-            std::thread host_thread([&memory, &ctx, is_64bit, tid, func_addr, param, second_param, third_param, fourth_param, fifth_param, arg_count, gtc, at_context, set_context]() {
+            std::thread host_thread([&memory, &ctx, is_64bit, tid, func_addr, param, second_param, third_param, fourth_param, fifth_param, arg_count, gtc, at_context, set_context, procedure_end = std::move(procedure_end)]() mutable {
                 // Set per-thread guest TID
                 winapi::ThreadManager::set_current_thread_id(tid);
                 ctx.thread_mgr.bind_current_host_thread(tid);
+                winapi::ThreadManager::adopt_procedure_end(std::move(procedure_end));
                 diagnostics::wait_trace::guest_thread(func_addr);
                 // Windows scheduling, including a level CreateThread's caller
                 // set while the thread was still suspended.

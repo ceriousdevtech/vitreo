@@ -134,7 +134,7 @@ bool MetalSubmitQueue::can_continue_pass(const CsBeginPass& next) const {
         m_open_begin == nullptr) {
         return false;
     }
-    return descriptors_continue(*m_open_begin, next);
+    return descriptors_continue(*m_open_begin, next) && !reads_open_pass_writes(next);
 }
 
 bool MetalSubmitQueue::descriptors_continue(const CsBeginPass& open,
@@ -188,6 +188,7 @@ const char* MetalSubmitQueue::pass_break_reason(const CsBeginPass& next) const {
     if (!pass_merge_enabled()) return "merge-disabled";
     if (!m_open_pass_ended) return "open-pass-not-ended";
     if (m_open_begin == nullptr) return "no-open-begin";
+    if (reads_open_pass_writes(next)) return "vertex-reads-its-writes";
     const CsBeginPass& open = *m_open_begin;
     if (!next.preserve) return "next-discards";
     if (next.clear_color || next.color_clear_mask != 0 || next.clear_depth ||
@@ -273,9 +274,7 @@ const char* MetalSubmitQueue::attachment_read_label(const CsDraw& draw) const {
          "draw-restart:table/color/same-view",
          "draw-restart:table/color/other-view"},
     };
-    for (usize i = 0; i < graphics::BACKEND_UAV_TEXTURE_BASE &&
-                      i < draw.textures.size();
-         ++i) {
+    for (usize i = 0; i < draw.uav_texture_base; ++i) {
         if (const int k = classify(draw.textures[i])) return kLabels[0][k];
     }
     for (void* texture : draw.vertex_textures) {
@@ -454,9 +453,7 @@ bool MetalSubmitQueue::draw_needs_own_encoder(const CsDraw& draw) const {
         return false;
     };
     if (!draw.resources_in_tables) {
-        for (usize i = 0; i < graphics::BACKEND_UAV_TEXTURE_BASE &&
-                          i < draw.textures.size();
-             ++i) {
+        for (usize i = 0; i < draw.uav_texture_base; ++i) {
             if (attached(draw.textures[i])) return true;
         }
         for (void* texture : draw.vertex_textures) {
@@ -516,9 +513,7 @@ bool MetalSubmitQueue::fold_draw_needs_split_locked(const CsDraw& draw) const {
     const auto splits = [&](void* texture) {
         return texture != nullptr && attached(texture, roots.root_of(texture));
     };
-    for (usize i = 0; i < graphics::BACKEND_UAV_TEXTURE_BASE &&
-                      i < draw.textures.size();
-         ++i) {
+    for (usize i = 0; i < draw.uav_texture_base; ++i) {
         if (splits(draw.textures[i])) return true;
     }
     for (void* texture : draw.vertex_textures) {

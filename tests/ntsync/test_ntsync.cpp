@@ -82,7 +82,7 @@ TEST_F(NtsyncTest, WatchWakesItsWordWithoutConsumingAnyObjectType) {
                    std::chrono::steady_clock::now() < give_up) {
                 (void)vitreo::platform::address_wait_with_timeout(
                     &word, seen, sizeof(std::uint32_t),
-                    OS_SYNC_WAIT_ON_ADDRESS_SHARED,
+                    ::vitreo::platform::kAddressWaitShared,
                     OS_CLOCK_MACH_ABSOLUTE_TIME, 5'000'000'000ull);
             }
             woken = word.load() != seen;
@@ -509,8 +509,8 @@ TEST_F(NtsyncTest, InvalidObjectReturnsWaitFailed) {
 }
 
 TEST_F(NtsyncTest, DenseTableSurvivesCreateDestroyChurn) {
-    // Regression for ccb29: unordered_map bucket pointer went null while
-    // bucket_count stayed non-zero during MsgWait → host SIGSEGV at 0x358.
+    // The table must survive churn while a thread waits: a null bucket pointer with
+    // a non-zero bucket_count would be a host SIGSEGV.
     constexpr int kN = 256;
     std::vector<ObjectId> live;
     live.reserve(static_cast<std::size_t>(kN));
@@ -597,9 +597,9 @@ TEST_F(NtsyncTest, NestedHostArmKeepsTheEnclosingArm) {
 // ============================================================================
 // Targeted-wakeup behaviour.
 //
-// Every waiter used to park on one process-wide condition variable, so any
-// signal woke every waiter in the process; each re-took the single global lock,
-// re-scanned its handles, and all but one went back to sleep. With N guest
+// With one process-wide condition variable for every waiter, any signal would
+// wake every waiter in the process; each would re-take the single global lock,
+// re-scan its handles, and all but one would go back to sleep. With N guest
 // threads that is O(N) wakeups and O(N) contended lock acquisitions per signal.
 // ============================================================================
 
@@ -640,7 +640,7 @@ TEST_F(NtsyncTest, SignalDoesNotReleaseWaitersOnOtherObjects) {
 // Throughput of signal->wake->consume with many threads parked on their own
 // objects. DISABLED: a measurement, not an assertion.
 //   ./vitreo_ipc_tests --gtest_also_run_disabled_tests --gtest_filter='*WakeThroughput*'
-//   VITREO_NTSYNC_NOTIFY_ALL=1 ...same...   (restores the old broadcast)
+//   VITREO_NTSYNC_NOTIFY_ALL=1 ...same...   (wakes every waiter)
 TEST_F(NtsyncTest, DISABLED_WakeThroughputWithManyWaiters) {
     const char* env = std::getenv("VITREO_BENCH_WAITERS");
     const int kWaiters = env != nullptr ? std::atoi(env) : 32;
@@ -710,9 +710,9 @@ TEST_F(NtsyncTest, DISABLED_WakeThroughputWithManyWaiters) {
 // signaled". Learn PulseEvent: releases only the threads "waiting at the
 // moment it is called"; manual-reset all, auto-reset one; then nonsignaled.
 //
-// Measured on Steam's browser process before this: every signal woke every
-// waiter registered on the object, and 17 of 110 threads were blocked on the
-// manager mutex at once. The signaller now satisfies the wait on the waiter's
+// A signal that wakes every waiter registered on the object makes them contend
+// for the manager mutex (measured in a process with 110 threads: 17 of them
+// blocked on it at once). So the signaller satisfies the wait on the waiter's
 // behalf and wakes only the threads it released; wake_counters().spurious_wakes
 // counts any wake that re-parked unsatisfied, and must stay at zero.
 // ============================================================================

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
 /// @file test_identity_mapping.cpp
-/// @brief Identity mapping and reserved holes (Intel native backend, P2).
+/// @brief Identity mapping and reserved holes (Intel native backend).
 ///
 /// Identity mapping is what a natively-executing backend needs: guest code
 /// emits absolute addresses that the CPU consumes directly, so the guest must
@@ -35,7 +35,7 @@ constexpr GuestAddr kStackHoleHi = 0x01000000;
 constexpr GuestAddr kDyldHoleLo  = 0x00001000;
 constexpr GuestAddr kDyldHoleHi  = 0x00061000;
 
-/// The measured low-memory map of the Intel target (§5.1), reproduced exactly
+/// The measured low-memory map of the Intel target, reproduced exactly
 /// so the tests answer the question the real machine asks.
 void apply_measured_intel_holes(GuestMemory& mem) {
     mem.add_reserved_hole(kDyldHoleLo, kDyldHoleHi);   // dyld
@@ -309,8 +309,8 @@ TEST(HostOccupancyTest, RecordsSortedDisjointHoles) {
 
 TEST(HostOccupancyTest, ThisTestBinarysPageZeroCoversTheGuestSpace) {
     // The test executable is linked normally, so it keeps the default 4 GiB
-    // __PAGEZERO -- the exact condition §5.1 identifies as the reason identity
-    // mapping looks like a kernel restriction. Asserting it here keeps the
+    // __PAGEZERO, which makes every low address unavailable and so makes identity
+    // mapping look like a kernel restriction. Asserting it here keeps the
     // capture accurate: it must report the low addresses as unavailable rather
     // than assuming a flat 4 GiB.
     GuestMemory mem;
@@ -360,9 +360,9 @@ TEST(ReservedHoleTest, FindFreeGapReturnsZeroWhenEverythingIsReserved) {
 // ---------------------------------------------------------------------------
 
 TEST(IdentityMappingTest, ReserveThenCommitMakesPagesWritable) {
-    // The RCT3 crash: VirtualAlloc MEM_RESERVE of a span, then MEM_COMMIT of
-    // a 64 KiB run inside it. identity_host_protect used to return success
-    // after a failed mprotect, and the subsequent memset SIGSEGV'd.
+    // VirtualAlloc MEM_RESERVE of a span, then MEM_COMMIT of a 64 KiB run
+    // inside it. identity_host_protect must not return success after a failed
+    // mprotect: the first write to the committed pages would SIGSEGV.
     constexpr usize kSpan = 0x20000;
     void* host = mmap(nullptr, kSpan, PROT_NONE,
                       MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
@@ -401,8 +401,8 @@ TEST(IdentityMappingTest, RefusesToStealHostWritablePages) {
 
 TEST(IdentityMappingTest, RefusesHostMallocTinyAndRecordsAHole) {
     // libmalloc tiny/guard pages are PROT_NONE with a non-guest tag. A new
-    // reservation used to adopt them, then MEM_COMMIT mprotect/memset crashed
-    // or returned ERROR_NOT_ENOUGH_MEMORY. The span must be refused and
+    // reservation must not adopt them: MEM_COMMIT's mprotect/memset would crash
+    // or return ERROR_NOT_ENOUGH_MEMORY. The span must be refused and
     // recorded as a reserved hole so the next search skips it.
     constexpr mach_vm_size_t kSpan = 0x10000;
     mach_vm_address_t addr = 0;
@@ -430,8 +430,8 @@ TEST(IdentityMappingTest, RefusesHostMallocTinyAndRecordsAHole) {
 }
 
 TEST(IdentityMappingTest, UnmapRestoresReservation) {
-    // munmap used to hand the VA back to the host. The next map at the same
-    // address then hit a foreign occupant (ERROR_NOT_ENOUGH_MEMORY).
+    // munmap would hand the VA back to the host, and the next map at the same
+    // address could hit a foreign occupant (ERROR_NOT_ENOUGH_MEMORY).
     constexpr usize kSpan = 0x10000;
     void* host = mmap(nullptr, kSpan, PROT_NONE,
                       MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);

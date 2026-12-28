@@ -1,0 +1,29 @@
+plain: status=00000000 gle=dead handle=set pid=self tid=set parameter=42 reserve=200000 exit=1234 granted=001fffff same-id=1
+suspended: status=00000000 gle=dead handle=set pid=self tid=set before-resume=102 previous=1 parameter=42 reserve=200000 exit=1234 granted=001fffff same-id=1
+suspended-ff: status=00000000 gle=dead handle=set pid=self tid=set before-resume=0 previous=0 parameter=42 reserve=200000 exit=1234 granted=001fffff same-id=1
+suspended-02: status=00000000 gle=dead handle=set pid=self tid=set before-resume=0 previous=0 parameter=42 reserve=200000 exit=1234 granted=001fffff same-id=1
+suspended-03: status=00000000 gle=dead handle=set pid=self tid=set before-resume=0 previous=0 parameter=42 reserve=200000 exit=1234 granted=001fffff same-id=1
+suspended-80: status=00000000 gle=dead handle=set pid=self tid=set before-resume=0 previous=0 parameter=42 reserve=200000 exit=1234 granted=001fffff same-id=1
+no-outputs: status=00000000 gle=dead handle=none parameter=42 reserve=200000
+handle-only: status=00000000 gle=dead handle=set parameter=42 reserve=200000 exit=1234 granted=001fffff
+id-only: status=00000000 gle=dead handle=none pid=self tid=set parameter=42 reserve=200000
+reserve-64k: status=00000000 gle=dead handle=set pid=self tid=set parameter=42 reserve=10000 exit=1234 granted=001fffff same-id=1
+reserve-1: status=00000000 gle=dead handle=set pid=self tid=set parameter=42 reserve=100000 exit=1234 granted=001fffff same-id=1
+reserve-2m: status=00000000 gle=dead handle=set pid=self tid=set parameter=42 reserve=200000 exit=1234 granted=001fffff same-id=1
+reserve-300000: status=00000000 gle=dead handle=set pid=self tid=set parameter=42 reserve=300000 exit=1234 granted=001fffff same-id=1
+commit-2m: status=00000000 gle=dead handle=set pid=self tid=set parameter=42 reserve=200000 exit=1234 granted=001fffff same-id=1
+commit-over-reserve: status=00000000 gle=dead handle=set pid=self tid=set parameter=42 reserve=100000 exit=1234 granted=001fffff same-id=1
+zero-bits-1: status=00000000 gle=dead handle=set pid=self tid=set parameter=42 reserve=200000 exit=1234 granted=001fffff same-id=1
+zero-bits-22: status=c000000d gle=dead handle=kept pid=kept tid=kept
+start-null-suspended: status=00000000 gle=dead handle=set pid=self tid=set
+process-null: status=c0000008 gle=dead handle=kept pid=kept tid=kept
+process-bad: status=c0000008 gle=dead handle=kept pid=kept tid=kept
+process-event: status=c0000024 gle=dead handle=kept pid=kept tid=kept
+process-no-create-thread: status=c0000022 gle=dead handle=kept pid=kept tid=kept
+process-create-thread-only: status=c0000022 gle=dead handle=kept pid=kept tid=kept
+process-rights: needed=00000002
+process-needed-only: status=c0000022 gle=dead handle=kept pid=kept tid=kept
+process-real-handle: status=00000000 gle=dead handle=set pid=self tid=set
+descriptor: status=00000000 granted=001fffff aces=1 wider=0 gle=5
+descriptor-bad: status=c0000058 gle=dead handle=kept pid=kept tid=kept
+remote: status=00000000 pid=child wait=0 exit=55

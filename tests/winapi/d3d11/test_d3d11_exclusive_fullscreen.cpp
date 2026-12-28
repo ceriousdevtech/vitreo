@@ -82,6 +82,11 @@ protected:
         window.has_keyboard_focus = [this](u64) {
             return app_active && focused;
         };
+        window.take_foreground = [this](u64 hwnd) {
+            foreground_asked.push_back(hwnd);
+            if (gives_foreground) app_active = focused = true;
+            return gives_foreground;
+        };
         d3d11.set_window_services(window);
         dxgi.set_output_resolver([this] {
             dxgi::OutputInfo info{
@@ -157,6 +162,8 @@ protected:
     std::function<void()> on_enter;
     bool app_active{true};
     bool focused{true};
+    bool gives_foreground{false};
+    std::vector<u64> foreground_asked;
 };
 
 
@@ -616,6 +623,56 @@ TEST_F(DxgiExclusiveFullscreenTest, FlipChainPresentsAfterResizeBuffersOnly) {
     ASSERT_EQ(call(chain, 10, {0, 0}), d3d11::S_OK);
     EXPECT_EQ(call(chain, 8, {1, 0}), d3d11::S_OK);
     (void)call(chain, 2, {});
+}
+
+// dxgi_fullscreen_refused_probe, D3D11: while the user is in another
+// application the request is refused and changes nothing. The first one that
+// succeeds asks for ResizeBuffers, whatever was resized before. Where Windows
+// gives the foreground, the request from the background succeeds.
+TEST_F(DxgiExclusiveFullscreenTest, ARefusedRequestLeavesTheFlipChainAsItWas) {
+    constexpr u32 kPresentTest = 0x1;
+    for (const bool resize_in_background : {true, false}) {
+        SCOPED_TRACE(resize_in_background);
+        enters.clear();
+        host.clear();
+        foreground_asked.clear();
+        GuestAddr chain = 0;
+        ASSERT_EQ(create(chain_desc(2560, 1440, 0, 4), &chain), d3d11::S_OK);
+        EXPECT_EQ(call(chain, 8, {0, 0}), d3d11::S_OK);
+        app_active = focused = false;
+        for (usize attempt = 1; attempt <= 3; ++attempt) {
+            EXPECT_EQ(call(chain, 10, {1, 0}), kNotCurrentlyAvailable);
+            EXPECT_EQ(foreground_asked.size(), attempt);
+            EXPECT_EQ(fullscreen_state(chain), (std::pair<u32, u64>{0, 0}));
+            EXPECT_EQ(call(chain, 8, {0, 0}), d3d11::S_OK);
+            EXPECT_EQ(call(chain, 8, {0, kPresentTest}), d3d11::S_OK);
+        }
+        EXPECT_TRUE(enters.empty());
+        EXPECT_TRUE(host.empty());
+        if (resize_in_background) {
+            EXPECT_EQ(call(chain, 13, {0, 0, 0, 0, 0}), d3d11::S_OK);
+            EXPECT_EQ(call(chain, 8, {0, 0}), d3d11::S_OK);
+        }
+        app_active = focused = true;
+        ASSERT_EQ(call(chain, 10, {1, 0}), d3d11::S_OK);
+        EXPECT_EQ(foreground_asked.size(), 3u) << "it has the foreground already";
+        EXPECT_EQ(enters.size(), 1u);
+        for (u32 frame = 0; frame < 4; ++frame) {
+            EXPECT_EQ(call(chain, 8, {0, 0}), kIC);
+            EXPECT_EQ(call(chain, 8, {0, kPresentTest}), kIC);
+        }
+        EXPECT_EQ(call(chain, 13, {0, 0, 0, 0, 0}), d3d11::S_OK);
+        EXPECT_EQ(call(chain, 8, {0, 0}), d3d11::S_OK);
+        ASSERT_EQ(call(chain, 10, {0, 0}), d3d11::S_OK);
+
+        app_active = focused = false;
+        gives_foreground = true;
+        EXPECT_EQ(call(chain, 10, {1, 0}), d3d11::S_OK);
+        EXPECT_EQ(foreground_asked.size(), 4u);
+        EXPECT_EQ(enters.size(), 2u);
+        gives_foreground = false;
+        (void)call(chain, 2, {});
+    }
 }
 
 // Learn: "DXGI_STATUS_MODE_CHANGE_IN_PROGRESS is returned if a

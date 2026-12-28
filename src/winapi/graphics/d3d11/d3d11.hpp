@@ -417,6 +417,9 @@ public:
         /// Whether @p hwnd or one of its descendants has keyboard focus
         /// (GetFocus) in the active application.
         std::function<bool(u64 hwnd)> has_keyboard_focus;
+        /// Ask for the foreground as SetForegroundWindow does
+        /// (User32ExtManager::take_foreground); whether @p hwnd has it then.
+        std::function<bool(u64 hwnd)> take_foreground;
     };
     void set_window_services(WindowServices services);
 

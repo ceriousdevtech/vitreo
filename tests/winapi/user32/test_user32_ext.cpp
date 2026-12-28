@@ -29,7 +29,7 @@ TEST_F(User32ExtThunkTest, CharNextExAStepsOneByteOnAcp) {
 TEST_F(User32ExtThunkTest, ToUnicodeStdcallPopsSixArgs) {
     // Microsoft Learn: ToUnicode(wVirtKey, wScanCode, lpKeyState, pwszBuff,
     // cchBuff, wFlags) is WINAPI. Six 32-bit parameters → 24-byte stdcall
-    // cleanup. ToUnicodeEx adds HKL (7 × 4 = 28), already registered correctly.
+    // cleanup. ToUnicodeEx adds HKL (7 × 4 = 28).
     auto to_unicode = find_export("ToUnicode");
     ASSERT_TRUE(static_cast<bool>(to_unicode.handler));
     EXPECT_EQ(to_unicode.stdcall_bytes, 24u);
@@ -40,8 +40,8 @@ TEST_F(User32ExtThunkTest, ToUnicodeStdcallPopsSixArgs) {
 }
 
 TEST_F(User32ExtThunkTest, ToUnicodeExMapsUsLayoutLettersAndDigits) {
-    // Chromium UI text input calls ToUnicodeEx; a permanent 0 return makes
-    // omnibox/page typing appear to lose focus with no characters inserted.
+    // A program may take its text input from ToUnicodeEx; a permanent 0 return
+    // makes typing appear to lose focus with no characters inserted.
     auto entry = find_export("ToUnicodeEx");
     ASSERT_TRUE(static_cast<bool>(entry.handler));
 
@@ -741,7 +741,7 @@ TEST_F(User32ExtThunkTest, GetKeyNameTextA_F1Key) {
 }
 
 TEST_F(User32ExtThunkTest, CharPrevAStepsBackOneByte) {
-    // InstallShield redistributable wrappers walk paths with CharPrevA.
+    // A setup program may walk a path backwards with CharPrevA.
     const char* path = "C:\\Temp\\a.exe";
     for (usize i = 0; path[i] != '\0'; ++i) {
         ASSERT_TRUE(memory_.write_u8(BUF_ADDR + i, static_cast<u8>(path[i])).is_ok());

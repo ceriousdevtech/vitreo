@@ -922,13 +922,51 @@ template <bool kDelta>
     }
 }
 
+/// fill_backend_draw phase: s8..s15 of a Direct3D 9 pixel shader. False for a
+/// draw that also names what else those indices mean.
+template <bool kDelta>
+[[gnu::always_inline]] bool fill_upper_fragment_textures(FillDrawState<kDelta>& s) {
+    const BackendDrawCall& call = s.call;
+    const BackendUpperFragmentTextures* const upper = call.upper_fragment_textures;
+    if (upper == nullptr) return true;
+    const auto none = [](const auto& slots) {
+        return std::all_of(slots.begin(), slots.end(), [](const auto* p) { return p == nullptr; });
+    };
+    if (call.fragment_border_twin_mask != 0 || !none(call.fragment_uav_textures) ||
+        !none(call.fragment_uav_textures_3d) || !none(call.fragment_uav_texture_buffers)) {
+        std::fprintf(stderr, "[vitreo] UNIMPLEMENTED metal!draw: samplers s8..s15 together with "
+                             "u# textures or border twins\n");
+        return false;
+    }
+    CsDraw& draw = s.draw;
+    draw.uav_texture_base = BACKEND_TEXTURE_INDEX_LIMIT;
+    for (unsigned i = 0; i < BACKEND_UPPER_TEXTURE_SLOTS; ++i) {
+        const unsigned slot = BACKEND_MAX_TEXTURE_SLOTS + i;
+        void* handle = nullptr;
+        if (const BackendTexture2D* texture = upper->textures[i];
+            texture != nullptr && texture->valid()) {
+            handle = static_cast<const MetalBackendTexture2D*>(texture)->native_shader_handle(
+                BackendTextureViewDesc{}, upper->samplers[i].mipmaps_enabled);
+        } else if (const BackendTexture3D* volume = upper->textures_3d[i];
+                   volume != nullptr && volume->valid()) {
+            handle = static_cast<const MetalBackendTexture3D*>(volume)->native_handle();
+        }
+        if (handle == nullptr) continue;
+        draw.samplers[slot] = s.cache.sampler_state(upper->samplers[i]);
+        draw.textures[slot] = handle;
+        s.keep(handle);
+    }
+    return true;
+}
+
 /// fill_backend_draw phase: fragment u# registers, counters, statistics.
 template <bool kDelta>
 [[gnu::always_inline]] void fill_fragment_uavs(FillDrawState<kDelta>& s, std::vector<void*>& uav_storage) {
     const BackendDrawCall& call = s.call;
     CsDraw& draw = s.draw;
     const bool relocate = s.relocate;
-    for (unsigned slot = 0; slot < BACKEND_MAX_TEXTURE_SLOTS; ++slot) {
+    const unsigned slots = kDelta || call.binds_textures ? BACKEND_MAX_TEXTURE_SLOTS : 0u;
+    for (unsigned slot = 0; slot < slots; ++slot) {
         const unsigned texture_index = BACKEND_UAV_TEXTURE_BASE + slot;
         if (texture_index < draw.textures.size()) {
             void* uav_handle = nullptr;
@@ -1460,13 +1498,18 @@ bool fill_backend_draw(const BackendDrawCall& call, bool has_depth,
     fill_constant_buffers(s);
     fill_srv_buffers(s);
     if (!refuse_unrelocatable(s)) return false;
-    fill_fragment_textures(s);
+    // A delta record compares every slot with the last draw's.
+    const bool slots_empty = !kDelta && !call.binds_textures && !call.binds_samplers &&
+                             call.upper_fragment_textures == nullptr;
+    draw.texture_slots_empty = slots_empty;
+    if (!slots_empty) fill_fragment_textures(s);
+    if (!fill_upper_fragment_textures(s)) return false;
     // Fragment-stage u# registers, from OMSetRenderTargetsAndUnorderedAccessViews.
     // A u# slot names a 2D texture, a volume, or a buffer -- never more than one.
     // Their storage is appended after the read-only residency prefix.
     std::vector<void*> uav_storage;
     fill_fragment_uavs(s, uav_storage);
-    fill_vertex_textures(s);
+    if (!slots_empty) fill_vertex_textures(s);
     fill_raster_state(s);
     if (!fill_index_indirect_patches(s)) return false;
     return fill_descriptor_tables(s, uav_storage);

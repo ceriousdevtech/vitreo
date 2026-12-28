@@ -69,7 +69,7 @@ namespace {
 /// Held by CreateProcess from preparing the inheritable handles until the
 /// child is spawned and their FD_CLOEXEC is restored. Inheritance works by
 /// clearing FD_CLOEXEC on process-wide descriptors, so two concurrent
-/// CreateProcess calls (Chromium launches its GPU and utility processes from
+/// CreateProcess calls (a browser can launch its GPU and utility processes from
 /// different threads) would otherwise restore each other's descriptors before
 /// the second spawn, and each child would inherit the other's handles. On
 /// Windows the handle set a child inherits is fixed by its own CreateProcess.

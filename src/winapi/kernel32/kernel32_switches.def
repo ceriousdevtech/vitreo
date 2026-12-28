@@ -76,9 +76,6 @@ VITREO_SWITCH(log_writewatch, "VITREO_LOG_WRITEWATCH", Flag, Present, Off,
               FirstUse, NoMarker, User, NoEmitter,
               "Log the shape of every GetWriteWatch answer")
 // Declared as the user sets it; the site reads !enabled().
-VITREO_SWITCH(no_section_image_alias, "VITREO_NO_SECTION_IMAGE_ALIAS", Flag,
-              Present, Off, FirstUse, NoMarker, User, NoEmitter,
-              "Do not let a section's other views alias its mapped image")
 
 // --- synchronization, system -----------------------------------------------
 

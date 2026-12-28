@@ -130,7 +130,7 @@ bool MetalBackendTexture2D::clear_depth_stencil_aspects(
         return false;
     }
     CsBeginPass begin{};
-    begin.depth = m_texture->handle();
+    begin.depth = native_handle();
     begin.depth_level = mip_level;
     begin.depth_slice = first_array_slice;
     begin.render_target_array_length = array_size;

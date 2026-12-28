@@ -94,6 +94,8 @@ bool apply_delta(const u8* record, CsDraw& state, bool& valid) {
         const u16 f = e.field;
         if (f == kFIndirectReadOnly) {
             state.indirect_resources_read_only = e.a != 0;
+        } else if (f == kFUavTextureBase) {
+            state.uav_texture_base = static_cast<u8>(e.a);
         } else if (f == kFResidentReadCount) {
             state.resident_read_count = e.a;
         } else if (f == kFWriteRanges) {
@@ -241,6 +243,7 @@ u64 cs_draw_state_hash(const CsDraw& d) {
     flag(d.writes_stencil);
     flag(d.writes_color);
     flag(d.indirect_resources_read_only);
+    v(d.uav_texture_base);
     v(d.vertex_buffers);
     v(d.vertex_offsets);
     v(d.vertex_slots);

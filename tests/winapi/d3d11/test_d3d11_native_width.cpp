@@ -444,8 +444,8 @@ TEST_F(D3D11ManagerX86Test, ReportsStoreOnlyUavFormatsWithoutTypedLoad) {
 // tools/oracle_probe/d3d11_buffer_map_pitch_probe.c, output in its .expected:
 // both pitches are ByteWidth rounded up to 4, and a rejected Map returns
 // E_INVALIDARG, sets pData to NULL and leaves both pitches untouched.
-// Vitreo wrote 0 for both pitches, and UE5's D3D11 RHI asserts
-// `MappedSubresource.RowPitch >= NumBytes` on every constant-buffer update.
+// A renderer may assert `MappedSubresource.RowPitch >= NumBytes` on every
+// constant-buffer update, so a pitch of 0 is not harmless.
 TEST_F(D3D11ManagerTest, BufferMapReportsMeasuredPitchAndNullsDataOnFailure) {
     create_default_device();
     const GuestAddr device = memory.read_u64(DEVICE_OUT).value();

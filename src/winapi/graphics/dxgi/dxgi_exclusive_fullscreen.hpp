@@ -11,8 +11,9 @@
 /// Switching Modes); "DXGI Best Practices" (Full-Screen Issues);
 /// DXGI_SWAP_CHAIN_FLAG. Measured: tools/oracle_probe/
 /// d3d12_a73_swapchain_fullscreen_probe (.winoracle-gpu.expected: RTX 4080,
-/// the desktop user's session; .expected: WARP, a disconnected session) and
-/// dxgi_exclusive_fullscreen_probe.
+/// the desktop user's session; .expected: WARP, a disconnected session),
+/// dxgi_exclusive_fullscreen_probe and dxgi_fullscreen_refused_probe (another
+/// process in the foreground; the messages of a transition).
 ///
 /// The guest display mode goes through the display-mode owner DirectDraw and
 /// D3D9 exclusive mode share (user32's virtual display mode), and the host
@@ -60,6 +61,10 @@ struct ExclusiveWindowServices {
     std::function<bool(u64 hwnd)> window_occluded;
     /// Whether @p hwnd or a descendant has keyboard focus.
     std::function<bool(u64 hwnd)> has_keyboard_focus;
+    /// Ask for the foreground as SetForegroundWindow does
+    /// (User32ExtManager::take_foreground); whether @p hwnd has it then.
+    /// Unset: it is not given.
+    std::function<bool(u64 hwnd)> take_foreground;
 };
 
 /// One swap chain's exclusive full-screen state.
@@ -133,6 +138,9 @@ struct ExclusiveRegistry {
 
 /// SetFullscreenState(TRUE, @p target): choose the output and mode, publish
 /// the mode through the shared exclusive owner and enter the host Space.
+/// A window that is not in the foreground asks for it first. The call is
+/// refused only when it is not given, and leaves the chain as it was: Present
+/// goes on without ResizeBuffers (measured, dxgi_fullscreen_refused_probe).
 /// The caller has refused composition chains and the D3D11 waitable rule.
 /// Returns S_OK, DXGI_ERROR_INVALID_CALL, DXGI_ERROR_NOT_CURRENTLY_AVAILABLE
 /// or DXGI_STATUS_MODE_CHANGE_IN_PROGRESS.

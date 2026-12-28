@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// SSE4.1/SSE4.2 instruction execution (CPU-041)
+// SSE4.1/SSE4.2 instruction execution
 
 #include "exec_ops.hpp"
 #include "../../sse_float_semantics.hpp"

@@ -433,10 +433,10 @@ TEST(VcrtBodiesEntries, InternalVcrtExportsAreHiddenAndClassA) {
         EXPECT_TRUE(registry.get_thunk_address("ucrtbase.dll", name).is_err()) << name;
         auto slot = registry.get_thunk_address("ucrtbase.dll", name, true);
         ASSERT_TRUE(slot.is_ok()) << name;
-        bool is_stub = false;
-        const DirectThunk* d = registry.in_chain_candidate(slot.value(), is_stub);
+        usize sled = 0;
+        const DirectThunk* d = registry.in_chain_candidate(slot.value(), sled);
         ASSERT_NE(d, nullptr) << name;
-        EXPECT_TRUE(is_stub);
+        EXPECT_EQ(sled, ThunkRegistry::STUB_SIZE);
         EXPECT_EQ(d->in_chain, InChainClass::A) << name;
         EXPECT_TRUE(d->in_chain_only) << name;
     }

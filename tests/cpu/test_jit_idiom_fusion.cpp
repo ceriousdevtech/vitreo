@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT SSE idiom fusion tests (CPU-041)
+// JIT SSE idiom fusion tests
 
 #include <gtest/gtest.h>
 #include <cstring>

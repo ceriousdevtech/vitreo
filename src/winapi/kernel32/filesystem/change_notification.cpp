@@ -7,6 +7,7 @@
 /// watched directory changes (DirectoryChangeService subscription), re-armed
 /// by FindNextChangeNotification.
 
+#include "winapi/kernel32/filesystem/file_path_internal.hpp"
 #include "winapi/kernel32/kernel32_ext.hpp"
 #include "winapi/kernel32/kernel32_ext_internal.hpp"
 #include "winapi/kernel32/filesystem/directory_changes.hpp"
@@ -92,7 +93,7 @@ void Kernel32ExtManager::impl_FindFirstChangeNotificationW(Marshaler& m) {
     const u32 notify_filter = static_cast<u32>(m.arg(2));
     if (path_ptr == 0) {
         set_last_error(error_codes::ERROR_INVALID_PARAMETER);
-        m.set_return(INVALID_HANDLE);
+        m.set_return(guest_file_handle(m.cpu_is_64bit(), INVALID_HANDLE));
         return;
     }
     const std::string path = m.read_wide_string(path_ptr).value_or("");
@@ -111,7 +112,7 @@ void Kernel32ExtManager::impl_FindFirstChangeNotificationW(Marshaler& m) {
             path.c_str(), watch_subtree ? 1 : 0, notify_filter,
             get_last_error());
     }
-    m.set_return(event);
+    m.set_return(guest_file_handle(m.cpu_is_64bit(), event));
 }
 
 void Kernel32ExtManager::impl_FindFirstChangeNotificationA(Marshaler& m) {
@@ -121,7 +122,7 @@ void Kernel32ExtManager::impl_FindFirstChangeNotificationA(Marshaler& m) {
     const u32 notify_filter = static_cast<u32>(m.arg(2));
     if (path_ptr == 0) {
         set_last_error(error_codes::ERROR_INVALID_PARAMETER);
-        m.set_return(INVALID_HANDLE);
+        m.set_return(guest_file_handle(m.cpu_is_64bit(), INVALID_HANDLE));
         return;
     }
     const std::string path = m.read_ansi_string(path_ptr).value_or("");
@@ -134,7 +135,7 @@ void Kernel32ExtManager::impl_FindFirstChangeNotificationA(Marshaler& m) {
             path.c_str(), watch_subtree ? 1 : 0, notify_filter,
             static_cast<unsigned>(event));
     }
-    m.set_return(event);
+    m.set_return(guest_file_handle(m.cpu_is_64bit(), event));
 }
 
 void Kernel32ExtManager::impl_FindNextChangeNotification(Marshaler& m) {

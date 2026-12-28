@@ -171,8 +171,8 @@ TEST(VirtualMemoryLinearTest,
 // VirtualAlloc(MEM_RESET) / VirtualAlloc(MEM_RESET_UNDO)
 // =============================================================================
 //
-// Chromium's PartitionAlloc discards unused pages with
-// VirtualAlloc(addr, len, MEM_RESET, PAGE_READWRITE) and PA_CHECKs the result,
+// A browser engine's allocator discards unused pages with
+// VirtualAlloc(addr, len, MEM_RESET, PAGE_READWRITE) and asserts the result,
 // so a NULL return is a fatal int3 rather than a degraded allocator.
 
 TEST_F(VirtualMemoryTest, MemResetOnCommittedRangeReturnsBaseAndKeepsContents) {
@@ -328,7 +328,7 @@ TEST_F(VirtualMemoryTest, MemResetRejectsUnalignedBaseWithInvalidAddress) {
               base + 0x1000);
 }
 
-// The PartitionAlloc pool shape: a placeholder replaced by a NOACCESS
+// The shape of an allocator's address pool: a placeholder replaced by a NOACCESS
 // reservation with only its first pages committed. MEM_RESET over the
 // reserved remainder succeeds on Windows and leaves state and protection as
 // they were (mem_reset_probe "reserved range rw" / "after reset").
@@ -433,9 +433,10 @@ struct VirtualAlloc2Call {
 
 }  // namespace
 
-// VS Code (Electron) DiscardSystemPages: DiscardVirtualMemory refuses the
-// NOACCESS pool, then VirtualAlloc2(MEM_RESET) on it must succeed or Chromium
-// CHECK-fails. Expected values: tools/oracle_probe/mem_reset_probe64.expected.
+// A browser engine discards pages in two steps: DiscardVirtualMemory refuses
+// the NOACCESS pool, then VirtualAlloc2(MEM_RESET) on it must succeed or an
+// assertion ends the program. Expected values:
+// tools/oracle_probe/mem_reset_probe64.expected.
 TEST_F(VirtualMemoryTest, VirtualAlloc2ResetMatchesWindows) {
     VirtualAlloc2Call va2{mem, vmm};
     constexpr u64 kPool = 0x10000000;
@@ -540,7 +541,7 @@ TEST_F(VirtualMemoryTest, MemResetRejectsCombinationWithOtherAllocationTypes) {
 }
 
 TEST_F(VirtualMemoryTest, MemResetAllowsPagefileViewAndRejectsFileView) {
-    // Audit 01 VirtualAlloc #5 / Learn MEM_RESET: pagefile-backed shared views
+    // Learn (VirtualAlloc, MEM_RESET): pagefile-backed shared views
     // succeed; file-backed views fail ERROR_USER_MAPPED_FILE (Windows
     // tools/oracle_probe/virtual_alloc_reset_map_probe.expected).
     HandleTable handles;

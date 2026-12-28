@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// SSE shuffle and unpack instruction decoding (CPU-038)
+// SSE shuffle and unpack instruction decoding
 //
 // Integration checklist (modifications to existing files):
 //
 // 1. opcodes.hpp -- add to Opcode enum (before _COUNT):
-//      // SSE Shuffle & Unpack Instructions (CPU-038)
+//      // SSE Shuffle & Unpack Instructions
 //      SHUFPS_XMM_XMMM128_IMM8, SHUFPD_XMM_XMMM128_IMM8,
 //      PSHUFD_XMM_XMMM128_IMM8, PSHUFLW_XMM_XMMM128_IMM8, PSHUFHW_XMM_XMMM128_IMM8,
 //      UNPCKLPS_XMM_XMMM128, UNPCKHPS_XMM_XMMM128,

@@ -938,7 +938,7 @@ u32 ComCoreManager::co_create_instance(Marshaler& m) {
         const u32 drag_hr =
             drag_drop_helper_co_create_instance(*this, m, clsid, iid, outer, ppv_ptr, claimed);
         if (claimed) return drag_hr;
-        // wbemprox.dll's CLSID_WbemLocator.
+        // wbemprox.dll's locators (CLSID_WbemLocator and its three relatives).
         const u32 wmi_hr = wmi_co_create_instance(*this, m, clsid, iid, outer, ppv_ptr, claimed);
         if (claimed) return wmi_hr;
     }

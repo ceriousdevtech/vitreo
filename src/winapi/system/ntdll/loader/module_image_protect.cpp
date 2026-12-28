@@ -4,9 +4,13 @@
 /// @brief MEM_IMAGE Win32 PAGE_*WRITECOPY tracking for VirtualProtect/Query.
 
 #include "winapi/system/ntdll/loader/module.hpp"
+#include "winapi/system/ntdll/loader/module_internal.hpp"
 #include "winapi/system/ntdll/vm/memory.hpp"
+#include "core/memory/exec_write_source.hpp"
 
 #include <algorithm>
+#include <atomic>
+#include <cstdio>
 #include <cstring>
 #include <limits>
 
@@ -107,11 +111,58 @@ void ModuleManager::set_mapped_image_layout(
     rebuild_image_protection_runs(mod->second);
 }
 
+ModuleManager::ModuleAtAddr ModuleManager::module_image_for_address(
+    GuestAddr addr) const {
+    const ModuleAtAddr at = module_for_address(addr);
+    return at.info != nullptr && at.info->image_unmapped ? ModuleAtAddr{} : at;
+}
+
+bool ModuleManager::unmap_module_image(GuestAddr address) {
+    if (m_memory == nullptr) return false;
+    // Also while the module's own DllMain runs: a DLL may unmap its image there.
+    const ModuleAtAddr at = module_image_for_address(address);
+    if (at.info == nullptr) return false;
+    ModuleInfo* info = nullptr;
+    {
+        std::shared_lock<HostRwLock> tables(m_tables_mutex);
+        if (const auto* name = name_for_base(at.info->base_address)) {
+            info = &modules_by_name_.at(*name);
+        }
+    }
+    if (info == nullptr) return false;
+    if (!info->is_pe_backed()) {
+        // Vitreo's own DLLs: their pages hold the entry points of every
+        // import of the process.
+        static std::atomic_flag reported = ATOMIC_FLAG_INIT;
+        if (!reported.test_and_set()) {
+            std::fprintf(stderr, "[vitreo] UNIMPLEMENTED kernel32!UnmapViewOfFile: "
+                                 "the image of the system DLL %s\n",
+                         info->name.c_str());
+        }
+        return false;
+    }
+    const GuestAddr base = info->base_address;
+    const usize size = static_cast<usize>(info->image_end - base);
+    info->image_unmapped = true;
+    if (m_memory->unmap_region(base, size).is_err()) {
+        info->image_unmapped = false;
+        return false;
+    }
+    // Whatever is mapped here next is different code.
+    exec_write_source::Scope tag(exec_write_source::kDecommit);
+    m_memory->notify_executable_write(base, size);
+    if (module_diag_enabled()) {
+        std::fprintf(stderr, "[module] image of \"%s\" @ 0x%llx unmapped by the program\n",
+                     info->name.c_str(), static_cast<unsigned long long>(base));
+    }
+    return true;
+}
+
 bool ModuleManager::query_image_protection(
     GuestAddr address, GuestAddr& image_base, u64& image_size,
     u32* protection, u64* protection_run_end,
     u32* allocation_protection) const {
-    const auto at = module_for_address(address);
+    const auto at = module_image_for_address(address);
     if (at.info == nullptr || at.info->protection_runs.empty()) {
         return false;
     }
@@ -177,7 +228,7 @@ int ModuleManager::virtual_protect_image(GuestAddr address, usize size,
             modules_by_name_,
             align_down(address, static_cast<GuestAddr>(GUEST_PAGE_SIZE)));
     }
-    if (info == nullptr || info->protection_runs.empty()) {
+    if (info == nullptr || info->image_unmapped || info->protection_runs.empty()) {
         return 0;  // NotOwned
     }
     // MEM_IMAGE pages accept the WRITECOPY forms on every section, including

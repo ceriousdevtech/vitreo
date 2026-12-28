@@ -279,9 +279,9 @@ void CocoaBridge::finish_app_launch(const std::wstring& title) {
                      title.c_str());
     }
 
-    // A declared bundle icon is authoritative. LaunchServices applies the
-    // native macOS presentation to legacy ICO artwork and publishes one
-    // consistent image to the Dock and Command-Tab. Only unbundled launches
+    // A declared bundle icon is authoritative. It is on the native tile
+    // already, or LaunchServices puts it there (system_plates_app_icons), and
+    // the Dock and Command-Tab get one consistent image. Only unbundled launches
     // need AppKit's dynamic application-icon fallback.
     const bool bundle_owns_icon = main_bundle_declares_application_icon();
     NSImage* launch_icon = nil;
@@ -392,8 +392,10 @@ CocoaBridge::CocoaBridge() {
     // Launched by a process that could set the foreground (Learn
     // SetForegroundWindow: "started by the foreground process").
     const char* grant = std::getenv(kForegroundGrantEnv);
-    m_holds_start_grant.store(grant != nullptr && std::strcmp(grant, "1") == 0,
-                              std::memory_order_release);
+    if (grant != nullptr && *grant != '\0' && std::strcmp(grant, "0") != 0) {
+        m_start_grant = grant;
+        m_holds_start_grant.store(true, std::memory_order_release);
+    }
 }
 
 CocoaBridge::~CocoaBridge() {
@@ -407,6 +409,7 @@ CocoaBridge::~CocoaBridge() {
     vtr_run_on_main_sync(^{
         for (void* closer : m_closing_space_windows) ((VtrClosingSpaceWindow*)closer).bridge = nullptr;
         m_closing_space_windows.clear();
+        end_foreground_grants();
     });
     stop_dock_session();
     // Frontends may already be destroyed. Tear down native monitors without
@@ -456,6 +459,8 @@ CocoaBridge::~CocoaBridge() {
     // a bare [close] here races AppKit when the host process stays alive for
     // ProcessSession::wait_for_workers after the guest has already exited.
     destroy_all_windows();
+    // Last: closing an owned window starts a hold too.
+    vtr_run_on_main_sync(^{ m_owned_hide_hold.reset(); });
 
     for (auto& [hbm, img_ptr] : m_bitmaps) {
         if (img_ptr) {

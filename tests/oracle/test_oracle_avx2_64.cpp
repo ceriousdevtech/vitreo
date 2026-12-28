@@ -241,8 +241,8 @@ TEST_F(OracleAvx2_64, VpgatherddXmm0RdiXmm2Xmm1) {
 // These tests make it visible: a prologue fills ymm0..ymm4 from the shared
 // scratch page (so both sides start from identical 256-bit values) and an
 // epilogue lands each high lane in xmm11..xmm15 with VEXTRACTI128, which the
-// oracle does compare. Without this every 256-bit form is untested -- see the
-// AVX2-gated wrong result that made Spotify's protobuf reject every symbol.
+// oracle does compare. Without this every 256-bit form is untested, and a wrong
+// high lane shows up only in a program that takes its AVX2 path.
 // ---------------------------------------------------------------------------
 
 // mem[] pattern with a 32-byte period plus deliberate breaks, so a lane-vs-lane

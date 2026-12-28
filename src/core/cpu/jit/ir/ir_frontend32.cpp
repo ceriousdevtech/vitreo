@@ -5,8 +5,7 @@
 /// @brief The 32-bit (protected-mode) frontend: `build_insn` and its
 ///        32-only operand and addressing helpers
 ///
-/// Split out of ir_frontend.cpp by pure code motion; see that file for the
-/// flag-record operand contract.
+/// See ir_frontend.cpp for the flag-record operand contract.
 
 #include "ir_frontend_internal.hpp"
 #include "core/cpu/jit/core_jit_switches.hpp"
@@ -20,25 +19,13 @@ namespace {
 /// `VITREO_JIT_IR_NARROW`: bit 0 = 8/16-bit CMP/TEST, bit 1 = partial-register
 /// MOV to a register, bit 2 = narrow MOV to MEMORY, bit 3 = MOVZX/MOVSX.
 ///
-/// CMP/TEST and MOVZX/MOVSX shared bit 0 until a measurement needed to tell
-/// them apart: the appbench `lzss` workload is 1.78x slower with the narrow
-/// forms on and bit 0 accounts for all of it, which is two different
-/// suspects until they are separable.
+/// The default is 15, every narrow form. A value that is not a number means 7,
+/// every form but MOVZX/MOVSX.
 ///
-/// **Default is 3, not 7 -- bit 2 is off because it is implicated in a host
-/// SIGSEGV.** With all three enabled, the guest dies 3/3 with a host fault
-/// inside JIT code reached through its own UnhandledExceptionFilter; with bits
-/// 0+1 (3/3 clean), 0+2 (clean) or 0 alone (clean) it does not. Each PAIR is
-/// fine and only the full set fails, which points at a resource interaction
-/// rather than a wrong lowering in either -- but "points at" is not a
-/// diagnosis, and shipping a default that reproducibly crashes a guest is not
-/// something a bisection switch excuses.
-///
-/// Set `VITREO_JIT_IR_NARROW=7` to reproduce.
-///
-/// Same reasoning as the SSE mask: when a tranche is suspected of breaking a
-/// guest, "which part" is the first question and a game launch is the
-/// measurement.
+/// Each form has its own bit, as in the SSE mask, so that a wrong result or a
+/// slowdown can be placed on one form without a rebuild. CMP/TEST and
+/// MOVZX/MOVSX are separate bits for the same reason: their costs differ, and
+/// one shared bit could not tell which of the two a measurement shows.
 [[nodiscard]] u32 narrow_form_mask() noexcept {
     static const u32 mask = [] {
         const char* v = switches::core_jit::jit_ir_narrow.c_str();
@@ -65,11 +52,10 @@ namespace {
 ///
 /// The decoder has already folded F3 into the opcode -- `MOVSS_XMM_XMMM32` is
 /// a distinct enumerator, not `MOVUPS` plus a repeat -- so `p.rep` here is a
-/// decoding artifact with no semantics of its own. Rejecting it turned every
-/// MOVSS into `unsupported-prefix`, which on one load is 2021 blocks. Every
-/// other prefix stays rejected, including REPNE: only the exact opcodes whose
-/// enumerator already encodes the prefix are exempted, at the one call site
-/// that knows which those are.
+/// decoding artifact with no semantics of its own. Rejecting it would decline
+/// every MOVSS as `unsupported-prefix`. Every other prefix stays rejected,
+/// including REPNE: only the exact opcodes whose enumerator already encodes the
+/// prefix are exempted, at the one call site that knows which those are.
 [[nodiscard]] bool has_unsupported_prefix(const Prefixes& p,
                                           bool allow_mandatory_rep,
                                           bool allow_operand_size,
@@ -104,8 +90,8 @@ namespace {
     return op.type == OperandType::Mem32;
 }
 
-/// Narrow register/memory operand predicates, and the one piece of x86
-/// encoding trivia this tranche turns on.
+/// Narrow register/memory operand predicates, and the one x86 encoding rule
+/// they depend on.
 ///
 /// **Without a REX prefix, `Reg8` indices 4-7 are AH/CH/DH/BH** -- the HIGH
 /// byte of GPRs 0-3 -- not SPL/BPL/SIL/DIL. Tier 1 rejects REX outright, so in
@@ -170,12 +156,11 @@ constexpr GuestReg kEbp{5, Type::I32};
         return kInvalidValue;
 
     // `[edx*4 + disp]` -- an index with no base. Common enough to matter: it is
-    // what a compiler emits to scale an array subscript, and it was the single
-    // reason `LEA` still declined once everything else was supported.
+    // what a compiler emits to scale an array subscript.
     //
     // The `Lea` node wants a base, so the displacement becomes one. That costs
     // a constant materialization the stencil path folds into its addressing
-    // mode; commoning it back is the M8 EA pass's job, not the frontend's.
+    // mode; commoning it back is the EA pass's job, not the frontend's.
     const ValueId base =
         mem.has_base() ? b.gpr_read(GuestReg{mem.base, Type::I32})
                        : b.constant(Type::I32,
@@ -254,11 +239,11 @@ constexpr GuestReg kEbp{5, Type::I32};
         prefix_recipe.width == Type::I16;
     if (has_unsupported_prefix(insn.prefixes, mandatory_rep,
                                folded_operand_size, segment_ok)) {
-        // WHICH prefix, not just that there was one. "unsupported-prefix" was
-        // 5.9% of RCT3's declines with no way to tell a segment override from
-        // a LOCK -- and those are opposite amounts of work: a DS/ES/SS override
-        // in a flat 32-bit process adds a zero base and is free, while LOCK is
-        // an atomicity contract.
+        // WHICH prefix, not just that there was one. "unsupported-prefix" alone
+        // does not tell a segment override from a LOCK -- and those are
+        // opposite amounts of work: a DS/ES/SS override in a flat 32-bit
+        // process adds a zero base and is free, while LOCK is an atomicity
+        // contract.
         const Prefixes& px = insn.prefixes;
         stats::note_prefix_decline(
             px.lock ? 0 :
@@ -336,7 +321,7 @@ constexpr GuestReg kEbp{5, Type::I32};
     }
 
     // Operand order is the flag-record contract documented at the top of
-    // this file: 0 -> flag_src (the source operand), 1 -> flag_dst (the
+    // ir_frontend.cpp: 0 -> flag_src (the source operand), 1 -> flag_dst (the
     // result).
     b.def_flags(FlagDef{FlagRepr::InCpuStateRecord, NzcvKind::None,
                         recipe.record, false, false},
@@ -611,9 +596,8 @@ constexpr GuestReg kEbp{5, Type::I32};
     }
 
     // `mov [mem], r32` and `mov [mem], imm32` -- a store from a register
-    // or a materialized constant. Measured as the second most common
-    // reason a real block declined, which is why the immediate form is
-    // here rather than deferred.
+    // or a materialized constant. The immediate form is common in compiled
+    // code, so a block with one must not decline.
     if (is_mem32(dst) && (is_reg32(src) || is_imm(src))) {
         const ValueId addr = build_ea(b, dst.mem);
         if (addr == kInvalidValue)
@@ -641,7 +625,7 @@ constexpr GuestReg kEbp{5, Type::I32};
     if (!is_reg32(dst)) return decline(DeclineReason::UnsupportedOperand);
     // LEA's source is syntactically a memory operand that is never
     // accessed. Only the register-indexed forms are expressible here: a
-    // disp-only or absolute address is a constant the M8 folding pass
+    // disp-only or absolute address is a constant the folding pass
     // should produce, and RIP-relative addressing does not exist in a
     // 32-bit block.
     switch (src.type) {
@@ -668,7 +652,7 @@ constexpr GuestReg kEbp{5, Type::I32};
                                     u64 next_rip, ValueId& live_flags) {
     // A Jcc reads whatever flags are live here. When no instruction in
     // this block defined any, that is the block's INCOMING flags -- which
-    // `FlagsIn` now names, so the shape no longer declines.
+    // `FlagsIn` names, so the shape does not decline.
     if (insn.operand_count != 1)
         return decline(DeclineReason::UnsupportedOperand);
     const X86Operand& rel = insn.operands[0];
@@ -707,8 +691,8 @@ constexpr GuestReg kEbp{5, Type::I32};
 //
 // The emitter's in-place planner independently refuses to compute the new
 // ESP directly into the ESP pin, because its fourth condition forbids
-// committing a destination across a may-fault op. That guard was written
-// as dead code two milestones ago; this is the shape that reaches it.
+// committing a destination across a may-fault op. This is the shape that
+// reaches that guard.
 // -------------------------------------------------------------------
 [[nodiscard]] InsnVerdict build_push(IrBuilder& b,
                                      const DecodedInstruction& insn) {
@@ -791,9 +775,9 @@ constexpr GuestReg kEbp{5, Type::I32};
     //
     // For the register form that is because `call esp` must branch to the
     // value ESP held on entry, not the decremented one. For the MEMORY
-    // form -- which is what an import thunk is, and the single most common
-    // blocker measured on real 32-bit code -- it is a fault-ordering
-    // requirement: measured against the interpreter
+    // form -- which is what a call through the import table is, so 32-bit
+    // code is full of it -- it is a fault-ordering requirement: measured
+    // against the interpreter
     // (`IrEmit.FaultingIndirectCallTargetLoadCommitsNothing`), a faulting
     // target load leaves ESP untouched and pushes nothing.
     //
@@ -823,9 +807,9 @@ constexpr GuestReg kEbp{5, Type::I32};
 [[nodiscard]] InsnVerdict build_ret(IrBuilder& b,
                                     const DecodedInstruction& insn) {
     // `RET imm16` pops the return address and then discards `imm16` more
-    // bytes of arguments -- the stdcall convention, and the single most
-    // common blocker measured on real GUI code. Mechanically it is `RET`
-    // with a larger adjustment.
+    // bytes of arguments -- the stdcall convention, which window procedures
+    // and other Win32 callbacks use. Mechanically it is `RET` with a larger
+    // adjustment.
     i64 extra = 0;
     if (insn.operand_count == 1) {
         const X86Operand& n = insn.operands[0];
@@ -866,9 +850,8 @@ constexpr GuestReg kEbp{5, Type::I32};
     if (insn.operand_count != 1)
         return decline(DeclineReason::UnsupportedOperand);
     const X86Operand& dst = insn.operands[0];
-    // Register destination only for now; the memory form is a
-    // read-modify-write on top of the merge and is worth adding once this
-    // shape is proven.
+    // Register destination only: the memory form is a read-modify-write on
+    // top of the merge, which this frontend declines.
     if (!is_reg32(dst)) return decline(DeclineReason::UnsupportedOperand);
 
     // The flag value whose CF this definition inherits. When nothing in

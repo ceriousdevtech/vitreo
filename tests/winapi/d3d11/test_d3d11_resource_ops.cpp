@@ -534,12 +534,11 @@ TEST_F(D3D11ResourceOpsTest, UpdateSubresourceWritesOnlyTheBox) {
 }
 
 // Each buffer write names the ordering its API defines (graphics::
-// BufferWrite), so the backend knows which may go in place. The steamwebhelper
-// GPU process (ANGLE on D3D11) logged 2-byte non-DISCARD writes at +110,
-// +114, ... into a bound 1 MiB buffer: that is Unmap of a WRITE_NO_OVERWRITE
-// map uploading exactly the bytes that changed -- in place by the
-// application's promise (Learn D3D11_MAP), not a hazard. Every other buffer
-// write is ordered after the work already recorded.
+// BufferWrite), so the backend knows which may go in place. 2-byte non-DISCARD
+// writes at +110, +114, ... into a bound 1 MiB buffer are the Unmap of a
+// WRITE_NO_OVERWRITE map uploading exactly the bytes that changed -- in place
+// by the application's promise (Learn D3D11_MAP), not a hazard. Every other
+// buffer write is ordered after the work already recorded.
 TEST_F(D3D11ResourceOpsTest, BufferWritesNameTheirOrderingContract) {
     using ::vitreo::graphics::BufferWrite;
     const auto map_write = [&](GuestAddr resource, u32 map_type, u32 at,

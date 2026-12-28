@@ -11,6 +11,7 @@
 
 #include <gtest/gtest.h>
 
+#include "core/memory/guest_memory.hpp"
 #include "core/memory/x64_high_arena.hpp"
 
 #include <mach/mach.h>
@@ -80,15 +81,25 @@ TEST(X64HighArenaTest, AnchorStaysWithinTheSearchRange) {
 /// thunks 20 GiB, synthetic modules 16 GiB -- and the whole 12 GiB span lies
 /// inside the window, so every byte is reservation-backed.
 TEST(X64HighArenaTest, InWindowAnchorKeepsTheCeilingRelativeShape) {
-    for (const u64 window : {u64{1} << 46, u64{1} << 44, u64{1} << 42,
+    for (const u64 window : {u64{1} << 45, u64{1} << 44, u64{1} << 42,
                              u64{1} << 40, u64{1} << 39}) {
         const u64 base = x64_high_arena_anchor_for(window);
         EXPECT_EQ(base, window - 0x6'00000000ULL) << std::hex << window;
         EXPECT_EQ(base % kX64HighArenaStride, 0u);
         EXPECT_LE(base + kX64HighArenaSpan, window);
     }
-    // The 64 TiB production window puts dynamic DLLs at 0x3FFA'00000000.
-    EXPECT_EQ(x64_high_arena_anchor_for(u64{1} << 46), 0x00003FFA'00000000ULL);
+    // The 32 TiB window of a process with the JIT view: 0x1FFA'00000000.
+    EXPECT_EQ(x64_high_arena_anchor_for(u64{1} << 45), 0x00001FFA'00000000ULL);
+}
+
+/// Windows loads a system DLL at one address in every process of a session. A
+/// program without DYNAMIC_BASE gets no JIT view and a larger reservation; its
+/// DLLs still lie where the process that starts it has them, or a stub that
+/// process injects calls LoadLibraryW at an address nobody mapped.
+TEST(X64HighArenaTest, EveryProductionWindowPutsTheArenasAtOneAddress) {
+    const u64 with_view = x64_high_arena_anchor_for(kLinearJitViewMaxWindow);
+    EXPECT_EQ(x64_high_arena_anchor_for(u64{1} << 46), with_view);
+    EXPECT_EQ(kX64HighArenaSharedWindow, u64{kLinearJitViewMaxWindow});
 }
 
 /// No reservation (or one too small to hold the arenas) keeps the host-probed

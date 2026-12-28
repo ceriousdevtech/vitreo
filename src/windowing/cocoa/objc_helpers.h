@@ -57,7 +57,7 @@
 
 /// A layer-hosting VtrPixelView does not draw NSView subviews. If @p child is
 /// parented under one, put the child's layer into that plate so a hosted
-/// DirectComposition/CEF surface is visible above the GDI contents.
+/// DirectComposition surface is visible above the GDI contents.
 void vtr_graft_onto_layer_hosting_parent(NSView* child);
 
 /// Map a point in @p view to Win32 client space (origin top-left, +Y down).

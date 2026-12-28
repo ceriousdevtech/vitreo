@@ -371,6 +371,13 @@ bool D3D9Manager::build_presentation(u32 device) {
             state.swap_chain.reset();
             return false;
         }
+        if (ComObject* depth = find(state.depth_stencil_surface,
+                                    D3D9InterfaceId::Surface);
+            depth != nullptr && depth->surface &&
+            state.swap_chain->depth_target() != nullptr) {
+            depth->surface->swap_chain_depth = state.swap_chain->depth_target();
+            depth->surface->backend.reset();
+        }
     }
 
     state.implicit_swap_chain =
@@ -450,8 +457,6 @@ void D3D9Manager::reset_device_state(u32 device) {
     if (m_backend != nullptr) {
         m_backend->set_present_gamma_ramp(nullptr);
     }
-    state.depth_pending_clear = false;
-    state.depth_pending_clear_back_buffer = false;
     state.invalidate_draw_pipeline_reuse();
 }
 

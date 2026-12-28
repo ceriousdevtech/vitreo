@@ -953,7 +953,8 @@ void hwnd_registry_set_attributes(u32 hwnd, const HwndRegistryAttributes& a) {
         a.client_x, a.client_y, a.hinstance, a.ctrl_id, a.class_style,
         a.user_data, a.class_atom,
         (a.enabled ? 1u : 0u) | (a.minimized ? 2u : 0u) | (a.maximized ? 4u : 0u) |
-            (a.unicode ? 8u : 0u) | (a.game ? 16u : 0u),
+            (a.unicode ? 8u : 0u) | (a.game ? 16u : 0u) |
+            (a.pointer_hidden ? 32u : 0u),
     };
     // Unchanged attributes are the common case (every repaint-driven publish);
     // skip the write so readers' caches are not invalidated for nothing.
@@ -1011,7 +1012,30 @@ std::optional<HwndRegistryAttributes> hwnd_registry_attributes(u32 hwnd) {
     a.maximized = (r.flags & 4u) != 0;
     a.unicode = (r.flags & 8u) != 0;
     a.game = (r.flags & 16u) != 0;
+    a.pointer_hidden = (r.flags & 32u) != 0;
     return a;
+}
+
+void hwnd_registry_set_pointer_hidden(u32 hwnd, bool hidden) {
+    if (!hwnd_registry_lookup(hwnd).has_value()) return;
+    const std::string path = attributes_path(hwnd);
+    if (path.empty()) return;
+    const int fd = ::open(path.c_str(), O_RDWR);
+    if (fd < 0) return;
+    // Read and written under one lock: the window's own thread may publish a
+    // new state at any time, and it is told only once.
+    if (::flock(fd, LOCK_EX) == 0) {
+        constexpr u32 kPointerHidden = 32u;
+        AttributesRecord record{};
+        if (::pread(fd, &record, sizeof(record), 0) == static_cast<ssize_t>(sizeof(record)) &&
+            record.magic == kAttributesMagic) {
+            record.flags = hidden ? record.flags | kPointerHidden : record.flags & ~kPointerHidden;
+            (void)::pwrite(fd, &record, sizeof(record), 0);
+        }
+        (void)::flock(fd, LOCK_UN);
+    }
+    ::close(fd);
+    bump_generation();
 }
 
 std::optional<HwndRegistryIdentity> hwnd_registry_identity(u32 hwnd) {

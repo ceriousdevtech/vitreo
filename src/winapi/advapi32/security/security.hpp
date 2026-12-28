@@ -45,6 +45,8 @@ public:
     explicit SecurityStubs(HandleTable& handles,
                            GlobalLocalManager* local_memory = nullptr,
                            const GuestElevationState* elevation = nullptr);
+    /// Drops the descriptors stored for this table's objects.
+    ~SecurityStubs();
 
     // No copy / no move (reference member)
     SecurityStubs(const SecurityStubs&) = delete;
@@ -185,6 +187,17 @@ public:
     /// The calling thread's effective token (impersonation token, else the
     /// process token). `impersonating` reports which.
     [[nodiscard]] TokenIdentity effective_identity(bool& impersonating);
+    /// The token object `token` names, shared by every handle to it; null
+    /// when it is not a token handle.
+    [[nodiscard]] std::shared_ptr<const void> token_object(Handle token) const;
+    /// What identifies the thread `thread` names, whichever handle names it.
+    [[nodiscard]] u64 thread_object_key(Handle thread) const { return thread_token_key(thread); }
+    /// Integrity level (RID) this process was started with: the label of the
+    /// process and of the objects it creates.
+    [[nodiscard]] u32 startup_integrity_rid() const noexcept {
+        return m_primary_token_state.integrity_rid.value_or(
+            m_primary_token_state.elevated ? 0x3000u : 0x2000u);
+    }
 
     /// DuplicateHandle creates another handle to the same token object. Token
     /// mutations through either handle therefore remain mutually visible.

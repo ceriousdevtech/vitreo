@@ -111,8 +111,9 @@ namespace vitreo::cli {
     cpu.gpr.rsp = handler_esp;
     (void)consume_seh32_handler_left_dispatcher();  // no stale flag
     // Pass CONTEXT + establisher so a handler that abandons the dispatcher
-    // stack (Petite: wipe stub → jmp OEP) becomes ContinueExecution with the
-    // continuation register state, matching Windows (no ZwContinue).
+    // stack (a packed executable's: wipe stub → jmp OEP) becomes
+    // ContinueExecution with the continuation register state, matching Windows
+    // (no ZwContinue).
     const u64 disposition = run_guest_callback(
         cpu, memory, thunk_registry, process_mgr,
         handler_addr, args, 4, false, nullptr,

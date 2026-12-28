@@ -1,0 +1,131 @@
+one_block/20000 ReadFile ret=1 err=57005 got=00002800 holds=2800 pointer=2800
+one_block/20000 at_offset ret=1 err=57005 got=00001000 holds=1000 pointer=2800 internal=00000000 high=1000
+one_block/20000 NtReadFile status=00000000 iosb=00000000 info=2800 holds=2800 pointer=2800
+one_block/20000 overlapped ret=1 err=0 got=00002800 holds=2800
+two_blocks/20000 ReadFile ret=1 err=57005 got=00002800 holds=2800 pointer=2800
+two_blocks/20000 at_offset ret=1 err=57005 got=00001000 holds=1000 pointer=2800 internal=00000000 high=1000
+two_blocks/20000 NtReadFile status=00000000 iosb=00000000 info=2800 holds=2800 pointer=2800
+two_blocks/20000 overlapped ret=1 err=0 got=00002800 holds=2800
+mixed/20000 ReadFile ret=1 err=57005 got=00002800 holds=2800 pointer=2800
+mixed/20000 at_offset ret=1 err=57005 got=00001000 holds=1000 pointer=2800 internal=00000000 high=1000
+mixed/20000 NtReadFile status=00000000 iosb=00000000 info=2800 holds=2800 pointer=2800
+mixed/20000 overlapped ret=1 err=0 got=00002800 holds=2800
+short_reserved/20000 ReadFile ret=0 err=998 got=00000000 holds=0 pointer=0
+short_reserved/20000 at_offset ret=0 err=998 got=00000000 holds=0 pointer=0 internal=00000103 high=0
+short_reserved/20000 NtReadFile status=c0000005 iosb=55555555 info=55555555 holds=0 pointer=0
+short_reserved/20000 overlapped ret=0 err=998 got=aaaaaaaa holds=0
+short_noaccess/20000 ReadFile ret=0 err=998 got=00000000 holds=0 pointer=0
+short_noaccess/20000 at_offset ret=0 err=998 got=00000000 holds=0 pointer=0 internal=00000103 high=0
+short_noaccess/20000 NtReadFile status=c0000005 iosb=55555555 info=55555555 holds=0 pointer=0
+short_noaccess/20000 overlapped ret=0 err=998 got=aaaaaaaa holds=0
+short_readonly/20000 ReadFile ret=0 err=998 got=00000000 holds=0 pointer=0
+short_readonly/20000 at_offset ret=0 err=998 got=00000000 holds=0 pointer=0 internal=00000103 high=0
+short_readonly/20000 NtReadFile status=c0000005 iosb=55555555 info=55555555 holds=0 pointer=0
+short_readonly/20000 overlapped ret=0 err=998 got=aaaaaaaa holds=0
+short_guard/20000 ReadFile ret=0 err=2147483649 got=00000000 holds=0 pointer=0
+short_guard/20000 at_offset ret=0 err=2147483649 got=00000000 holds=0 pointer=0 internal=00000103 high=0
+short_guard/20000 NtReadFile status=80000001 iosb=55555555 info=55555555 holds=0 pointer=0
+short_guard/20000 overlapped ret=0 err=2147483649 got=aaaaaaaa holds=0
+short_free/20000 ReadFile ret=0 err=998 got=00000000 holds=0 pointer=0
+short_free/20000 at_offset ret=0 err=998 got=00000000 holds=0 pointer=0 internal=00000103 high=0
+short_free/20000 NtReadFile status=c0000005 iosb=55555555 info=55555555 holds=0 pointer=0
+short_free/20000 overlapped ret=0 err=998 got=aaaaaaaa holds=0
+hole/20000 ReadFile ret=0 err=998 got=00000000 holds=0 pointer=0
+hole/20000 at_offset ret=0 err=998 got=00000000 holds=0 pointer=0 internal=00000103 high=0
+hole/20000 NtReadFile status=c0000005 iosb=55555555 info=55555555 holds=0 pointer=0
+hole/20000 overlapped ret=0 err=998 got=aaaaaaaa holds=0
+hole_readonly/20000 ReadFile ret=0 err=998 got=00000000 holds=0 pointer=0
+hole_readonly/20000 at_offset ret=0 err=998 got=00000000 holds=0 pointer=0 internal=00000103 high=0
+hole_readonly/20000 NtReadFile status=c0000005 iosb=55555555 info=55555555 holds=0 pointer=0
+hole_readonly/20000 overlapped ret=0 err=998 got=aaaaaaaa holds=0
+one_block/8000000 ReadFile ret=1 err=57005 got=00002800 holds=2800 pointer=2800
+one_block/8000000 at_offset ret=1 err=57005 got=00001000 holds=1000 pointer=2800 internal=00000000 high=1000
+one_block/8000000 NtReadFile status=00000000 iosb=00000000 info=2800 holds=2800 pointer=2800
+one_block/8000000 overlapped ret=1 err=0 got=00002800 holds=2800
+two_blocks/8000000 ReadFile ret=1 err=57005 got=00002800 holds=2800 pointer=2800
+two_blocks/8000000 at_offset ret=1 err=57005 got=00001000 holds=1000 pointer=2800 internal=00000000 high=1000
+two_blocks/8000000 NtReadFile status=00000000 iosb=00000000 info=2800 holds=2800 pointer=2800
+two_blocks/8000000 overlapped ret=1 err=0 got=00002800 holds=2800
+mixed/8000000 ReadFile ret=1 err=57005 got=00002800 holds=2800 pointer=2800
+mixed/8000000 at_offset ret=1 err=57005 got=00001000 holds=1000 pointer=2800 internal=00000000 high=1000
+mixed/8000000 NtReadFile status=00000000 iosb=00000000 info=2800 holds=2800 pointer=2800
+mixed/8000000 overlapped ret=1 err=0 got=00002800 holds=2800
+short_reserved/8000000 ReadFile ret=0 err=998 got=00000000 holds=0 pointer=0
+short_reserved/8000000 at_offset ret=0 err=998 got=00000000 holds=0 pointer=0 internal=00000103 high=0
+short_reserved/8000000 NtReadFile status=c0000005 iosb=55555555 info=55555555 holds=0 pointer=0
+short_reserved/8000000 overlapped ret=0 err=998 got=aaaaaaaa holds=0
+short_noaccess/8000000 ReadFile ret=0 err=998 got=00000000 holds=0 pointer=0
+short_noaccess/8000000 at_offset ret=0 err=998 got=00000000 holds=0 pointer=0 internal=00000103 high=0
+short_noaccess/8000000 NtReadFile status=c0000005 iosb=55555555 info=55555555 holds=0 pointer=0
+short_noaccess/8000000 overlapped ret=0 err=998 got=aaaaaaaa holds=0
+short_readonly/8000000 ReadFile ret=0 err=998 got=00000000 holds=0 pointer=0
+short_readonly/8000000 at_offset ret=0 err=998 got=00000000 holds=0 pointer=0 internal=00000103 high=0
+short_readonly/8000000 NtReadFile status=c0000005 iosb=55555555 info=55555555 holds=0 pointer=0
+short_readonly/8000000 overlapped ret=0 err=998 got=aaaaaaaa holds=0
+short_guard/8000000 ReadFile ret=0 err=2147483649 got=00000000 holds=0 pointer=0
+short_guard/8000000 at_offset ret=0 err=2147483649 got=00000000 holds=0 pointer=0 internal=00000103 high=0
+short_guard/8000000 NtReadFile status=80000001 iosb=55555555 info=55555555 holds=0 pointer=0
+short_guard/8000000 overlapped ret=0 err=2147483649 got=aaaaaaaa holds=0
+short_free/8000000 ReadFile ret=0 err=998 got=00000000 holds=0 pointer=0
+short_free/8000000 at_offset ret=0 err=998 got=00000000 holds=0 pointer=0 internal=00000103 high=0
+short_free/8000000 NtReadFile status=c0000005 iosb=55555555 info=55555555 holds=0 pointer=0
+short_free/8000000 overlapped ret=0 err=998 got=aaaaaaaa holds=0
+hole/8000000 ReadFile ret=0 err=998 got=00000000 holds=0 pointer=0
+hole/8000000 at_offset ret=0 err=998 got=00000000 holds=0 pointer=0 internal=00000103 high=0
+hole/8000000 NtReadFile status=c0000005 iosb=55555555 info=55555555 holds=0 pointer=0
+hole/8000000 overlapped ret=0 err=998 got=aaaaaaaa holds=0
+hole_readonly/8000000 ReadFile ret=0 err=998 got=00000000 holds=0 pointer=0
+hole_readonly/8000000 at_offset ret=0 err=998 got=00000000 holds=0 pointer=0 internal=00000103 high=0
+hole_readonly/8000000 NtReadFile status=c0000005 iosb=55555555 info=55555555 holds=0 pointer=0
+hole_readonly/8000000 overlapped ret=0 err=998 got=aaaaaaaa holds=0
+one_block/long_file ReadFile ret=1 err=57005 got=00008000 holds=2800 pointer=8000
+one_block/long_file ReadFile ret=1 err=57005 got=00008000 holds=2800 pointer=8000
+one_block/long_file NtReadFile status=00000000 iosb=00000000 info=8000 holds=2800 pointer=8000
+two_blocks/long_file ReadFile ret=1 err=57005 got=00008000 holds=2800 pointer=8000
+two_blocks/long_file ReadFile ret=1 err=57005 got=00008000 holds=2800 pointer=8000
+two_blocks/long_file NtReadFile status=00000000 iosb=00000000 info=8000 holds=2800 pointer=8000
+mixed/long_file ReadFile ret=1 err=57005 got=00008000 holds=2800 pointer=8000
+mixed/long_file ReadFile ret=1 err=57005 got=00008000 holds=2800 pointer=8000
+mixed/long_file NtReadFile status=00000000 iosb=00000000 info=8000 holds=2800 pointer=8000
+short_reserved/long_file ReadFile ret=0 err=998 got=00000000 holds=0 pointer=0
+short_reserved/long_file ReadFile ret=0 err=998 got=00000000 holds=0 pointer=0
+short_reserved/long_file NtReadFile status=c0000005 iosb=55555555 info=55555555 holds=0 pointer=0
+short_noaccess/long_file ReadFile ret=0 err=998 got=00000000 holds=0 pointer=0
+short_noaccess/long_file ReadFile ret=0 err=998 got=00000000 holds=0 pointer=0
+short_noaccess/long_file NtReadFile status=c0000005 iosb=55555555 info=55555555 holds=0 pointer=0
+short_readonly/long_file ReadFile ret=0 err=998 got=00000000 holds=0 pointer=0
+short_readonly/long_file ReadFile ret=0 err=998 got=00000000 holds=0 pointer=0
+short_readonly/long_file NtReadFile status=c0000005 iosb=55555555 info=55555555 holds=0 pointer=0
+short_guard/long_file ReadFile ret=0 err=2147483649 got=00000000 holds=0 pointer=0
+short_guard/long_file ReadFile ret=0 err=2147483649 got=00000000 holds=0 pointer=0
+short_guard/long_file NtReadFile status=80000001 iosb=55555555 info=55555555 holds=0 pointer=0
+short_free/long_file ReadFile ret=0 err=998 got=00000000 holds=0 pointer=0
+short_free/long_file ReadFile ret=0 err=998 got=00000000 holds=0 pointer=0
+short_free/long_file NtReadFile status=c0000005 iosb=55555555 info=55555555 holds=0 pointer=0
+hole/long_file ReadFile ret=0 err=998 got=00000000 holds=0 pointer=0
+hole/long_file ReadFile ret=0 err=998 got=00000000 holds=0 pointer=0
+hole/long_file NtReadFile status=c0000005 iosb=55555555 info=55555555 holds=0 pointer=0
+hole_readonly/long_file ReadFile ret=0 err=998 got=00000000 holds=0 pointer=0
+hole_readonly/long_file ReadFile ret=0 err=998 got=00000000 holds=0 pointer=0
+hole_readonly/long_file NtReadFile status=c0000005 iosb=55555555 info=55555555 holds=0 pointer=0
+exact/4000 ReadFile ret=1 err=57005 got=00004000 holds=2800 pointer=4000
+exact/4001 ReadFile ret=0 err=998 got=00000000 holds=0 pointer=0
+exact_short_file/4000 ReadFile ret=1 err=57005 got=00002800 holds=2800 pointer=2800
+exact_short_file/4001 ReadFile ret=0 err=998 got=00000000 holds=0 pointer=0
+at_end/short_reserved ret=0 err=998 got=00000000
+at_end/one_block ret=1 err=57005 got=00000000
+at_end/null_zero ret=1 err=57005 got=00000000
+order/bad_handle ret=0 err=6 got=00000000
+order/write_only ret=0 err=5 got=00000000
+order/null ret=0 err=998 got=00000000
+order/null NtReadFile status=c0000005 iosb=55555555
+order/bad_handle NtReadFile status=c0000008 iosb=55555555
+order/past_end NtReadFile status=c0000005 iosb=55555555
+order/negative_offset NtReadFile status=c0000005 iosb=55555555
+guard_again/0 ret=0 err=2147483649 got=00000000 pages=4,104
+guard_again/1 ret=0 err=2147483649 got=00000000 pages=4,4
+guard_again/2 ret=1 err=57005 got=00002800 pages=4,4
+guard_again/3 ret=1 err=57005 got=00000000 pages=4,4
+pipe/empty ret=0 err=998 got=00000000
+pipe/short_reserved ret=0 err=998 got=00000000 left=10
+pipe/two_blocks ret=1 err=57005 got=0000000a

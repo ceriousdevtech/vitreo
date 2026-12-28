@@ -1,5 +1,5 @@
 /// @file block_cache.cpp
-/// @brief JIT basic block cache implementation (CPU-035)
+/// @brief JIT basic block cache implementation
 
 #include <mach/mach.h>
 #include <mach/mach_vm.h>
@@ -31,7 +31,6 @@ const bool g_l1_dispatch_promote =
 // ---- Decoded-IR retention policy counters (see block_cache.hpp) ----
 std::atomic<u64> g_ir_releases{0};
 std::atomic<u64> g_ir_released_bytes{0};
-std::atomic<u64> g_ir_retained_delegate{0};
 std::atomic<u64> g_ir_redecodes{0};
 std::atomic<u64> g_ir_redecode_failures{0};
 
@@ -73,9 +72,9 @@ void unregister_cache(BlockCache* cache) {
 }  // namespace
 
 bool release_decoded_enabled() noexcept {
-    // DEFAULT ON. The drop condition below is proved from the one flag that
-    // decides whether the arena holds `&instructions[i]`, and every reader
-    // that can meet a released block either re-decodes or single-steps.
+    // DEFAULT ON. Generated code holds no address inside the array, and every
+    // reader that can meet a released block either re-decodes or
+    // single-steps.
     // VITREO_JIT_RELEASE_DECODED=0 restores unconditional retention for A/B.
     static const bool enabled =
         switches::core_jit::jit_release_decoded.enabled();
@@ -86,8 +85,6 @@ DecodedReleaseStats decoded_release_stats() noexcept {
     DecodedReleaseStats s;
     s.releases = g_ir_releases.load(std::memory_order_relaxed);
     s.released_bytes = g_ir_released_bytes.load(std::memory_order_relaxed);
-    s.retained_delegate =
-        g_ir_retained_delegate.load(std::memory_order_relaxed);
     s.redecodes = g_ir_redecodes.load(std::memory_order_relaxed);
     s.redecode_failures =
         g_ir_redecode_failures.load(std::memory_order_relaxed);
@@ -97,7 +94,6 @@ DecodedReleaseStats decoded_release_stats() noexcept {
 void reset_decoded_release_stats() noexcept {
     g_ir_releases.store(0, std::memory_order_relaxed);
     g_ir_released_bytes.store(0, std::memory_order_relaxed);
-    g_ir_retained_delegate.store(0, std::memory_order_relaxed);
     g_ir_redecodes.store(0, std::memory_order_relaxed);
     g_ir_redecode_failures.store(0, std::memory_order_relaxed);
 }
@@ -107,11 +103,10 @@ void ir_release_stats_dump() noexcept {
     const DecodedReleaseStats s = decoded_release_stats();
     std::fprintf(stderr,
                  "[ir-release] releases=%llu bytes=%llu (%.1f MB) "
-                 "retained_delegate=%llu redecodes=%llu redecode_fail=%llu\n",
+                 "redecodes=%llu redecode_fail=%llu\n",
                  static_cast<unsigned long long>(s.releases),
                  static_cast<unsigned long long>(s.released_bytes),
                  static_cast<double>(s.released_bytes) / (1024.0 * 1024.0),
-                 static_cast<unsigned long long>(s.retained_delegate),
                  static_cast<unsigned long long>(s.redecodes),
                  static_cast<unsigned long long>(s.redecode_failures));
     std::fflush(stderr);
@@ -142,17 +137,7 @@ void note_decoded_redecode(bool ok) noexcept {
     }
 }
 
-bool release_block_decoded(BasicBlock& block, bool has_baked_pointers) noexcept {
-    if (has_baked_pointers) {
-        // FAIL CLOSED. Generated code dereferences elements of this exact
-        // array, and the cache entry is one of its owners: try_patch_direct_link
-        // also republishes it out of the cache entry when a later block links
-        // to this one (jit_compiler.cpp, `retained_target_insns`), so the
-        // handle matters even though the compiled record holds a
-        // reference of its own.
-        g_ir_retained_delegate.fetch_add(1, std::memory_order_relaxed);
-        return false;
-    }
+bool release_block_decoded(BasicBlock& block) noexcept {
     if (!release_decoded_enabled()) return false;
     const usize count = block.instructions.size();
     if (count == 0) return false;
@@ -220,6 +205,66 @@ void NodeRecycler::give(void* p, usize bytes) noexcept {
         }
     }
     ::operator delete(p);
+}
+
+// ---- BlockTable ------------------------------------------------------------
+
+void BlockTable::link_newest(u32 number) noexcept {
+    Node& node = m_nodes.at(number);
+    node.newer = 0;
+    node.older = m_newest;
+    if (m_newest != 0) {
+        m_nodes.at(m_newest).newer = number;
+    } else {
+        m_oldest = number;
+    }
+    m_newest = number;
+}
+
+void BlockTable::unlink(u32 number) noexcept {
+    const Node& node = m_nodes.at(number);
+    if (node.newer != 0) {
+        m_nodes.at(node.newer).older = node.older;
+    } else {
+        m_newest = node.older;
+    }
+    if (node.older != 0) {
+        m_nodes.at(node.older).newer = node.newer;
+    } else {
+        m_oldest = node.newer;
+    }
+}
+
+BasicBlock* BlockTable::add(BasicBlock&& block) {
+    const u32 number = m_nodes.take();
+    if (number == 0) {
+        std::fprintf(stderr, "[jit] fatal: no memory for the block cache\n");
+        std::abort();
+    }
+    Node* const node = new (m_nodes.storage(number)) Node{std::move(block)};
+    node->block.in_cache.value = true;
+    link_newest(number);
+    m_index.add(node->block.start_addr, number, AddressOf{m_nodes});
+    return &node->block;
+}
+
+void BlockTable::remove(BasicBlock* block) noexcept {
+    const u32 number = number_of(block);
+    m_index.remove(block->start_addr, number, AddressOf{m_nodes});
+    unlink(number);
+    reinterpret_cast<Node*>(block)->~Node();
+    m_nodes.give_back(number);
+}
+
+void BlockTable::clear() noexcept {
+    for (u32 at = m_newest; at != 0;) {
+        Node& node = m_nodes.at(at);
+        at = node.older;
+        node.~Node();
+    }
+    m_newest = m_oldest = 0;
+    m_index.clear();
+    m_nodes.clear();
 }
 
 void BlockCache::L1Unmap::operator()(L1Entry* p) const noexcept {
@@ -313,7 +358,7 @@ BlockCache::L1Entry* BlockCache::empty_l1() noexcept {
 }
 
 BlockCache::BlockCache(usize max_blocks)
-    : m_max_blocks(max_blocks)
+    : m_max_blocks(std::min(max_blocks, BlockTable::kMostBlocks))
     , m_l1(static_cast<L1Entry*>(map_zero_pages(kL1Size * sizeof(L1Entry))))
     , m_code_page_map(static_cast<u8*>(map_zero_pages(kGuestPageCount)))
     , m_code_chunk_pages(std::make_unique<u32[]>(kChunkCount)) {
@@ -355,11 +400,11 @@ void BlockCache::bind_guest_memory(GuestMemory* memory) {
 void BlockCache::for_each_compiled(void (*fn)(u64, u64, u32, u32, void*),
                                    void* ctx) const {
     if (fn == nullptr) return;
-    for (const auto& block : m_lru) {
-        if (block.compiled_code == nullptr) continue;
+    m_blocks.for_each([&](const BasicBlock& block) {
+        if (block.compiled_code == nullptr) return;
         fn(block.start_addr, block.execution_count, block.compiled_code_size,
            block.instruction_count, ctx);
-    }
+    });
 }
 
 bool BlockCache::range_is_code_free(GuestAddr start, usize length) const noexcept {
@@ -538,15 +583,14 @@ BasicBlock* BlockCache::lookup(GuestAddr addr) {
     }
 
     // Full hash-map lookup
-    auto it = m_map.find(addr);
-    if (it == m_map.end()) {
+    BasicBlock* const block = m_blocks.find(addr);
+    if (block == nullptr) {
         ++m_misses;
         return nullptr;
     }
 
     // Promote to MRU and update L1
-    m_lru.splice(m_lru.begin(), m_lru, it->second);
-    BasicBlock* block = &(*it->second);
+    m_blocks.make_newest(block);
     note_l1_miss();
     install_l1(block);
     ++m_hits;
@@ -592,13 +636,12 @@ BasicBlock* BlockCache::lookup_fast(GuestAddr addr) {
         }
     }
 
-    auto it = m_map.find(addr);
-    if (it == m_map.end()) {
+    BasicBlock* const block = m_blocks.find(addr);
+    if (block == nullptr) {
         ++m_misses;
         return nullptr;
     }
 
-    BasicBlock* block = &(*it->second);
     note_l1_miss();
     install_l1(block);
     ++m_hits;
@@ -608,7 +651,7 @@ BasicBlock* BlockCache::lookup_fast(GuestAddr addr) {
     // splice dominated. Refresh MRU every 64th hash hit so eviction policy
     // still tracks heat without list surgery on each miss-path hop.
     if ((m_hash_hits & 63u) == 0u) {
-        m_lru.splice(m_lru.begin(), m_lru, it->second);
+        m_blocks.make_newest(block);
     }
     remember_hit(block);
     return block;
@@ -624,11 +667,10 @@ BasicBlock* BlockCache::find_covering(GuestAddr addr) {
         if (start == addr) {
             continue;
         }
-        auto mit = m_map.find(start);
-        if (mit == m_map.end()) {
+        BasicBlock* const block = m_blocks.find(start);
+        if (block == nullptr) {
             continue;
         }
-        BasicBlock* block = &(*mit->second);
         const GuestAddr end =
             start + static_cast<GuestAddr>(block->byte_length);
         if (start < addr && addr < end) {
@@ -653,64 +695,17 @@ BasicBlock* BlockCache::insert(BasicBlock block) {
         forget_hotness(addr);
     }
 
-    if (!reentry_legacy()) {
-        // One hash probe for both outcomes. Evicting after the slot exists is
-        // safe: the victim is a different, already-listed block, and an
-        // unordered_map erase never invalidates another element's iterator.
-        auto [slot, fresh] = m_map.try_emplace(addr);
-        if (!fresh) {
-            remove_code_pages(*slot->second);
-            *slot->second = std::move(block);
-            add_code_pages(*slot->second);
-            m_lru.splice(m_lru.begin(), m_lru, slot->second);
-            BasicBlock* cached = &(*slot->second);
-            cached->cache_owner = this;
-            install_l1(cached);
-            remember_hit(cached);
-            cached->cache_referenced = false;
-            return cached;
-        }
-        if (m_lru.size() >= m_max_blocks) {
-            evict_lru();
-        }
-        m_lru.push_front(std::move(block));
-        slot->second = m_lru.begin();
-        add_code_pages(m_lru.front());
-        BasicBlock* cached = &m_lru.front();
-        cached->cache_owner = this;
-        if (m_map.size() * 8 > l1_entries() * 3 && m_l1_bits < kL1IndexBits) widen_l1();
-        install_l1(cached);
-        remember_hit(cached);
-        cached->cache_referenced = false;
-        return cached;
+    BasicBlock* cached = m_blocks.find(addr);
+    if (cached != nullptr) {
+        remove_code_pages(*cached);
+        *cached = std::move(block);
+        m_blocks.make_newest(cached);
+    } else {
+        if (m_blocks.size() >= m_max_blocks) evict_lru();
+        cached = m_blocks.add(std::move(block));
+        if (m_blocks.size() * 8 > l1_entries() * 3 && m_l1_bits < kL1IndexBits) widen_l1();
     }
-
-    // If already present, update in place and promote
-    auto it = m_map.find(addr);
-    if (it != m_map.end()) {
-        remove_code_pages(*it->second);
-        *it->second = std::move(block);
-        add_code_pages(*it->second);
-        m_lru.splice(m_lru.begin(), m_lru, it->second);
-        BasicBlock* cached = &(*it->second);
-        cached->cache_owner = this;
-        install_l1(cached);
-        remember_hit(cached);
-        cached->cache_referenced = false;
-        return cached;
-    }
-
-    // Evict LRU if at capacity
-    if (m_lru.size() >= m_max_blocks) {
-        evict_lru();
-    }
-
-    // Insert at front (MRU)
-    m_lru.push_front(std::move(block));
-    m_map[addr] = m_lru.begin();
-    add_code_pages(m_lru.front());
-    BasicBlock* cached = &m_lru.front();
-    cached->cache_owner = this;
+    add_code_pages(*cached);
     install_l1(cached);
     remember_hit(cached);
     cached->cache_referenced = false;
@@ -718,24 +713,22 @@ BasicBlock* BlockCache::insert(BasicBlock block) {
 }
 
 void l1_note_published(BasicBlock& block, u64 shared_entry) noexcept {
-    if (block.cache_owner != nullptr) {
-        block.cache_owner->refresh_l1(&block, shared_entry);
+    if (block.in_cache.value) {
+        BlockTable::owner_of(block)->refresh_l1(&block, shared_entry);
     }
 }
 
 bool BlockCache::invalidate(GuestAddr addr) {
     forget_hotness(addr);
-    auto it = m_map.find(addr);
-    if (it == m_map.end()) {
+    BasicBlock* const block = m_blocks.find(addr);
+    if (block == nullptr) {
         return false;
     }
 
-    auto& block = *it->second;
-    clear_l1_block(l1_index(addr), &block);
-    clear_hints_for(&block);
-    remove_code_pages(block);
-    m_lru.erase(it->second);
-    m_map.erase(it);
+    clear_l1_block(l1_index(addr), block);
+    clear_hints_for(block);
+    remove_code_pages(*block);
+    m_blocks.remove(block);
     ++m_invalidations;
     return true;
 }
@@ -749,10 +742,10 @@ void BlockCache::collect_containing(GuestAddr rip,
         auto pit = m_code_pages.find(p);
         if (pit == m_code_pages.end()) continue;
         for (GuestAddr start : pit->second.starts) {
-            auto mit = m_map.find(start);
-            if (mit == m_map.end()) continue;
+            const BasicBlock* const block = m_blocks.find(start);
+            if (block == nullptr) continue;
             const GuestAddr end =
-                start + static_cast<GuestAddr>(mit->second->byte_length);
+                start + static_cast<GuestAddr>(block->byte_length);
             if (start <= rip && rip < end &&
                 std::find(out.begin(), out.end(), start) == out.end()) {
                 out.push_back(start);
@@ -774,8 +767,8 @@ usize BlockCache::invalidate_range(GuestAddr start, usize length,
 
     usize removed = 0;
     auto visit = [&](GuestAddr block_start) {
-        auto mit = m_map.find(block_start);
-        if (mit == m_map.end()) {
+        BasicBlock* const block = m_blocks.find(block_start);
+        if (block == nullptr) {
             auto saved = m_hotness_map.find(block_start);
             if (saved != m_hotness_map.end()) {
                 const auto& heat = *saved->second;
@@ -786,24 +779,22 @@ usize BlockCache::invalidate_range(GuestAddr start, usize length,
             }
             return;
         }
-        auto list_it = mit->second;
         const GuestAddr block_end =
-            block_start + static_cast<GuestAddr>(list_it->byte_length);
+            block_start + static_cast<GuestAddr>(block->byte_length);
         if (!(block_start < range_end && block_end > start)) {
             return;
         }
-        if (keep != nullptr && (*keep)(*list_it)) {
+        if (keep != nullptr && (*keep)(*block)) {
             return;
         }
 
-        clear_l1_block(l1_index(block_start), &(*list_it));
-        clear_hints_for(&(*list_it));
-        if (compiled_removed_out && list_it->compiled_code != nullptr) {
+        clear_l1_block(l1_index(block_start), block);
+        clear_hints_for(block);
+        if (compiled_removed_out && block->compiled_code != nullptr) {
             compiled_removed_out->push_back(block_start);
         }
-        remove_code_pages(*list_it);
-        m_lru.erase(list_it);
-        m_map.erase(mit);
+        remove_code_pages(*block);
+        m_blocks.remove(block);
         if (removed_out) {
             removed_out->push_back(block_start);
         }
@@ -900,9 +891,9 @@ usize BlockCache::drop_compiled_if(
     // recompilable with a null array -- a host null dereference on the next
     // execution. Such an entry has to go, so the next execution re-decodes.
     std::vector<GuestAddr> undecodable;
-    for (BasicBlock& block : m_lru) {
+    m_blocks.for_each([&](BasicBlock& block) {
         if (block.compiled_code == nullptr || !retired(block)) {
-            continue;
+            return;
         }
         // The decode stays: the guest bytes are unchanged, only the arena
         // segment holding this block's ARM64 went away. Clearing every
@@ -928,7 +919,7 @@ usize BlockCache::drop_compiled_if(
         if (block.instructions.size() != block.instruction_count) {
             undecodable.push_back(block.start_addr);
         }
-    }
+    });
     for (const GuestAddr addr : undecodable) {
         (void)invalidate(addr);
     }
@@ -947,8 +938,7 @@ void BlockCache::clear() {
     shape_l1(m_l1_bits);
     m_last_hit = nullptr;
     std::fill_n(m_sticky, kStickySize, nullptr);
-    m_lru.clear();
-    m_map.clear();
+    m_blocks.clear();
     m_hotness.clear();
     m_hotness_map.clear();
     m_code_pages.clear();
@@ -966,7 +956,7 @@ void BlockCache::clear() {
 }
 
 usize BlockCache::size() const noexcept {
-    return m_lru.size();
+    return m_blocks.size();
 }
 
 usize BlockCache::capacity() const noexcept {
@@ -998,7 +988,8 @@ u64 BlockCache::invalidations() const noexcept {
 }
 
 void BlockCache::evict_lru() {
-    if (m_lru.empty()) {
+    BasicBlock* victim = m_blocks.oldest();
+    if (victim == nullptr) {
         return;
     }
 
@@ -1006,12 +997,12 @@ void BlockCache::evict_lru() {
     // one second chance instead of repeatedly evicting hot translations.
     // Each iteration clears a bit; even an entirely hot cache takes at most
     // size() iterations before selecting a victim. Capacity stays bounded.
-    while (m_lru.back().cache_referenced) {
-        auto recent = std::prev(m_lru.end());
-        recent->cache_referenced = false;
-        m_lru.splice(m_lru.begin(), m_lru, recent);
+    while (victim->cache_referenced) {
+        victim->cache_referenced = false;
+        m_blocks.make_newest(victim);
+        victim = m_blocks.oldest();
     }
-    auto& back = m_lru.back();
+    BasicBlock& back = *victim;
     clear_l1_block(l1_index(back.start_addr), &back);
     clear_hints_for(&back);
     if (back.compiled_code == nullptr && !back.compile_failed &&
@@ -1020,8 +1011,7 @@ void BlockCache::evict_lru() {
     } else {
         remove_code_pages(back);
     }
-    m_map.erase(back.start_addr);
-    m_lru.pop_back();
+    m_blocks.remove(victim);
     ++m_evictions;
 }
 

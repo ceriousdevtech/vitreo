@@ -32,6 +32,10 @@ namespace {
 
 constexpr u32 op(Sm4Opcode o) { return static_cast<u32>(o); }
 
+/// Loops of at most this many iterations are counted (dxil_loop_count): the
+/// default of the iteration guard that a counted loop does without.
+constexpr u32 kMostCountedIterations = 1u << 14;
+
 struct Slot {
     u32 reg{0};
     u32 comp{0};
@@ -196,6 +200,7 @@ private:
     std::vector<u32> idom_;
     std::vector<std::vector<u32>> children_;
     std::vector<bool> loop_header_;
+    std::vector<u32> loop_count_;  // dxil_loop_count per header, 0 for none
     std::vector<u32> forward_in_;
     /// The loop header whose construct a block is placed after (a loop
     /// exit), ~0u for none.
@@ -400,6 +405,15 @@ private:
     bool emit_binop(const DxilInstruction& inst);
     /// "fp32-denorm-mode"="preserve": float32 arithmetic through VX_F32P.
     bool preserve_denormals_{false};
+    /// The denormal mode is "any": nothing needs a flush of its own.
+    bool denormals_optional_{false};
+    /// The control bits of dcl_globalFlags. Refactoring is allowed unless
+    /// shader flag bit 1 disables it (DXIL.rst, Shader Flags); each
+    /// instruction without fast-math flags then carries `precise`.
+    u32 global_flags() const {
+        return (((shader_flags_ >> 1) & 1u) != 0 ? 0u : kRefactoringAllowed) |
+               (denormals_optional_ ? dxbc_vitreo_ext::kGlobalFlagDenormalsOptional : 0u);
+    }
     void f32p(dxbc_vitreo_ext::F32POp o, const Operand& d, std::initializer_list<const Operand*> srcs) {
         const Operand c = control_operand(static_cast<u32>(o));
         usize length = 1 + c.tokens.size() + d.tokens.size();
@@ -470,6 +484,10 @@ bool Lowerer::read_metadata() {
     // products, comparisons, min / max and saturate of such a function
     // lower to VX_F32P (dxbc_vitreo_ext.hpp), which keeps them.
     preserve_denormals_ = fn_->fp32_denorm_mode == "preserve";
+    // From SM 6.2 on dxc's default is -denorm any, which it writes as no
+    // attribute; before, denormals flush as in shader model 5.
+    denormals_optional_ = (major > 6 || (major == 6 && minor >= 2)) &&
+                          (fn_->fp32_denorm_mode.empty() || fn_->fp32_denorm_mode == "any");
     if (!read_resources(ep->operands[3])) return false;
     add_rq_companions();
     // Properties: tag / value pairs.
@@ -752,10 +770,7 @@ bool Lowerer::declare_resource(const Resource& r) {
 }
 
 bool Lowerer::declare() {
-    // Disable-math-refactoring is shader flag bit 1 (DXIL.rst, Shader
-    // Flags); otherwise refactoring is allowed and each instruction without
-    // fast-math flags carries `precise`.
-    decls_.inst(kDclGlobalFlags | (((shader_flags_ >> 1) & 1u) != 0 ? 0u : kRefactoringAllowed), {});
+    decls_.inst(kDclGlobalFlags | global_flags(), {});
     for (const Resource& r : resources_) {
         if (!declare_resource(r)) return false;
     }
@@ -876,6 +891,7 @@ bool Lowerer::build_cfg() {
     // its back edges without passing through it.
     std::vector<std::vector<bool>> body(n);
     std::vector<usize> body_size(n, 0);
+    loop_count_.assign(n, 0);
     for (u32 h : order_) {
         if (!loop_header_[h]) continue;
         body[h].assign(n, false);
@@ -898,6 +914,11 @@ bool Lowerer::build_cfg() {
             }
         }
         for (bool in : body[h]) body_size[h] += in ? 1u : 0u;
+        DxilLoop loop{h, &body[h], {}, &idom_};
+        for (u32 p : preds[h]) {
+            if (body[h][p]) loop.latches.push_back(p);
+        }
+        loop_count_[h] = dxil_loop_count(m_, *fn_, loop, kMostCountedIterations);
     }
     // A block outside a loop whose immediate dominator is inside it is
     // that loop's exit; the outermost such loop places it.
@@ -939,6 +960,10 @@ void Lowerer::do_tree(u32 block) {
         if (failed_) return;
         if (k == exits.size()) {
             constructs_.push_back(Construct{true, block, next_construct_++, false});
+            if (loop_count_[block] != 0) {
+                const Operand count = control_operand(loop_count_[block]);
+                body_.inst(dxbc_vitreo_ext::kOpLoopCount, {&count});
+            }
             body_.inst(op(Sm4Opcode::LOOP), {});
             node_within(block, merges);
             close_construct();
@@ -2972,12 +2997,13 @@ std::vector<u8> encode_lowered(const DxilToDxbcResult& r) {
     w.u32_value(r.shader_model_minor);
     w.u32_value(r.wave_size_min);
     w.u32_value(r.wave_size_max);
+    // Last, at the payload's end.
     w.bytes(r.container.data(), r.container.size());
     return std::move(w.out);
 }
 
 bool decode_lowered(const std::vector<u8>& payload, DxilToDxbcResult& r) {
-    static_assert(sizeof(DxilToDxbcResult) == 80,
+    static_assert(sizeof(DxilToDxbcResult) == 120,
                   "a new DxilToDxbcResult field must be part of encode_lowered");
     PayloadReader in(payload);
     u32 stage = 0;
@@ -3004,7 +3030,10 @@ DxilToDxbcResult dxil_to_dxbc(const u8* data, usize size) {
     const std::array<u8, 32> key = TranslationKey(TranslationKind::DxilToDxbc).bytes(data, size).finish();
     std::vector<u8> payload;
     DxilToDxbcResult out;
-    if (cache.lookup(key, payload) && decode_lowered(payload, out)) {
+    StoredSlice stored;
+    if (cache.lookup(key, payload, &stored) && decode_lowered(payload, out)) {
+        stored.offset = payload.size() - out.container.size();
+        out.stored_container = std::move(stored);
         compile_profile::note(compile_profile::DxilHit);
         return out;
     }

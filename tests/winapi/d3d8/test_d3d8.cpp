@@ -13,6 +13,7 @@
 #include <winapi/graphics/d3d8/d3d8_contract.hpp>
 #include <winapi/graphics/d3d8/d3d8_internal.hpp>
 
+#include <bit>
 #include <cstring>
 #include <string_view>
 #include <vector>
@@ -372,6 +373,67 @@ TEST_F(D3D8Test, SetIndicesKeepsBaseVertexIndexAndStateBlocksRestoreIt) {
     EXPECT_EQ(rd(OUT8 + 12), 7u);
     EXPECT_EQ(dev(DS::DeleteStateBlock, {device, token}), D3D_OK);
     EXPECT_EQ(dev(DS::DeleteStateBlock, {device, token}), D3DERR_INVALIDCALL);
+}
+
+TEST_F(D3D8Test, RecordingLeavesTheD3d8OnlyStatesOfTheDeviceAlone) {
+    // As in Direct3D 7 and 9 (measured: d3d9_state_block_contract_probe): the
+    // recorded calls take effect when the block is applied.
+    const auto [d3d, device] = create_device8(true);  // D24S8
+    const u32 device9 = d3d8_.backing_object(device);
+    ASSERT_EQ(dev(DS::CreateIndexBuffer,
+                  {device, 64, 0, 101 /*INDEX16*/, 1 /*MANAGED*/, static_cast<u32>(OUT8)}),
+              D3D_OK);
+    const u32 ib = rd(OUT8);
+    const auto state = [&](u32 which) {
+        EXPECT_EQ(dev(DS::GetRenderState, {device, which, static_cast<u32>(OUT8)}), D3D_OK);
+        return rd(OUT8);
+    };
+    const auto depth_bias = [&] {
+        EXPECT_EQ(invoke(D3D9InterfaceId::Device, slot9("GetRenderState"),
+                         {device9, c8::d3d9h::D3DRS_DEPTHBIAS, static_cast<u32>(OUT8)}),
+                  D3D_OK);
+        return std::bit_cast<float>(rd(OUT8));
+    };
+    const auto base_vertex = [&] {
+        EXPECT_EQ(dev(DS::GetIndices, {device, static_cast<u32>(OUT8 + 8),
+                                       static_cast<u32>(OUT8 + 12)}),
+                  D3D_OK);
+        return rd(OUT8 + 12);
+    };
+    ASSERT_EQ(dev(DS::SetIndices, {device, ib, 3}), D3D_OK);
+    const u32 software = state(153);
+    ASSERT_EQ(dev(DS::BeginStateBlock, {device}), D3D_OK);
+    EXPECT_EQ(dev(DS::SetRenderState, {device, 47 /*ZBIAS*/, 4}), D3D_OK);
+    EXPECT_EQ(dev(DS::SetRenderState, {device, 40 /*EDGEANTIALIAS*/, 1}), D3D_OK);
+    EXPECT_EQ(dev(DS::SetRenderState, {device, 153 /*SOFTWAREVERTEXPROCESSING*/, 1}), D3D_OK);
+    EXPECT_EQ(dev(DS::SetIndices, {device, ib, 7}), D3D_OK);
+    EXPECT_EQ(state(47), 0u);
+    EXPECT_EQ(state(40), 0u);
+    EXPECT_EQ(state(153), software);
+    EXPECT_EQ(depth_bias(), 0.0f);
+    EXPECT_EQ(base_vertex(), 3u);
+    ASSERT_EQ(dev(DS::EndStateBlock, {device, static_cast<u32>(OUT8 + 4)}), D3D_OK);
+    const u32 token = rd(OUT8 + 4);
+    EXPECT_EQ(state(47), 0u);
+    EXPECT_EQ(dev(DS::ApplyStateBlock, {device, token}), D3D_OK);
+    EXPECT_EQ(state(47), 4u);
+    EXPECT_EQ(state(40), 1u);
+    EXPECT_EQ(state(153), 1u);
+    EXPECT_FLOAT_EQ(depth_bias(), -4.0f / 16777216.0f);
+    EXPECT_EQ(base_vertex(), 7u);
+}
+
+TEST_F(D3D8Test, ResetDuringARecordingRestoresTheD3d8Defaults) {
+    const auto [d3d, device] = create_device8();
+    EXPECT_EQ(dev(DS::GetRenderState, {device, 166 /*POINTSIZE_MAX*/, static_cast<u32>(OUT8)}),
+              D3D_OK);
+    const u32 largest = rd(OUT8);
+    ASSERT_EQ(dev(DS::SetRenderState, {device, 166, 0x3F800000u}), D3D_OK);
+    ASSERT_EQ(dev(DS::BeginStateBlock, {device}), D3D_OK);
+    write_pp8(320, 240, 1 /*DISCARD*/);
+    ASSERT_EQ(dev(DS::Reset, {device, static_cast<u32>(PP8)}), D3D_OK);
+    EXPECT_EQ(dev(DS::GetRenderState, {device, 166, static_cast<u32>(OUT8)}), D3D_OK);
+    EXPECT_EQ(rd(OUT8), largest);
 }
 
 // -----------------------------------------------------------------------------

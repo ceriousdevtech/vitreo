@@ -51,7 +51,7 @@ VITREO_SWITCH(jit_native_ud2, "VITREO_JIT_NATIVE_UD2", Flag, Not0Exact, On,
 VITREO_SWITCH(jit_forward_join_state, "VITREO_JIT_FORWARD_JOIN_STATE", Flag,
               Not0Exact, On, EveryCall, NoMarker, User, AffectsEmitter,
               "0 turns off register-state joins at forward branch targets")
-// On by default (721ec7a6f): an image's CALL is a host BL into a landing pad /
+// On by default: an image's CALL is a host BL into a landing pad /
 // per-site stub and every RET checks the frame. Arena code takes the form of
 // VITREO_JIT_NATIVE_CALLRET_ARENA and the switches named there.
 // Read on every call, never latched.
@@ -61,8 +61,8 @@ VITREO_SWITCH(jit_native_callret, "VITREO_JIT_NATIVE_CALLRET", Flag, Not0Exact,
               "instead of host BL/RET pairs")
 // On by default with SHADOW_RET, SHADOW_RSPIDX, SHADOW_CALL_IND,
 // CALL_HEAD_PATCH, CALL_CONT_INLINE and CALL_CONT_INLINE_IND: a trace runs on
-// behind its CALLs and through small functions. A CPU-bound game, cold
-// starts of one build: 41.0 against 36.3 FPS. Without the code behind
+// behind its CALLs and through small functions. Measured on a CPU-bound
+// program, cold starts of one build: 41.0 against 36.3 FPS. Without the code behind
 // the CALL in the trace a native CALL costs ~6 words more than CallRel + the
 // RET probe (sf_mix: callret +6.3%, atomics +4%). Read on every call, never
 // latched.
@@ -254,10 +254,10 @@ VITREO_SWITCH(jit_image_count_first, "VITREO_JIT_IMAGE_COUNT_FIRST", Flag,
               "image blocks")
 // Read on every call, never latched.
 VITREO_SWITCH(jit_tso_vector_nt, "VITREO_JIT_TSO_VECTOR_NT", Flag, Not0Exact,
-              Off, EveryCall, NoMarker, User, AffectsEmitter,
-              "1 drops the TSO fence before MOVNTPS/MOVNTPD/MOVNTDQ m128 "
-              "stores (x86 non-temporal stores are not store-ordered; SFENCE "
-              "orders them)")
+              On, EveryCall, NoMarker, User, AffectsEmitter,
+              "0 keeps the TSO fence before MOVNTPS/MOVNTPD/MOVNTDQ stores "
+              "(x86 non-temporal stores are not store-ordered; SFENCE orders "
+              "them)")
 // Read on every call, never latched.
 VITREO_SWITCH(jit_tso_vector_stack, "VITREO_JIT_TSO_VECTOR_STACK", Flag,
               Not0Exact, Off, EveryCall, NoMarker, User, AffectsEmitter,
@@ -378,8 +378,8 @@ VITREO_SWITCH(jit_ir_sbb_idiom, "VITREO_JIT_IR_SBB_IDIOM", Flag, Not0Exact, On,
               "Neg64 record instead of declining the block to the stencils; "
               "0 declines it as before")
 
-// --- isel micro-folds (lane-isel): measured as fewer retired instructions,
-// time within A/B noise; default off for the integrator to decide.
+// --- isel micro-folds. The ones that are off by default retire fewer
+// instructions, but their gain in time is within A/B noise.
 // ir/ir_emit_snapshot.cpp, read once at the first tier-1 emission.
 VITREO_SWITCH(jit_ir_jcc_link_miss_flags, "VITREO_JIT_IR_JCC_LINK_MISS_FLAGS", Flag, Not0Exact, On,
               FirstUse, NoMarker, User, AffectsEmitter,
@@ -402,10 +402,6 @@ VITREO_SWITCH(jit_decoded_plans, "VITREO_JIT_DECODED_PLANS", Flag, Not0Exact, On
 VITREO_SWITCH(jit_ir_templates, "VITREO_JIT_IR_TEMPLATES", Flag, Not0Exact, On,
               FirstUse, NoMarker, User, AffectsEmitter,
               "Reuse verified scalar IR plans and unplaced ARM prefixes for generated traces")
-VITREO_SWITCH(jit_ir_imm_fold, "VITREO_JIT_IR_IMM_FOLD", Flag, Exactly1, Off,
-              FirstUse, NoMarker, User, AffectsEmitter,
-              "Tier 1 emits AND/OR/XOR/TEST by a constant that is an A64 "
-              "bitmask immediate in the immediate form (no MOVZ/MOVK of it)")
 VITREO_SWITCH(jit_ir_const_bitmask, "VITREO_JIT_IR_CONST_BITMASK", Flag, Exactly1, Off,
               FirstUse, NoMarker, User, AffectsEmitter,
               "Tier 1 materialises a constant that is an A64 bitmask immediate "
@@ -525,10 +521,6 @@ VITREO_SWITCH(jit_memo_stats, "VITREO_JIT_MEMO_STATS", Flag, Present, Off,
 VITREO_SWITCH(jit_stack_proof_stats, "VITREO_JIT_STACK_PROOF_STATS", Flag,
               Present, Off, FirstUse, NoMarker, User, NoEmitter,
               "Report the stack-proof analysis counters")
-VITREO_SWITCH(jit_memo_ir_mb, "VITREO_JIT_MEMO_IR_MB", String, String, nullptr,
-              FirstUse, NoMarker, User, NoEmitter,
-              "Cap in MiB on the decoded IR the compile memo keeps (default "
-              "192)")
 // Read before main.
 VITREO_SWITCH(jit_emit_attribution, "VITREO_JIT_EMIT_ATTRIBUTION", Flag,
               Present, Off, StaticInit, NoMarker, User, NoEmitter,

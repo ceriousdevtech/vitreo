@@ -3,6 +3,7 @@
 #include "core/memory/guest_memory.hpp"
 #include <vitreo/diagnostics/hang_dump_sections.hpp>
 
+#include "core/sync/timer_tick.hpp"
 #include "platform/host_address_wait.hpp"
 #include <cerrno>
 #include <chrono>
@@ -72,12 +73,12 @@ template <class T>
 
 void wake_all(const Word& w) noexcept {
     (void)::vitreo::platform::address_wake_all(w.host, w.size,
-                                      OS_SYNC_WAKE_BY_ADDRESS_NONE);
+                                      ::vitreo::platform::kAddressWakeNone);
 }
 
 void wake_any(const Word& w) noexcept {
     (void)::vitreo::platform::address_wake_any(w.host, w.size,
-                                      OS_SYNC_WAKE_BY_ADDRESS_NONE);
+                                      ::vitreo::platform::kAddressWakeNone);
 }
 
 [[nodiscard]] u32 owner_of(u64 word) noexcept {
@@ -307,8 +308,9 @@ bool park_until_changed(const Word& w, u64 expected, u32 milliseconds,
                         const std::atomic<bool>* shutdown) noexcept {
     using namespace std::chrono;
     const bool infinite = milliseconds == 0xFFFFFFFFu;
-    const auto deadline =
+    auto deadline =
         steady_clock::now() + std::chrono::milliseconds(infinite ? 0 : milliseconds);
+    if (!infinite && milliseconds != 0) deadline = end_on_timer_tick(deadline);
     for (;;) {
         if (shutdown != nullptr && shutdown->load(std::memory_order_acquire)) {
             return true;
@@ -324,7 +326,7 @@ bool park_until_changed(const Word& w, u64 expected, u32 milliseconds,
             if (static_cast<u64>(left) < park_ns) park_ns = static_cast<u64>(left);
         }
         const int rc = ::vitreo::platform::address_wait_with_timeout(
-            w.host, expected, w.size, OS_SYNC_WAIT_ON_ADDRESS_NONE,
+            w.host, expected, w.size, ::vitreo::platform::kAddressWaitNone,
             OS_CLOCK_MACH_ABSOLUTE_TIME, park_ns);
         if (rc >= 0) return true;                     // woken
         if (errno == ETIMEDOUT) {

@@ -157,7 +157,8 @@ std::optional<bool> JitCompiler::compile_bit_ops64(
         emit(arm64::lsrv_x(REG_SCRATCH4, REG_SCRATCH0, REG_SCRATCH1));
         emit_mov_imm32(REG_SCRATCH2, 1);
         emit(arm64::and_x(REG_SCRATCH4, REG_SCRATCH4, REG_SCRATCH2));
-        emit_bt_write_cf(REG_SCRATCH4);
+        const bool stores = dst_is_mem && instr.opcode != Opcode::BT_RM64_R64;
+        emit_bt_cf_before_write(REG_SCRATCH4, stores);
 
         if (instr.opcode != Opcode::BT_RM64_R64) {
             emit_mov_imm32(REG_SCRATCH2, 1);
@@ -177,6 +178,7 @@ std::optional<bool> JitCompiler::compile_bit_ops64(
             }
             if (dst_is_mem) {
                 emit_guest_store64(REG_SCRATCH0, REG_CALL_TMP);
+                emit_bt_cf_after_store(REG_SCRATCH4);
             } else {
                 emit_store_gpr64(REG_SCRATCH0, op0.reg);
             }
@@ -185,14 +187,13 @@ std::optional<bool> JitCompiler::compile_bit_ops64(
     }
 
     // BT / BTS / BTR / BTC r/m64, imm8 -- same CF overlay contract as the
-    // register-index forms. Memory with imm >= 64 addresses outside this
-    // qword; leave those to the interpreter (matches RM32_IMM8 policy).
+    // register-index forms. The processor takes the immediate modulo 64, for a
+    // memory operand too.
     case Opcode::BT_RM64_IMM8:
     case Opcode::BTS_RM64_IMM8:
     case Opcode::BTR_RM64_IMM8:
     case Opcode::BTC_RM64_IMM8: {
         const bool dst_is_mem = !is_register_operand(op0.type);
-        if (dst_is_mem && (op1.imm & ~static_cast<i64>(63)) != 0) return false;
         if (dst_is_mem) {
             emit_compute_ea64(REG_CALL_TMP, op0.mem, next_rip);
             emit_m128_align_check_if_required(REG_CALL_TMP, instr, op0);
@@ -202,7 +203,8 @@ std::optional<bool> JitCompiler::compile_bit_ops64(
         }
         const u8 bit_pos = static_cast<u8>(op1.imm & 63);
         emit(arm64::ubfx_x(REG_SCRATCH4, REG_SCRATCH0, bit_pos, 1));
-        emit_bt_write_cf(REG_SCRATCH4);
+        const bool stores = dst_is_mem && instr.opcode != Opcode::BT_RM64_IMM8;
+        emit_bt_cf_before_write(REG_SCRATCH4, stores);
         if (instr.opcode != Opcode::BT_RM64_IMM8) {
             emit_mov_imm64(REG_SCRATCH2, 1ull << bit_pos);
             switch (instr.opcode) {
@@ -220,6 +222,7 @@ std::optional<bool> JitCompiler::compile_bit_ops64(
             }
             if (dst_is_mem) {
                 emit_guest_store64(REG_SCRATCH0, REG_CALL_TMP);
+                emit_bt_cf_after_store(REG_SCRATCH4);
             } else {
                 emit_store_gpr64(REG_SCRATCH0, op0.reg);
             }

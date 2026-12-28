@@ -60,9 +60,9 @@ TEST_F(Kernel32CpuzTest, OverlappedFileCompletionSignalsEventAndQueuesPacket) {
 }
 
 TEST_F(Kernel32CpuzTest, CreateIoCompletionPortAcceptsWs2SocketHandles) {
-    // Battle.net associates WSASocket handles with an IOCP before connect().
+    // A program may associate a WSASocket handle with an IOCP before connect().
     // Vitreo sockets are not HandleTable File/Pipe entries; rejecting them
-    // with ERROR_INVALID_HANDLE aborts TCP before Winsock connect runs.
+    // with ERROR_INVALID_HANDLE makes it give up before Winsock connect runs.
     const GuestAddr stack = cpu.sp();
     constexpr u32 kFakeSocket = 0x10058;
 
@@ -93,7 +93,7 @@ TEST_F(Kernel32CpuzTest, CreateIoCompletionPortAcceptsWs2SocketHandles) {
     EXPECT_EQ(cpu.gpr.rax, port);
 
     // SetFileCompletionNotificationModes accepts the same Winsock IFS handle.
-    // Steam sets FILE_SKIP_SET_EVENT_ON_HANDLE immediately after association.
+    // Programs set FILE_SKIP_SET_EVENT_ON_HANDLE right after the association.
     ASSERT_TRUE(memory.write_u32(stack + 4, kFakeSocket).is_ok());
     ASSERT_TRUE(memory.write_u32(stack + 8, 0x02).is_ok());
     mgr.impl_SetFileCompletionNotificationModes(marshaler);
@@ -108,10 +108,10 @@ TEST_F(Kernel32CpuzTest, CreateIoCompletionPortAcceptsWs2SocketHandles) {
 }
 
 TEST_F(Kernel32CpuzTest, HandleInformationAcceptsWs2SocketHandles) {
-    // libuv's uv__tcp_set_socket clears HANDLE_FLAG_INHERIT on every socket it
-    // creates and returns GetLastError() when the call fails, so rejecting a
-    // socket here closes it between FIONBIO and connect(). A socket is a kernel
-    // handle on Windows; socket() returns it inheritable.
+    // A program may clear HANDLE_FLAG_INHERIT on every socket it creates and treat a
+    // failed call as an error, so rejecting a socket here would make it close the
+    // socket between FIONBIO and connect(). A socket is a kernel handle on Windows;
+    // socket() returns it inheritable.
     const GuestAddr stack = cpu.sp();
     constexpr GuestAddr flags_out = DATA_BASE + 0x240;
     constexpr u32 kFakeSocket = 0x10059;

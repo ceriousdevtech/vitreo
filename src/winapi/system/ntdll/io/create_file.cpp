@@ -11,6 +11,7 @@
 #include "winapi/system/ntdll/io/file_pipe_internal.hpp"
 #include "winapi/kernel32/filesystem/file_profile_internal.hpp"
 #include "winapi/kernel32/filesystem/file_path_internal.hpp"
+#include "winapi/kernel32/filesystem/pipe_name.hpp"
 #include "winapi/kernel32/console/console.hpp"
 #include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/kernel32/filesystem/filepos.hpp"
@@ -349,6 +350,7 @@ Handle FileManager::open_dos_device(std::string_view path,
 
 // CreateFile of \\.\pipe\X as a named-pipe client.
 Handle FileManager::open_named_pipe_client(std::string_view path,
+                                           std::string network_name,
                                            u32 desired_access,
                                            u32 flags_and_attrs)
 {
@@ -357,7 +359,17 @@ Handle FileManager::open_named_pipe_client(std::string_view path,
         ipc::ipc_log(
             "CreateFile pipe '%.*s' -> missing/invalid server metadata",
             static_cast<int>(path.size()), path.data());
-        set_last_error(error_codes::ERROR_FILE_NOT_FOUND);
+        // A pipe is no directory: a name that goes on behind an existing
+        // pipe's is refused as a name (pipe_name_forms_probe
+        // "reach trailing_backslash").
+        bool behind_a_pipe = false;
+        constexpr usize kNameStart = std::string_view("\\\\.\\pipe\\").size();
+        for (usize at = path.find('\\', kNameStart); at != std::string_view::npos && !behind_a_pipe;
+             at = path.find('\\', at + 1)) {
+            behind_a_pipe = read_pipe_metadata(path.substr(0, at)).has_value();
+        }
+        set_last_error(behind_a_pipe ? error_codes::ERROR_INVALID_NAME
+                                     : error_codes::ERROR_FILE_NOT_FOUND);
         return INVALID_HANDLE;
     }
     auto client = ipc::UnixPipe::connect_client(std::string(path));
@@ -377,7 +389,8 @@ Handle FileManager::open_named_pipe_client(std::string_view path,
     // A client opened by name keeps that name: GetNamedPipeInfo and the
     // inheritance descriptor both report it, and an empty name previously
     // made this endpoint indistinguishable from an anonymous pipe.
-    ep->win_name = std::string(path);
+    ep->win_name = !network_name.empty() ? std::move(network_name)
+                   : !config->name.empty() ? config->name : std::string(path);
     ep->kind = PipeKind::NamedClient;
     ep->pipe_type =
         config->message_type ? PipeDataMode::Message : PipeDataMode::Byte;
@@ -478,6 +491,13 @@ Handle FileManager::create_file(
     u32 creation_disposition,
     u32 flags_and_attrs)
 {
+    // The device namespace takes '/' for '\' and the "." / ".." rules like any
+    // other path; everything below sees the one spelling "\\.\...".
+    std::string device_spelling;
+    if (auto device = canonical_device_path(path); device && *device != path) {
+        device_spelling = std::move(*device);
+        path = device_spelling;
+    }
     // Original virtual TLC paths are resolved by the shared native catalog.
     if (m_gamepad_catalog && ascii_to_lower(path).starts_with("\\\\?\\hid#vitreo_gamepad")) {
         return open_hid_gamepad(path, desired_access, share_mode,
@@ -521,8 +541,14 @@ Handle FileManager::create_file(
 
     // Cross-process named pipe client: CreateFile("\\.\pipe\X") connects to a
     // peer process's named-pipe server (AF_UNIX socket).
-    if (is_named_pipe_path(path)) {
-        return open_named_pipe_client(path, desired_access, flags_and_attrs);
+    std::string network_name;
+    if (const auto pipe = pipe_path(path, &network_name)) {
+        return open_named_pipe_client(*pipe, std::move(network_name), desired_access,
+                                      flags_and_attrs);
+    }
+    if (is_pipe_of_another_machine(path)) {
+        set_last_error(error_codes::ERROR_BAD_NETPATH);
+        return INVALID_HANDLE;
     }
 
     // Learn (CreateFileW dwCreationDisposition): "must be one of the

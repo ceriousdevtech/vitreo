@@ -203,16 +203,144 @@ void expect_columns(const char* name, unsigned columns,
 
 // D3D11.3 3.1.3.1: `eq`/`ge` with a NaN operand are false and `ne` is true.
 // fxc writes isnan(x) as `ne r, x, x` and !isnan(x) as `eq r, x, x`; Metal's
-// Relaxed mode folded both, and the (x, x) compares, to constants. Columns 9
+// Relaxed mode may fold both, and the (x, x) compares, to constants. Columns 9
 // and 10 are x*1.0 and x*-1.0, which flush a denormal (3.1.3.2).
-// A Safe library's compares do it themselves, so its translation has no NaN
-// tests around them.
 TEST(ShaderAluGpu, SelfComparesSeeNaNInEveryMathMode) {
     for (const bool safe : {false, true}) {
         SCOPED_TRACE(safe ? "Safe" : "Relaxed");
         expect_columns("fself", 16,
                        {{0, Rule::Exact}, {1, Rule::Exact}, {3, Rule::Exact},
                         {11, Rule::Exact}, {9, Rule::Float}, {10, Rule::Float}}, safe);
+    }
+}
+
+// D3D11.3 3.1.3.1 for every pair of ordinary, zero, infinite and NaN operands,
+// loaded ones, computed ones (inf * 0, inf - inf) and a value with itself, which
+// is how fxc spells isnan. The shader stores what it compared, so the expected
+// results come from the operands the GPU had.
+TEST(ShaderAluGpu, ComparesSeeNaNOperandsInEveryMathMode) {
+    auto& device = MetalDevice::instance();
+    if (!device.available()) GTEST_SKIP() << "no Metal device";
+    constexpr std::uint32_t kTemp = 0x00100000u, kRawIn = 0x00107046u;
+    const auto binary = [](std::uint32_t opcode, std::uint32_t lane, std::uint32_t to,
+                           std::uint32_t from, bool self = false) {
+        // op to.lane, from.x, from.y (or from.x again)
+        return std::vector<std::uint32_t>{0x07000000u | opcode, kTemp | 2u | (0x10u << lane), to,
+                                          kTemp | 0x0Au, from, kTemp | (self ? 0x0Au : 0x1Au), from};
+    };
+    const auto store = [](std::uint32_t reg) {  // store_raw u0.xyzw, r0.y, reg; r0.y += 16
+        return std::vector<std::uint32_t>{0x070000A6u, 0x0011E0F2u, 0u, kTemp | 0x1Au, 0u,
+                                          kTemp | 0xE46u, reg,
+                                          0x0700001Eu, kTemp | 0x22u, 0u, kTemp | 0x1Au, 0u,
+                                          0x00004001u, 16u};
+    };
+    std::vector<std::uint32_t> words = {
+        0x00050050u, 0u, 0x0100086Au,
+        0x030000A1u, 0x00107000u, 0u,                          // dcl_resource_raw t0
+        0x0300009Du, 0x0011E000u, 0u,                          // dcl_uav_raw u0
+        0x0200005Fu, 0x00020012u,                              // dcl_input vThreadID.x
+        0x02000068u, 6u,                                       // dcl_temps 6
+        0x0400009Bu, 64u, 1u, 1u,                              // dcl_thread_group 64,1,1
+        0x06000029u, kTemp | 0x12u, 0u, 0x0002000Au, 0x00004001u, 3u,   // ishl r0.x, id, 3
+        0x06000029u, kTemp | 0x22u, 0u, 0x0002000Au, 0x00004001u, 6u,   // ishl r0.y, id, 6
+    };
+    const auto add = [&](const std::vector<std::uint32_t>& more) {
+        words.insert(words.end(), more.begin(), more.end());
+    };
+    add({0x070000A5u, kTemp | 0x32u, 1u, kTemp | 0x0Au, 0u, kRawIn, 0u});  // ld_raw r1.xy, r0.x, t0
+    add(binary(56u, 0u, 2u, 1u));  // mul r2.x, r1.x, r1.y
+    add({0x08000000u, kTemp | 0x22u, 2u, kTemp | 0x0Au, 1u, 0x80100000u | 0x1Au, 0x41u, 1u});  // r2.y = r1.x - r1.y
+    std::uint32_t result = 3u;
+    // r3: the loaded pair, r4: the computed pair, r5: a loaded value with itself.
+    for (const std::uint32_t operands : {1u, 2u, 1u}) {
+        std::uint32_t lane = 0;
+        for (const std::uint32_t opcode : {49u, 29u, 24u, 57u}) {  // lt, ge, eq, ne
+            add(binary(opcode, lane++, result, operands, result == 5u));
+        }
+        ++result;
+    }
+    add(store(3u));
+    add(store(4u));
+    add(store(5u));
+    add({0x05000036u, kTemp | 0xC2u, 2u, kTemp | 0x406u, 1u});  // mov r2.zw, r1.xxxy
+    add(store(2u));
+    add({0x0100003Eu});
+    words[1] = static_cast<std::uint32_t>(words.size());
+
+    const float inf = std::numeric_limits<float>::infinity();
+    const float nan = std::numeric_limits<float>::quiet_NaN();
+    const float values[] = {0.0f, -0.0f, 1.0f, -1.0f, 0.5f, 3.0f, 1e30f, -1e30f,
+                            inf, -inf, nan, -nan, 2.0f, -2.0f, 100.0f, -0.25f};
+    std::vector<float> pairs;
+    for (const float a : values) {
+        for (const float b : values) pairs.insert(pairs.end(), {a, b});
+    }
+    for (const bool safe : {false, true}) {
+        SCOPED_TRACE(safe ? "Safe" : "Relaxed");
+        DxbcContainer container{};
+        container.shader_model_major = 5;
+        container.stage = ShaderStage::Compute;
+        container.bytecode.resize(words.size() * 4u);
+        std::memcpy(container.bytecode.data(), words.data(), container.bytecode.size());
+        if (safe) forbid_refactoring(container);
+        const auto spirv = translate_dxbc_to_spirv(container);
+        ASSERT_TRUE(spirv.valid()) << spirv.failure;
+        MslCompileOptions flat{};
+        flat.argument_buffers = false;
+        const auto msl = compile_spirv_to_msl(spirv.spirv.data(), spirv.spirv.size(),
+                                              ShaderStage::Compute, flat);
+        ASSERT_TRUE(msl.valid());
+        BackendComputePipelineDesc pd{};
+        pd.compute_entry_point = "main0";
+        pd.compute_shader_msl = msl.msl_text();
+        pd.math_mode = safe ? BackendMathMode::Safe : BackendMathMode::Relaxed;
+        pd.cache_key = std::hash<std::string>{}(safe ? "nan-compares:safe" : "nan-compares");
+        auto pipeline = device.create_compute_pipeline(pd);
+        ASSERT_TRUE(pipeline && pipeline->valid()) << msl.msl_text();
+        BackendBufferDesc in{};
+        in.byte_width = static_cast<u32>(pairs.size() * sizeof(float));
+        in.shader_resource = true;
+        auto input = device.create_buffer(in, pairs.data());
+        BackendBufferDesc out{};
+        out.byte_width = 256u * 64u;
+        out.unordered_access = true;
+        out.shader_resource = true;
+        const std::vector<std::uint8_t> fill(out.byte_width, 0xCDu);
+        auto output = device.create_buffer(out, fill.data());
+        ASSERT_TRUE(input && output);
+        BackendDispatchCall call{};
+        call.pipeline = pipeline.get();
+        call.group_count_x = 4;
+        call.group_count_y = call.group_count_z = 1;
+        call.threads_per_group_x = 64;
+        call.threads_per_group_y = call.threads_per_group_z = 1;
+        call.buffers[BACKEND_SRV_BUFFER_BASE] = input.get();
+        call.buffers[BACKEND_UAV_BUFFER_BASE] = output.get();
+        ASSERT_TRUE(device.dispatch(call));
+        ASSERT_TRUE(device.wait_idle());
+        std::vector<std::uint32_t> got(256u * 16u);
+        ASSERT_TRUE(output->read(0, got.data(), out.byte_width));
+        u32 computed_nans = 0;
+        for (u32 t = 0; t < 256u; ++t) {
+            const std::uint32_t* row = &got[t * 16u];
+            // r2 holds the computed pair in .xy and the loaded one in .zw.
+            for (const u32 set : {0u, 1u, 2u}) {
+                const std::uint32_t* operands = row + 12u + (set == 1u ? 0u : 2u);
+                const volatile float a = as_float(operands[0]);
+                const volatile float b = as_float(operands[set == 2u ? 0u : 1u]);
+                if (set != 1u) {
+                    ASSERT_EQ(std::memcmp(operands, &pairs[2u * t], 8u), 0) << "thread " << t;
+                } else {
+                    computed_nans += std::isnan(a) || std::isnan(b);
+                }
+                const bool want[4] = {a < b, a >= b, a == b, a != b};
+                for (u32 c = 0; c < 4u; ++c) {
+                    EXPECT_EQ(row[set * 4u + c], want[c] ? 0xFFFFFFFFu : 0u)
+                        << (set == 1u ? "computed " : "loaded ") << a << ", " << b << " compare " << c;
+                }
+            }
+        }
+        EXPECT_GT(computed_nans, 60u);
     }
 }
 
@@ -284,6 +412,158 @@ TEST(ShaderAluGpu, BoundedDxbcSineMatchesWindowsRangeAndSpecialValues) {
 // sqrt over the whole exponent range (the accuracy set, column 2).
 TEST(ShaderAluGpu, SqrtIsWithinOneUlp) {
     expect_columns("acc", 8, {{2, Rule::Ulp1}});
+}
+
+// What the unary instruction @p opcode gives for each word of @p inputs (a
+// multiple of 256), four to a thread. `safe`: as a program without
+// refactoringAllowed.
+std::vector<std::uint32_t> run_unary(std::uint32_t opcode, const std::vector<std::uint32_t>& inputs,
+                                     bool safe) {
+    auto& device = MetalDevice::instance();
+    constexpr std::uint32_t kTemp = 0x00100000u;
+    std::vector<std::uint32_t> words = {
+        0x00050050u, 0u, 0x0100086Au,
+        0x030000A1u, 0x00107000u, 0u,                          // dcl_resource_raw t0
+        0x0300009Du, 0x0011E000u, 0u,                          // dcl_uav_raw u0
+        0x0200005Fu, 0x00020012u,                              // dcl_input vThreadID.x
+        0x02000068u, 2u,                                       // dcl_temps 2
+        0x0400009Bu, 64u, 1u, 1u,                              // dcl_thread_group 64,1,1
+        0x06000029u, kTemp | 0x12u, 0u, 0x0002000Au, 0x00004001u, 4u,       // ishl r0.x, id, 4
+        0x070000A5u, kTemp | 0xF2u, 1u, kTemp | 0x0Au, 0u, 0x00107E46u, 0u, // ld_raw r1, r0.x, t0
+        0x05000000u | opcode, kTemp | 0xF2u, 1u, kTemp | 0xE46u, 1u,        // op r1, r1
+        0x070000A6u, 0x0011E0F2u, 0u, kTemp | 0x0Au, 0u, kTemp | 0xE46u, 1u,  // store_raw u0
+        0x0100003Eu,
+    };
+    words[1] = static_cast<std::uint32_t>(words.size());
+    DxbcContainer container{};
+    container.shader_model_major = 5;
+    container.stage = ShaderStage::Compute;
+    container.bytecode.resize(words.size() * 4u);
+    std::memcpy(container.bytecode.data(), words.data(), container.bytecode.size());
+    if (safe) forbid_refactoring(container);
+    const auto spirv = translate_dxbc_to_spirv(container);
+    EXPECT_TRUE(spirv.valid()) << spirv.failure;
+    if (!spirv.valid()) return {};
+    MslCompileOptions flat{};
+    flat.argument_buffers = false;
+    const auto msl = compile_spirv_to_msl(spirv.spirv.data(), spirv.spirv.size(),
+                                          ShaderStage::Compute, flat);
+    EXPECT_TRUE(msl.valid());
+    if (!msl.valid()) return {};
+    BackendComputePipelineDesc pd{};
+    pd.compute_entry_point = "main0";
+    pd.compute_shader_msl = msl.msl_text();
+    pd.math_mode = safe ? BackendMathMode::Safe : BackendMathMode::Relaxed;
+    pd.cache_key = std::hash<std::string>{}((safe ? "unary:safe:" : "unary:") + std::to_string(opcode));
+    auto pipeline = device.create_compute_pipeline(pd);
+    EXPECT_TRUE(pipeline && pipeline->valid()) << msl.msl_text();
+    if (!pipeline || !pipeline->valid()) return {};
+    BackendBufferDesc in{};
+    in.byte_width = static_cast<u32>(inputs.size() * 4u);
+    in.shader_resource = true;
+    auto input = device.create_buffer(in, inputs.data());
+    BackendBufferDesc out{};
+    out.byte_width = in.byte_width;
+    out.unordered_access = true;
+    out.shader_resource = true;
+    const std::vector<std::uint8_t> fill(out.byte_width, 0xCDu);
+    auto output = device.create_buffer(out, fill.data());
+    EXPECT_TRUE(input && output);
+    if (!input || !output) return {};
+    BackendDispatchCall call{};
+    call.pipeline = pipeline.get();
+    call.group_count_x = static_cast<u32>(inputs.size() / 256u);
+    call.group_count_y = call.group_count_z = 1;
+    call.threads_per_group_x = 64;
+    call.threads_per_group_y = call.threads_per_group_z = 1;
+    call.buffers[BACKEND_SRV_BUFFER_BASE] = input.get();
+    call.buffers[BACKEND_UAV_BUFFER_BASE] = output.get();
+    EXPECT_TRUE(device.dispatch(call));
+    EXPECT_TRUE(device.wait_idle());
+    std::vector<std::uint32_t> got(inputs.size());
+    EXPECT_TRUE(output->read(0, got.data(), out.byte_width));
+    return got;
+}
+
+// D3D11.3 22.10.21 (sqrt): -INF, -F and NaN give NaN, a zero keeps its sign and
+// a denormal counts as one, +INF gives +INF; every other root is within 1 ulp.
+// Each exponent of a normal number with several mantissas, in both math modes.
+TEST(ShaderAluGpu, SquareRootsOfSpecialValuesAndOfEveryExponent) {
+    if (!MetalDevice::instance().available()) GTEST_SKIP() << "no Metal device";
+    std::vector<std::uint32_t> inputs = {
+        0x00000000u, 0x80000000u, 0x7F800000u, 0xFF800000u, 0x7FC00000u, 0xFFC00000u, 0x7F800001u,
+        0x00000001u, 0x007FFFFFu, 0x80000001u, 0x807FFFFFu, 0x00400000u,
+        0xBF800000u, 0x80800000u, 0xFF7FFFFFu, 0xC0000000u};
+    std::uint32_t mantissa = 0x2545F491u;
+    for (std::uint32_t exponent = 1; exponent < 255u; ++exponent) {
+        for (const std::uint32_t m : {0u, 1u, 0x400000u, 0x7FFFFEu, 0x7FFFFFu}) {
+            inputs.push_back(exponent << 23 | m);
+        }
+        for (unsigned k = 0; k < 27u; ++k) {
+            mantissa = mantissa * 1664525u + 1013904223u;
+            inputs.push_back(exponent << 23 | mantissa >> 9);
+        }
+    }
+    inputs.resize((inputs.size() + 255u) / 256u * 256u, 0x40800000u);
+
+    for (const bool safe : {false, true}) {
+        SCOPED_TRACE(safe ? "Safe" : "Relaxed");
+        const auto got = run_unary(/*SQRT=*/75u, inputs, safe);
+        ASSERT_EQ(got.size(), inputs.size());
+        for (std::size_t i = 0; i < inputs.size(); ++i) {
+            const std::uint32_t x = inputs[i], magnitude = x & 0x7FFFFFFFu;
+            bool ok = false;
+            if (magnitude < 0x00800000u) {
+                ok = got[i] == (x & 0x80000000u);
+            } else if (magnitude > 0x7F800000u || (x >> 31) != 0u) {
+                ok = is_nan32(got[i]);
+            } else if (magnitude == 0x7F800000u) {
+                ok = got[i] == 0x7F800000u;
+            } else {
+                const float root = std::sqrt(as_float(x));
+                std::uint32_t want = 0;
+                std::memcpy(&want, &root, 4);
+                ok = ulp_distance(want, got[i]) <= 1u;
+            }
+            ASSERT_TRUE(ok) << "sqrt(0x" << std::hex << x << ") gave 0x" << got[i];
+        }
+    }
+}
+
+// f32tof16 (22.13.2) by 3.2.2's rules, worked out on the bits: round toward
+// zero, a finite value past the largest half gives the largest half, INF stays
+// INF, below the smallest half denormal a zero with the sign; the upper 16 bits
+// are 0. Every sign, exponent and upper ten bits of the mantissa (the ones a
+// half can hold) with the lower bits at and next to 0, a half's midpoint and
+// the next half.
+TEST(ShaderAluGpu, HalvesOfEveryExponentRoundTowardZero) {
+    if (!MetalDevice::instance().available()) GTEST_SKIP() << "no Metal device";
+    constexpr std::uint32_t kLow[] = {0u, 1u, 0x0FFFu, 0x1000u, 0x1001u, 0x1FFFu};
+    std::vector<std::uint32_t> inputs;
+    inputs.reserve((std::size_t{1} << 19) * std::size(kLow));
+    for (std::uint32_t upper = 0; upper < 1u << 19; ++upper) {
+        for (const std::uint32_t low : kLow) inputs.push_back(upper << 13 | low);
+    }
+    const auto half_of = [](std::uint32_t x) {
+        const std::uint32_t sign = x >> 16 & 0x8000u, magnitude = x & 0x7FFFFFFFu;
+        const std::uint32_t exponent = magnitude >> 23;
+        if (magnitude == 0x7F800000u) return sign | 0x7C00u;
+        if (exponent >= 143u) return sign | 0x7BFFu;  // from 65536 on
+        if (exponent >= 113u) return sign | ((magnitude >> 13) - (112u << 10));
+        if (exponent < 103u) return sign;  // below 2^-24
+        return sign | ((magnitude & 0x7FFFFFu) | 0x800000u) >> (126u - exponent);
+    };
+    for (const bool safe : {false, true}) {
+        SCOPED_TRACE(safe ? "Safe" : "Relaxed");
+        const auto got = run_unary(/*F32TOF16=*/130u, inputs, safe);
+        ASSERT_EQ(got.size(), inputs.size());
+        for (std::size_t i = 0; i < inputs.size(); ++i) {
+            const bool nan = (inputs[i] & 0x7FFFFFFFu) > 0x7F800000u;
+            const bool ok = nan ? got[i] <= 0xFFFFu && is_half_nan(got[i])
+                                : got[i] == half_of(inputs[i]);
+            ASSERT_TRUE(ok) << "f32tof16(0x" << std::hex << inputs[i] << ") gave 0x" << got[i];
+        }
+    }
 }
 
 // f32tof16 with fxc's `-x` / `-|x|` source modifiers (22.13.2 `[-]src`),

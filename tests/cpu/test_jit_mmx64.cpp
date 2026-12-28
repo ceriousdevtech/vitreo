@@ -2,8 +2,8 @@
 // Vitreo - Windows Runtime Engine for macOS ARM64
 //
 // Differential tests for the native x64 MMX codegen (compile_mmx):
-// MOVD / MOVQ / PMULUDQ / PSRLQ / PSLLQ. These opcodes carry ~99.9% of the
-// x64 decompression interpreter-delegate fallbacks (Steam self-update).
+// MOVD / MOVQ / PMULUDQ / PSRLQ / PSLLQ. Without native codegen these opcodes
+// are ~99.9% of the interpreter-delegate fallbacks of an x64 decompressor.
 //
 // MMX aliases the x87 stack, and writing an MM register sets st[n]'s
 // exponent/sign halfword to 0xFFFF (the "in use" tag). A stencil that wrote
@@ -287,8 +287,8 @@ TEST_F(JitMmx64Test, MultiplyShiftChain) {
 }
 
 // ===========================================================================
-// 32-bit mode -- the actual Steam extraction path. The decompressor runs in
-// the PE32 bootstrapper, so these ops must JIT correctly in 32-bit mode too.
+// 32-bit mode. A decompressor can also run in a PE32 installer or updater, so
+// these ops must JIT correctly in 32-bit mode too.
 // Same differential comparison; only the block/CPU mode differs.
 // ===========================================================================
 

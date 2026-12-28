@@ -9,6 +9,7 @@
 #include "winapi/system/ntdll/io/compat_capture.hpp"
 #include "winapi/advapi32/security/file_security.hpp"
 #include "winapi/system/ntdll/io/file.hpp"
+#include "winapi/kernel32/filesystem/file_path_internal.hpp"
 #include "winapi/kernel32/kernel32_switches.hpp"
 #include "core/base/profile_switches.hpp"
 #include "winapi/system/ntdll/io/file_pipe_internal.hpp"
@@ -59,16 +60,6 @@ static bool read_bool_from_security_attributes(Marshaler& m, GuestAddr sa_ptr);
 // Thunk Implementations
 // =============================================================================
 
-// Win32 INVALID_HANDLE_VALUE is (HANDLE)(LONG_PTR)-1. PE32+ callers compare
-// the full 64-bit handle, so zero-extending the internal u32 sentinel would
-// turn a failed CreateFile into an apparently valid handle.
-static u64 guest_file_handle(const Marshaler& m, Handle handle) noexcept {
-    if (handle == INVALID_HANDLE && m.cpu_is_64bit()) {
-        return 0xFFFFFFFFFFFFFFFFULL;
-    }
-    return static_cast<u64>(handle);
-}
-
 /// The shared body of CreateFileW and CreateFile2. The two differ only in how
 /// the caller spells the parameters (Learn, CreateFile2: the flags and
 /// attributes move into an extended-parameters struct and the disposition
@@ -105,7 +96,7 @@ static void create_file_core(Marshaler& m, FileManager& fm, bool wide,
         // An unreadable name has no NT path (ERROR_PATH_NOT_FOUND, as for "":
         // files_core_probe CreateFileW_empty_name).
         set_last_error(error_codes::ERROR_PATH_NOT_FOUND);
-        m.set_return(guest_file_handle(m, INVALID_HANDLE));
+        m.set_return(guest_file_handle(m.cpu_is_64bit(), INVALID_HANDLE));
         return;
     }
     // *A names are CP_ACP (Learn: Naming Files), never guessed as UTF-8.
@@ -114,7 +105,7 @@ static void create_file_core(Marshaler& m, FileManager& fm, bool wide,
     if (auto drive_path = device_path_for_volume_guid(fm.vfs(), path, volume_error)) {
         if (drive_path->empty()) {
             set_last_error(volume_error);
-            m.set_return(guest_file_handle(m, INVALID_HANDLE));
+            m.set_return(guest_file_handle(m.cpu_is_64bit(), INVALID_HANDLE));
             return;
         }
         path = std::move(*drive_path);
@@ -135,7 +126,7 @@ static void create_file_core(Marshaler& m, FileManager& fm, bool wide,
             m, security_attributes, supplied_sd, has_sd);
         e != error_codes::ERROR_SUCCESS) {
         set_last_error(e);
-        m.set_return(guest_file_handle(m, INVALID_HANDLE));
+        m.set_return(guest_file_handle(m.cpu_is_64bit(), INVALID_HANDLE));
         return;
     }
     bool existed_before = false;
@@ -143,7 +134,7 @@ static void create_file_core(Marshaler& m, FileManager& fm, bool wide,
         if (const u32 e = file_security::precheck_create(fm.security_stubs(), supplied_sd);
             e != error_codes::ERROR_SUCCESS) {
             set_last_error(e);
-            m.set_return(guest_file_handle(m, INVALID_HANDLE));
+            m.set_return(guest_file_handle(m.cpu_is_64bit(), INVALID_HANDLE));
             return;
         }
         existed_before = fm.vfs().stat(path).is_ok();
@@ -191,7 +182,7 @@ static void create_file_core(Marshaler& m, FileManager& fm, bool wide,
                      static_cast<unsigned long long>(m.guest_return_address()),
                      path.c_str(), static_cast<unsigned>(h));
     }
-    m.set_return(guest_file_handle(m, h));
+    m.set_return(guest_file_handle(m.cpu_is_64bit(), h));
 }
 
 void impl_CreateFileA(Marshaler& m, FileManager& fm) {

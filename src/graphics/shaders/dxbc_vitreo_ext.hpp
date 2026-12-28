@@ -127,6 +127,14 @@ constexpr u32 kOpTexOffset = 0x742;
 /// vertex, 1 the start instance. Operands: dst (one uint component).
 constexpr u32 kOpDrawParam = 0x743;
 
+/// How often the NEXT loop runs at most: the lowering knows that the program
+/// leaves it by then (dxil_loop_count). Control: the count. No operands.
+constexpr u32 kOpLoopCount = 0x708;
+/// Bit 23 of dcl_globalFlags, 0 in every real container: a float32 denormal
+/// may be kept where shader model 5 flushes it to zero (SM 6.2
+/// "fp32-denorm-mode"="any", the default).
+constexpr u32 kGlobalFlagDenormalsOptional = 1u << 23;
+
 constexpr bool is_extension_opcode(u32 opcode) { return opcode >= 0x700 && opcode <= 0x7FF; }
 
 enum class BaryOp : u8 {

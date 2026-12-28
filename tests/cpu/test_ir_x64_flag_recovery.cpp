@@ -11,6 +11,7 @@
 /// state: RIP, all sixteen GPRs and materialized RFLAGS at the fault.
 
 #if defined(__aarch64__)
+#include "core/cpu/jit/ir/ir_passes.hpp"
 #include "ir_x64_memory_fixture.hpp"
 #include "ir_tier1_first_compile.hpp"
 #include "jit_dispatch_execute.hpp"
@@ -115,7 +116,9 @@ protected:
             ASSERT_NE(native, nullptr) << c.what;
             ASSERT_FALSE(jit->ir_emit_active()) << c.what << ": not Tier 0";
         } else {
-            ASSERT_TRUE(jit->ir_build_block(block).ok) << c.what;
+            const auto lowered = jit->ir_build_block(block);
+            ASSERT_TRUE(lowered.ok) << c.what << ": "
+                                    << ir::decline_reason_name(lowered.reason);
             native = jit->compile(block);
             ASSERT_NE(native, nullptr) << c.what;
             ASSERT_TRUE(jit->ir_emit_active()) << c.what << ": fell back to Tier 0";
@@ -209,23 +212,112 @@ TEST_P(IrX64FlagRecovery, PushFaultAfterProducerRestoresRspAndTheRecord) {
         expect_fault_matches(c, {0x41, 0x51}, kData + 0x8000, 1);
 }
 
-// Shapes the planner must refuse, or whose plan must still be exact.
-TEST_P(IrX64FlagRecovery, ClobberedAndUnrecoverableOperandsKeepTheRecord) {
+// An operand no register keeps up to the fault is stored by the definition,
+// into the record's own slot, and the plan names the slot.
+TEST_P(IrX64FlagRecovery, OperandsWithoutARegisterAreKeptInTheRecordsSlots) {
+    const bool recipes = ir::pass_enabled(ir::Pass::RecordRecipe);
     const std::vector<RecoveryCase> cases{
         // ADD of a register to itself leaves only the result in the one
         // register; CF/OF/AF need the source, which is gone.
-        {"add rax, rax", {0x48, 0x01, 0xC0}, false},
+        {"add rax, rax", {0x48, 0x01, 0xC0}, recipes},
+        {"add ah, ah", {0x00, 0xE4}, recipes},
         // The compared register is rewritten before the fault.
         {"cmp ecx, edx ; mov ecx, 9",
-         {0x39, 0xD1, 0xB9, 0x09, 0x00, 0x00, 0x00}, false, 2},
+         {0x39, 0xD1, 0xB9, 0x09, 0x00, 0x00, 0x00}, recipes, 2},
+        {"cmp ecx, edx ; mov edx, 9",
+         {0x39, 0xD1, 0xBA, 0x09, 0x00, 0x00, 0x00}, recipes, 2},
+        {"sub rcx, rdx ; mov rdx, rax",
+         {0x48, 0x29, 0xD1, 0x48, 0x89, 0xC2}, recipes, 2},
+        {"sub rcx, rdx ; mov rcx, rax",
+         {0x48, 0x29, 0xD1, 0x48, 0x89, 0xC1}, recipes, 2},
         // A NARROW write clobbers the whole register: AH is index 4 in the
         // encoding and RAX architecturally.
-        {"cmp eax, ecx ; mov ah, 1", {0x39, 0xC8, 0xB4, 0x01}, false, 2},
-        // An 8-bit record is not one the handler rebuilds.
-        {"add al, cl", {0x00, 0xC8}, false},
+        {"cmp eax, ecx ; mov ah, 1", {0x39, 0xC8, 0xB4, 0x01}, recipes, 2},
+        // Operands from memory: [r8-0x8000] is the readable page.
+        {"cmp rcx, [r8-0x8000]",
+         {0x49, 0x3B, 0x88, 0x00, 0x80, 0xFF, 0xFF}, recipes},
+        {"cmp [r8-0x8000], edx",
+         {0x41, 0x39, 0x90, 0x00, 0x80, 0xFF, 0xFF}, recipes},
+        {"cmp byte [r8-0x8000], 5",
+         {0x41, 0x80, 0xB8, 0x00, 0x80, 0xFF, 0xFF, 0x05}, recipes},
+        {"test byte [r8-0x8000], cl",
+         {0x41, 0x84, 0x88, 0x00, 0x80, 0xFF, 0xFF}, recipes},
+        {"add eax, [r8-0x8000]",
+         {0x41, 0x03, 0x80, 0x00, 0x80, 0xFF, 0xFF}, recipes},
+        {"sub cx, [r8-0x8000]",
+         {0x66, 0x41, 0x2B, 0x88, 0x00, 0x80, 0xFF, 0xFF}, recipes},
+        // The carry-in is packed above the source.
+        {"adc eax, ecx", {0x11, 0xC8}, recipes},
+        {"sbb edx, 7", {0x83, 0xDA, 0x07}, recipes},
+        {"adc cl, dl", {0x10, 0xD1}, recipes},
+        {"sbb ax, cx", {0x66, 0x19, 0xC8}, recipes},
+        // The shifted value is gone.
+        {"shl eax, 5", {0xC1, 0xE0, 0x05}, recipes},
+        {"shr cl, 3", {0xC0, 0xE9, 0x03}, recipes},
+        {"sar dx, 2", {0x66, 0xC1, 0xFA, 0x02}, recipes},
+        {"shl rax, 1", {0x48, 0xD1, 0xE0}, recipes},
+        {"sar rcx, 1", {0x48, 0xD1, 0xF9}, recipes},
+        {"shr ah, 4", {0xC0, 0xEC, 0x04}, recipes},
+        // Products.
+        {"imul ecx, ecx", {0x0F, 0xAF, 0xC9}, recipes},
+        {"imul rax, rcx", {0x48, 0x0F, 0xAF, 0xC1}, recipes},
+        {"imul ax, cx", {0x66, 0x0F, 0xAF, 0xC1}, recipes},
+        {"imul cl", {0xF6, 0xE9}, recipes},
+        {"mul dl", {0xF6, 0xE2}, recipes},
+        {"mul cx", {0x66, 0xF7, 0xE1}, recipes},
+        {"mul ecx", {0xF7, 0xE1}, recipes},
+        {"imul ecx (one operand)", {0xF7, 0xE9}, recipes},
+        {"mul rcx", {0x48, 0xF7, 0xE1}, recipes},
+        {"neg rax", {0x48, 0xF7, 0xD8}, recipes},
+        {"neg cl", {0xF6, 0xD9}, recipes},
     };
-    for (const RecoveryCase& c : cases)
+    for (const RecoveryCase& c : cases) {
         expect_fault_matches(c, {0x4D, 0x89, 0x08}, kData + 0x8000, 1);
+        expect_fault_matches(c, {0x4D, 0x8B, 0x10}, kData + 0x8000, 0);
+        expect_fault_matches(c, {0x41, 0x51}, kData + 0x8000, 1);
+    }
+}
+
+// Records whose operands all stay in registers, at every width, with the high
+// byte of a register among them: nothing is stored.
+TEST_P(IrX64FlagRecovery, NarrowRecordsAndProductsRebuildFromRegisters) {
+    const std::vector<RecoveryCase> cases{
+        {"add al, cl", {0x00, 0xC8}, true},
+        {"add ah, cl", {0x00, 0xCC}, true},
+        {"sub cl, ah", {0x28, 0xE1}, true},
+        {"cmp ch, dl", {0x38, 0xD5}, true},
+        {"cmp cl, 5", {0x80, 0xF9, 0x05}, true},
+        {"test dh, dh", {0x84, 0xF6}, true},
+        {"xor r9b, r10b", {0x45, 0x30, 0xD1}, true},
+        {"cmp cx, dx", {0x66, 0x39, 0xD1}, true},
+        {"and ax, 0x7F0", {0x66, 0x25, 0xF0, 0x07}, true},
+        {"or r9w, cx", {0x66, 0x41, 0x09, 0xC9}, true},
+        {"imul eax, ecx, 1000",
+         {0x69, 0xC1, 0xE8, 0x03, 0x00, 0x00}, true},
+        {"imul rdx, rcx, -3", {0x48, 0x6B, 0xD1, 0xFD}, true},
+    };
+    for (const RecoveryCase& c : cases) {
+        expect_fault_matches(c, {0x4D, 0x89, 0x08}, kData + 0x8000, 1);
+        expect_fault_matches(c, {0x4D, 0x8B, 0x10}, kData + 0x8000, 0);
+        expect_fault_matches(c, {0x41, 0x51}, kData + 0x8000, 1);
+        // Tier 0 has its own planner; it must publish or rebuild the same.
+        expect_fault_matches(c, {0x4D, 0x89, 0x08}, kData + 0x8000, 1, true);
+    }
+}
+
+// The record's result is RSP itself, and the push that faults may have moved
+// it already: the rebuild must use the value from before the push.
+TEST_P(IrX64FlagRecovery, AResultInTheStackPointerIsReadBeforeThePushMovedIt) {
+    const std::vector<RecoveryCase> cases{
+        {"add rsp, 8 ; push", {0x48, 0x83, 0xC4, 0x08}, true},
+        {"sub rsp, 8 ; push", {0x48, 0x83, 0xEC, 0x08}, true},
+        {"and rsp, -16 ; push", {0x48, 0x83, 0xE4, 0xF0}, true},
+        {"cmp rsp, rcx ; push", {0x48, 0x39, 0xCC}, true},
+    };
+    const GuestAddr rsp = kData + 0x8008;
+    const GuestAddr slot[] = {rsp + 8 - 8, rsp - 8 - 8, (rsp & ~u64{15}) - 8, rsp - 8};
+    for (usize i = 0; i < cases.size(); ++i)
+        expect_fault_matches(cases[i], {0x41, 0x51}, slot[i], 1);
 }
 
 // R8-R15 have no pin: an unpinned register is written through to CpuState by
@@ -289,6 +381,17 @@ TEST_P(IrX64FlagRecovery, ExitDeferredRecordIsRebuiltAtAFaultOnTheFallThrough) {
         {"test r10, r10 ; js", {0x4D, 0x85, 0xD2, 0x78, 0x40}, true, 2},
         {"cmp rsi, rax ; je", {0x48, 0x39, 0xC6, 0x74, 0x40}, true, 2},
         {"add r9d, 7 ; jc", {0x41, 0x83, 0xC1, 0x07, 0x72, 0x40}, true, 2},
+        // Not deferred to the exit: a byte in memory, an operand rewritten
+        // behind the branch, a second branch, an access before the branch.
+        {"cmp byte [r8-0x8000], 5 ; ja",
+         {0x41, 0x80, 0xB8, 0x00, 0x80, 0xFF, 0xFF, 0x05, 0x77, 0x40}, true, 2},
+        {"cmp rsi, rax ; je ; mov rsi, rcx",
+         {0x48, 0x39, 0xC6, 0x74, 0x40, 0x48, 0x89, 0xCE}, true, 3},
+        {"cmp rsi, rax ; je ; cmovb rdx, rcx",
+         {0x48, 0x39, 0xC6, 0x74, 0x40, 0x48, 0x0F, 0x42, 0xD1}, true, 3},
+        {"cmp rsi, rax ; je ; je ; mov rsi, rcx ; mov rax, rcx",
+         {0x48, 0x39, 0xC6, 0x74, 0x40, 0x74, 0x3E, 0x48, 0x89, 0xCE,
+          0x48, 0x89, 0xC8}, true, 5},
     };
     for (const RecoveryCase& c : cases) {
         expect_fault_matches(c, {0x4D, 0x89, 0x08}, kData + 0x8000, 1);

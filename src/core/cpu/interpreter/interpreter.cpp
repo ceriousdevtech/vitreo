@@ -279,7 +279,7 @@ void dump_code_watch_hit(ExecContext& ctx) noexcept {
 [[gnu::always_inline]] ExecResult dispatch_simd_extensions(ExecContext& ctx, const DecodedInstruction& instr) noexcept {
     using namespace ops;
     switch (instr.opcode) {
-        // SSE Conversion (CPU-033)
+        // SSE Conversion
         case Opcode::CVTSI2SS_XMM_RM32: case Opcode::CVTSI2SS_XMM_RM64:
         case Opcode::CVTSI2SD_XMM_RM32: case Opcode::CVTSI2SD_XMM_RM64:
         case Opcode::CVTSS2SI_R32_XMMM32: case Opcode::CVTSS2SI_R64_XMMM32:
@@ -296,8 +296,8 @@ void dump_code_watch_hit(ExecContext& ctx) noexcept {
         case Opcode::CVTTPS2PI_MM_XMMM64: case Opcode::CVTTPD2PI_MM_XMMM128:
             return exec_sse_conv(ctx, instr);
         
-        // SSE2 Integer Arithmetic (CPU-037)
-        // SSE Comparison (CPU-036)
+        // SSE2 Integer Arithmetic
+        // SSE Comparison
         case Opcode::CMPPS_XMM_XMMM128_IMM8: case Opcode::CMPSS_XMM_XMMM32_IMM8:
         case Opcode::CMPPD_XMM_XMMM128_IMM8: case Opcode::CMPSD_XMM_XMMM64_IMM8:
         case Opcode::PCMPEQB_XMM_XMMM128: case Opcode::PCMPEQW_XMM_XMMM128:
@@ -345,7 +345,7 @@ void dump_code_watch_hit(ExecContext& ctx) noexcept {
         case Opcode::PEXTRQ_RM64_XMM_IMM8: case Opcode::PINSRQ_XMM_RM64_IMM8:
             return exec_sse_int(ctx, instr);
         
-        // SSE Shuffle & Unpack (CPU-038)
+        // SSE Shuffle & Unpack
         case Opcode::SHUFPS_XMM_XMMM128_IMM8: case Opcode::SHUFPD_XMM_XMMM128_IMM8:
         case Opcode::PSHUFD_XMM_XMMM128_IMM8: case Opcode::PSHUFLW_XMM_XMMM128_IMM8:
         case Opcode::PSHUFHW_XMM_XMMM128_IMM8:
@@ -381,7 +381,7 @@ void dump_code_watch_hit(ExecContext& ctx) noexcept {
         case Opcode::PMULDQ_XMM_XMMM128:
             return exec_crypto_ops(ctx, instr);
         
-        // SSE4.1/SSE4.2 instructions (CPU-041)
+        // SSE4.1/SSE4.2 instructions
         case Opcode::PTEST_XMM_XMMM128:
         case Opcode::PCMPEQQ_XMM_XMMM128: case Opcode::PCMPGTQ_XMM_XMMM128:
         case Opcode::PACKUSDW_XMM_XMMM128: case Opcode::MOVNTDQA_XMM_M128:
@@ -586,7 +586,7 @@ void dump_code_watch_hit(ExecContext& ctx) noexcept {
         case Opcode::HSUBPS_XMM_XMMM128:
             return exec_sse_arith(ctx, instr);
         
-        // SSE Data Transfer (CPU-031)
+        // SSE Data Transfer
         case Opcode::MOVAPS_XMM_XMMM128: case Opcode::MOVAPS_XMMM128_XMM:
         case Opcode::MOVUPS_XMM_XMMM128: case Opcode::MOVUPS_XMMM128_XMM:
         case Opcode::MOVAPD_XMM_XMMM128: case Opcode::MOVAPD_XMMM128_XMM:
@@ -624,7 +624,7 @@ void dump_code_watch_hit(ExecContext& ctx) noexcept {
             ctx.cpu.fpu.emms();
             return ExecResult::Continue;
         
-        // MMX Instructions (CPU-045)
+        // MMX Instructions
         case Opcode::MOVQ_MM_MMM64:
         case Opcode::MOVQ_MMM64_MM:
         case Opcode::MOVD_MM_RM32:
@@ -1749,10 +1749,11 @@ void dump_code_watch_hit(ExecContext& ctx) noexcept {
 
         // PUSHF/POPF -- operand-size attribute selects width (Intel SDM Vol. 2:
         // PUSHF/PUSHFD/PUSHFQ, POPF/POPFD/POPFQ). In 32-bit mode the default is
-        // 4 bytes; a 66H prefix selects a 2-byte FLAGS push/pop. Packers such as
-        // Petite use `66 9C` / `66 9D` and then address into the saved frame with
-        // fixed displacements -- pushing 4 bytes instead of 2 corrupts the SEH
-        // handler slot and breaks their intentional ImageBase store fault.
+        // 4 bytes; a 66H prefix selects a 2-byte FLAGS push/pop. The start code of
+        // a packed executable may use `66 9C` / `66 9D` and then address into the
+        // saved frame with fixed displacements -- pushing 4 bytes instead of 2
+        // corrupts its SEH handler slot and breaks its intentional ImageBase
+        // store fault.
         case Opcode::PUSHF:
             return dispatch_pushf(ctx, instr);
         case Opcode::POPF:

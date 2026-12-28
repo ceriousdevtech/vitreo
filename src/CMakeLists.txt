@@ -216,6 +216,7 @@ add_library(vitreo_memory STATIC
     core/memory/identity_mapping.cpp
     core/memory/reserved_holes.cpp
     core/memory/linear_jit_view.cpp
+    core/memory/low_image_reserve.cpp
     core/memory/region_management.cpp
     core/memory/stack_window.cpp
     core/memory/write_watch_signal.cpp
@@ -232,6 +233,12 @@ target_link_libraries(vitreo_memory PUBLIC
     vitreo_core
     vitreo_base
 )
+if(NOT VITREO_ARCH_X86_64)
+    # Every executable with guest memory has the segment of
+    # low_image_reserve.cpp, at the address that file expects.
+    target_link_options(vitreo_memory INTERFACE
+        "LINKER:-segaddr,__GUEST_IMAGE,0x108000000")
+endif()
 # ------------------------------------------------------------------------------
 # CPU Subsystem - State
 # ------------------------------------------------------------------------------
@@ -574,6 +581,7 @@ vitreo_add_module(
         core/cpu/jit/jit_direct_link.cpp
         core/cpu/jit/jit_cold_residency.cpp
         core/cpu/jit/jit_ir_tier.cpp
+        core/cpu/jit/jit_tier_queue.cpp
         core/cpu/jit/jit_memory_caches.cpp
         core/cpu/jit/jit_execute.cpp
         core/cpu/jit/jit_memory_emit.cpp
@@ -581,6 +589,7 @@ vitreo_add_module(
         core/cpu/jit/jit_memory_emit_narrow32.cpp
         core/cpu/jit/jit_memory_emit_guest64.cpp
     core/cpu/jit/jit_memory_emit_direct.cpp
+    core/cpu/jit/jit_memory_emit_direct32.cpp
     core/cpu/jit/jit_memory_emit_field.cpp
     core/cpu/jit/jit_memory_emit_stack_window.cpp
     core/cpu/jit/stack_window_jit.cpp
@@ -1084,6 +1093,7 @@ vitreo_add_module(
         platform/macos/audio_activity.cpp
         platform/macos/elevation_authorization.cpp
         platform/macos/guest_app_bundle.cpp
+        platform/macos/metal_cache_upkeep.cpp
         platform/macos/host_computer_name.cpp
         platform/macos/host_user_name.cpp
         platform/macos/host_hardware.cpp
@@ -1230,6 +1240,7 @@ if(VITREO_ARCH_X86_64)
     # vitreo_cpu_x64 arrives through the vitreo_cpu facade.
 elseif(VITREO_ARCH_ARM64)
     target_sources(vitreo_execution_runtime PRIVATE
+        ${CMAKE_CURRENT_SOURCE_DIR}/runtime/execution/tier1_helpers.cpp
         ${CMAKE_CURRENT_SOURCE_DIR}/runtime/execution/translation_image_runtime.cpp)
 endif()
 # Every host call runs inside its own autorelease pool
@@ -1238,6 +1249,13 @@ if(APPLE)
     target_link_libraries(vitreo_execution_runtime PUBLIC objc)
 endif()
 
+# The version of a release (manager/package-dmg.sh), printed by "vitreo version".
+# Only this file sees it, so a new version compiles one file again.
+set(VITREO_VERSION_LABEL "" CACHE STRING "Version to print in place of vitreo::VERSION_STRING")
+if(NOT VITREO_VERSION_LABEL STREQUAL "")
+    set_source_files_properties(app/cli/commands/command.cpp PROPERTIES
+        COMPILE_DEFINITIONS "VITREO_VERSION_LABEL=\"${VITREO_VERSION_LABEL}\"")
+endif()
 add_library(vitreo_cli STATIC
     app/cli/app_cli_switches.cpp
     app/cli/parser/arg_parser.cpp
@@ -1362,6 +1380,7 @@ add_library(vitreo_windowing STATIC
     windowing/cocoa/cocoa_menu.mm
     windowing/cocoa/cocoa_popup_menu.mm
     windowing/cocoa/cocoa_perf_overlay.mm
+    windowing/cocoa/cocoa_frame_generation.mm
     windowing/cocoa/cocoa_frame_limit.mm
     windowing/cocoa/user_preferences.cpp
     windowing/cocoa/cocoa_text.mm
@@ -1594,6 +1613,7 @@ vitreo_add_module(
         winapi/system/ntdll/io/file_pipe_helpers.cpp
         winapi/system/ntdll/io/compat_capture.cpp
         winapi/kernel32/filesystem/file_path_helpers.cpp
+        winapi/kernel32/filesystem/pipe_name.cpp
         winapi/kernel32/filesystem/file_profile.cpp
         winapi/system/ntdll/io/win32_vfs_conversion_helpers.cpp
         winapi/kernel32/filesystem/file_ops.cpp
@@ -1707,6 +1727,7 @@ vitreo_add_module(
         winapi/system/ntdll/loader/setup_dll_tls.cpp
         winapi/system/ntdll/loader/load_library.cpp
         winapi/system/ntdll/loader/inbox_components.cpp
+        winapi/system/ntdll/loader/burn_bundle.cpp
         winapi/system/ntdll/loader/inbox_netfx.cpp
         winapi/system/ntdll/rtl_bitmap.cpp
         winapi/system/servicing/cbs_manifest.cpp
@@ -1724,6 +1745,7 @@ vitreo_add_module(
         winapi/kernel32/environment/environment.cpp
         winapi/kernel32/memory/virtual_query.cpp
         winapi/kernel32/memory/interlocked_ext.cpp
+        winapi/kernel32/memory/bad_pointer.cpp
         winapi/kernel32/memory/memory_apis.cpp
         winapi/kernel32/memory/heap_extended.cpp
         winapi/system/ntdll/thread/tls.cpp
@@ -1743,7 +1765,9 @@ vitreo_add_module(
         winapi/system/ntdll/thread/thread.cpp
         winapi/system/ntdll/thread/host_thread_name.cpp
         winapi/system/ntdll/thread/threadpool.cpp
+        winapi/system/ntdll/thread/hidden_work.cpp
         winapi/system/ntdll/thread/thread_suspend.cpp
+        winapi/system/ntdll/thread/user_thread.cpp
         winapi/system/ntdll/sync/critical_section.cpp
         winapi/system/ntdll/sync/srw_word.cpp
         winapi/kernel32/system/hardware_description.cpp
@@ -2130,6 +2154,7 @@ vitreo_add_module(
         winapi/graphics/d3d9/d3d9_draw_capture.cpp
         winapi/graphics/d3d9/d3d9_manager.cpp
         winapi/graphics/d3d9/d3d9_interfaces.cpp
+        winapi/graphics/d3d9/d3d9_in_chain.cpp
         winapi/graphics/d3d9/d3d9_defaults.cpp
         winapi/graphics/d3d9/d3d9_device.cpp
         winapi/graphics/d3d9/d3d9_device_dispatch.cpp
@@ -2290,6 +2315,7 @@ vitreo_add_module(
         winapi/graphics/d3d12/d3d12_sharing.cpp
         winapi/graphics/d3d12/d3d12_config.cpp
         winapi/graphics/d3d12/d3d12_library.cpp
+        winapi/graphics/d3d12/d3d12_drawn_pipelines.cpp
         winapi/graphics/d3d12/d3d12_shader_cache_disk.cpp
         winapi/graphics/d3d12/d3d12_state_object.cpp
         winapi/graphics/d3d12/d3d12_pipeline_mesh.cpp
@@ -2298,6 +2324,7 @@ vitreo_add_module(
         winapi/graphics/d3d12/d3d12_queue.cpp
         winapi/graphics/d3d12/d3d12_swapchain.cpp
         winapi/graphics/d3d12/d3d12_replay.cpp
+        winapi/graphics/d3d12/d3d12_replay_access.cpp
         winapi/graphics/d3d12/d3d12_replay_bindings.cpp
         winapi/graphics/d3d12/d3d12_typed_raw.cpp
         winapi/graphics/d3d12/d3d12_lock.cpp
@@ -2306,6 +2333,7 @@ vitreo_add_module(
         winapi/graphics/d3d12/d3d12_replay_view_mesh.cpp
         winapi/graphics/d3d12/d3d12_replay_copy.cpp
         winapi/graphics/d3d12/d3d12_replay_close.cpp
+        winapi/graphics/d3d12/d3d12_replay_vertex_record.cpp
         winapi/graphics/d3d12/d3d12_replay_parallel.cpp
         winapi/graphics/d3d12/d3d12_replay_feedback.cpp
         winapi/graphics/d3d12/d3d12_replay_clear.cpp
@@ -2353,6 +2381,7 @@ vitreo_add_module(
         winapi/graphics/d2d1/d2d1.cpp
         winapi/graphics/d2d1/d2d1_render.cpp
         winapi/graphics/d2d1/d2d1_bitmap.cpp
+        winapi/graphics/d2d1/d2d1_compatible.cpp
         winapi/graphics/d2d1/d2d1_geometry.cpp
         winapi/graphics/d2d1/d2d1_geometry_draw.cpp
         winapi/graphics/d2d1/d2d1_text.cpp
@@ -2417,8 +2446,6 @@ vitreo_add_module(
 # GDI raster on Accelerate/vImage
 target_sources(vitreo_winapi_graphics PRIVATE winapi/graphics/gdi32/gdi_vimage.cpp)
 target_link_libraries(vitreo_winapi_graphics PUBLIC "-framework Accelerate")
-# Pipelines keep their translated MSL LZ4-compressed (d3d12 SharedText).
-target_link_libraries(vitreo_winapi_graphics PUBLIC compression)
 
 # --- vitreo_winapi_user32: windows, messages, menus, dialogs. Draws through gdi32.
 vitreo_add_module(
@@ -2585,6 +2612,10 @@ vitreo_add_module(
         winapi/ui/uxtheme/theme_data.cpp
         winapi/ui/uxtheme/theme_render.cpp
         winapi/ui/msctf/msctf.cpp
+        winapi/ui/msctf/tsf.cpp
+        winapi/ui/msctf/tsf_context.cpp
+        winapi/ui/msctf/tsf_profiles.cpp
+        winapi/ui/msctf/tsf_thread_mgr.cpp
         winapi/ui/comdlg32/comdlg32.cpp
         winapi/ui/comdlg32/comdlg32_font_find_print.cpp
         winapi/ui/comdlg32/comdlg32_find_replace.cpp
@@ -2869,6 +2900,8 @@ vitreo_add_module(
         winapi/com/ole32/dshow_async_reader.cpp
         winapi/com/ole32/dshow_audio_renderer.cpp
         winapi/com/ole32/wic.cpp
+        winapi/com/ole32/wic_gif.cpp
+        winapi/com/ole32/wic_metadata.cpp
         winapi/com/ole32/wic_istream.cpp
         winapi/com/ole32/windowscodecs_dll.cpp
         winapi/com/propsys/propsys.cpp
@@ -3056,6 +3089,9 @@ vitreo_add_module(
         winapi/system/crypt32/dpapi_macos_keychain_commoncrypto.cpp
         winapi/system/crypt32/crypt_string_to_binary.cpp
         winapi/system/crypt32/crypt_object_encoding.cpp
+        winapi/system/crypt32/crypt_decode_structures.cpp
+        winapi/system/crypt32/cert_serialize.cpp
+        winapi/system/crypt32/cert_public_key_length.cpp
         winapi/system/crypt32/pfx_import_cert_store.cpp
         winapi/system/crypt32/crypt_hash_certificate.cpp
         winapi/system/crypt32/cert_private_key.cpp
@@ -3302,13 +3338,17 @@ add_library(vitreo_graphics_core STATIC
     graphics/common/path_geometry_math.cpp
     graphics/common/image_codec_imageio.mm
     graphics/common/png_decode.cpp
+    graphics/common/gif_lzw.cpp
     graphics/common/perf_diag.cpp
     graphics/common/surface_presenter.cpp
     graphics/common/direct_display.cpp
     graphics/common/present_rate.cpp
     graphics/common/frame_limit.cpp
+    graphics/common/frame_generation.cpp
     graphics/common/gpu_busy.cpp
     graphics/common/frame_profile.cpp
+    graphics/common/packed_bytes.cpp
+    graphics/common/background_work.cpp
     # The fixed-function generator emits MSL from plain state; it has none of
     # the SPIRV-Cross/glslang dependencies the rest of the shader pipeline
     # carries, and every frontend that draws fixed-function geometry needs it.
@@ -3336,7 +3376,9 @@ target_link_libraries(vitreo_graphics_core PUBLIC
 )
 if(APPLE)
     target_link_libraries(vitreo_graphics_core PUBLIC
-        "-framework CoreGraphics" "-framework ImageIO" "-framework CoreFoundation" z)
+        "-framework CoreGraphics" "-framework ImageIO" "-framework CoreFoundation" z
+        # packed_bytes.cpp (Apple compression.h).
+        compression)
 endif()
 
 # ------------------------------------------------------------------------------
@@ -3365,6 +3407,7 @@ add_library(vitreo_graphics_shader STATIC
     graphics/shaders/dxbc_to_spirv_bindings.cpp
     graphics/shaders/dxbc_to_spirv_buffer_access.cpp
     graphics/shaders/dxbc_to_spirv_typed_raw.cpp
+    graphics/shaders/dxbc_to_spirv_vertex_direct.cpp
     graphics/shaders/dxbc_to_spirv_vertex_pull.cpp
     graphics/shaders/dxbc_to_spirv_geometry.cpp
     graphics/shaders/dxbc_to_spirv_vertex_capture.cpp
@@ -3377,6 +3420,7 @@ add_library(vitreo_graphics_shader STATIC
     graphics/shaders/dxbc_to_spirv_class_linkage.cpp
     graphics/shaders/dxbc_to_spirv_instructions.cpp
     graphics/shaders/dxbc_to_spirv_op_flow.cpp
+    graphics/shaders/dxbc_to_spirv_loop_bounds.cpp
     graphics/shaders/dxbc_to_spirv_op_integer.cpp
     graphics/shaders/dxbc_to_spirv_op_bitwise.cpp
     graphics/shaders/dxbc_to_spirv_op_float.cpp
@@ -3393,6 +3437,7 @@ add_library(vitreo_graphics_shader STATIC
     graphics/shaders/dxbc_to_spirv_vitreo_ext.cpp
     graphics/shaders/dxbc_to_spirv_mesh.cpp
     graphics/shaders/mesh_stage.cpp
+    graphics/shaders/msl_stage_links.cpp
     graphics/shaders/dxbc_to_spirv_vitreo_tex.cpp
     graphics/shaders/dxbc_to_spirv_vitreo_bary.cpp
     graphics/shaders/dxbc_to_spirv_float_rules.cpp
@@ -3403,6 +3448,7 @@ add_library(vitreo_graphics_shader STATIC
     graphics/shaders/dxil_container.cpp
     graphics/shaders/dxil_emit.cpp
     graphics/shaders/dxil_lower.cpp
+    graphics/shaders/dxil_lower_loops.cpp
     graphics/shaders/dxil_subobjects.cpp
     graphics/shaders/dxil_lower_wave.cpp
     graphics/shaders/dxil_lower_feedback.cpp
@@ -3420,11 +3466,34 @@ file(GLOB VITREO_TRANSLATOR_SOURCES CONFIGURE_DEPENDS
     ${CMAKE_SOURCE_DIR}/src/graphics/shaders/*.cpp
     ${CMAKE_SOURCE_DIR}/src/graphics/shaders/*.hpp
     ${CMAKE_SOURCE_DIR}/src/graphics/shaders/*.inc
-    ${CMAKE_SOURCE_DIR}/src/graphics/contracts/*.hpp
     ${CMAKE_SOURCE_DIR}/include/vitreo/common.hpp
     ${spirv_cross_SOURCE_DIR}/*.cpp
     ${spirv_cross_SOURCE_DIR}/*.hpp
     ${spirv_cross_SOURCE_DIR}/*.h)
+# The entries are SPIR-V -> MSL and DXIL -> DXBC. The producers of the SPIR-V
+# are no input beyond the module, which is part of the key: a change to one
+# keeps every translation whose SPIR-V stayed the same.
+list(FILTER VITREO_TRANSLATOR_SOURCES EXCLUDE REGEX
+    "/src/graphics/shaders/(dxbc_to_spirv[^/]*|dxbc_workgroup_progress|sm3_[^/]*|ff_[^/]*|glsl_[^/]*)\\.cpp$")
+# Direct3D 9's shader translators reach neither kind of entry.
+list(FILTER VITREO_TRANSLATOR_SOURCES EXCLUDE REGEX
+    "/src/graphics/shaders/(sm3|ff)_[^/]*\\.hpp$")
+# Of the graphics contracts only what the translators include: a new device
+# method is no reason to translate every shader again. TranslatorHash.cmake
+# refuses a list that lacks one.
+foreach(_contract IN ITEMS
+        backend_bindings
+        backend_buffer
+        backend_memory
+        backend_pipeline
+        backend_render_state
+        backend_texture_2d
+        buffer_write
+        format_converter
+        format_emulated_list)
+    list(APPEND VITREO_TRANSLATOR_SOURCES
+        ${CMAKE_SOURCE_DIR}/src/graphics/contracts/${_contract}.hpp)
+endforeach()
 list(SORT VITREO_TRANSLATOR_SOURCES)
 set(VITREO_TRANSLATOR_GENERATED ${CMAKE_BINARY_DIR}/generated/translator)
 string(REPLACE ";" "\n" _vitreo_translator_list "${VITREO_TRANSLATOR_SOURCES}")
@@ -3497,11 +3566,15 @@ add_library(vitreo_graphics_metal STATIC
     graphics/metal/metal_backend_swap_chain.mm
     graphics/metal/metal_swapchain.mm
     graphics/metal/metal_direct_display.mm
+    graphics/metal/metal_frame_interpolator.mm
+    graphics/metal/metal_frame_pacer.mm
     graphics/metal/metal_submit_queue.mm
     graphics/metal/metal_submit_queue_ownership.mm
     graphics/metal/metal_submit_queue_command_list.mm
     graphics/metal/metal_argument_slab_pool.mm
     graphics/metal/metal_submit_queue_lanes.mm
+    graphics/metal/metal_submit_queue_independent.mm
+    graphics/metal/metal_submit_queue_list_join.mm
     graphics/metal/metal_submit_queue_record_pass.mm
     graphics/metal/metal_submit_queue_record_ops.mm
     graphics/metal/metal_submit_queue_push_arena.mm
@@ -3517,6 +3590,7 @@ add_library(vitreo_graphics_metal STATIC
     graphics/metal/metal_buffer.mm
     graphics/metal/metal_buffer_pool.mm
     graphics/metal/metal_texture.mm
+    graphics/metal/metal_texture_bounds.mm
     graphics/metal/metal_tiled.mm
     graphics/metal/metal_residency.mm
     graphics/metal/metal_raytracing.mm

@@ -46,6 +46,7 @@ namespace vitreo::cpu::jit {
 
 void JitCompiler::emit_guest_load8(u8 dst_arm_reg, u8 addr_arm_reg) {
     AttrScope attr_scope(*this, EmitAttribution::MemFast);
+    if (emit_direct32(dst_arm_reg, addr_arm_reg, 1, /*store=*/false)) return;
     if (m_block_is_64bit) {
         if (m_cfg.linear64 && m_linear_base_pinned) {
             emit_linear64_load(dst_arm_reg, addr_arm_reg, 1);
@@ -155,6 +156,7 @@ void JitCompiler::emit_guest_load8(u8 dst_arm_reg, u8 addr_arm_reg) {
 void JitCompiler::emit_guest_store8(u8 src_arm_reg, u8 addr_arm_reg) {
     publish_pending_stub_store();
     AttrScope attr_scope(*this, EmitAttribution::MemFast);
+    if (emit_direct32(src_arm_reg, addr_arm_reg, 1, /*store=*/true)) return;
     const bool hold = should_hold_nzcv();
     // The check-byte linear store below is NZCV-clean end to end (LDR/UBFX/
     // LDRB/ORR/CBNZ/STR), so a store standing between an x86 flag producer and
@@ -259,6 +261,7 @@ void JitCompiler::emit_guest_store8(u8 src_arm_reg, u8 addr_arm_reg) {
 }
 void JitCompiler::emit_guest_load16(u8 dst_arm_reg, u8 addr_arm_reg) {
     AttrScope attr_scope(*this, EmitAttribution::MemFast);
+    if (emit_direct32(dst_arm_reg, addr_arm_reg, 2, /*store=*/false)) return;
     if (m_block_is_64bit) {
         if (m_cfg.linear64 && m_linear_base_pinned) {
             emit_linear64_load(dst_arm_reg, addr_arm_reg, 2);
@@ -372,6 +375,7 @@ void JitCompiler::emit_guest_load16(u8 dst_arm_reg, u8 addr_arm_reg) {
 void JitCompiler::emit_guest_store16(u8 src_arm_reg, u8 addr_arm_reg) {
     publish_pending_stub_store();
     AttrScope attr_scope(*this, EmitAttribution::MemFast);
+    if (emit_direct32(src_arm_reg, addr_arm_reg, 2, /*store=*/true)) return;
     const bool hold = should_hold_nzcv();
     // The check-byte linear store below is NZCV-clean end to end (LDR/UBFX/
     // LDRB/ORR/CBNZ/STR), so a store standing between an x86 flag producer and

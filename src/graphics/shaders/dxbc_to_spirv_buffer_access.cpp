@@ -332,10 +332,14 @@ bool DxbcTranslator::emit_guarded_span_helpers() {
                 i == 0u ? base_word
                         : b.emit_iadd(m_type_uint, base_word,
                                       b.emit_constant_int(m_type_uint, i));
-            words[i] = guarded_buffer_word_load(
-                h.variable, h.pointer_type, word,
-                b.emit_integer_compare(SpvOp::OpULessThan, m_type_bool, word,
-                                       limit));
+            u32 inside = b.emit_integer_compare(SpvOp::OpULessThan, m_type_bool, word, limit);
+            if (i != 0u) {
+                // Not where the address went past 2^32.
+                inside = b.emit_logical(SpvOp::OpLogicalAnd, m_type_bool, inside,
+                                        b.emit_integer_compare(SpvOp::OpUGreaterThan, m_type_bool,
+                                                               word, base_word));
+            }
+            words[i] = guarded_buffer_word_load(h.variable, h.pointer_type, word, inside);
         }
         b.emit_return_value(b.emit_composite_construct(
             m_type_uvec4, {words[0], words[1], words[2], words[3]}));
@@ -344,25 +348,124 @@ bool DxbcTranslator::emit_guarded_span_helpers() {
     return true;
 }
 
+void DxbcTranslator::load_window_word_span(
+    const ResourceRange& range, bool uav, u32 slot, u32 variable,
+    u32 pointer_type, bool one_element, u32 base_word, u32 count,
+    u32* out_words) {
+    auto& b = m_builder;
+    const u32 limit = buffer_word_limit(uav, slot);
+    const u32 last =
+        count == 1u ? base_word
+                    : b.emit_iadd(m_type_uint, base_word,
+                                  b.emit_constant_int(m_type_uint, count - 1u));
+    const u32 last_inside =
+        b.emit_integer_compare(SpvOp::OpULessThan, m_type_bool, last, limit);
+    // An index near 2^32 (-1, say) wraps on the way to its last word.
+    u32 literal = 0;
+    const bool is_literal = b.uint_constant_value(base_word, literal);
+    const bool wraps = count > 1u && !(is_literal && literal <= 0xFFFFFFFFu - (count - 1u));
+    const u32 first_inside =
+        wraps || (!one_element && count > 1u)
+            ? b.emit_integer_compare(SpvOp::OpULessThan, m_type_bool, base_word, limit)
+            : last_inside;
+    const u32 inside = wraps ? b.emit_logical(SpvOp::OpLogicalAnd, m_type_bool,
+                                              last_inside, first_inside)
+                             : last_inside;
+    // A null view has no address to load from: a read outside the view goes
+    // to the slot after the heap's sentinel, which always holds zeros
+    // (kDescriptorHeapWindowExtraSlots).
+    const u32 element = m_view_size_index.at(slot);
+    const u32 zeros = b.emit_iadd(m_type_uint, heap_window_limit(),
+                                  b.emit_constant_int(m_type_uint, 1u));
+    const u32 from = b.emit_select(m_type_uint, inside, element, zeros);
+    // A literal address the buffer of zeros reaches needs no second choice.
+    constexpr u32 kZeroWords = kDescriptorHeapWindowZeroBytes / 4u;
+    const bool among_zeros = is_literal && literal < kZeroWords && count <= kZeroWords - literal;
+    const u32 first =
+        among_zeros ? base_word
+                    : b.emit_select(m_type_uint, inside, base_word, m_const_u0);
+    const bool nonuniform = m_nonuniform_slots.contains(element);
+    if (nonuniform) b.emit_decorate(from, SpvDecoration::NonUniform);
+    for (u32 i = 0; i < count; ++i) {
+        const u32 word =
+            i == 0u ? first
+                    : b.emit_iadd(m_type_uint, first, b.emit_constant_int(m_type_uint, i));
+        const u32 pointer =
+            b.emit_access_chain(pointer_type, range.variable, {from, m_const_u0, word});
+        if (nonuniform) b.emit_decorate(pointer, SpvDecoration::NonUniform);
+        out_words[i] = b.emit_load(m_type_uint, pointer);
+        // Loaded here, not where the choice below uses it: inside a branch
+        // the Metal compiler does not move the load out of the shader body.
+        if (!one_element && count > 1u) b.emit_name(out_words[i], "vitreo_window_word");
+    }
+    if (one_element || count == 1u) return;
+
+    // A read across the end of its view: the words before the end are
+    // still read, each on its own.
+    const u32 crossing = b.emit_logical(
+        SpvOp::OpLogicalAnd, m_type_bool,
+        b.emit_integer_compare(SpvOp::OpUGreaterThanEqual, m_type_bool, last, limit),
+        first_inside);
+    const u32 before = b.allocate_id();
+    const u32 crossing_block = b.allocate_id();
+    const u32 merge_block = b.allocate_id();
+    b.emit_branch(before);
+    b.emit_label_id(before);
+    b.emit_selection_merge(merge_block);
+    b.emit_branch_conditional(crossing, crossing_block, merge_block);
+    b.emit_label_id(crossing_block);
+    u32 kept[4]{};
+    for (u32 i = 0; i + 1u < count; ++i) {
+        const u32 word =
+            i == 0u ? base_word
+                    : b.emit_iadd(m_type_uint, base_word, b.emit_constant_int(m_type_uint, i));
+        kept[i] = guarded_buffer_word_load(
+            variable, pointer_type, word,
+            b.emit_integer_compare(SpvOp::OpULessThan, m_type_bool, word, limit));
+    }
+    b.emit_branch(merge_block);
+    b.emit_label_id(merge_block);
+    for (u32 i = 0; i + 1u < count; ++i) {
+        out_words[i] =
+            b.emit_phi(m_type_uint, {{out_words[i], before}, {kept[i], crossing_block}});
+    }
+}
+
 void DxbcTranslator::load_guarded_word_span(
     bool uav, u32 slot, u32 variable, u32 pointer_type,
-    bool indexed_through_member, u32 base_word, u32 count, u32* out_words) {
+    bool indexed_through_member, bool one_element, u32 base_word, u32 count,
+    u32* out_words) {
     if (count == 0u || out_words == nullptr) return;
     if (count > 4u) count = 4u;
+    const ResourceRange* const range = find_range(
+        uav ? DxbcRegisterClass::UnorderedAccess : DxbcRegisterClass::ShaderResource, slot);
+    if (range != nullptr && is_heap_window(*range) && heap_window_key(uav, slot) &&
+        m_view_size_index.contains(slot)) {
+        load_window_word_span(*range, uav, slot, variable, pointer_type, one_element,
+                              base_word, count, out_words);
+        return;
+    }
     if (count == 1u) {
         out_words[0] = guarded_buffer_word_load(
             variable, pointer_type, base_word,
             buffer_word_in_bounds(uav, slot, base_word));
         return;
     }
-    // Last word in bounds implies every earlier word is. The plain loads
+    // Last word in bounds implies every earlier word is, unless the address
+    // wraps on the way there (an index near 2^32: -1, say). The plain loads
     // then have affine addresses (base, base+1, ...), which is what the
     // Metal compiler widens into one vector load. The per-word select
     // clamps each address to 0 and blocks that.
     const u32 last = m_builder.emit_iadd(
         m_type_uint, base_word,
         m_builder.emit_constant_int(m_type_uint, count - 1u));
-    const u32 span_in = buffer_word_in_bounds(uav, slot, last);
+    u32 span_in = buffer_word_in_bounds(uav, slot, last);
+    if (u32 literal = 0; !m_builder.uint_constant_value(base_word, literal) ||
+                         literal > 0xFFFFFFFFu - (count - 1u)) {
+        span_in = m_builder.emit_logical(
+            SpvOp::OpLogicalAnd, m_type_bool, span_in,
+            m_builder.emit_integer_compare(SpvOp::OpULessThan, m_type_bool, base_word, last));
+    }
     const u32 read_block = m_builder.allocate_id();
     const u32 slow_block = m_builder.allocate_id();
     const u32 merge_block = m_builder.allocate_id();
@@ -405,9 +508,13 @@ void DxbcTranslator::load_guarded_word_span(
     } else {
         for (u32 i = 0; i < count; ++i) {
             const u32 word = word_at(i);
-            slow[i] = guarded_buffer_word_load(
-                variable, pointer_type, word,
-                buffer_word_in_bounds(uav, slot, word));
+            u32 inside = buffer_word_in_bounds(uav, slot, word);
+            if (i != 0u) {
+                inside = m_builder.emit_logical(
+                    SpvOp::OpLogicalAnd, m_type_bool, inside,
+                    m_builder.emit_integer_compare(SpvOp::OpUGreaterThan, m_type_bool, word, base_word));
+            }
+            slow[i] = guarded_buffer_word_load(variable, pointer_type, word, inside);
         }
     }
     m_builder.emit_branch(merge_block);
@@ -444,6 +551,36 @@ void DxbcTranslator::guarded_buffer_word_store(u32 variable, u32 pointer_type,
         value);
     m_builder.emit_branch(merge_block);
     m_builder.emit_label_id(merge_block);
+}
+
+bool DxbcTranslator::structured_word(const Sm4Operand& element,
+                                     const Sm4Operand& offset, u32 stride,
+                                     u32& word) {
+    // Learn ld_structured: element * stride + byteOffset, both multiples of 4.
+    // Counted in words the literal parts stay literals the Metal compiler adds
+    // to an address, and an element past 4 GiB does not wrap back into its view.
+    auto& b = m_builder;
+    const auto uint_operand = [&](const Sm4Operand& operand, u32& value) {
+        u32 literal = 0;
+        if (immediate_uint(operand, literal)) {
+            value = b.emit_constant_int(m_type_uint, literal);
+            return true;
+        }
+        u32 bits = 0;
+        if (!load_vec4(operand, bits)) return false;
+        value = b.emit_composite_extract(m_type_uint,
+                                         b.emit_bitcast(m_type_uvec4, bits), {0u});
+        return true;
+    };
+    u32 index = 0, bytes = 0;
+    if (!uint_operand(element, index) || !uint_operand(offset, bytes)) return false;
+    if (stride != 4u) {
+        index = b.emit_imul(m_type_uint, index, b.emit_constant_int(m_type_uint, stride / 4u));
+    }
+    const u32 field =
+        b.emit_shift_right_logical(m_type_uint, bytes, b.emit_constant_int(m_type_uint, 2u));
+    word = field == m_const_u0 ? index : b.emit_iadd(m_type_uint, index, field);
+    return true;
 }
 
 bool DxbcTranslator::resolve_structured_operand(

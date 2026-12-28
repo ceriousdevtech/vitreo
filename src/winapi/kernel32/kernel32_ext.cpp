@@ -614,6 +614,7 @@ Kernel32ExtManager::~Kernel32ExtManager() {
         }
     }
     ntsync::global().notify_waiters();
+    wake_job_observers();
     std::vector<JobWatcher> watchers;
     {
         std::lock_guard lock(m_job_watchers_mutex);
@@ -628,6 +629,7 @@ void Kernel32ExtManager::begin_shutdown() {
     dump_stuck_overlapped_traces();
     record_current_job_usage();
     m_shutdown.store(true, std::memory_order_release);
+    wake_job_observers();
     stop_all_change_notification_watches();
 
     // Close this process's job handles. Shared jobs can still have handles
@@ -814,10 +816,8 @@ int Kernel32ExtManager::launch_guest_worker(
     state_primary_thread_suspension(extra_env);
     // The foreground start grant (CocoaBridge::kForegroundGrantEnv) is set
     // explicitly either way so a child never inherits its parent's value.
-    const bool foreground_grant =
-        m_foreground_may_grant && m_foreground_may_grant();
-    extra_env.emplace_back(foreground_grant ? "VITREO_FOREGROUND_GRANT=1"
-                                            : "VITREO_FOREGROUND_GRANT=0");
+    extra_env.emplace_back(m_foreground_grant_entry ? m_foreground_grant_entry()
+                                                    : "VITREO_FOREGROUND_GRANT=0");
     const std::vector<std::string> extra_env_copy = extra_env;
     spec.extra_env = std::move(extra_env);
     spec.guest_environment = std::move(guest_environment);
@@ -830,9 +830,6 @@ int Kernel32ExtManager::launch_guest_worker(
         m_pre_process_launch();
     }
     const pid_t child = m_process_session->launch_worker(spec);
-    if (child > 0 && foreground_grant && m_foreground_granted) {
-        m_foreground_granted(static_cast<int>(child));
-    }
     if (child > 0 && guest_pid != 0) {
         // Openable by its ID from any process as soon as CreateProcess
         // returns, before the worker has started its guest.

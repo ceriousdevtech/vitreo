@@ -23,7 +23,7 @@ GuestBundlePlist base() {
     p.display_name = "Factory <Game> & Co";
     p.executable = "FactoryGame";
     p.identifier = "dev.vitreo.guest.v2.0123456789abcdef";
-    p.has_icon = true;
+    p.icon_file = "AppIcon.icns";
     return p;
 }
 
@@ -43,7 +43,7 @@ TEST(GuestAppBundle, PlainPlistHasNoGameKeys) {
     const std::string text = guest_bundle_info_plist(base());
     EXPECT_TRUE(has(text, "<key>CFBundleExecutable</key><string>FactoryGame</string>"));
     EXPECT_TRUE(has(text, "Factory &lt;Game&gt; &amp; Co"));
-    EXPECT_TRUE(has(text, "<key>CFBundleIconFile</key>"));
+    EXPECT_TRUE(has(text, "<key>CFBundleIconFile</key><string>AppIcon.icns</string>"));
     EXPECT_FALSE(has(text, "LSApplicationCategoryType"));
     EXPECT_FALSE(has(text, "LSSupportsGameMode"));
     EXPECT_FALSE(has(text, "LSUIElement"));

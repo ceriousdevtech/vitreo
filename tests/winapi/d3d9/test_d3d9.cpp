@@ -76,12 +76,12 @@ TEST(D3D9CullTranslation, MatchesBackendDrawCallDefaultWinding) {
 
 TEST(D3D9FrozenTables, FreezeIsSharedUntilInvalidated) {
     D3D9Manager::DeviceState state;
-    state.render_states[7] = 1;
+    (void)state.render_states.set(7, 1);
     const auto first = state.freeze_draw_tables();
     const auto second = state.freeze_draw_tables();
     ASSERT_NE(first, nullptr);
     EXPECT_EQ(first, second);
-    EXPECT_EQ(first->render_states.at(7), 1u);
+    EXPECT_EQ(*first->render_states.find(7), 1u);
 
     // An invalidation from state outside the tables (a shader, a constant)
     // leaves them equal, so the frozen copy is reused rather than copied.
@@ -92,13 +92,13 @@ TEST(D3D9FrozenTables, FreezeIsSharedUntilInvalidated) {
 
     // A table change freezes a new copy; the old one keeps the old value
     // for draws already recorded with it.
-    state.render_states[7] = 2;
+    (void)state.render_states.set(7, 2);
     state.invalidate_draw_pipeline_reuse();
     const auto fourth = state.freeze_draw_tables();
     ASSERT_NE(fourth, nullptr);
     EXPECT_NE(fourth, first);
-    EXPECT_EQ(fourth->render_states.at(7), 2u);
-    EXPECT_EQ(first->render_states.at(7), 1u);
+    EXPECT_EQ(*fourth->render_states.find(7), 2u);
+    EXPECT_EQ(*first->render_states.find(7), 1u);
 }
 
 TEST(D3D9BumpLuminanceFormatTest, ExpandsMixedSignedAndUnsignedChannels) {

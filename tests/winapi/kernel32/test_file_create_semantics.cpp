@@ -3,14 +3,15 @@
 
 #include "kernel32_file_fixture.hpp"
 
-// Chromium --enable-logging=handle --log-file=N puts a File write end in
-// PROC_THREAD_ATTRIBUTE_HANDLE_LIST. Windows inherits it at the same numeric
-// value; Vitreo must serialize F,<handle>,<fd>,... and allocate_at on import.
+// A program can put a file's write handle in PROC_THREAD_ATTRIBUTE_HANDLE_LIST
+// so that a child writes to the same log. Windows inherits it at the same
+// numeric value; Vitreo must serialize F,<handle>,<fd>,... and allocate_at on
+// import.
 TEST(AppendOnlyHandles, ConcurrentAppendersDoNotOverwriteEachOther) {
     // Learn (CreateFile): with FILE_APPEND_DATA and not FILE_WRITE_DATA,
     // "write operations will not overwrite existing data" -- every write goes to
-    // the current end of file and the file pointer is ignored. Chromium relies
-    // on this so a browser process and its children can share one log file.
+    // the current end of file and the file pointer is ignored. A process and
+    // its children can rely on this to share one log file.
     // Honouring only each handle's own position makes the writers stomp on one
     // another and produces interleaved, corrupted output.
     constexpr u32 FILE_APPEND_DATA = 0x0004;

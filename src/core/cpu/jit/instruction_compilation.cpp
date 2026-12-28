@@ -9,7 +9,7 @@
 /// delegate). Also holds the flag-neutrality predicates for MOV forms and
 /// the floating-point rounding-mode prologue of a block.
 ///
-/// Part of the copy-and-patch JIT compiler (CPU-040), which compiles decoded
+/// Part of the copy-and-patch JIT compiler, which compiles decoded
 /// x86 BasicBlocks into ARM64 machine code using direct instruction encoding
 /// and lazy flag evaluation.
 ///
@@ -34,6 +34,7 @@
 #include "../../memory/jit_region_registry.hpp"
 #include "../../memory/mem_watch.hpp"
 #include "core/cpu/jit/core_jit_switches.hpp"
+#include "core/cpu/x87_moves.hpp"
 
 #include <atomic>
 #include <cerrno>
@@ -70,8 +71,8 @@ namespace {
 ///
 /// A memory SOURCE is excluded on purpose. emit_x64_region_load
 /// (jit_compiler.cpp) bounds-checks with two SUBS and does not spill/fill, so
-/// `MOV r32, [mem]` really does destroy NZCV. Claiming otherwise is the
-/// recorded ADD;MOV r,[mem];ADC bug that silently dropped the carry
+/// `MOV r32, [mem]` really does destroy NZCV. Claiming otherwise would
+/// silently drop the carry of ADD;MOV r,[mem];ADC
 /// (InterpreterOracleContract.BattleNetOpenSslMulAddCarryWindow).
 bool mov64_preserves_host_nzcv(const DecodedInstruction& instr) noexcept {
     switch (instr.opcode) {
@@ -194,7 +195,7 @@ bool carry_source_transparent(const DecodedInstruction& instr) noexcept {
 }
 
 /// VITREO_JIT_DISABLE_FPU_OPS, read once on the first non-LOCK instruction
-/// compile_instruction_impl reaches (it was a function-local static there).
+/// compile_instruction_impl reaches.
 bool jit_fpu_ops_disabled() {
     static const bool disable_fpu_ops = switches::core_jit::jit_disable_fpu_ops.enabled();
     return disable_fpu_ops;
@@ -205,6 +206,9 @@ bool jit_fpu_ops_disabled() {
 JitCompiler::FpRoundingClass
 JitCompiler::fp_rounding_class(Opcode op) noexcept {
     const auto u = static_cast<u32>(op);
+    // Moves neither round on the host nor raise a host flag: a float return
+    // through ST(0) between SSE instructions leaves the SSE class installed.
+    if (is_x87_move(op)) return FpRoundingClass::None;
     // x87: the contiguous FNCLEX..FDIVR_M64 block plus the strays that sit
     // outside it. Mirrors is_fpu_opcode() in ops/fpu.cpp.
     if ((u >= static_cast<u32>(Opcode::FNCLEX) &&
@@ -285,15 +289,50 @@ void JitCompiler::emit_install_fp_rounding(FpRoundingClass cls) {
     // This guard sits in front of an FP instruction that does not write
     // EFLAGS, so it must not disturb a pending compare either: sequences like
     // `SUB ecx,1; MINPS; JNZ` deliberately keep NZCV alive across the SSE op.
-    // A helper call destroys NZCV, so spill and refill around it -- the same
-    // rule the x87 helper path already learned the hard way.
-    emit_nzcv_spill();
-    emit(arm64::mov_x(0, REG_CPU_STATE));
-    emit_host_addr_imm64(16, static_cast<i64>(reinterpret_cast<uintptr_t>(
-        cls == FpRoundingClass::X87 ? &jit_fpu_apply_rounding
-                                    : &jit_sse_apply_rounding)));
-    emit_helper_blr();
-    emit_nzcv_fill();
+    // The test below writes no flags; the helper call destroys NZCV, so the
+    // cold arm spills and refills around it.
+    //
+    // The host environment is nearly always this class's already, so only the
+    // test is in line. It must see everything the helper would act on: which
+    // class owns FPCR/FPSR, and the control word the class rounds by.
+    const usize at = m_code_buf.size();
+    const bool x87 = cls == FpRoundingClass::X87;
+    usize miss = 0;
+    static const bool sse_dirty = switches::core_jit::jit_sse_env_dirty.enabled() &&
+        !switches::core_jit::jit_sse_env_dirty_verify.enabled();
+    if (x87) {
+        constexpr u32 key_off = offsetof(JitContext, installed_x87_rounding);
+        constexpr u32 cw_off = offsetof(CpuState, fpu) + offsetof(FpuState, control_word);
+        static_assert(key_off % 8 == 0 && key_off / 8 < 4096);
+        static_assert(cw_off % 2 == 0 && cw_off / 2 < 4096);
+        emit(arm64::ldr_x_uoff(17, REG_JIT_CTX, key_off / 8));
+        emit(arm64::ldrh_uoff(16, REG_CPU_STATE, cw_off / 2));
+        emit(arm64::ldr_w_uoff(17, 17, 0));
+        emit(arm64::ubfx_w(16, 16, 10, 2));  // FCW.RC
+        emit(arm64::eor_w(17, 17, 16));
+        miss = m_code_buf.size();
+        emit(0);  // CBNZ W17
+    } else if (sse_dirty) {
+        constexpr u32 dirty_off = offsetof(JitContext, sse_env_dirty);
+        emit(arm64::ldr_w_uoff(17, REG_JIT_CTX, dirty_off / 4));
+        miss = m_code_buf.size();
+        emit(0);  // CBNZ W17
+    }
+    const auto install = [this, x87]() {
+        emit_nzcv_spill();
+        emit(arm64::mov_x(0, REG_CPU_STATE));
+        emit_host_addr_imm64(16, static_cast<i64>(reinterpret_cast<uintptr_t>(
+            x87 ? &jit_fpu_apply_rounding : &jit_sse_apply_rounding)));
+        emit_helper_blr();
+        emit_nzcv_fill();
+    };
+    if (m_code_buf.size() == at) {
+        install();
+        return;
+    }
+    std::vector<ColdArmEntry> entries;
+    entries.push_back({miss, [](i32 disp) { return arm64::cbnz_w(17, disp); }});
+    defer_cold_arm(std::move(entries), install, /*semantic_helper=*/false);
 }
 
 void JitCompiler::emit_block_fp_rounding_prologue(const BasicBlock& block) {
@@ -317,8 +356,8 @@ void JitCompiler::emit_block_fp_rounding_prologue(const BasicBlock& block) {
     // Restricted to single-class blocks on purpose. The class tracking is
     // linear over the instruction list while control flow is not, so in a
     // block that mixes x87 and SSE a backward edge across a class transition
-    // must keep re-installing from inside the body; those blocks are left
-    // exactly as they were.
+    // must keep re-installing from inside the body; those blocks keep the
+    // per-instruction guard.
     FpRoundingClass cls = FpRoundingClass::None;
     for (u32 i = 0; i < block.instruction_count; ++i) {
         const FpRoundingClass c =
@@ -398,8 +437,8 @@ void JitCompiler::emit_block_fp_rounding_prologue(const BasicBlock& block) {
     const usize not_installed = m_code_buf.size();
     emit(0);
     // The install runs only when the environment changed (or there is no
-    // key), so it is out of line: every block entry used to take a branch
-    // over its ~22 words.
+    // key), so it is out of line: otherwise every block entry would take a
+    // branch over its ~22 words.
     std::vector<ColdArmEntry> entries;
     if (no_key != static_cast<usize>(-1)) {
         entries.push_back({no_key, [](i32 disp) { return arm64::cbz_x(16, disp); }});
@@ -426,8 +465,8 @@ void JitCompiler::emit_block_fp_rounding_prologue(const BasicBlock& block) {
 // conservatism is large and specific: without a prediction, the next
 // Jcc/SETcc/CMOVcc emits the generic lazy-condition walk, which tests the kind
 // byte against every kind it can evaluate inline. Measured on the emission
-// corpus, `ADD; CLC; JB` was 154 ARM words against 47 for `ADD; JZ` -- the same
-// branch, three times the code, because one CLC sat in between.
+// corpus, `ADD; CLC; JB` is then 154 ARM words against 47 for `ADD; JZ`: the
+// same branch, three times the code, because one CLC sits in between.
 //
 // Correctness rests on two things, both verified rather than assumed:
 //
@@ -501,9 +540,9 @@ bool JitCompiler::compile_instruction(const DecodedInstruction& instr,
     // x87 arithmetic rounds per FCW.RC and SSE arithmetic per MXCSR.RC; those
     // are independent architectural fields and the host FPCR is one register,
     // so whichever was installed last silently governs the other class. That
-    // is a wrong-results bug in both directions (measured: an x87 FLDCW
-    // selecting chop re-rounded subsequent SSE arithmetic, and SSE ignored
-    // MXCSR.RC entirely).
+    // gives wrong results in both directions: an x87 FLDCW that selects chop
+    // would re-round the SSE arithmetic after it, and SSE arithmetic would
+    // ignore MXCSR.RC.
     //
     // The interpreter installs the right mode at exec_fpu / exec_sse_arith
     // entry. The JIT's native lowerings emit bare ARM fadd/fdiv, so they need
@@ -516,7 +555,13 @@ bool JitCompiler::compile_instruction(const DecodedInstruction& instr,
     //
     // The helper itself memoises on the mode already installed, so the common
     // repeat execution is a load, a compare and a not-taken branch.
-    const FpRoundingClass fp_class = fp_rounding_class(instr.opcode);
+    //
+    // An x87 move right before x87 arithmetic takes the arithmetic's install:
+    // between the two the operand may live in D0 (m_x87_d0_forward_out).
+    const bool leads_x87 = is_x87_move(instr.opcode) &&
+        fp_rounding_class(m_next_opcode) == FpRoundingClass::X87;
+    const FpRoundingClass fp_class =
+        leads_x87 ? FpRoundingClass::X87 : fp_rounding_class(instr.opcode);
     if (fp_class != FpRoundingClass::None && fp_class != m_fp_class_installed) {
         emit_install_fp_rounding(fp_class);
         m_fp_class_installed = fp_class;
@@ -665,16 +710,12 @@ void JitCompiler::note_native32_mov_flags(const DecodedInstruction& instr) {
     // the store path it does not spill/fill NZCV. So NZCV really is
     // destroyed and m_flags.nzcv must stay None.
     //
-    // This arm used to be reached by loads too, claiming the flags
-    // survived on the strength of the store path's spill/fill. The
-    // consumer that believed it was ADC/SBB: `ADD eax,ecx;
-    // MOV ecx,[ebp+0x10]; ADC esi,0` took the "directly preceding ADD
-    // leaves NZCV live" fast path in compile_arithmetic and did CSET
-    // CS on whatever the bounds check had left behind, silently
-    // dropping the carry. Found by
-    // InterpreterOracleContract.BattleNetOpenSslMulAddCarryWindow --
-    // OpenSSL bignum carry propagation, which is exactly the shape
-    // that notices.
+    // So a load must not take the store arm above and claim that the flags
+    // survive. The consumer that would believe it is ADC/SBB: `ADD eax,ecx;
+    // MOV ecx,[ebp+0x10]; ADC esi,0` would take the "directly preceding ADD
+    // leaves NZCV live" fast path in compile_arithmetic and do CSET CS on
+    // whatever the bounds check left behind, silently dropping the carry
+    // (InterpreterOracleContract.BattleNetOpenSslMulAddCarryWindow).
 }
 
 void JitCompiler::note_native32_arithmetic_carry_source(
@@ -912,9 +953,6 @@ bool JitCompiler::compile_native64(const DecodedInstruction& instr,
     // jit_raise_access_violation deliberately does not set RIP (it assumes
     // the caller already did). SEH/VEH would dispatch with the wrong
     // ExceptionAddress and the wrong resume point.
-    //
-    // Only reachable since string ops were routed into 64-bit blocks; the
-    // interpreter delegate used to set RIP per instruction.
     switch (instr.opcode) {
     case Opcode::MOVSB: case Opcode::MOVSW:
     case Opcode::MOVSD_STR: case Opcode::MOVSQ:
@@ -945,11 +983,8 @@ bool JitCompiler::compile_native64(const DecodedInstruction& instr,
         // its CMP falls off fused_arm_cond and pays the ~230-instruction
         // emit_eval_lazy_condition walk instead of one B.cond.
         //
-        // The 32-bit path has done this since the CMP/TEST fusion work (see
-        // the MOV arm above); the 64-bit path only ever restored LEA, which
-        // is why `cmp_mov_jcc` measured 11.03x against `cmp_jcc`'s 7.34x on
-        // byte-identical x86-64. Intel SDM Vol. 2: MOV and LEA both list
-        // "Flags Affected: None".
+        // The 32-bit path does the same (note_native32_mov_flags). Intel SDM
+        // Vol. 2: MOV and LEA both list "Flags Affected: None".
         if (instr.opcode == Opcode::LEA_R64_M ||
             instr.opcode == Opcode::LEA_R32_M ||
             mov64_preserves_host_nzcv(instr) ||
@@ -970,11 +1005,9 @@ bool JitCompiler::compile_native64(const DecodedInstruction& instr,
         }
         return true;
     }
-    // SSE/SSE2 lowerings live in compile_sse and were historically
-    // 32-bit-only because every native stencil assumed 32-bit EA math.
-    // emit_compute_ea now forwards to emit_compute_ea64 in long mode, so
-    // the same lowerings are safe here -- and they are the dominant
-    // remaining x64 delegate cost (MOVD/MOVQ/PUNPCKLDQ/ADDSD/MULSD/…).
+    // SSE/SSE2 lowerings live in compile_sse. emit_compute_ea forwards to
+    // emit_compute_ea64 in long mode, so the same lowerings are safe here
+    // (MOVD/MOVQ/PUNPCKLDQ/ADDSD/MULSD and the others).
     if (compile_mmx(instr, instr_rip, next_rip, is_last)) {
         return true;
     }
@@ -994,7 +1027,7 @@ bool JitCompiler::compile_native64(const DecodedInstruction& instr,
     }
     // 32-bit BT/BSF/SETcc/CMOV lowerings in compile_memory_ops are valid in
     // long mode too (destinations are zero-extended 32-bit writes). Their
-    // EA path now forwards to emit_compute_ea64.
+    // EA path forwards to emit_compute_ea64.
     if (compile_memory_ops(instr, instr_rip, next_rip, is_last)) {
         return true;
     }
@@ -1005,9 +1038,8 @@ bool JitCompiler::compile_native64(const DecodedInstruction& instr,
     // bases, full 64-bit displacements -- and emit_compute_ea already
     // forwards to emit_compute_ea64 in long mode.
     //
-    // Without this, every x87 instruction in a 64-bit block delegated and
-    // X87 read 0% on JIT64: the lowerings existed, the dispatch just never
-    // reached them. Validated by tests/oracle/test_oracle_x87_64.cpp,
+    // Without this call every x87 instruction in a 64-bit block would go to
+    // the interpreter delegate. Validated by tests/oracle/test_oracle_x87_64.cpp,
     // which exercises loads/stores/arith through a 64-bit base, the
     // integer-operand family, the control/status word, and the compares.
     if (!disable_fpu_ops
@@ -1081,20 +1113,20 @@ bool JitCompiler::compile_interpreter_delegate(const DecodedInstruction& instr,
         return false;
     }
 
-    // A VITREO_JIT_CALL_CONT_INLINE segment's decoded array is not kept
-    // alive by the compiled block: the segment exits to the dispatcher here.
+    // A VITREO_JIT_CALL_CONT_INLINE segment takes no delegate: it exits to
+    // the dispatcher here.
     if (m_in_cont_segment) return false;
 
     // Everything below this point is the delegate path: no native lowering
     // claimed this opcode. Recorded by the compile_instruction wrapper.
     m_last_insn_delegated = true;
 
-    // Delegate one instruction to the interpreter: pass a stable pointer to
-    // *this block's* pre-decoded DecodedInstruction so the interpreter skips
-    // fetch+decode (the dominant cost in the x64 extraction sample profile).
-    // `&instr` aliases the immutable BasicBlock snapshot owned by the
-    // resulting CompiledBlock, so synchronous GUI-pump re-entry may replace
-    // the block-cache entry without dangling this baked pointer.
+    // Delegate one instruction to the interpreter: pass its pre-decoded
+    // DecodedInstruction so the interpreter skips fetch and decode, which
+    // would otherwise dominate the cost. The record is written
+    // behind the block's own code (write_delegate_records), so it lives
+    // exactly as long as the code that reads it, whatever becomes of the
+    // cache entry or of the block's decoded array.
     emit(arm64::mov_x(0, REG_CPU_STATE));
     emit(arm64::ldr_x_uoff(1, REG_JIT_CTX, JIT_CTX_OFF_MEMORY >> 3));
     if (image_emit_thread() &&
@@ -1107,11 +1139,10 @@ bool JitCompiler::compile_interpreter_delegate(const DecodedInstruction& instr,
         emit_mov_imm64(2, static_cast<i64>(instr_rip));
         emit(arm64::ldr_x_uoff(16, REG_JIT_CTX, JIT_CTX_OFF_INTERP_STEP >> 3));
     } else {
-        // X2 = &instr (absolute host pointer) ; X3 = instr_rip (full u64).
+        // X2 = the record ; X3 = instr_rip (full u64).
         m_has_predecoded_delegate = true;
-        note_unrelocatable_host_bake();
-        emit_mov_imm64(2,
-            static_cast<i64>(reinterpret_cast<uintptr_t>(&instr)));
+        note_delegate_site(instr);
+        emit(kDelegateRecordLoad);
         emit_mov_imm64(3, static_cast<i64>(instr_rip));
         emit(arm64::ldr_x_uoff(16, REG_JIT_CTX,
                                 JIT_CTX_OFF_INTERP_DECODED >> 3));
@@ -1172,10 +1203,8 @@ bool JitCompiler::compile_instruction_impl(const DecodedInstruction& instr,
 
     // INT_1 (F1, ICEBP) belongs with the others: Intel SDM Vol. 2 INT n/INTO/
     // INT3/INT1 -- it raises #DB directly rather than through the IDT, which
-    // exec_int_ops models and no lowering here does. Without it the JIT ran
-    // the instruction as a no-op and continued, while the interpreter trapped.
-    // Found by the sweep's fault column, which is the only gate that can see a
-    // divergence where one engine raises and the other does not.
+    // exec_int_ops models and no lowering here does. Without it the JIT would
+    // run the instruction as a no-op and continue, while the interpreter traps.
     if (instr.opcode == Opcode::HLT || instr.opcode == Opcode::SYSCALL ||
         instr.opcode == Opcode::SYSENTER || instr.opcode == Opcode::SYSEXIT ||
         instr.opcode == Opcode::INT_IMM8 || instr.opcode == Opcode::INTO ||
@@ -1196,9 +1225,9 @@ bool JitCompiler::compile_instruction_impl(const DecodedInstruction& instr,
     // by-CL rule on real hardware (rotate_flags.hpp). The interpreter
     // delegate runs those forms. The stencil lowerings can write that OF
     // (emit_rotate_of_overlay_w; JitParity64Test.RotateMemoryByImmediate*
-    // match the interpreter), but routing them natively made AC Syndicate's
-    // VMProtect unpacker exit 0xdeadc0de at start; the divergence is not
-    // found yet, so they stay delegated.
+    // match the interpreter), but with them a packed executable's unpacker can
+    // end the process at start with exit code 0xdeadc0de. The cause of that
+    // divergence is not known, so these forms stay delegated.
     const bool has_native = has_stencil(instr.opcode) &&
                             !rotate_memory_immediate_delegated(instr);
 
@@ -1231,8 +1260,7 @@ bool JitCompiler::compile_instruction_impl(const DecodedInstruction& instr,
 
     // MMX (MOVD/MOVQ/PMULUDQ/PSRLQ/PSLLQ) has no stencil, so has_native is
     // false for it and the block above is skipped -- call compile_mmx directly.
-    // This is the self-extract hot path: the decompressor runs in
-    // the 32-bit PE bootstrapper (hot RIPs in the 0x0040xxxx image range), so
+    // A decompressor in a 32-bit installer runs these in its hot loop, so
     // these ops must be JIT'd in 32-bit mode, not just 64-bit.
     if (!m_block_is_64bit
         && compile_mmx(instr, instr_rip, next_rip, is_last)) {

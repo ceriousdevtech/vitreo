@@ -86,8 +86,7 @@ TEST(WinPathTest, UncPathWithForwardSlashIsInvalid) {
 }
 
 TEST(WinPathTest, ExtendedLengthPrefixIsStripped) {
-    // "\\?\C:\foo" is the Win32 extended-length form of "C:\foo"
-    // (Chromium opens its log files this way).
+    // "\\?\C:\foo" is the Win32 extended-length form of "C:\foo".
     WinPath path("\\\\?\\C:\\Program Files (x86)\\Steam\\logs\\cef_log.txt");
     EXPECT_TRUE(path.is_valid());
     EXPECT_EQ(path.drive_letter(), 'C');

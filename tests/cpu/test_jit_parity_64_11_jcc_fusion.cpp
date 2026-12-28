@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT vs Interpreter parity tests -- 64-bit long mode (CPU-048): compare/Jcc
+// JIT vs Interpreter parity tests -- 64-bit long mode: compare/Jcc
 // fusion.
 
 #include "jit_parity_64_fixture.hpp"
@@ -320,18 +320,16 @@ TEST_F(JitParity64Test, MidBlockTakenJccKeepsAfPfOfOmittedLazyStore) {
 // A forward Jcc whose target is INSIDE the block only exists once trace
 // formation is on (VITREO_JIT_TRACES64). The join must preserve architectural
 // lazy flags for either predecessor and must not reuse fall-through-only host
-// NZCV. This originally caught an omitted-store bug when taken edges were cold
-// exits; it now compares the complete internally-branched trace instead.
+// NZCV. The test compares the complete internally-branched trace.
 TEST_F(JitParity64Test, TracedForwardJccIntoBlockKeepsPublisherFlags) {
     ScopedEnvironmentVariable traces("VITREO_JIT_TRACES64", "1");
     m_jit = std::make_unique<JitCompiler>(*m_memory);
 
     // The publisher is deliberately not adjacent to the branch: a flag-neutral
     // MOV sits between them. The one-instruction pending-stub-store deferral
-    // only reaches an immediately-following Jcc, so adjacency HIDES this bug --
-    // the first version of this test was adjacent, passed against the restored
-    // bug, and proved nothing. The real Steam failure had exactly this gap
-    // (CMP at ea22, MOV at ea27, JB at ea2b).
+    // only reaches an immediately-following Jcc, so adjacency HIDES an omitted
+    // store: with an adjacent pair the test passes with the bug present.
+    // Compiled code has this gap (CMP, MOV, JB).
     //
     //   0x1000 add rcx,rdx  seed: 0x0F+0x01 -> AF=1 PF=0
     //   0x1003 add rax,rbx  PUBLISHER: 1+2=3 -> AF=0 PF=1
@@ -340,7 +338,7 @@ TEST_F(JitParity64Test, TracedForwardJccIntoBlockKeepsPublisherFlags) {
     //   0x100B xor rcx,rcx  fall-through killer (skipped when taken)
     //   0x100E mov r8,r9    branch target: neutral, so the publisher's flags
     //                       are still observable at the exit
-    //   0x1011 xor rdx,rdx  the in-block killer the old model wrongly trusted
+    //   0x1011 xor rdx,rdx  the in-block killer, reached by both paths
     const u8 code[] = {
         0x48, 0x01, 0xD1,
         0x48, 0x01, 0xD8,

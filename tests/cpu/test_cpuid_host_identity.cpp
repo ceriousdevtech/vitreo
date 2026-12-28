@@ -96,8 +96,9 @@ TEST_F(CpuidHostIdentityTest, ExtendedTopologyLevels) {
 
 // A non-hybrid CPUID (no hybrid flag, no leaf 0x1A) reports one cache
 // description on every core: an efficiency core (2) reports the performance
-// class's caches, like a performance core (6). Per-core differences under a
-// non-hybrid CPUID are what Denuvo failed on (Intel's Alder Lake DRM list).
+// class's caches, like a performance core (6). Copy protection that identifies
+// the machine by its CPUID can take cores that report different values for
+// different machines (Intel's list of programs with that problem on Alder Lake).
 TEST_F(CpuidHostIdentityTest, Leaf4ReportsTheSameCachesOnEveryCore) {
     struct Expect { u32 cpu; u64 l1d, l1i, l2; };
     for (const Expect e : {Expect{6, 131072, 196608, 16777216}, Expect{2, 131072, 196608, 16777216}}) {

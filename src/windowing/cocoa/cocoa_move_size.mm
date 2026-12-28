@@ -103,10 +103,7 @@ void CocoaBridge::on_native_move(HWND hwnd, void* ns_window) {
     // its synchronous windowDidMove must not feed back as a second guest move.
     if (resize_notify_suppressed() || ns_window == nullptr) return;
     auto it = m_windows.find(hwnd);
-    if (it == m_windows.end() || it->second.fullscreen ||
-        it->second.borderless_fullscreen || in_own_space_transition(it->second)) {
-        return;
-    }
+    if (it == m_windows.end() || appkit_owns_frame(it->second)) return;
     NSWindow* win = (__bridge NSWindow*)ns_window;
     if ([win isMiniaturized]) return;
     // Inverse of set_frame(): Cocoa content rect -> Win32 client origin.
@@ -140,12 +137,9 @@ bool CocoaBridge::on_native_resize(HWND hwnd, i32 client_w, i32 client_h) {
 
     // Update bridge-side frame state
     auto it = m_windows.find(hwnd);
-    // AppKit's Space animation must not replace the guest's requested
-    // borderless size with intermediate native sizes.
-    if (it != m_windows.end() &&
-        (it->second.borderless_fullscreen || in_own_space_transition(it->second))) {
-        return true;
-    }
+    // The sizes a window has in its Space are AppKit's. The guest's own size
+    // is the one its picture is fitted from, and the one it gets back.
+    if (it != m_windows.end() && appkit_owns_frame(it->second)) return true;
     if (it != m_windows.end()) {
         it->second.frame.right  = it->second.frame.left + client_w;
         it->second.frame.bottom = it->second.frame.top  + client_h;
@@ -335,6 +329,12 @@ constexpr CGFloat kMinResizePoints = 80.0;
 
 void CocoaBridge::on_native_move_size(HWND hwnd, bool entering) {
     if (entering) {
+        // AppKit animates a window into and out of a Space as a live resize.
+        // Learn WM_ENTERSIZEMOVE: sent when the user moves or sizes the window
+        // by its title bar or border, which is not happening here.
+        const auto it = m_windows.find(hwnd);
+        if (it != m_windows.end() &&
+            (appkit_owns_frame(it->second) || it->second.space_transition)) return;
         if (!m_active_move_sizes.insert(hwnd).second) return;
     } else if (m_active_move_sizes.erase(hwnd) == 0) return;
     if (m_move_size_callback) m_move_size_callback(hwnd, entering);

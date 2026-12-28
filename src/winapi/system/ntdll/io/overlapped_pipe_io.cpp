@@ -734,6 +734,10 @@ OverlappedPipeIoResult FileManager::begin_overlapped_pipe_read(
             ? unconnected_pipe_error(endpoint) : error_codes::ERROR_INVALID_HANDLE);
         return OverlappedPipeIoResult::Failed;
     }
+    if (!read_buffer_writable(buffer_addr, bytes_to_read)) {
+        set_last_error(error_codes::ERROR_NOACCESS);
+        return OverlappedPipeIoResult::Failed;
+    }
     const u64 object_id = static_cast<u64>(
         reinterpret_cast<std::uintptr_t>(endpoint.get()));
     if (pipe_diag_enabled()) {

@@ -13,12 +13,29 @@
 #include <vitreo/diagnostics.hpp>
 
 #include <array>
+#include <mutex>
 
 namespace vitreo::winapi::inline d3d9 {
 
 namespace {
 
 using DeviceState = D3D9Manager::DeviceState;
+
+void store_transform(DeviceState& state, u32 transform_state,
+                     const std::array<float, 16>& matrix) {
+    state.transforms[transform_state] = matrix;
+    state.ff_uniform_dirty = true;
+    state.invalidate_draw_pipeline_reuse();
+}
+
+[[gnu::always_inline]] inline void store_render_state(DeviceState& state,
+                                                      u32 render_state,
+                                                      u32 value) {
+    if (state.render_states.set(render_state, value)) {
+        state.invalidate_draw_pipeline_reuse();
+        state.ff_uniform_dirty = true;
+    }
+}
 
 /// Slot 44: IDirect3DDevice9::SetTransform.
 [[gnu::always_inline]] void set_transform(Marshaler& m,
@@ -36,12 +53,10 @@ using DeviceState = D3D9Manager::DeviceState;
         m.set_return(D3DERR_INVALIDCALL);
         return;
     }
-    state.transforms[transform_state] = matrix;
-    state.ff_uniform_dirty = true;
-    state.invalidate_draw_pipeline_reuse();
-    if (state.recording_state_block) {
-        state.recording_block.has_transforms = true;
-        state.recording_block.transforms[transform_state] = matrix;
+    if (state.recording) {
+        state.recording->transforms[transform_state] = matrix;
+    } else {
+        store_transform(state, transform_state, matrix);
     }
     m.set_return(D3D_OK);
 }
@@ -55,11 +70,7 @@ using DeviceState = D3D9Manager::DeviceState;
         m.set_return(D3DERR_INVALIDCALL);
         return;
     }
-    // Every transform starts as the identity matrix.
-    std::array<float, 16> matrix{1.0f, 0.0f, 0.0f, 0.0f,
-                                 0.0f, 1.0f, 0.0f, 0.0f,
-                                 0.0f, 0.0f, 1.0f, 0.0f,
-                                 0.0f, 0.0f, 0.0f, 1.0f};
+    std::array<float, 16> matrix = kD3d9IdentityMatrix;
     const auto found = state.transforms.find(transform_state);
     if (found != state.transforms.end()) matrix = found->second;
     if (m.memory().write_bytes(
@@ -75,6 +86,7 @@ using DeviceState = D3D9Manager::DeviceState;
 [[gnu::always_inline]] void multiply_transform(Marshaler& m,
                                                DeviceState& state) {
     // Learn: multiplication order is pMatrix times State (left-multiply).
+    // A state block does not record it: the device changes at once (measured).
     // https://learn.microsoft.com/en-us/windows/win32/api/d3d9/nf-d3d9-idirect3ddevice9-multiplytransform
     const u32 transform_state = static_cast<u32>(m.arg(1));
     const GuestAddr matrix_in = m.arg_ptr(2);
@@ -89,11 +101,7 @@ using DeviceState = D3D9Manager::DeviceState;
         m.set_return(D3DERR_INVALIDCALL);
         return;
     }
-    // Unset transforms are identity, same as GetTransform.
-    std::array<float, 16> current{1.0f, 0.0f, 0.0f, 0.0f,
-                                  0.0f, 1.0f, 0.0f, 0.0f,
-                                  0.0f, 0.0f, 1.0f, 0.0f,
-                                  0.0f, 0.0f, 0.0f, 1.0f};
+    std::array<float, 16> current = kD3d9IdentityMatrix;
     const auto found = state.transforms.find(transform_state);
     if (found != state.transforms.end()) current = found->second;
     // Row-major 4x4: result = pMatrix * current.
@@ -107,11 +115,7 @@ using DeviceState = D3D9Manager::DeviceState;
             result[row * 4 + column] = sum;
         }
     }
-    state.transforms[transform_state] = result;
-    if (state.recording_state_block) {
-        state.recording_block.has_transforms = true;
-        state.recording_block.transforms[transform_state] = result;
-    }
+    store_transform(state, transform_state, result);
     m.set_return(D3D_OK);
 }
 
@@ -134,14 +138,20 @@ using DeviceState = D3D9Manager::DeviceState;
 [[gnu::always_inline]] void set_material(Marshaler& m,
                                          DeviceState& state) {
     const GuestAddr material_in = m.arg_ptr(1);
+    std::array<u8, D3DMATERIAL9_SIZE> material{};
     if (material_in == 0 ||
-        m.memory().read_bytes(material_in, state.material.data(),
-                              state.material.size()).is_err()) {
+        m.memory().read_bytes(material_in, material.data(),
+                              material.size()).is_err()) {
         m.set_return(D3DERR_INVALIDCALL);
         return;
     }
-    state.ff_uniform_dirty = true;
-    state.invalidate_draw_pipeline_reuse();
+    if (state.recording) {
+        state.recording->material = material;
+    } else {
+        state.material = material;
+        state.ff_uniform_dirty = true;
+        state.invalidate_draw_pipeline_reuse();
+    }
     m.set_return(D3D_OK);
 }
 
@@ -173,9 +183,13 @@ using DeviceState = D3D9Manager::DeviceState;
         m.set_return(D3DERR_INVALIDCALL);
         return;
     }
-    state.lights[index] = light;
-    // A light that has never been enabled defaults to disabled.
-    state.light_enabled.emplace(index, false);
+    // Measured: also while recording, the device gets the (default) light.
+    state.ensure_light(index);
+    if (state.recording) {
+        state.recording->lights[index].properties = light;
+    } else {
+        state.lights[index] = light;
+    }
     state.ff_uniform_dirty = true;
     state.invalidate_draw_pipeline_reuse();
     m.set_return(D3D_OK);
@@ -186,16 +200,12 @@ using DeviceState = D3D9Manager::DeviceState;
                                       DeviceState& state) {
     const u32 index = static_cast<u32>(m.arg(1));
     const GuestAddr light_out = m.arg_ptr(2);
-    if (light_out == 0) {
-        m.set_return(D3DERR_INVALIDCALL);
-        return;
-    }
-    // Never-SetLight indices still expose Learn LightEnable defaults.
+    // Measured: an index neither SetLight nor LightEnable was called for has
+    // no light, and *pLight is left alone.
     const auto found = state.lights.find(index);
-    const auto light = (found != state.lights.end())
-                           ? found->second
-                           : default_d3dlight9();
-    if (m.memory().write_bytes(light_out, light.data(), light.size())
+    if (light_out == 0 || found == state.lights.end() ||
+        m.memory()
+            .write_bytes(light_out, found->second.data(), found->second.size())
             .is_err()) {
         m.set_return(D3DERR_INVALIDCALL);
         return;
@@ -208,11 +218,12 @@ using DeviceState = D3D9Manager::DeviceState;
                                          DeviceState& state) {
     const u32 index = static_cast<u32>(m.arg(1));
     const u32 enable = static_cast<u32>(m.arg(2));
-    // Learn: LightEnable on an unset index creates the default D3DLIGHT9.
-    if (state.lights.find(index) == state.lights.end()) {
-        state.lights[index] = default_d3dlight9();
+    state.ensure_light(index);
+    if (state.recording) {
+        state.recording->lights[index].enabled = enable != 0;
+    } else {
+        state.light_enabled[index] = enable != 0;
     }
-    state.light_enabled[index] = enable != 0;
     state.ff_uniform_dirty = true;
     state.invalidate_draw_pipeline_reuse();
     m.set_return(D3D_OK);
@@ -228,7 +239,8 @@ using DeviceState = D3D9Manager::DeviceState;
         m.set_return(D3DERR_INVALIDCALL);
         return;
     }
-    if (m.write_ptr(out, found->second ? 1u : 0u).is_err()) {
+    // Measured: the runtime's TRUE is 128 here.
+    if (m.write_u32(out, found->second ? 128u : 0u).is_err()) {
         m.set_return(D3DERR_INVALIDCALL);
         return;
     }
@@ -240,16 +252,18 @@ using DeviceState = D3D9Manager::DeviceState;
                                            DeviceState& state) {
     const u32 index = static_cast<u32>(m.arg(1));
     const GuestAddr plane_in = m.arg_ptr(2);
-    if (index >= D3D9_MAX_CLIP_PLANES || plane_in == 0) {
+    std::array<float, 4> plane{};
+    if (index >= D3D9_MAX_CLIP_PLANES || plane_in == 0 ||
+        m.memory().read_bytes(plane_in, reinterpret_cast<Byte*>(plane.data()),
+                              sizeof(plane)).is_err()) {
         m.set_return(D3DERR_INVALIDCALL);
         return;
     }
-    if (m.memory().read_bytes(
-            plane_in,
-            reinterpret_cast<Byte*>(state.clip_planes[index].data()),
-            sizeof(float) * 4).is_err()) {
-        m.set_return(D3DERR_INVALIDCALL);
-        return;
+    if (state.recording) {
+        state.recording->clip_plane_included.set(index);
+        state.recording->clip_planes[index] = plane;
+    } else {
+        state.clip_planes[index] = plane;
     }
     m.set_return(D3D_OK);
 }
@@ -280,15 +294,10 @@ using DeviceState = D3D9Manager::DeviceState;
     const u32 value = static_cast<u32>(m.arg(2));
     record_d3d9_state_use(D3D9StateKind::RenderState, render_state,
                           value);
-    const auto found = state.render_states.find(render_state);
-    if (found == state.render_states.end() || found->second != value) {
-        state.render_states[render_state] = value;
-        state.invalidate_draw_pipeline_reuse();
-        state.ff_uniform_dirty = true;
-    }
-    if (state.recording_state_block) {
-        state.recording_block.has_render_states = true;
-        state.recording_block.render_states[render_state] = value;
+    if (state.recording) [[unlikely]] {
+        (void)state.recording->render_states.set(render_state, value);
+    } else {
+        store_render_state(state, render_state, value);
     }
     m.set_return(D3D_OK);
 }
@@ -302,10 +311,10 @@ using DeviceState = D3D9Manager::DeviceState;
         m.set_return(D3DERR_INVALIDCALL);
         return;
     }
-    const auto found = state.render_states.find(render_state);
+    const u32* const found = state.render_states.find(render_state);
     const u32 value =
-        found != state.render_states.end()
-            ? found->second
+        found != nullptr
+            ? *found
             : d3d9_default_render_state(
                   render_state,
                   state.present_field(PP_ENABLE_AUTO_DEPTH_STENCIL) != 0);
@@ -377,10 +386,10 @@ using DeviceState = D3D9Manager::DeviceState;
         m.set_return(D3DERR_INVALIDCALL);
         return;
     }
-    state.scissor = rect;
-    if (state.recording_state_block) {
-        state.recording_block.has_scissor = true;
-        state.recording_block.scissor = rect;
+    if (state.recording) {
+        state.recording->scissor = rect;
+    } else {
+        state.scissor = rect;
     }
     m.set_return(D3D_OK);
 }
@@ -400,6 +409,14 @@ using DeviceState = D3D9Manager::DeviceState;
 }
 
 } // namespace
+
+void D3D9Manager::set_device_render_state(u32 device, u32 render_state,
+                                          u32 value) {
+    std::lock_guard<RecursiveLock> lock(m_mutex);
+    ComObject* const entry = find(device, D3D9InterfaceId::Device);
+    if (entry == nullptr || !entry->device_state) return;
+    store_render_state(*entry->device_state, render_state, value);
+}
 
 /// IDirect3DDevice9 vtable slots: transforms, viewport, material, lights,
 /// clip planes, render state, clip status and the scissor rectangle.
@@ -429,6 +446,15 @@ void D3D9Manager::dispatch_device_state(Marshaler& m, usize slot,
                 viewport_in, reinterpret_cast<Byte*>(viewport.data()),
                 D3DVIEWPORT9_SIZE).is_err()) {
             m.set_return(D3DERR_INVALIDCALL);
+            return;
+        }
+        draw_capture_note("V viewport %u %u %u %u%s\n", viewport[0], viewport[1], viewport[2],
+                          viewport[3], state.recording ? " recorded" : "");
+        if (state.recording) {
+            // Not compared with the present target: the block may be applied
+            // with another one (measured).
+            state.recording->viewport = viewport;
+            m.set_return(D3D_OK);
             return;
         }
         // Windows rejects a viewport that leaves the *current* render target.
@@ -462,10 +488,6 @@ void D3D9Manager::dispatch_device_state(Marshaler& m, usize slot,
         state.viewport = viewport;
         state.vs_const_dirty = true;
         state.ff_uniform_dirty = true;
-        if (state.recording_state_block) {
-            state.recording_block.has_viewport = true;
-            state.recording_block.viewport = viewport;
-        }
         m.set_return(D3D_OK);
         return;
     }

@@ -40,13 +40,13 @@ extern "C" void jit_lock_or16(CpuState* cpu, GuestMemory* mem, u64 addr,
         reinterpret_cast<uintptr_t>(host) % alignof(u16) != 0) {
         auto read = mem->read_u16(addr);
         if (!read.is_ok()) {
-            jit_lock_raise_av(cpu, addr, true);
+            jit_lock_raise_av(cpu, mem, addr, 2, true);
             return;
         }
         previous = read.value();
         result = static_cast<u16>(previous | m);
         if (mem->write_u16(addr, result).is_err()) {
-            jit_lock_raise_av(cpu, addr, true);
+            jit_lock_raise_av(cpu, mem, addr, 2, true);
             return;
         }
     } else {
@@ -80,13 +80,13 @@ extern "C" void jit_lock_and16(CpuState* cpu, GuestMemory* mem, u64 addr,
         reinterpret_cast<uintptr_t>(host) % alignof(u16) != 0) {
         auto read = mem->read_u16(addr);
         if (!read.is_ok()) {
-            jit_lock_raise_av(cpu, addr, true);
+            jit_lock_raise_av(cpu, mem, addr, 2, true);
             return;
         }
         previous = read.value();
         result = static_cast<u16>(previous & m);
         if (mem->write_u16(addr, result).is_err()) {
-            jit_lock_raise_av(cpu, addr, true);
+            jit_lock_raise_av(cpu, mem, addr, 2, true);
             return;
         }
     } else {
@@ -121,14 +121,14 @@ extern "C" void jit_lock_cmpxchg8(CpuState* cpu, GuestMemory* mem,
         if (jit_cmpxchg_dest_faults(cpu, mem, addr, 1)) return;
         auto result = mem->read_u8(addr);
         if (!result.is_ok()) {
-            jit_lock_raise_av(cpu, addr, true);
+            jit_lock_raise_av(cpu, mem, addr, 1, true);
             return;
         }
         const u8 rm_val = result.value();
         const u8 al = cpu->gpr.get8l(static_cast<u8>(RegIndex::RAX));
         if (al == rm_val) {
             if (mem->write_u8(addr, desired).is_err()) {
-                jit_lock_raise_av(cpu, addr, true);
+                jit_lock_raise_av(cpu, mem, addr, 1, true);
                 return;
             }
         } else {
@@ -280,11 +280,11 @@ std::optional<T> lock_narrow_rmw(CpuState* cpu, GuestMemory* mem, u64 addr,
         reinterpret_cast<uintptr_t>(host) % alignof(T) != 0) {
         const auto read = lock_narrow_read<T>(mem, addr);
         if (!read) {
-            jit_lock_raise_av(cpu, addr, true);
+            jit_lock_raise_av(cpu, mem, addr, sizeof(T), true);
             return std::nullopt;
         }
         if (!lock_narrow_write<T>(mem, addr, f(*read))) {
-            jit_lock_raise_av(cpu, addr, true);
+            jit_lock_raise_av(cpu, mem, addr, sizeof(T), true);
             return std::nullopt;
         }
         return *read;

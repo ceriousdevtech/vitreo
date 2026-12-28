@@ -48,7 +48,7 @@ namespace vitreo::winapi::crt_stdio_internal {
 // ---- lock domain -----------------------------------------------------------
 
 // Standard descriptors keep their own lock while external I/O releases all
-// nested table-lock levels. Lock order is descriptor, then shared tables.
+// nested table-lock levels. Lock order is stream, descriptor, shared tables.
 extern std::recursive_mutex s_stdio_state_mutex;
 std::recursive_mutex& standard_descriptor_mutex(i32 index);
 std::recursive_mutex& lowio_descriptor_mutex(i32 index);
@@ -91,6 +91,26 @@ std::unique_lock<std::recursive_mutex> lock_standard_descriptor(i32 index);
 
 std::unique_lock<std::recursive_mutex> lock_lowio_descriptor(i32 index);
 
+/// One FILE's lock: _lock_file takes it, and so does every call that works on
+/// the stream, for its duration. It stays with the FILE's address, as the
+/// CRT's stays with the stream slot.
+struct StreamLock {
+    std::recursive_mutex mutex;
+    std::thread::id owner;  ///< the thread inside _lock_file
+    u32 nesting{0};         ///< its _lock_file calls not yet undone
+};
+
+/// Names a stream's lock: 1..3 for the standard streams, whose FILEs exist
+/// once per CRT data block, else the FILE's address; 0 for no stream.
+constexpr GuestAddr standard_stream_key(i32 index) { return static_cast<GuestAddr>(index) + 1; }
+
+/// Waits for the stream's lock with the tables released.
+std::unique_lock<std::recursive_mutex> lock_stream(GuestAddr key);
+/// _lock_file and _unlock_file. A thread that does not own the stream has
+/// nothing to undo.
+void own_stream(GuestAddr key);
+void disown_stream(GuestAddr key);
+
 // ---- FILE streams ----------------------------------------------------------
 
 /// A VFS-backed CRT stream, tracked by its guest-visible UCRT FILE object. The
@@ -129,6 +149,14 @@ struct VfsFile {
     /// C's error indicator (ferror); set on I/O failure / wrong direction and
     /// cleared by clearerr/rewind/successful fseek (Learn ferror/clearerr).
     bool error_flag{false};
+    /// What a flush would find: written since the last one of an update
+    /// stream (ever, of a write-only one), no buffer, fopen's 'c'.
+    bool written{false};
+    bool unbuffered{false};
+    bool commit{false};
+    [[nodiscard]] bool has_flush() const { return commit || (written && !unbuffered); }
+    /// A flush or a seek of an update stream ends its writing.
+    void end_writing() { if (access == capsule::AccessMode::ReadWrite) written = false; }
     /// The guest FILE's _flag cell (legacy struct _iobuf: +0x0C on x86, +24
     /// on x64), 0 for the opaque UCRT FILE. VC6-era headers define feof and
     /// ferror as macros reading _IOEOF/_IOERR there, so the guest sees EOF and
@@ -167,15 +195,19 @@ public:
         u32* cell = guest_stream_cell(vf, crt_stdio_buffer::kLock);
         if (cell == nullptr || vf.guest_buffer == 0) return;
         std::atomic_ref<u32> lock(*cell);
-        u32 expected = 0;
-        usize spins = 0;
-        while (!lock.compare_exchange_weak(
-            expected, 0xFFFFFFFFu, std::memory_order_acquire,
-            std::memory_order_relaxed)) {
-            expected = 0;
-            if ((++spins & 0x3FFu) == 0) std::this_thread::yield();
-        }
+        const auto take = [&lock] {
+            u32 expected = 0;
+            return lock.compare_exchange_strong(expected, 0xFFFFFFFFu,
+                                                std::memory_order_acquire,
+                                                std::memory_order_relaxed);
+        };
         m_held = true;
+        if (take()) return;
+        // A guest fgetc that is refilling holds it and needs the tables.
+        StdioStateSuspension unlocked;
+        for (usize spins = 1; !take(); ++spins) {
+            if ((spins & 0x3FFu) == 0) std::this_thread::yield();
+        }
     }
 
     GuestStreamLock(const GuestStreamLock&) = delete;
@@ -298,6 +330,8 @@ struct StdDescriptor {
     /// stream's error indicator once it has.
     bool pending_output{false};
     bool stream_error{false};
+    bool written{false};                 ///< the stream has had output
+    std::optional<bool> buffered;        ///< setvbuf / setbuf; else the CRT's choice
     bool file_closed{false};             ///< fclose, independently of _close
 };
 
@@ -344,6 +378,7 @@ struct StdioArena {
     std::array<StdDescriptor, 3> standard;
     std::array<std::recursive_mutex, 3> standard_mutexes;
     std::unordered_map<i32, std::unique_ptr<std::recursive_mutex>> lowio_mutexes;
+    std::unordered_map<GuestAddr, std::unique_ptr<StreamLock>> stream_locks;
     u64 owner{0};
     /// _setmaxstdio / _getmaxstdio: how many FILE streams, the three
     /// standard ones included, may be open at once (_NSTREAM_ = 512).
@@ -384,6 +419,9 @@ i64 std_read(StdDescriptor& d, u8* dst, u32 count);
 
 /// The host FILE* a standard stream writes and reads through.
 FILE* std_host_file(CrtStdioManager& mgr, i32 index);
+
+/// Learn _isatty: whether a standard descriptor is a character device.
+bool std_is_character_device(CrtStdioManager& mgr, i32 index);
 
 /// ferror for a standard stream; Console streams keep reporting no error.
 bool std_stream_error(const StdDescriptor& d);

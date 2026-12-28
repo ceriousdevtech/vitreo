@@ -13,6 +13,8 @@
 
 #include <chrono>
 #include <cstdio>
+#include <set>
+#include <string_view>
 #include <utility>
 #include "core/base/status_log.hpp"
 
@@ -36,6 +38,20 @@ inline void log_long_host_wait(const char* what,
     pthread_threadid_np(nullptr, &tid);
     std::fprintf(stderr, "[long-wait] tid=%llu host:%s blocked=%.1fms\n", tid, what,
                  static_cast<double>(ns) / 1e6);
+}
+
+/// A draw nothing was recorded for is missing from the picture: say so, each
+/// reason once.
+void report_draw_outcome(const D3d9DrawSnapshot& draw, const char* dropped) {
+    if (draw.capture_draw != 0) D3D9Manager::draw_capture_outcome(draw.capture_draw, dropped);
+    if (dropped == nullptr) return;
+    static std::set<std::string_view> reported;  // the worker's
+    if (reported.insert(dropped).second) {
+        std::fprintf(stderr,
+                     "[vitreo] UNIMPLEMENTED d3d9!Draw: %s (vs=0x%08x ps=0x%08x fvf=0x%08x "
+                     "elements=%u); the draw is left out\n",
+                     dropped, draw.vertex_shader, draw.pixel_shader, draw.fvf, draw.element_count);
+    }
 }
 }  // namespace
 
@@ -112,6 +128,16 @@ void D3d9SubmitQueue::flush() {
     wait_until_idle();
 }
 
+u64 D3d9SubmitQueue::position() {
+    std::lock_guard<std::mutex> lock(m_mu);
+    return m_submit_gen;
+}
+
+bool D3d9SubmitQueue::executed(u64 position) {
+    std::lock_guard<std::mutex> lock(m_mu);
+    return m_done_gen >= position;
+}
+
 void D3d9SubmitQueue::drain() {
     wait_until_idle();
 }
@@ -181,7 +207,7 @@ void D3d9SubmitQueue::thread_main() {
             std::vector<u32> retained;
             if (auto* draw = std::get_if<D3d9DrawSnapshot>(&op)) {
                 if (draw->manager != nullptr && draw->render_pass != nullptr) {
-                    draw->manager->execute_recorded_draw(*draw);
+                    report_draw_outcome(*draw, draw->manager->execute_recorded_draw(*draw));
                 }
                 retained = std::move(draw->retained);
             } else if (auto* clear = std::get_if<D3d9ClearSnapshot>(&op)) {
@@ -231,25 +257,8 @@ void D3D9Manager::execute_recorded_clear(D3d9ClearSnapshot& snap) {
                                               r[2], r[3]);
                 }
             }
-            if (snap.depth_target != nullptr) {
-                if ((snap.flags & D3DCLEAR_ZBUFFER) != 0) {
-                    (void)snap.depth_target->fill_depth_stencil(
-                        false, snap.depth, 0, 0, 0, 1, r[0], r[1], r[2], r[3]);
-                }
-                if ((snap.flags & D3DCLEAR_STENCIL) != 0) {
-                    (void)snap.depth_target->fill_depth_stencil(
-                        true, 0.0f, static_cast<u8>(snap.stencil), 0, 0, 1, r[0], r[1],
-                        r[2], r[3]);
-                }
-            }
         }
-        return;
-    }
-    if ((snap.flags & D3DCLEAR_ZBUFFER) != 0 && snap.swap_chain_depth &&
-        snap.swap_chain != nullptr) {
-        (void)snap.swap_chain->clear_depth(snap.depth);
-    }
-    if ((snap.flags & D3DCLEAR_TARGET) != 0) {
+    } else if ((snap.flags & D3DCLEAR_TARGET) != 0) {
         if (snap.to_back_buffer) {
             if (snap.swap_chain != nullptr) {
                 (void)snap.swap_chain->clear_back_buffer(snap.color);
@@ -265,6 +274,28 @@ void D3D9Manager::execute_recorded_clear(D3d9ClearSnapshot& snap) {
             } else {
                 (void)target->clear_render_target(snap.color);
             }
+        }
+    }
+    if (snap.depth_target == nullptr) return;
+    const auto stencil = static_cast<u8>(snap.stencil);
+    if (snap.depth_rects.empty()) {
+        // Recorded as a pass that only clears; the next pass that attaches
+        // this texture takes the clear over as its load action.
+        (void)snap.depth_target->clear_depth_stencil_aspects(
+            snap.depth, stencil, snap.clear_depth, snap.clear_stencil,
+            snap.depth_level, snap.depth_slice, 1);
+        return;
+    }
+    for (const auto& r : snap.depth_rects) {
+        if (snap.clear_depth) {
+            (void)snap.depth_target->fill_depth_stencil(
+                false, snap.depth, 0, snap.depth_level, snap.depth_slice, 1,
+                r[0], r[1], r[2], r[3]);
+        }
+        if (snap.clear_stencil) {
+            (void)snap.depth_target->fill_depth_stencil(
+                true, 0.0f, stencil, snap.depth_level, snap.depth_slice, 1,
+                r[0], r[1], r[2], r[3]);
         }
     }
 }

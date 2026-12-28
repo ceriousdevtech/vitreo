@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// INC/DEC/NEG/ADC/SBB tests (CPU-020)
+// INC/DEC/NEG/ADC/SBB tests
 
 #include "core/cpu/decode/decoder.hpp"
 #include "core/cpu/interpreter/interpreter.hpp"

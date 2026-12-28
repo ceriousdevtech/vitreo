@@ -23,9 +23,10 @@ inline std::vector<u8> system_font_bytes(const std::u16string& family) {
 
 // Guest-implemented IDWriteFontCollectionLoader, IDWriteFontFileEnumerator,
 // IDWriteFontFileLoader and IDWriteFontFileStream (slot order from dwrite.h),
-// shaped like Chromium's font proxy: every file key is a UINT32 index into
-// files the guest has memory-mapped. The test can replace a file's bytes
-// between CreateCustomFontCollection calls while its key stays the same.
+// shaped like the font proxy of a browser engine's sandbox: every file key is a
+// UINT32 index into files the guest has memory-mapped. The test can replace a
+// file's bytes between CreateCustomFontCollection calls while its key stays the
+// same.
 class GuestFontLoader {
 public:
     static constexpr GuestAddr BASE = 0x40000000;

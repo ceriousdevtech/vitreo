@@ -192,7 +192,7 @@ bool ShowWindowManager::show_window(windowing::HWND hwnd, int cmd_show) {
     // AppKit may synchronously report windowDidBecomeKey while the native
     // visibility operation below is still on the stack. Reserve activation
     // first without holding the HWND owner lock across the host call.
-    if (activating_top_level && m_user32_ext_mgr) {
+    if (activating_top_level && m_user32_ext_mgr && !m_window_host->lost_foreground()) {
         (void)m_window_host->exchange_app_active(true);
         if (!refresh()) return false;
     }
@@ -383,7 +383,7 @@ bool ShowWindowManager::show_window(windowing::HWND hwnd, int cmd_show) {
         }
     }
     if (activating_top_level) {
-        m_window_host->set_active_hwnd(hwnd);
+        if (!m_window_host->lost_foreground()) m_window_host->set_active_hwnd(hwnd);
         if (!refresh()) return false;
         if (m_user32_ext_mgr) {
             (void)m_user32_ext_mgr->activate_application(hwnd);

@@ -108,20 +108,16 @@ void D3D9Manager::device_set_vertex_declaration(Marshaler& m, DeviceState& state
         m.set_return(D3DERR_INVALIDCALL);
         return;
     }
-    if (state.vertex_declaration != 0) {
-        (void)release(state.vertex_declaration);
-    }
-    state.vertex_declaration = decl;
-    if (decl != 0) {
-        (void)add_ref(decl);
-        // Windows clears FVF when a declaration is bound.
+    // SetFVF sets the same state, so that a null declaration ends an FVF too
+    // (measured).
+    if (state.recording) {
+        auto& format = state.recording->vertex_format;
+        if (!format) format.emplace();
+        set_reference(format->declaration, decl);
+        format->fvf = 0;
+    } else {
+        set_reference(state.vertex_declaration, decl);
         state.fvf = 0;
-    }
-    if (state.recording_state_block) {
-        state.recording_block.has_vertex_declaration = true;
-        state.recording_block.vertex_declaration = decl;
-        state.recording_block.has_fvf = true;
-        state.recording_block.fvf = state.fvf;
     }
     m.set_return(D3D_OK);
     return;
@@ -147,6 +143,15 @@ void D3D9Manager::device_get_vertex_declaration(Marshaler& m, DeviceState& state
     return;
 }
 
+void D3D9Manager::set_stream(D3d9StreamSource& stream, u32 buffer, u32 offset,
+                             u32 stride) {
+    set_reference(stream.buffer, buffer);
+    // Measured: a stream without a buffer keeps its offset and stride.
+    if (buffer == 0) return;
+    stream.offset = offset;
+    stream.stride = stride;
+}
+
 void D3D9Manager::device_set_stream_source(Marshaler& m, DeviceState& state) {
     const u32 stream = static_cast<u32>(m.arg(1));
     const u32 buffer = static_cast<u32>(m.arg(2));
@@ -156,28 +161,22 @@ void D3D9Manager::device_set_stream_source(Marshaler& m, DeviceState& state) {
         m.set_return(D3DERR_INVALIDCALL);
         return;
     }
-    // Windows requires the stride to be zero exactly when the stream is
-    // being detached.
-    if ((buffer == 0) != (stride == 0)) {
-        m.set_return(D3DERR_INVALIDCALL);
-        return;
-    }
+    // Learn (SetStreamSource): a zero stride gives every vertex the same data.
     if (buffer != 0 &&
         find(buffer, D3D9InterfaceId::VertexBuffer) == nullptr) {
         m.set_return(D3DERR_INVALIDCALL);
         return;
     }
-    DeviceState::StreamSource& source = state.streams[stream];
-    if (source.buffer != buffer) {
-        if (buffer != 0) (void)add_ref(buffer);
-        if (source.buffer != 0) (void)release(source.buffer);
-        source.buffer = buffer;
+    if (state.recording) [[unlikely]] {
+        state.recording->stream_included.set(stream);
+        set_stream(state.recording->streams[stream], buffer, offset, stride);
+        m.set_return(D3D_OK);
+        return;
     }
-    if (source.stride != stride) {
+    if (state.streams[stream].stride != stride) {
         state.invalidate_draw_pipeline_reuse();
     }
-    source.offset = offset;
-    source.stride = stride;
+    set_stream(state.streams[stream], buffer, offset, stride);
     m.set_return(D3D_OK);
     return;
 }
@@ -212,7 +211,10 @@ void D3D9Manager::device_set_stream_source_freq(Marshaler& m, DeviceState& state
         m.set_return(D3DERR_INVALIDCALL);
         return;
     }
-    if (state.streams[stream].frequency != setting) {
+    if (state.recording) {
+        state.recording->frequency_included.set(stream);
+        state.recording->streams[stream].frequency = setting;
+    } else if (state.streams[stream].frequency != setting) {
         state.streams[stream].frequency = setting;
         state.invalidate_draw_pipeline_reuse();
     }
@@ -227,10 +229,12 @@ void D3D9Manager::device_set_indices(Marshaler& m, DeviceState& state) {
         m.set_return(D3DERR_INVALIDCALL);
         return;
     }
-    if (state.indices != buffer) {
-        if (buffer != 0) (void)add_ref(buffer);
-        if (state.indices != 0) (void)release(state.indices);
-        state.indices = buffer;
+    if (state.recording) {
+        auto& indices = state.recording->indices;
+        if (!indices) indices.emplace();
+        set_reference(*indices, buffer);
+    } else {
+        set_reference(state.indices, buffer);
     }
     m.set_return(D3D_OK);
     return;
@@ -267,7 +271,11 @@ void D3D9Manager::dispatch_device_vertex_input(Marshaler& m, usize slot,
         m.set_return(state.software_vertex_processing);
         return;
     case 79: // SetNPatchMode
-        state.npatch_mode = static_cast<u32>(m.arg(1));
+        if (state.recording) {
+            state.recording->npatch_mode = static_cast<u32>(m.arg(1));
+        } else {
+            state.npatch_mode = static_cast<u32>(m.arg(1));
+        }
         m.set_return(D3D_OK);
         return;
     case 80: // GetNPatchMode (float return)
@@ -300,21 +308,20 @@ void D3D9Manager::dispatch_device_vertex_input(Marshaler& m, usize slot,
         device_get_vertex_declaration(m, state);
         return;
 
-    case 89: // SetFVF
-        state.fvf = static_cast<u32>(m.arg(1));
-        if (state.fvf != 0 && state.vertex_declaration != 0) {
-            (void)release(state.vertex_declaration);
-            state.vertex_declaration = 0;
-        }
-        if (state.recording_state_block) {
-            state.recording_block.has_fvf = true;
-            state.recording_block.fvf = state.fvf;
-            state.recording_block.has_vertex_declaration = true;
-            state.recording_block.vertex_declaration =
-                state.vertex_declaration;
+    case 89: { // SetFVF
+        const u32 fvf = static_cast<u32>(m.arg(1));
+        if (state.recording) {
+            auto& format = state.recording->vertex_format;
+            if (!format) format.emplace();
+            set_reference(format->declaration, 0);
+            format->fvf = fvf;
+        } else {
+            if (fvf != 0) set_reference(state.vertex_declaration, 0);
+            state.fvf = fvf;
         }
         m.set_return(D3D_OK);
         return;
+    }
     case 90: { // GetFVF
         const GuestAddr out = m.arg_ptr(1);
         if (out == 0 || m.write_u32(out, state.fvf).is_err()) {

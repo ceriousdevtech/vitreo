@@ -19,6 +19,7 @@
 #include "graphics/shaders/spirv_to_msl.hpp"
 #include "graphics/shaders/sampler_features.hpp"
 
+#include "../oracle_data/d3d12_heapwin/d3d12_heapwin_shaders.h"
 #include "../oracle_data/d3d12_sm51/d3d12_sm51_shaders.h"
 
 #include <array>
@@ -28,6 +29,7 @@
 #include <map>
 #include <memory>
 #include <set>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -241,7 +243,15 @@ TEST(Sm51Gpu, HeapWindowShadersCompileToMetal) {
         GTEST_SKIP() << "no Tier-2 argument buffers";
     }
     u32 windowed = 0;
-    for (const auto& blob : kSm51Blobs) {
+    std::set<std::string> tables;
+    u32 constant_tables = 0;
+    u32 device_tables = 0;
+    std::vector<Sm51Blob> blobs(std::begin(kSm51Blobs), std::end(kSm51Blobs));
+    blobs.push_back({"cs_spans", heapwin_cs_spans, sizeof(heapwin_cs_spans)});
+    blobs.push_back({"cs_typed_f", heapwin_cs_typed_f, sizeof(heapwin_cs_typed_f)});
+    blobs.push_back({"cs_typed_u", heapwin_cs_typed_u, sizeof(heapwin_cs_typed_u)});
+    blobs.push_back({"cs_typed_i", heapwin_cs_typed_i, sizeof(heapwin_cs_typed_i)});
+    for (const auto& blob : blobs) {
         const std::string name = blob.name;
         if (name == "ps_rov") continue;
         const auto c = parse_dxbc(blob.code, blob.size);
@@ -294,6 +304,10 @@ TEST(Sm51Gpu, HeapWindowShadersCompileToMetal) {
         options.typed_buffer_bias_buffer.uav_binding = cbv_end + 7;
         options.constant_buffer_limits.enabled = true;
         options.constant_buffer_limits.binding = cbv_end + 8;
+        // cs_arrays has an unbounded sampler array, which leaves no room for
+        // the second samplers the records come with.
+        options.sampler_state_buffer.enabled = name != "cs_arrays";
+        options.sampler_state_buffer.binding = cbv_end + 9;
         options.emulate_geometry_with_compute =
             c.stage == ShaderStage::Geometry;
         options.emulate_tessellation =
@@ -302,7 +316,7 @@ TEST(Sm51Gpu, HeapWindowShadersCompileToMetal) {
         const auto spirv = translate_dxbc_to_spirv(c, options);
         ASSERT_TRUE(spirv.valid()) << name << ": " << spirv.failure;
         std::array<u32, 4> slots = layout.slots;
-        slots[0] = std::max(slots[0], cbv_end + 9);
+        slots[0] = std::max(slots[0], cbv_end + 10);
         auto msl_options = table_options(slots);
         msl_options.heap_window.enabled = true;
         msl_options.heap_window.descriptor_set = SPIRV_HEAP_WINDOW_DESCRIPTOR_SET;
@@ -326,6 +340,84 @@ TEST(Sm51Gpu, HeapWindowShadersCompileToMetal) {
                             ")]]"),
                   std::string::npos)
             << name << "\n" << text;
+        // The tables beside the shader's own resources, which nothing
+        // writes while it runs, are in the constant address space: where they
+        // are declared and where a function takes one. Only a compute shader
+        // that writes no texture and no typed buffer keeps them in device
+        // memory.
+        const bool constant = spirv.stage != ShaderStage::Compute ||
+                              text.find("access::write") != std::string::npos ||
+                              text.find("access::read_write") != std::string::npos;
+        ++(constant ? constant_tables : device_tables);
+        std::istringstream declarations(text);
+        for (std::string line; std::getline(declarations, line);) {
+            const usize table = line.find("* vitreo_");
+            if (table == std::string::npos || line.find(" [[id(") == std::string::npos ||
+                line.find("vitreo_heap_window_base") != std::string::npos) {
+                continue;
+            }
+            const usize type = line.rfind(' ', table) + 1u;
+            EXPECT_EQ(line.substr(0, type), constant ? "    constant " : "    const device ")
+                << name << ": " << line;
+            if (!constant) continue;
+            const std::string use = "const device " + line.substr(type, table - type);
+            EXPECT_EQ(text.find(use + "*"), std::string::npos) << name << "\n" << text;
+            EXPECT_EQ(text.find(use + "&"), std::string::npos) << name << "\n" << text;
+            tables.insert(line.substr(table + 2u, line.find(' ', table + 2u) - table - 2u));
+        }
+        // A side buffer the text reads is reported as read, so that the draw
+        // binds it; a shader whose views are all windows reads none.
+        const auto& reads = spirv.side_buffer_reads;
+        const std::pair<const char*, bool> side_buffers[] = {
+            {"vitreo_srv_view_sizes", reads.srv_view_sizes},
+            {"vitreo_uav_view_sizes", reads.uav_view_sizes},
+            {"vitreo_cbv_limits", reads.cbv_limits},
+            {"vitreo_srv_null", reads.srv_null},
+            {"vitreo_uav_null", reads.uav_null},
+            {"vitreo_srv_typed_bias", reads.srv_typed_bias},
+            {"vitreo_uav_typed_bias", reads.uav_typed_bias}};
+        for (const auto& [buffer, read] : side_buffers) {
+            if (text.find(std::string(".") + buffer) != std::string::npos) {
+                EXPECT_TRUE(read) << name << ": " << buffer;
+            }
+            if (windows.size() == c.binding_declarations.size()) {
+                EXPECT_FALSE(read) << name << ": " << buffer << "\n" << text;
+            }
+        }
+        // The shader's own buffers keep their space.
+        if (name == "cs_spans") EXPECT_NE(text.find("const device "), std::string::npos) << text;
+        if (name == "cs_spans") {
+            // Structured and raw reads run unconditionally, at the
+            // function's own level: never inside an if. Only a raw read
+            // across the end of its view tests each word, in an if.
+            u32 loads = 0;
+            u32 raw_loads = 0;
+            std::istringstream lines(text);
+            for (std::string line; std::getline(lines, line);) {
+                const bool raw = line.find("_raw[") != std::string::npos;
+                if (!raw && line.find("_structured[") == std::string::npos) continue;
+                if (raw && line.ends_with(": 0u;")) continue;
+                ++(raw ? raw_loads : loads);
+                EXPECT_EQ(line.find_first_not_of(' '), 4u) << line;
+            }
+            EXPECT_GT(loads, 0u) << text;
+            EXPECT_GT(raw_loads, 0u) << text;
+        }
+        if (name.rfind("cs_typed_", 0) == 0) {
+            // A view's record is read at the function's own level, never
+            // inside an if or the conversion.
+            u32 records = 0;
+            std::istringstream lines(text);
+            for (std::string line; std::getline(lines, line);) {
+                if (line.find("vitreo_heap_window_side)._m0[") == std::string::npos) continue;
+                ++records;
+                EXPECT_EQ(line.find_first_not_of(' '), 4u) << line;
+            }
+            EXPECT_GT(records, 0u) << text;
+            // Every typed view of the window is memory: nothing asks the
+            // record whether it is, and no path reads the slot as a texture.
+            EXPECT_EQ(text.find(std::to_string(kTypedBufferRaw) + "u"), std::string::npos) << text;
+        }
         if (spirv.stage != ShaderStage::Compute) continue;
         BackendComputePipelineDesc pd{};
         pd.compute_shader_msl = text;
@@ -335,6 +427,15 @@ TEST(Sm51Gpu, HeapWindowShadersCompileToMetal) {
         EXPECT_TRUE(pipeline && pipeline->valid()) << name << "\n" << text;
     }
     EXPECT_GE(windowed, 2u);
+    // All of them but vitreo_uav_typed_bias: no shader here has a typed
+    // buffer UAV outside the window.
+    const std::set<std::string> all = {
+        "vitreo_cbv_limits",    "vitreo_heap_window_params", "vitreo_heap_window_side",
+        "vitreo_sampler_state", "vitreo_srv_null",           "vitreo_srv_typed_bias",
+        "vitreo_srv_view_sizes", "vitreo_uav_null",          "vitreo_uav_view_sizes"};
+    EXPECT_EQ(tables, all);
+    EXPECT_GT(constant_tables, 0u);
+    EXPECT_GT(device_tables, 0u);
 }
 
 // cs_exec through the backend's descriptor tables, laid out as a D3D12

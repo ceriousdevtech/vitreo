@@ -141,8 +141,12 @@ constexpr ExportRow<CriticalSectionManager> kCriticalSectionExports[] = {
     // Slow-path entry points for the emitted guest fast path (guest_accel.cpp).
     // Not Windows exports: they exist so guest-side code can tail-jump into the
     // blocking half without a name collision with anything the guest imports.
+    // __vitreo_cs_leave is the whole host Leave: LeaveCriticalSection's own
+    // entry is a jump to the x86 fast path, which needs it for a misaligned
+    // section.
     row<CriticalSectionManager, kernel32_vitreo_cs_enter_slow>("__vitreo_cs_enter_slow", 0, 4),
     row<CriticalSectionManager, kernel32_vitreo_cs_leave_wake>("__vitreo_cs_leave_wake", 0, 4),
+    row<CriticalSectionManager, kernel32_LeaveCriticalSection>("__vitreo_cs_leave", 0, 4),
     row<CriticalSectionManager, kernel32_DeleteCriticalSection>("DeleteCriticalSection", 0, 4),
 };
 }  // namespace

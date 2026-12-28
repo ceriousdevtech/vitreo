@@ -67,24 +67,23 @@ void D3D9Manager::device_set_texture(Marshaler& m, DeviceState& state) {
         m.set_return(D3DERR_INVALIDCALL);
         return;
     }
+    if (StateBlockState* const block = state.recording.get()) [[unlikely]] {
+        if (pixel_stage) {
+            block->texture_included.set(stage);
+            set_reference(block->textures[stage], texture);
+        } else {
+            const u32 vertex_slot = stage - D3D9_VERTEX_TEXTURE_SAMPLER_FIRST;
+            block->vertex_texture_included.set(vertex_slot);
+            set_reference(block->vertex_textures[vertex_slot], texture);
+        }
+        m.set_return(D3D_OK);
+        return;
+    }
     u32& bound_texture =
         pixel_stage
             ? state.textures[stage]
             : state.vertex_textures[stage - D3D9_VERTEX_TEXTURE_SAMPLER_FIRST];
     if (bound_texture == texture) {
-        if (state.recording_state_block) {
-            state.recording_block.has_textures = true;
-            if (pixel_stage) {
-                state.recording_block.texture_included[stage] = true;
-                state.recording_block.textures[stage] = texture;
-            } else {
-                const u32 vertex_slot =
-                    stage - D3D9_VERTEX_TEXTURE_SAMPLER_FIRST;
-                state.recording_block.vertex_texture_included[vertex_slot] =
-                    true;
-                state.recording_block.vertex_textures[vertex_slot] = texture;
-            }
-        }
         m.set_return(D3D_OK);
         return;
     }
@@ -105,22 +104,7 @@ void D3D9Manager::device_set_texture(Marshaler& m, DeviceState& state) {
                      stage, previous_texture, texture,
                      next_entry != nullptr ? next_entry->ref_count : 0u);
     }
-    if (texture != 0) (void)add_ref(texture);
-    if (bound_texture != 0) (void)release(bound_texture);
-    bound_texture = texture;
-    if (state.recording_state_block) {
-        state.recording_block.has_textures = true;
-        if (pixel_stage) {
-            state.recording_block.texture_included[stage] = true;
-            state.recording_block.textures[stage] = texture;
-        } else {
-            const u32 vertex_slot =
-                stage - D3D9_VERTEX_TEXTURE_SAMPLER_FIRST;
-            state.recording_block.vertex_texture_included[vertex_slot] =
-                true;
-            state.recording_block.vertex_textures[vertex_slot] = texture;
-        }
-    }
+    set_reference(bound_texture, texture);
     // Learn: paletted textures use the current device palette when
     // sampled -- expand on bind if the palette serial moved.
     if (next_entry != nullptr && next_entry->texture &&
@@ -140,10 +124,9 @@ void D3D9Manager::device_get_texture_stage_state(Marshaler& m, DeviceState& stat
         m.set_return(D3DERR_INVALIDCALL);
         return;
     }
-    const auto& stage_map = state.stage_states[stage];
-    const auto found = stage_map.find(type);
-    const u32 value = found != stage_map.end()
-                          ? found->second
+    const u32* const found = state.stage_states[stage].find(type);
+    const u32 value = found != nullptr
+                          ? *found
                           : d3d9_default_texture_stage_state(stage, type);
     if (m.write_u32(out, value).is_err()) {
         m.set_return(D3DERR_INVALIDCALL);
@@ -163,15 +146,11 @@ void D3D9Manager::device_set_texture_stage_state(Marshaler& m, DeviceState& stat
         return;
     }
     record_d3d9_state_use(D3D9StateKind::TextureStageState, type, value);
-    const auto found = state.stage_states[stage].find(type);
-    if (found == state.stage_states[stage].end() || found->second != value) {
-        state.stage_states[stage][type] = value;
+    if (state.recording) [[unlikely]] {
+        (void)state.recording->stage_states[stage].set(type, value);
+    } else if (state.stage_states[stage].set(type, value)) {
         state.invalidate_draw_pipeline_reuse();
         state.ff_uniform_dirty = true;
-    }
-    if (state.recording_state_block) {
-        state.recording_block.has_stage_states = true;
-        state.recording_block.stage_states[stage][type] = value;
     }
     if (type == 24 /* D3DTSS_TEXTURETRANSFORMFLAGS */) {
         static u32 ttf_set_trace = 0;
@@ -204,9 +183,9 @@ void D3D9Manager::device_get_sampler_state(Marshaler& m, DeviceState& state) {
         ? state.sampler_states[sampler]
         : state.vertex_sampler_states[
               sampler - D3D9_VERTEX_TEXTURE_SAMPLER_FIRST];
-    const auto found = sampler_map.find(type);
-    const u32 value = found != sampler_map.end()
-                          ? found->second
+    const u32* const found = sampler_map.find(type);
+    const u32 value = found != nullptr
+                          ? *found
                           : d3d9_default_sampler_state(type);
     if (m.write_u32(out, value).is_err()) {
         m.set_return(D3DERR_INVALIDCALL);
@@ -230,24 +209,20 @@ void D3D9Manager::device_set_sampler_state(Marshaler& m, DeviceState& state) {
         m.set_return(D3DERR_INVALIDCALL);
         return;
     }
-    auto& sampler_map = pixel_sampler
-        ? state.sampler_states[sampler]
-        : state.vertex_sampler_states[
-              sampler - D3D9_VERTEX_TEXTURE_SAMPLER_FIRST];
     record_d3d9_state_use(D3D9StateKind::SamplerState, type, value);
-    const auto found = sampler_map.find(type);
-    if (found == sampler_map.end() || found->second != value) {
-        sampler_map[type] = value;
+    // Whether that changed the sampler's table in @p owner, the device's state
+    // or the block being recorded.
+    const auto store = [&](auto& owner) {
+        return pixel_sampler
+                   ? owner.sampler_states[sampler].set(type, value)
+                   : owner.vertex_sampler_states
+                         [sampler - D3D9_VERTEX_TEXTURE_SAMPLER_FIRST]
+                             .set(type, value);
+    };
+    if (state.recording) [[unlikely]] {
+        (void)store(*state.recording);
+    } else if (store(state)) {
         state.invalidate_draw_pipeline_reuse();
-    }
-    if (state.recording_state_block) {
-        state.recording_block.has_sampler_states = true;
-        if (pixel_sampler) {
-            state.recording_block.sampler_states[sampler][type] = value;
-        } else {
-            state.recording_block.vertex_sampler_states[
-                sampler - D3D9_VERTEX_TEXTURE_SAMPLER_FIRST][type] = value;
-        }
     }
     m.set_return(D3D_OK);
     return;
@@ -319,7 +294,9 @@ void D3D9Manager::device_set_current_texture_palette(Marshaler& m, DeviceState& 
         m.set_return(D3DERR_INVALIDCALL);
         return;
     }
-    if (state.current_texture_palette != palette_number) {
+    if (state.recording) {
+        state.recording->texture_palette = palette_number;
+    } else if (state.current_texture_palette != palette_number) {
         state.current_texture_palette = palette_number;
         ++state.texture_palette_serial;
         sync_bound_palettized_textures(state);

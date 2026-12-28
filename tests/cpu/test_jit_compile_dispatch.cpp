@@ -42,7 +42,7 @@ void changed_while_waiting(bool wide, bool different_shape) {
     {
         auto& shard = JitCompileMemo::shard_for(base);
         std::shared_lock<JitMemoLock> lock(shard.lock);
-        shard.compiled.at(base).for_each([&](const auto& e) { key=e.key; found=true; });
+        shard.compiled.for_each_at(base, [&](const auto& e) { key=e.key; found=true; });
     }
     ASSERT_TRUE(found);
     JitCompileMemo::clear_compile_memo();

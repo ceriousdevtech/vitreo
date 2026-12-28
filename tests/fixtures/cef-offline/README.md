@@ -37,11 +37,9 @@ indicates an error. Use window capture to measure the first frame with all
 four completion tiles. Callback timings and the result title measure
 browser-side work; neither confirms when the compositor displayed pixels.
 
-On Vitreo, the existing `tools/perf/paint_timeline/guest_windows.py
---capsule cef-offline-probe` helper can read the title. Run
-`tools/perf/paint_timeline/paint_timeline.py --capsule cef-offline-probe`
-before launch to capture only the test windows. Require the four colors
-in two consecutive captures and record the first of the two timestamps.
+On Vitreo, start the capture of the test windows before the launch. Require
+the four colors in two consecutive captures and record the first of the two
+timestamps.
 If the title announces completion but those pixels never appear, inspect
 the D3D back buffer and the host presentation target before interpreting
 any callback timing as on-screen responsiveness.

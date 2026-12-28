@@ -43,27 +43,12 @@
 #include <mutex>
 #include <atomic>
 #include <CoreGraphics/CGEventSource.h>
-#include <libproc.h>
-#include <cerrno>
+#include <utility>
 #include <signal.h>
 #include <mach/mach_time.h>
 #include "windowing/cocoa/cocoa_bridge_internal.h"
 
 namespace vitreo::windowing {
-
-bool CocoaBridge::pid_descends_from(i32 pid, i32 ancestor,
-                                    const std::function<i32(i32)>& parent_of) {
-    if (pid <= 0 || ancestor <= 0) return false;
-    i32 current = pid;
-    // Process trees are shallow; the bound also stops a reused-pid cycle.
-    for (int depth = 0; depth < 64 && current > 1; ++depth) {
-        if (current == ancestor) return true;
-        const i32 parent = parent_of ? parent_of(current) : 0;
-        if (parent == current) return false;
-        current = parent;
-    }
-    return current == ancestor;
-}
 
 bool CocoaBridge::process_may_set_foreground() const {
     // The host's answer: the guest's own activation bookkeeping can claim
@@ -76,100 +61,97 @@ bool CocoaBridge::process_may_set_foreground() const {
     return foreground_request_allowed(active, false);
 }
 
-namespace {
-vitreo::i32 host_parent_pid(vitreo::i32 pid) {
-    struct proc_bsdshortinfo info{};
-    const int bytes = proc_pidinfo(pid, PROC_PIDT_SHORTBSDINFO, 0, &info,
-                                   static_cast<int>(sizeof(info)));
-    if (bytes != static_cast<int>(sizeof(info))) return 0;
-    return static_cast<vitreo::i32>(info.pbsi_ppid);
-}
-} // namespace
+// Posted by a process that activates a window on its start grant, with its
+// process ID and the grant. Whoever hears it checks the grant itself.
+static NSString* const kForegroundRequest = @"org.vitreo.presentation.foreground";
 
-void CocoaBridge::grant_foreground_to_process_tree(i32 child_pid) {
-    if (child_pid <= 0) return;
-    // Before macOS 14 an activation request needs no yield.
-    if (@available(macOS 14.0, *)) {
-    } else {
-        return;
+std::string CocoaBridge::own_foreground_grant() const {
+    return std::to_string(::getpid()) + "." + std::to_string(m_foreground_turn);
+}
+
+std::string CocoaBridge::foreground_grant_to_hand_on() const {
+    // A launched process names itself behind the grant it came with. Its
+    // launcher finds its own part when this process ends before its child
+    // shows a window, and decides whether that is still good. This process
+    // does not take the launcher's other children for its own.
+    if (m_start_grant.empty()) return own_foreground_grant();
+    std::string chain = m_start_grant;
+    constexpr usize kLongestChain = 512;
+    while (chain.size() > kLongestChain) {
+        const auto first = chain.find('/');
+        if (first == std::string::npos) return own_foreground_grant();
+        chain.erase(0, first + 1);
     }
-    dispatch_async(dispatch_get_main_queue(), ^{
-        // Only the active application's yield is honoured.
-        if (![NSApp isActive]) return;
-        if (std::find(m_foreground_grant_roots.begin(),
-                      m_foreground_grant_roots.end(),
-                      child_pid) == m_foreground_grant_roots.end()) {
-            m_foreground_grant_roots.push_back(child_pid);
-        }
-        VITREO_TRACE("[cocoa] foreground grant -> process tree %d\n",
-                     static_cast<int>(child_pid));
-        tick_foreground_grants();
-        if (m_foreground_grant_roots.empty() || m_foreground_grant_timer) {
+    return chain + "/" + own_foreground_grant();
+}
+
+std::string CocoaBridge::foreground_grant_env_entry() {
+    __block std::string grant = "0";
+    vtr_run_on_main_sync(^{
+        if (!m_holds_start_grant.load(std::memory_order_acquire) && ![NSApp isActive] &&
+            !menu_bar_handoff_active()) {
             return;
         }
-        // A descendant becomes an NSRunningApplication when its
-        // NSApplication launches, after this process spawned it; look for it
-        // until it does (cheap: one runningApplications walk per tick).
-        NSTimer* timer = [NSTimer
-            scheduledTimerWithTimeInterval:0.1
-                                   repeats:YES
-                                     block:^(NSTimer* t) {
-                                         (void)t;
-                                         tick_foreground_grants();
-                                     }];
-        m_foreground_grant_timer = (__bridge_retained void*)timer;
+        grant = foreground_grant_to_hand_on();
+        if (m_foreground_request_observer) return;
+        id observer = [[NSDistributedNotificationCenter defaultCenter]
+            addObserverForName:kForegroundRequest
+                        object:nil
+                         queue:[NSOperationQueue mainQueue]
+                    usingBlock:^(NSNotification* note) {
+                        NSString* shown = note.userInfo[@"grant"];
+                        yield_foreground([note.userInfo[@"pid"] intValue],
+                                         shown ? [shown UTF8String] : "");
+                    }];
+        m_foreground_request_observer = (void*)[observer retain];
     });
+    return std::string(kForegroundGrantEnv) + "=" + grant;
 }
 
 void CocoaBridge::end_foreground_grants() {
-    m_foreground_grant_roots.clear();
-    m_foreground_yielded.clear();
-    if (m_foreground_grant_timer) {
-        NSTimer* timer = (__bridge_transfer NSTimer*)m_foreground_grant_timer;
-        m_foreground_grant_timer = nullptr;
-        [timer invalidate];
+    ++m_foreground_turn;
+    if (id observer = (id)std::exchange(m_foreground_request_observer, nullptr)) {
+        [[NSDistributedNotificationCenter defaultCenter] removeObserver:observer];
+        [observer release];
     }
 }
 
-void CocoaBridge::tick_foreground_grants() {
-    // The grant ends when this application stops being the foreground one
-    // (the user went elsewhere, or a descendant took activation), and with
-    // the launched process.
-    if (![NSApp isActive]) {
-        if (!menu_bar_handoff_active()) end_foreground_grants();
-        return;
+bool CocoaBridge::yield_foreground(i32 pid, const std::string& grant) {
+    const bool own = ("/" + grant + "/").find("/" + own_foreground_grant() + "/") !=
+                     std::string::npos;
+    // While another process borrows the menu bar, that one has the foreground.
+    if (![NSApp isActive] || menu_bar_handoff_active() || !own) return false;
+    NSRunningApplication* app =
+        [NSRunningApplication runningApplicationWithProcessIdentifier:pid];
+    if (!app) return false;
+    if (@available(macOS 14.0, *)) [NSApp yieldActivationToApplication:app];
+    VITREO_TRACE("[cocoa] yielded activation to pid %d\n", static_cast<int>(pid));
+    if ([app activateWithOptions:0] != YES) return false;
+    m_yielded_to = pid;
+    return true;
+}
+
+void CocoaBridge::request_app_activation() {
+    m_foreground_asked_for = NULL_HWND;
+    [NSApp activateIgnoringOtherApps:YES];
+    request_foreground_yield();
+}
+
+void CocoaBridge::request_panel_activation() {
+    if (foreground_request_allowed([NSApp isActive] == YES,
+                                   m_holds_start_grant.load(std::memory_order_acquire))) {
+        request_app_activation();
     }
-    std::erase_if(m_foreground_grant_roots, [](i32 root) {
-        return ::kill(root, 0) != 0 && errno == ESRCH;
-    });
-    if (m_foreground_grant_roots.empty()) {
-        end_foreground_grants();
-        return;
-    }
-    if (@available(macOS 14.0, *)) {
-        const i32 self_pid = static_cast<i32>(::getpid());
-        for (NSRunningApplication* app in
-             [[NSWorkspace sharedWorkspace] runningApplications]) {
-            const i32 pid = static_cast<i32>([app processIdentifier]);
-            if (pid == self_pid ||
-                std::find(m_foreground_yielded.begin(),
-                          m_foreground_yielded.end(),
-                          pid) != m_foreground_yielded.end()) {
-                continue;
-            }
-            for (const i32 root : m_foreground_grant_roots) {
-                if (pid_descends_from(pid, root, host_parent_pid)) {
-                    [NSApp yieldActivationToApplication:app];
-                    m_foreground_yielded.push_back(pid);
-                    VITREO_TRACE("[cocoa] yielded activation to pid %d "
-                                 "(tree %d)\n",
-                                 static_cast<int>(pid),
-                                 static_cast<int>(root));
-                    break;
-                }
-            }
-        }
-    }
+}
+
+void CocoaBridge::request_foreground_yield() {
+    if ([NSApp isActive] || !m_holds_start_grant.load(std::memory_order_acquire)) return;
+    [[NSDistributedNotificationCenter defaultCenter]
+        postNotificationName:kForegroundRequest
+                      object:nil
+                    userInfo:@{@"pid" : @(::getpid()),
+                               @"grant" : @(m_start_grant.c_str())}
+          deliverImmediately:YES];
 }
 
 void CocoaBridge::restore_key_after_declined_activation(HWND declined, HWND stays_active) {
@@ -498,6 +480,7 @@ void CocoaBridge::on_native_window_resigned_key(HWND hwnd) {
 }
 
 void CocoaBridge::on_app_did_resign_active() {
+    m_lost_foreground.store(true, std::memory_order_release);
     // A guest ClipCursor must stop confining the host cursor as soon as we
     // stop being the active application, whether or not any window is in
     // exclusive fullscreen (see refresh_cursor_clip_state).
@@ -511,11 +494,24 @@ void CocoaBridge::on_app_did_resign_active() {
     // nothing of an inactive app may stay above the app now in front. The
     // visibility re-sync on activation raises them again.
     restore_elevated_window_levels();
+    // The processes this one launched were "started by the foreground
+    // process" (Learn SetForegroundWindow); it no longer is that. While it
+    // lends the menu bar to a process of its own it still is, and when it gave
+    // way to one that showed a grant the turn ends when it is back.
+    if (!menu_bar_handoff_active() && m_yielded_to == 0) end_foreground_grants();
 }
 
 void CocoaBridge::on_app_did_become_active() {
+    m_lost_foreground.store(false, std::memory_order_release);
     // The start grant is used by the first activation.
     m_holds_start_grant.store(false, std::memory_order_release);
+    // Back from a process that showed a grant: macOS brings this one back when
+    // that process has ended, and what it had started is still to come. When it
+    // is running, the user came back here, and the turn is over.
+    if (const i32 other = std::exchange(m_yielded_to, 0);
+        other != 0 && [NSRunningApplication runningApplicationWithProcessIdentifier:other]) {
+        end_foreground_grants();
+    }
     m_foreground_refusal_flashed.store(false, std::memory_order_release);
     m_fullscreen_presentation_suspended = false;
     // Re-arm a guest ClipCursor that was released while we were inactive.

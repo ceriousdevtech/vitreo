@@ -250,6 +250,11 @@ Handle SyncManager::create_event(bool manual_reset, bool initial_state,
                                   inheritable ? HandleFlags::Inherit : 0, event_access_mask(desired_access));
 
     const bool already_exists = evt->shared && !evt->shared->was_created();
+    if (already_exists) {
+        // Created by another process, with a descriptor of its own.
+        evt->security = {};
+        evt->security.unknown = true;
+    }
     m_events[h] = evt;
     if (!evt->name.empty()) {
         m_named_events[evt->name] = evt;
@@ -308,6 +313,7 @@ Handle SyncManager::open_event(u32 desired_access, const std::string& raw_name,
             event->name = name;
             event->transfer_name = name;
             event->shared = std::move(shared);
+            event->security.unknown = true;
             Handle h = m_handles.allocate(
                 HandleType::Event, event.get(),
                 inheritable ? HandleFlags::Inherit : 0, granted);
@@ -465,30 +471,10 @@ std::optional<std::string> SyncManager::prepare_transferred_handle(
         set_last_error(error_codes::ERROR_NOT_SUPPORTED);
         return std::nullopt;
     }
-    const u32 source_access = m_handles.get_access(source);
+    // What the duplicate may do was decided by object_security::duplicate_access.
     const HandleType type = m_handles.get_type(source);
-    // NtDuplicateObject drops access bits the object type does not define.
-    // DuplicateHandle of a mutex with SYNCHRONIZE|EVENT_MODIFY_STATE succeeds
-    // on Windows even though EVENT_MODIFY_STATE is not a mutex right.
-    if (access != HandleAccess::All) {
-        u32 valid = 0;
-        if (type == HandleType::Event) valid = sync_access::EVENT_ALL_ACCESS;
-        else if (type == HandleType::Mutex) valid = sync_access::MUTEX_ALL_ACCESS;
-        else if (type == HandleType::Semaphore) {
-            valid = sync_access::SEMAPHORE_ALL_ACCESS;
-        }
-        if (valid != 0) access &= valid;
-        if (access == 0) {
-            set_last_error(error_codes::ERROR_ACCESS_DENIED);
-            return std::nullopt;
-        }
-    }
-    if (source_access != HandleAccess::All &&
-        (access & ~source_access) != 0) {
-        set_last_error(error_codes::ERROR_ACCESS_DENIED);
-        return std::nullopt;
-    }
     std::unique_lock<HostRwLock> lock(m_mutex);
+    object_access::Descriptor security;
     ipc::SyncKind kind{};
     std::string visible_name;
     std::string transfer_name;
@@ -504,6 +490,7 @@ std::optional<std::string> SyncManager::prepare_transferred_handle(
         std::lock_guard backend_lock(event.backend_mutex);
         kind = ipc::SyncKind::Event;
         visible_name = event.name;
+        security = event.security;
         transfer_name = event.transfer_name;
         shared = event.shared;
         if (!shared) {
@@ -538,6 +525,7 @@ std::optional<std::string> SyncManager::prepare_transferred_handle(
         auto& mutex = *found->second;
         kind = ipc::SyncKind::Mutex;
         visible_name = mutex.name;
+        security = mutex.security;
         transfer_name = mutex.transfer_name;
         shared = mutex.shared;
         if (!shared) {
@@ -576,6 +564,7 @@ std::optional<std::string> SyncManager::prepare_transferred_handle(
         auto& semaphore = *found->second;
         kind = ipc::SyncKind::Semaphore;
         visible_name = semaphore.name;
+        security = semaphore.security;
         transfer_name = semaphore.transfer_name;
         shared = semaphore.shared;
         if (!shared) {
@@ -607,7 +596,8 @@ std::optional<std::string> SyncManager::prepare_transferred_handle(
     return "S," + std::to_string(static_cast<u32>(kind)) + "," +
            std::to_string(access) + "," + std::to_string(flags) + "," +
            hex_encode_sync_name(transfer_name) + "," +
-           hex_encode_sync_name(visible_name);
+           hex_encode_sync_name(visible_name) + "," +
+           object_access::descriptor_text(security);
 }
 
 Handle SyncManager::import_transferred_handle(
@@ -618,7 +608,7 @@ Handle SyncManager::import_transferred_handle(
 Handle SyncManager::import_transferred_handle_impl(
     std::string_view descriptor,
     std::optional<Handle> inherited_handle) {
-    std::array<std::string_view, 6> fields{};
+    std::array<std::string_view, 7> fields{};
     usize field_start = 0;
     for (usize index = 0; index < fields.size(); ++index) {
         const usize comma = descriptor.find(',', field_start);
@@ -643,6 +633,8 @@ Handle SyncManager::import_transferred_handle_impl(
         !visible_name) {
         return NULL_HANDLE;
     }
+    object_access::Descriptor security;
+    if (!object_access::descriptor_from_text(fields[6], security)) return NULL_HANDLE;
     const auto kind = static_cast<ipc::SyncKind>(*kind_value);
     auto shared = ipc::SharedSyncObject::create_or_open(
         *transfer_name, kind, 0, 0, /*create=*/false);
@@ -662,6 +654,7 @@ Handle SyncManager::import_transferred_handle_impl(
     if (kind == ipc::SyncKind::Event) {
         auto event = std::make_shared<SyncEvent>();
         event->shared = std::move(shared);
+        event->security = std::move(security);
         event->name = *visible_name;
         event->transfer_name = *transfer_name;
         handle = allocate(HandleType::Event, event.get());
@@ -671,6 +664,7 @@ Handle SyncManager::import_transferred_handle_impl(
     } else if (kind == ipc::SyncKind::Mutex) {
         auto mutex = std::make_shared<SyncMutex>();
         mutex->shared = std::move(shared);
+        mutex->security = std::move(security);
         mutex->name = *visible_name;
         mutex->transfer_name = *transfer_name;
         handle = allocate(HandleType::Mutex, mutex.get());
@@ -680,6 +674,7 @@ Handle SyncManager::import_transferred_handle_impl(
     } else {
         auto semaphore = std::make_shared<SyncSemaphore>();
         semaphore->shared = std::move(shared);
+        semaphore->security = std::move(security);
         semaphore->name = *visible_name;
         semaphore->transfer_name = *transfer_name;
         handle = allocate(HandleType::Semaphore, semaphore.get());
@@ -771,14 +766,6 @@ Handle SyncManager::duplicate_handle(Handle source, u32 flags, u32 access) {
     if (type != HandleType::Event && type != HandleType::Mutex &&
         type != HandleType::Semaphore) {
         set_last_error(error_codes::ERROR_INVALID_HANDLE);
-        return NULL_HANDLE;
-    }
-
-    const u32 source_access = m_handles.get_access(source);
-    if (source_access != HandleAccess::All &&
-        access != HandleAccess::All &&
-        (access & ~source_access) != 0) {
-        set_last_error(error_codes::ERROR_ACCESS_DENIED);
         return NULL_HANDLE;
     }
 
@@ -989,6 +976,18 @@ bool SyncManager::is_waitable_timer(Handle h) const {
     std::shared_lock<HostRwLock> lock(m_mutex);
     const auto it = m_events.find(h);
     return it != m_events.end() && it->second->waitable_timer;
+}
+
+void SyncManager::set_high_resolution_timer(Handle h) {
+    std::lock_guard<HostRwLock> lock(m_mutex);
+    const auto it = m_events.find(h);
+    if (it != m_events.end()) it->second->high_resolution_timer = true;
+}
+
+bool SyncManager::is_high_resolution_timer(Handle h) const {
+    std::shared_lock<HostRwLock> lock(m_mutex);
+    const auto it = m_events.find(h);
+    return it != m_events.end() && it->second->high_resolution_timer;
 }
 
 bool SyncManager::reset_waitable_timer(Handle h, SyncTraceContext trace) {

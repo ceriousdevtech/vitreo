@@ -68,6 +68,10 @@ enum class FlagEffect : u8 { Neutral = 0, FullWriter, Barrier };
 /// on the Tier-0 stencil path. Mirrors `ir::FlagRecoveryPlan` field-for-field
 /// so the compiler can publish the same `JitFlagRecovery` / cold-stub replay
 /// the IR path already uses, without pulling the IR headers into liveness.
+///
+/// `src_reg` / `dst_reg` are guest register numbers with JitFlagRecovery's
+/// codes: `kHighByte` added for AH-BH, and `kStored` / `kStoredWhole` for an
+/// operand the definition left in CpuState (from the IR tier only).
 struct StencilFlagRecovery {
     u8 flag_op{0};
     bool recompute_dst{false};
@@ -80,13 +84,23 @@ struct StencilFlagRecovery {
     u64 def_rip{0};
     u64 first_rip{0};
     u64 last_rip{0};
-    /// Operand width of the record: 32, or 64 for a REX.W publisher. A 32-bit
+    /// Operand width of the record: 32, or 64 for a REX.W publisher (8 and 16
+    /// from the IR tier). A 32-bit
     /// operation in a 64-bit block is still 32 (its source and result are
     /// bits 31:0 of the named registers).
     u8 width{32};
     /// INC/DEC carry-merge record (JitFlagRecovery::MergeCf): `dst_reg` is
     /// the result, the inherited CF is read from CpuState at the fault.
     bool merge_cf{false};
+    /// The previous iteration's record (JitFlagRecovery::kLoopCarried).
+    bool loop_carried{false};
+    /// With `merge_cf` and `loop_carried`: the record the inherited CF is in
+    /// from the second iteration on. `src_*` are its source operand; without a
+    /// `carry_op` CF is `src_imm`.
+    u8 carry_op{0};
+    u8 carry_width{0};
+    u8 carry_dst{0xFF};
+    bool carry_recompute{false};
 
     [[nodiscard]] bool active() const noexcept { return flag_op != 0; }
 };

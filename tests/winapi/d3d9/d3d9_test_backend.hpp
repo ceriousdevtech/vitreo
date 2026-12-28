@@ -40,11 +40,15 @@ private:
 class TestOcclusionCounter final : public ::vitreo::graphics::GpuOcclusionCounter {
 public:
     u64 samples() const override { return m_samples; }
-    u64 recorded_generation() const override { return 0; }
-    void add(u64 samples) { m_samples += samples; }
+    u64 recorded_generation() const override { return m_generation; }
+    void add(u64 samples, u64 generation) {
+        m_samples += samples;
+        m_generation = generation;
+    }
 
 private:
     u64 m_samples{0};
+    u64 m_generation{0};
 };
 
 class TestBackendRenderPass final : public ::vitreo::graphics::BackendRenderPass {
@@ -70,8 +74,14 @@ public:
             std::this_thread::sleep_for(std::chrono::milliseconds(delay));
         }
         ++m_record.draws;
-        if (m_counter != nullptr) m_counter->add(m_record.samples_per_draw);
+        if (m_counter != nullptr) {
+            m_counter->add(m_record.samples_per_draw,
+                           m_record.recording_generation.load());
+        }
         m_record.draw_calls.push_back(call);
+        m_record.last_upper_textures = call.upper_fragment_textures != nullptr
+                                           ? *call.upper_fragment_textures
+                                           : ::vitreo::graphics::BackendUpperFragmentTextures{};
         m_record.draw_vertex_constant_pointers.push_back(
             call.vertex_constants);
         m_record.draw_fragment_constant_pointers.push_back(
@@ -117,6 +127,20 @@ public:
             color.sample_count = desc.sample_count;
             m_color = std::make_unique<TestBackendTexture>(color, record);
         }
+        if (desc.depth_stencil) {
+            ::vitreo::graphics::BackendTexture2DDesc depth{};
+            depth.width = desc.width;
+            depth.height = desc.height;
+            depth.pixel_format = ::vitreo::graphics::PixelFormat::D32Float_S8Uint;
+            depth.depth_stencil = true;
+            depth.sample_count = desc.sample_count;
+            m_depth = std::make_unique<TestBackendTexture>(depth, record);
+        }
+        record.swap_chain_color_target = m_color.get();
+        record.swap_chain_depth_target = m_depth.get();
+    }
+    ::vitreo::graphics::BackendTexture2D* depth_target() noexcept override {
+        return m_depth.get();
     }
     ::vitreo::graphics::BackendTexture2D* color_target() noexcept override {
         return m_color.get();
@@ -157,7 +181,7 @@ public:
                                          nullptr);
     }
     std::unique_ptr<::vitreo::graphics::BackendRenderPass> begin_render_pass_counted(
-        bool, bool clear_depth, float depth_clear_value,
+        bool, bool clear_depth, float,
         const std::array<::vitreo::graphics::BackendTexture2D*,
                          ::vitreo::graphics::BACKEND_MAX_RENDER_TARGETS>&
             color_targets,
@@ -170,7 +194,6 @@ public:
         }
         if (clear_depth) {
             ++m_record.depth_clearing_passes;
-            m_record.last_depth_clear = depth_clear_value;
         }
         return std::make_unique<TestBackendRenderPass>(
             m_record, m_desc.depth_stencil, counter);
@@ -208,6 +231,7 @@ public:
 
 private:
     std::unique_ptr<TestBackendTexture> m_color;
+    std::unique_ptr<TestBackendTexture> m_depth;
     ::vitreo::graphics::BackendSwapChainDesc m_desc;
     BackendRecord& m_record;
 };
@@ -233,6 +257,7 @@ public:
     [[nodiscard]] std::unique_ptr<::vitreo::graphics::BackendBuffer>
     create_buffer(const ::vitreo::graphics::BackendBufferDesc& desc,
                   const void*) override {
+        ++record.buffers_created;
         return std::make_unique<TestBackendBuffer>(desc, record);
     }
     [[nodiscard]] std::unique_ptr<::vitreo::graphics::BackendTexture2D>
@@ -283,6 +308,8 @@ public:
         if (desc.color_targets[0] == nullptr) return nullptr;
         ++record.standalone_passes;
         record.last_standalone_had_depth = desc.depth_stencil_target != nullptr;
+        record.last_standalone_depth_target = desc.depth_stencil_target;
+        record.last_standalone_color_target = desc.color_targets[0];
         record.last_standalone_depth_format = desc.depth_stencil_target
             ? desc.depth_stencil_target->desc().pixel_format : ::vitreo::graphics::PixelFormat::Unknown;
         record.last_standalone_cleared_depth = desc.clear_depth;
@@ -387,7 +414,21 @@ public:
         record.last_swap_chain_desc = desc;
         return std::make_unique<TestBackendSwapChain>(desc, record);
     }
-    void flush() override {}
+    [[nodiscard]] bool wants_early_submit() const override {
+        return record.wants_early_submit;
+    }
+    void flush() override {
+        ++record.flushes;
+        if (record.recording_generation.load() != 0) {
+            record.recording_generation.fetch_add(1);
+        }
+    }
+    [[nodiscard]] u64 recording_generation() override {
+        return record.recording_generation.load();
+    }
+    [[nodiscard]] bool generation_complete(u64 generation) override {
+        return generation <= record.completed_generation.load();
+    }
 };
 
 /// Reinterpret a float as the DWORD form D3D9 state getters report.

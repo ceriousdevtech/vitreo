@@ -135,12 +135,53 @@ DxbcToSpirvResult DxbcTranslator::run() {
     }
     m_builder.emit_entry_point(m_entry_model, m_main_func, "main",
                                m_entry_interface);
+    if (m_ieee_compares) {
+        m_builder.emit_capability(SpvCapability::SignedZeroInfNanPreserve);
+        m_builder.emit_execution_mode(
+            m_main_func, SpvExecutionMode::SignedZeroInfNanPreserve, 32u);
+    }
 
     finalize_direct_heap_indices();
     finalize_table_heap_offsets();
+    finalize_vertex_record();
     m_result.spirv = m_builder.finalize(m_builder.allocate_id());
+    finalize_side_buffer_reads();
     m_result.ok = true;
     return m_result;
+}
+
+void DxbcTranslator::finalize_side_buffer_reads() {
+    auto& reads = m_result.side_buffer_reads;
+    const std::array<std::pair<u32, bool*>, 7> buffers{{
+        {m_srv_view_size_var, &reads.srv_view_sizes},
+        {m_uav_view_size_var, &reads.uav_view_sizes},
+        {m_cbv_limit_var, &reads.cbv_limits},
+        {m_srv_null_var, &reads.srv_null},
+        {m_uav_null_var, &reads.uav_null},
+        {m_srv_typed_bias_var, &reads.srv_typed_bias},
+        {m_uav_typed_bias_var, &reads.uav_typed_bias},
+    }};
+    if (std::all_of(buffers.begin(), buffers.end(),
+                    [](const auto& buffer) { return buffer.first == 0; })) {
+        return;
+    }
+    // Any word of a function that has a buffer's id counts as a read of it.
+    // A literal with the same value does too, which only binds a buffer that
+    // nothing reads.
+    const std::vector<u32>& words = m_result.spirv;
+    constexpr usize kHeaderWords = 5;
+    bool in_function = false;
+    for (usize at = kHeaderWords; at < words.size();) {
+        const usize count = words[at] >> 16u;
+        if (count == 0 || count > words.size() - at) break;
+        in_function |= (words[at] & 0xFFFFu) == static_cast<u32>(SpvOp::OpFunction);
+        for (usize k = at + 1; in_function && k < at + count; ++k) {
+            for (const auto& [id, read] : buffers) {
+                if (id != 0 && words[k] == id) *read = true;
+            }
+        }
+        at += count;
+    }
 }
 
 bool DxbcTranslator::emit_header() {

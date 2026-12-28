@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// x87 FPU instruction tests (CPU-030)
+// x87 FPU instruction tests
 
 #include "core/cpu/decode/decoder.hpp"
 #include "core/cpu/interpreter/interpreter.hpp"
@@ -203,7 +203,7 @@ TEST(FpuDecoder, FidivM32) {
 }
 
 TEST(FpuDecoder, FimulM32) {
-    // DA 4D FC -- FIMUL m32int [EBP-4] (Starcraft/storm.dll illegal-insn site)
+    // DA 4D FC -- FIMUL m32int [EBP-4]
     auto inst = decode({0xDA, 0x4D, 0xFC}, DecodeMode::Mode32);
     EXPECT_EQ(inst.opcode, Opcode::FIMUL_M32);
     ASSERT_EQ(inst.operand_count, 1);
@@ -1300,9 +1300,8 @@ TEST_F(FpuTest, FdecstpFincstp) {
 // =============================================================================
 // x87 transcendental block (D9 F0..F9)
 //
-// None of these decoded before; FYL2X in particular is how a guest CRT builds
-// log() and pow(), and Battle.net-Setup.exe raised InvalidOpcode on `d9 f1`
-// while laying out its language screen.
+// FYL2X (`d9 f1`) is how a guest CRT builds log() and pow(), so a program that
+// calls either raises InvalidOpcode when it does not decode.
 // =============================================================================
 
 TEST_F(FpuTest, Fyl2xComputesYTimesLog2X) {
@@ -1400,14 +1399,13 @@ TEST_F(FpuTest, FptanPushesOneAfterTangent) {
 }
 
 // ============================================================================
-// x86 NaN semantics (verified against the Windows real-silicon box)
+// x86 NaN semantics (verified on real x86 hardware)
 //
-// These were 165 of the 166 divergences found between Vitreo and real x86.
 // ARM produces a POSITIVE default quiet NaN and discards the incoming
-// payload; x86 does neither. Because both the interpreter and the JIT's
-// native paths inherit host arithmetic, they agreed with each other while
-// both differed from silicon -- so a JIT-vs-interpreter parity test cannot
-// catch this, and only real x86 hardware can.
+// payload; x86 does neither. Both the interpreter and the JIT's native paths
+// build on host arithmetic, so they can agree with each other while both
+// differ from silicon -- a JIT-vs-interpreter parity test cannot catch this,
+// and only values from real x86 hardware can.
 // ============================================================================
 
 namespace {
@@ -1428,7 +1426,7 @@ double double_from(u64 v) {
 
 // Intel SDM Vol. 1 4.8.3.7: an invalid operation with no NaN operand yields
 // the QNaN floating-point indefinite, whose SIGN BIT IS SET. Silicon returns
-// FFF8000000000000 for 0/0 where Vitreo used to return 7FF8000000000000.
+// FFF8000000000000 for 0/0, not the host's default NaN 7FF8000000000000.
 TEST_F(FpuTest, InvalidOperationYieldsNegativeIndefiniteQnan) {
     constexpr u64 kIndefinite = 0xFFF8000000000000ULL;
 
@@ -1468,9 +1466,8 @@ TEST_F(FpuTest, TwoNanOperandsKeepTheLargerSignificand) {
 }
 
 // Float80 is the x87 register format, so a NaN must survive the round trip
-// through it. to_double() used to rebuild a bare quiet NaN and throw the
-// payload away, which is how the payload was lost even after the arithmetic
-// itself was correct.
+// through it. A to_double() that builds a bare quiet NaN would lose the payload
+// even when the arithmetic itself is correct.
 TEST_F(FpuTest, Float80RoundTripPreservesNanPayload) {
     const double nan_with_payload = double_from(0x7FF8000020000000ULL);
     EXPECT_EQ(bits_of(Float80(nan_with_payload).to_double()),

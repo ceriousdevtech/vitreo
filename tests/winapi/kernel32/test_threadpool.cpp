@@ -118,10 +118,11 @@ TEST_F(ThreadpoolTest, CreateThreadpoolWorkReturnsDistinctNonNullObjects) {
     EXPECT_EQ(pool.live_work_count(), 2u);
 }
 
-// Every callback used to leak its guest thread: the dispatch never closed the
-// thread handle, so the handle slot, the GuestThread and its wait object
-// lived until process exit (unbounded growth under CEF's PPL work). After
-// N callbacks the handle table and thread count must be back where they were.
+// The dispatch of a callback must close the handle of its guest thread.
+// Otherwise the handle slot, the GuestThread and its wait object live until
+// process exit, which is unbounded growth in a program that keeps submitting
+// work. After N callbacks the handle table and thread count must be back where
+// they were.
 TEST_F(ThreadpoolTest, CallbacksDoNotLeakThreadHandlesOrThreads) {
     const usize handles_before = handle_table.count();
     const u32 threads_before = threads.active_thread_count();
@@ -145,8 +146,8 @@ TEST_F(ThreadpoolTest, CreateThreadpoolWorkRejectsANullCallback) {
 }
 
 TEST_F(ThreadpoolTest, CreateThreadpoolWorkAcceptsDefaultCallbackEnvironment) {
-    // InitializeThreadpoolEnvironment leaves Pool/CleanupGroup NULL; Chromium
-    // still passes &env (non-null). That must create a work object.
+    // InitializeThreadpoolEnvironment leaves Pool/CleanupGroup NULL, and a
+    // program may pass that &env (non-null). That must create a work object.
     constexpr GuestAddr kEnv = DATA_BASE + 0x100;
     for (u32 i = 0; i < 40; ++i) {
         ASSERT_TRUE(memory.write_u32(kEnv + i * 4, 0).is_ok());

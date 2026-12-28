@@ -21,12 +21,11 @@ TEST_F(SyncTest, CreateEventManualResetStaysSignaled) {
 }
 
 TEST_F(SyncTest, UnnamedManualResetEventStaysSignaledAcrossRepeatedWaits) {
-    // Steam's CSteamEngine::BMainLoop waits on an UNNAMED manual-reset event
-    // created unsignaled and set by another thread. Windows leaves a
-    // manual-reset event signaled until ResetEvent, so every later wait must
-    // still succeed; when one stops succeeding the engine asserts
-    // "BMainLoop appears to have stalled > 15 seconds without event signalled"
-    // and SteamAPI_Init never completes.
+    // A program's main loop may wait on an UNNAMED manual-reset event created
+    // unsignaled and set by another thread. Windows leaves a manual-reset
+    // event signaled until ResetEvent, so every later wait must still succeed;
+    // when one stops succeeding, the loop stalls and whatever waits for it
+    // never completes.
     Handle h = m_mgr->create_event(/*manual_reset=*/true,
                                    /*initial_state=*/false, "");
     ASSERT_NE(h, INVALID_HANDLE);
@@ -49,11 +48,11 @@ TEST_F(SyncTest, UnnamedManualResetEventStaysSignaledAcrossRepeatedWaits) {
 }
 
 TEST_F(SyncTest, ManualResetEventStaysSignaledAfterWakingAParkedWaiter) {
-    // The shape Steam actually uses: a waiter is PARKED on the event when
+    // The usual shape of such a loop: a waiter is PARKED on the event when
     // another thread signals it. Waking a parked waiter must not consume a
-    // manual-reset event -- every later wait still has to succeed. Steam's
-    // engine loop re-waits on the same event forever, so a wake that clears it
-    // strands BMainLoop and SteamAPI_Init never completes.
+    // manual-reset event -- every later wait still has to succeed. A loop that
+    // waits on the same event again and again is stranded by a wake that
+    // clears it.
     Handle h = m_mgr->create_event(/*manual_reset=*/true,
                                    /*initial_state=*/false, "");
     ASSERT_NE(h, INVALID_HANDLE);

@@ -468,7 +468,7 @@ DxilToDxbcResult Lowerer::run_hull() {
     decls_.inst(kDclTessPartitioning | (stage_.partitioning << 11), {});
     decls_.inst(kDclTessOutputPrimitive | (stage_.output_primitive << 11), {});
     decls_.inst(kDclHsMaxTessFactor, {}, {stage_.max_tess_factor_bits});
-    decls_.inst(kDclGlobalFlags | (((shader_flags_ >> 1) & 1u) != 0 ? 0u : kRefactoringAllowed), {});
+    decls_.inst(kDclGlobalFlags | global_flags(), {});
     for (const Resource& r : resources_) {
         if (!declare_resource(r)) return out_;
     }

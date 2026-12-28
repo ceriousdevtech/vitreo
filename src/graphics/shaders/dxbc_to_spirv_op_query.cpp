@@ -253,6 +253,7 @@ bool DxbcTranslator::translate_bufinfo() {
         // descriptor table): NumElements. A null descriptor reports 0
         // and the image is not queried (D3D11.3 22.4.1).
         const auto query_typed = [&]() {
+            if (typed_view_is_memory(uav, slot)) return typed_raw_count(uav, slot);
             // A view read as raw memory (kTypedBufferRaw) has no
             // texture: its entry holds NumElements.
             TypedRawSplit raw = typed_raw_begin(uav, slot);

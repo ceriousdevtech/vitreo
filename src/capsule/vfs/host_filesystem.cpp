@@ -977,6 +977,11 @@ Result<FileHandle, VfsError> HostFileSystem::adopt_native_fd(
     return Result<FileHandle, VfsError>::ok(handle);
 }
 
+u64 HostFileSystem::bytes_moved() noexcept {
+    return g_io_stats.read_bytes.load(std::memory_order_relaxed) +
+           g_io_stats.write_bytes.load(std::memory_order_relaxed);
+}
+
 Result<usize, VfsError> HostFileSystem::read(FileHandle handle, std::span<u8> buffer) {
     std::shared_ptr<OpenFileState> state;
     {
@@ -1026,10 +1031,10 @@ Result<usize, VfsError> HostFileSystem::read(FileHandle handle, std::span<u8> bu
         g_io_stats.read_ns.fetch_add(
             elapsed_ns(start, std::chrono::steady_clock::now()),
             std::memory_order_relaxed);
-        if (bytes_read > 0) {
-            g_io_stats.read_bytes.fetch_add(static_cast<u64>(bytes_read),
-                                            std::memory_order_relaxed);
-        }
+    }
+    if (bytes_read > 0) {
+        g_io_stats.read_bytes.fetch_add(static_cast<u64>(bytes_read),
+                                        std::memory_order_relaxed);
     }
     if (bytes_read < 0) {
         return Result<usize, VfsError>::err(errno_to_vfs_error(errno));
@@ -1099,10 +1104,10 @@ Result<usize, VfsError> HostFileSystem::read_at(FileHandle handle, u64 offset,
         g_io_stats.read_ns.fetch_add(
             elapsed_ns(start, std::chrono::steady_clock::now()),
             std::memory_order_relaxed);
-        if (bytes_read > 0) {
-            g_io_stats.read_bytes.fetch_add(static_cast<u64>(bytes_read),
-                                            std::memory_order_relaxed);
-        }
+    }
+    if (bytes_read > 0) {
+        g_io_stats.read_bytes.fetch_add(static_cast<u64>(bytes_read),
+                                        std::memory_order_relaxed);
     }
     if (bytes_read < 0) {
         return Result<usize, VfsError>::err(errno_to_vfs_error(read_errno));
@@ -1197,12 +1202,10 @@ Result<usize, VfsError> HostFileSystem::write(FileHandle handle, std::span<const
         g_io_stats.write_ns.fetch_add(
             elapsed_ns(start, std::chrono::steady_clock::now()),
             std::memory_order_relaxed);
-        if (total_written > 0) {
-            g_io_stats.write_bytes.fetch_add(static_cast<u64>(total_written),
-                                             std::memory_order_relaxed);
-            maybe_print_live_io_stats();
-        }
     }
+    g_io_stats.write_bytes.fetch_add(static_cast<u64>(total_written),
+                                     std::memory_order_relaxed);
+    if (stats && total_written > 0) maybe_print_live_io_stats();
 
     if (state->hold_mtime || state->hold_atime) {
         struct timespec t[2] = {{0, UTIME_OMIT}, {0, UTIME_OMIT}};

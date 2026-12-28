@@ -128,9 +128,9 @@ public:
         return m_peer_cert_der;
     }
 
-    /// DER-encoded peer chain in leaf-first order. Schannel exposes the
-    /// intermediates through CERT_CONTEXT::hCertStore when callers query
-    /// SECPKG_ATTR_REMOTE_CERT_CONTEXT.
+    /// The certificates the peer sent, in its order, which starts with its
+    /// own. Schannel exposes them through CERT_CONTEXT::hCertStore when callers
+    /// query SECPKG_ATTR_REMOTE_CERT_CONTEXT.
     const std::vector<std::vector<uint8_t>>&
     peer_certificate_chain_der() const noexcept {
         return m_peer_cert_chain_der;
@@ -138,6 +138,9 @@ public:
 
 private:
     void capture_peer_certificate();
+    /// Collects the peer's Certificate message (RFC 5246, 7.4.2) from the
+    /// handshake records in `data`, which stay readable up to ChangeCipherSpec.
+    void note_handshake_records(const uint8_t* data, size_t size);
     Step start_renegotiation(std::vector<uint8_t>& out);
     TlsSession() = default;
 
@@ -174,6 +177,9 @@ private:
     size_t m_max_message = 16384;
     std::vector<uint8_t> m_peer_cert_der;
     std::vector<std::vector<uint8_t>> m_peer_cert_chain_der;
+    std::vector<uint8_t> m_handshake_messages;  ///< Not yet taken apart.
+    std::vector<std::vector<uint8_t>> m_sent_chain_der;
+    bool m_sent_chain_known = false;
 };
 
 // ---------------------------------------------------------------------------

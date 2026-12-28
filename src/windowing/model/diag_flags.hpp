@@ -9,6 +9,10 @@
 /// local statics keep the read independent of static-initialization order, and
 /// the accessors are cheap enough for per-message hot paths.
 
+#include <atomic>
+#include <chrono>
+#include <cstdint>
+#include <cstdio>
 #include <cstdlib>
 
 #include <unistd.h>
@@ -24,6 +28,32 @@ namespace vitreo::windowing::diag {
     static const bool v = (std::getenv("VITREO_INPUT_DIAG") != nullptr) ||
                           ::access("/tmp/vitreo-input-diag", F_OK) == 0;
     return v;
+}
+
+/// The marker file /tmp/vitreo-window-log: one "[window]" line on stderr for
+/// each new place, size and style of a top-level window, each change of the
+/// active window and of the display mode, and each way into and out of a
+/// Space. Unlike the other switches it is looked for again every second, so
+/// it can be made and removed while a guest runs.
+[[nodiscard]] inline bool window_log() noexcept {
+    static std::atomic<std::int64_t> looked{-1};
+    static std::atomic<bool> on{false};
+    const std::int64_t now = std::chrono::duration_cast<std::chrono::seconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
+    if (looked.exchange(now, std::memory_order_relaxed) != now)
+        on.store(::access("/tmp/vitreo-window-log", F_OK) == 0, std::memory_order_relaxed);
+    return on.load(std::memory_order_relaxed);
+}
+
+/// Prints one window_log line: milliseconds, then the text.
+template <typename... Args>
+void window_log_line(const char* format, Args... args) noexcept {
+    char text[320];
+    std::snprintf(text, sizeof text, format, args...);
+    const auto now = std::chrono::duration_cast<std::chrono::milliseconds>(
+        std::chrono::system_clock::now().time_since_epoch()).count();
+    std::fprintf(stderr, "[window] %lld.%03lld %s\n", static_cast<long long>(now / 1000 % 100000),
+                 static_cast<long long>(now % 1000), text);
 }
 
 /// VITREO_FOCUS_DIAG: trace key/active window and focus transitions.

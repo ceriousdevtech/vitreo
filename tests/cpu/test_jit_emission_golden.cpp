@@ -45,13 +45,11 @@
 /// ## Delegate-bearing blocks are hashed on structure only
 ///
 /// An instruction with no native lowering emits an interpreter-delegate
-/// stencil, and that stencil bakes the *heap* address of the block's
-/// `DecodedInstruction`. That address is not merely build-dependent, it is
-/// **run**-dependent: heap ASLR moves it between two runs of the same binary.
-/// Masking it by opcode is not possible, because unlike a call target it is
-/// loaded into an ordinary register.
+/// stencil, and the `DecodedInstruction` that stencil reads lies behind the
+/// block's code. The padding inside that record has no defined value, so its
+/// bytes are **run**-dependent.
 ///
-/// So a block whose `delegate_insns` is set is compared on its metadata and
+/// So a block whose `has_delegate` is set is compared on its metadata and
 /// emitted word count rather than its bytes, and the row is marked `D` to make
 /// that visible in the baseline. The coverage that is lost is a stencil call,
 /// which is the part of emission this gate does not touch; the coverage that
@@ -370,7 +368,7 @@ protected:
         CompiledBlock* cb = m_jit->compile(block);
         if (cb == nullptr || cb->code == nullptr) return false;
 
-        out.delegated = (cb->delegate_insns != nullptr);
+        out.delegated = cb->has_delegate;
         out.hash = fingerprint(*cb, out.delegated);
         out.words = cb->code_size / sizeof(u32);
         out.native_insns = cb->native_insns;

@@ -15,6 +15,7 @@
 #pragma once
 
 #include "jit_helpers.hpp"
+#include "jit_helpers_internal.hpp"
 #include "../seh/seh32.hpp"
 
 namespace vitreo::cpu::jit {
@@ -68,16 +69,11 @@ struct ExchangeBesideCode {
     ExchangeBesideCode& operator=(const ExchangeBesideCode&) = delete;
 };
 
-static inline void jit_lock_raise_av(CpuState* cpu, u64 addr, bool is_write) noexcept {
-    if (cpu == nullptr || cpu->pending_raise.active) return;
-    auto& pr = cpu->pending_raise;
-    pr.active = true;
-    pr.from_helper = true;
-    pr.code = STATUS_ACCESS_VIOLATION;
-    pr.flags = 0;
-    pr.num_args = 2;
-    pr.args[0] = is_write ? 1u : 0u;
-    pr.args[1] = addr;
+/// A locked access of @p width bytes at @p addr failed: the record names the
+/// first inaccessible byte, or a read of ~0 for a non-canonical address.
+static inline void jit_lock_raise_av(CpuState* cpu, GuestMemory* mem, u64 addr,
+                                     usize width, bool is_write) noexcept {
+    jit_raise_guest_av(cpu, mem, static_cast<GuestAddr>(addr), width, is_write);
 }
 
 } // namespace vitreo::cpu::jit

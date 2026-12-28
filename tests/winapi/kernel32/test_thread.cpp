@@ -14,6 +14,7 @@
 #include "capsule/vfs/vfs.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "core/memory/guest_memory.hpp"
+#include "core/sync/ntsync.hpp"
 #include "core/cpu/state/cpu_state.hpp"
 #include <vitreo/ab_cycle.hpp>
 #include <gtest/gtest.h>
@@ -568,6 +569,31 @@ TEST_F(ThreadTest, TerminateThreadTwiceKeepsFirstExitCode) {
     set_last_error(0xDEAD);
     EXPECT_TRUE(m_mgr->terminate_thread(h, 0x5B));  // ALREADY_TERMINATED ret=1
     EXPECT_EQ(m_mgr->get_exit_code(h).value(), 0x5Au);
+}
+
+// tools/oracle_probe/thread_exit_windows_probe: what a thread owned is gone
+// when its handle becomes signaled, however the thread ended.
+TEST_F(ThreadTest, AnEndedThreadsHandleIsSignaledAfterItsCleanUp) {
+    const auto signaled = [](std::uint64_t nt_id) {
+        return ntsync::global().wait(&nt_id, 1, false, 0, 1, nullptr) == 0;
+    };
+    u32 cleaned = 0;
+    m_mgr->set_thread_exit_callback([&](u32 tid, u32) {
+        EXPECT_FALSE(m_mgr->process_ending());
+        EXPECT_FALSE(signaled(m_mgr->get_thread(tid)->nt_id));
+        ++cleaned;
+    });
+    u32 terminated = 0;
+    u32 exited = 0;
+    const Handle first = m_mgr->create_thread(0, 0x1000, 0, 0, &terminated);
+    const Handle second = m_mgr->create_thread(0, 0x1000, 0, 0, &exited);
+    ASSERT_NE(first, NULL_HANDLE);
+    ASSERT_NE(second, NULL_HANDLE);
+    ASSERT_TRUE(m_mgr->terminate_thread(first, 1));
+    m_mgr->exit_thread(exited, 2);
+    EXPECT_EQ(cleaned, 2u);
+    EXPECT_TRUE(signaled(m_mgr->get_thread(terminated)->nt_id));
+    EXPECT_TRUE(signaled(m_mgr->get_thread(exited)->nt_id));
 }
 
 TEST_F(ThreadTest, TerminateThreadAfterNormalExitKeepsExitCode) {
@@ -1319,6 +1345,10 @@ TEST_P(PowerThrottlingApiTest, SetProcessInformation) {
     put(1, 4, 4);
     EXPECT_EQ(call(false, self_process(), 4, info, 12, e), 1u);
     EXPECT_EQ(qos_class_self(), QOS_CLASS_USER_INITIATED);   // speed released
+    EXPECT_EQ(g_timer_tick_ns.load(), kSystemTimerTick.count());  // requests ignored
+    put(1, 4, 0);
+    EXPECT_EQ(call(false, self_process(), 4, info, 12, e), 1u);
+    EXPECT_EQ(g_timer_tick_ns.load(), 0);                    // and honoured
     put(1, 2, 0);
     EXPECT_EQ(call(false, self_process(), 4, info, 12, e), 1u);
     put(1, 8, 0);

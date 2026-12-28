@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT vs Interpreter parity tests -- 64-bit long mode (CPU-048): SSE 64-bit-lane
+// JIT vs Interpreter parity tests -- 64-bit long mode: SSE 64-bit-lane
 // loads and MOVDQU/MOVDQA/PSHUFD.
 
 #include "jit_parity_64_fixture.hpp"
 
 // ============================================================================
-// SSE 64-bit-lane memory loads inside a 64-bit block (native codegen added for
-// the Steam-extraction hot path). The XMM result is compared (check_xmm=true);
-// the unwritten lane must be preserved. Source bytes live at 0x2000.
+// SSE 64-bit-lane memory loads inside a 64-bit block (native codegen). The XMM
+// result is compared (check_xmm=true); the unwritten lane must be preserved.
+// Source bytes live at 0x2000.
 // ============================================================================
 
 TEST_F(JitParity64Test, MovlpdXmmM64) {
@@ -60,8 +60,7 @@ TEST_F(JitParity64Test, MovhpsXmmM64) {
         false, true);
 }
 
-// ----- MOVUPS/MOVAPS/MOVUPD/MOVAPD: 128-bit moves (native; MOVUPS store was
-// the dominant Steam CEF-init JIT fallback) -----
+// ----- MOVUPS/MOVAPS/MOVUPD/MOVAPD: 128-bit moves (native) -----
 
 TEST_F(JitParity64Test, MovupsLoadMem) {
     // MOVUPS XMM0, [RAX] -- 0F 10 00
@@ -254,7 +253,7 @@ TEST_F(JitParity64Test, BlendpdMemHighLane) {
 }
 
 // ============================================================================
-// MOVDQU/MOVDQA/PSHUFD -- the actual top Steam-extraction SSE fallbacks.
+// MOVDQU/MOVDQA/PSHUFD.
 // (Run these under VITREO_JIT_NO_DELEGATE=1 to confirm the NATIVE path is
 // taken, not the interpreter delegate.)
 // ============================================================================

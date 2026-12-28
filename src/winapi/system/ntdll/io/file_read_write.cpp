@@ -19,6 +19,7 @@
 #include "winapi/system/ntdll/thread/thread.hpp"
 #include "winapi/kernel32/system/virtual_firmware.hpp"
 #include "winapi/core/thunk_registry.hpp"
+#include "core/memory/guard_page_traps.hpp"
 
 #include "capsule/vfs/filesystem.hpp"
 #include "winapi/common/write_sha1_debug.hpp"
@@ -176,6 +177,24 @@ bool FileManager::device_io_control(Handle handle, u32 control_code,
     return ok;
 }
 
+bool FileManager::read_buffer_writable(GuestAddr buffer_addr, u32 length) const {
+    if (length == 0) return true;
+    if (m_memory->is_range_writable(buffer_addr, length, /*is_64bit=*/true)) return true;
+    // Windows trips the first guard page of the buffer and fails with
+    // STATUS_GUARD_PAGE_VIOLATION instead (read_split_buffer_probe).
+    for (u64 at = buffer_addr, end = at + length; guard_page::any_armed() && at < end;
+         at = (at | 0xFFFu) + 1) {
+        if (!guard_page::is_armed(static_cast<GuestAddr>(at))) continue;
+        static std::atomic<bool> told{false};
+        if (!told.exchange(true, std::memory_order_relaxed)) {
+            std::fprintf(stderr, "[vitreo] UNIMPLEMENTED kernel32!ReadFile: a buffer with a "
+                                 "PAGE_GUARD page fails with ERROR_NOACCESS and keeps the guard\n");
+        }
+        break;
+    }
+    return false;
+}
+
 bool FileManager::read_file_impl(Handle handle, GuestAddr buffer_addr,
                             u32 bytes_to_read, GuestAddr bytes_read_addr,
                             u32* bytes_read_out, const ReadPosition* at) {
@@ -222,6 +241,10 @@ bool FileManager::read_file_impl(Handle handle, GuestAddr buffer_addr,
             handle, HandleType::Pipe);
         if (!ep) {
             set_last_error(error_codes::ERROR_INVALID_HANDLE);
+            return false;
+        }
+        if (ep->readable && !read_buffer_writable(buffer_addr, bytes_to_read)) {
+            set_last_error(error_codes::ERROR_NOACCESS);
             return false;
         }
         // Cross-process named pipe: read from the AF_UNIX stream.
@@ -434,11 +457,25 @@ bool FileManager::read_file_impl(Handle handle, GuestAddr buffer_addr,
         return true;
     }
 
-    // Fallback for cross-region buffers
-    std::vector<u8> host_buf(bytes_to_read);
+    if (!read_buffer_writable(buffer_addr, bytes_to_read)) {
+        // An empty read tells whether the handle may read at all.
+        const auto access = m_vfs.read(vfs_handle, std::span<u8>{});
+        if (bytes_read_addr != 0) {
+            (void)m_memory->write_u32(bytes_read_addr, 0);
+        }
+        set_last_error(access.is_err() ? vfs_error_to_win32(access.error())
+                                       : error_codes::ERROR_NOACCESS);
+        return false;
+    }
+
+    // The buffer runs over several mappings. The one used in between is left
+    // as it is allocated: a request may be far longer than what is left of
+    // the file, and clearing it would make all of it resident.
+    const auto host_buf = std::make_unique_for_overwrite<u8[]>(bytes_to_read);
+    const std::span<u8> between(host_buf.get(), bytes_to_read);
     auto result = at != nullptr
-        ? m_vfs.read_at(vfs_handle, at->offset, std::span<u8>(host_buf), false)
-        : m_vfs.read(vfs_handle, std::span<u8>(host_buf));
+        ? m_vfs.read_at(vfs_handle, at->offset, between, false)
+        : m_vfs.read(vfs_handle, between);
     if (result.is_err()) {
         if (bytes_read_out) *bytes_read_out = 0;
         if (bytes_read_addr != 0) {
@@ -452,9 +489,9 @@ bool FileManager::read_file_impl(Handle handle, GuestAddr buffer_addr,
     if (bytes_read_out) *bytes_read_out = static_cast<u32>(n);
     if (n > 0) {
         auto wr = m_memory->write_bytes(buffer_addr,
-                                        reinterpret_cast<const Byte*>(host_buf.data()), n);
+                                        reinterpret_cast<const Byte*>(host_buf.get()), n);
         if (wr.is_err()) {
-            // VFS already advanced the file pointer; restore so a failed
+            // Freed or protected since it was checked. VFS already advanced the file pointer; restore so a failed
             // ReadFile into a non-writable buffer leaves the pointer
             // unchanged (files_core_probe ReadFile_readonly_buffer).
             if (at == nullptr) {
@@ -473,7 +510,7 @@ bool FileManager::read_file_impl(Handle handle, GuestAddr buffer_addr,
         (void)m_vfs.seek(vfs_handle, static_cast<i64>(at->offset + n),
                          capsule::SeekOrigin::Begin);
     }
-    debug::read_sha1_update(handle, host_buf.data(), n);
+    debug::read_sha1_update(handle, host_buf.get(), n);
 
     // EH-06: Only write bytes-read count if pointer is non-null.
     if (bytes_read_addr != 0) {

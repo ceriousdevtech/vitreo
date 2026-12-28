@@ -20,6 +20,8 @@
 #include <ratio>
 #include <time.h>
 
+#include <mach/mach_time.h>
+
 namespace vitreo {
 
 /// FILETIME ticks (100 ns) in one second.
@@ -69,6 +71,19 @@ static_assert(kFiletimeUnixEpochSeconds * kFiletimeTicksPerSecond == kFiletimeUn
     ts.tv_sec = static_cast<time_t>(sec);
     ts.tv_nsec = static_cast<long>(rem * 100);
     return ts;
+}
+
+/// A span of host ticks -> FILETIME ticks. mach_absolute_time counts them, and
+/// so do the processor times of proc_pid_rusage and proc_pidinfo: they are not
+/// nanoseconds (one is 125/3 ns on Apple silicon).
+[[nodiscard]] inline u64 filetime_from_host_ticks(u64 host_ticks) noexcept {
+    static const mach_timebase_info_data_t timebase = [] {
+        mach_timebase_info_data_t info{};
+        ::mach_timebase_info(&info);
+        return info.denom != 0 ? info : mach_timebase_info_data_t{1, 1};
+    }();
+    return static_cast<u64>(static_cast<unsigned __int128>(host_ticks) * timebase.numer /
+                            (u64{100} * timebase.denom));
 }
 
 /// Current UTC FILETIME from `clock_gettime(CLOCK_REALTIME)`: the host's full

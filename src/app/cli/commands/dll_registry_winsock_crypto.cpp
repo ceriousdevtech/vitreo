@@ -193,7 +193,7 @@ void register_winsock_oleaut_crypto_dlls(RuntimeContext& ctx, bool guest_is_64bi
         ctx.psapi_mgr.set_mapped_path_resolver([&ctx](GuestAddr address) {
             auto path = ctx.fmm_mgr.mapped_file_path(address);
             if (path.empty()) {
-                const auto module = ctx.module_mgr.module_for_address(address);
+                const auto module = ctx.module_mgr.module_image_for_address(address);
                 if (module.info) path = module.info->path;
             }
             if (path.empty()) return path;

@@ -2,6 +2,8 @@
 // Vitreo - Windows Runtime Engine for macOS ARM64
 
 #include "winapi/system/ntdll/thread/thread_suspend.hpp"
+
+#include "ipc/named_sync.hpp"
 #include "winapi/system/ntdll/thread/thread.hpp"
 
 #include <algorithm>
@@ -91,8 +93,16 @@ ThreadSuspendRegistry& ThreadSuspendRegistry::instance() noexcept {
     return *s_registry;
 }
 
+void ThreadSuspendRegistry::Slot::settle_park_flag() noexcept {
+    if (suspend_depth <= 0 && !return_ctx_pending && !terminate_flag.load() &&
+        std::chrono::steady_clock::now() >= rest_until) {
+        park_flag.store(0, std::memory_order_relaxed);
+    }
+}
+
 // -----------------------------------------------------------------------------
-// Slot::park_slow -- the running thread stops here while a suspend is pending.
+// Slot::park_slow -- the running thread stops here while a suspend is pending
+// or it is to rest.
 // -----------------------------------------------------------------------------
 void ThreadSuspendRegistry::Slot::park_slow() {
     if (!lock_mutex(mu, "park_slow")) {
@@ -124,9 +134,6 @@ void ThreadSuspendRegistry::Slot::park_slow() {
                             static_cast<u32>(result));
         }
         return_ctx_pending = false;
-        if (suspend_depth <= 0 && !terminate_flag.load()) {
-            park_flag.store(0, std::memory_order_relaxed);
-        }
     }
     // TerminateThread: acknowledge and return to the dispatch loop, which
     // leaves guest code (PublishGuard::terminate_requested).
@@ -136,9 +143,17 @@ void ThreadSuspendRegistry::Slot::park_slow() {
         unlock_mutex(mu);
         return;
     }
-    if (suspend_depth <= 0) {
+    // Nobody is to wait for a thread that only rests: one that owns a mutex
+    // other processes can open goes on, and is asked again after its next turn.
+    if (suspend_depth <= 0 && ipc::SharedSyncObject::thread_owns_mutex(tid)) {
+        rest_until = {};
+    }
+    if (suspend_depth <= 0 && std::chrono::steady_clock::now() >= rest_until) {
+        // Raced with a resume, applied a staged context, or the rest passed
+        // while the thread was in a host call: keep running.
+        settle_park_flag();
         unlock_mutex(mu);
-        return;  // raced with a resume; keep running.
+        return;
     }
 
     if (thread_diag_enabled()) {
@@ -161,8 +176,17 @@ void ThreadSuspendRegistry::Slot::park_slow() {
     parked = true;
     (void)pthread_cond_broadcast(&cv);
 
-    while (suspend_depth > 0 && !terminate_flag.load()) {
-        (void)pthread_cond_wait(&cv, &mu);
+    while (!terminate_flag.load()) {
+        if (suspend_depth > 0) {
+            (void)pthread_cond_wait(&cv, &mu);
+            continue;
+        }
+        const auto left = std::chrono::duration_cast<std::chrono::nanoseconds>(
+            rest_until - std::chrono::steady_clock::now()).count();
+        if (left <= 0) break;
+        const timespec wait{static_cast<time_t>(left / 1'000'000'000),
+                            static_cast<long>(left % 1'000'000'000)};
+        (void)pthread_cond_timedwait_relative_np(&cv, &mu, &wait);
     }
     if (terminate_flag.load()) {
         terminate_acked = true;
@@ -181,6 +205,7 @@ void ThreadSuspendRegistry::Slot::park_slow() {
     }
     parked = false;
     snapshot_valid = false;
+    settle_park_flag();
     unlock_mutex(mu);
     if (thread_diag_enabled()) {
         std::fprintf(stderr, "[thread-diag] unpark tid=%u\n", tid);
@@ -495,6 +520,7 @@ void ThreadSuspendRegistry::release_all_for_shutdown() {
         }
         const int released = slot->suspend_depth;
         slot->suspend_depth = 0;
+        slot->rest_until = {};
         slot->park_flag.store(slot->terminate_flag.load() ? 1 : 0,
                               std::memory_order_relaxed);
         (void)pthread_cond_broadcast(&slot->cv);
@@ -575,10 +601,7 @@ void ThreadSuspendRegistry::request_resume(u32 tid) {
         slot->suspend_depth--;
         // A staged post-return context keeps the flag up so the thread's
         // next checkpoint reaches park_slow and applies it.
-        if (slot->suspend_depth == 0 && !slot->return_ctx_pending &&
-            !slot->terminate_flag.load()) {
-            slot->park_flag.store(0, std::memory_order_relaxed);
-        }
+        slot->settle_park_flag();
     }
     (void)pthread_cond_broadcast(&slot->cv);
     const int new_depth = slot->suspend_depth;
@@ -590,6 +613,35 @@ void ThreadSuspendRegistry::request_resume(u32 tid) {
                      "parked=%d\n",
                      ThreadManager::get_current_thread_id_static(), tid,
                      previous_depth, new_depth, parked ? 1 : 0);
+    }
+}
+
+void ThreadSuspendRegistry::request_rest(u32 tid,
+                                         std::chrono::steady_clock::time_point until) {
+    const auto slot = find(tid);
+    if (!slot || !lock_mutex(slot->mu, "request_rest")) return;
+    if (slot->live != nullptr) {
+        slot->rest_until = until;
+        slot->park_flag.store(1, std::memory_order_seq_cst);
+    }
+    unlock_mutex(slot->mu);
+}
+
+void ThreadSuspendRegistry::end_rests() {
+    std::vector<std::shared_ptr<Slot>> slots;
+    if (lock_mutex(m_map_mu, "end_rests")) {
+        for (const auto& [tid, slot] : m_slots) {
+            (void)tid;
+            if (slot) slots.push_back(slot);
+        }
+        unlock_mutex(m_map_mu);
+    }
+    for (const auto& slot : slots) {
+        if (!lock_mutex(slot->mu, "end_rests.slot")) continue;
+        slot->rest_until = {};
+        slot->settle_park_flag();
+        (void)pthread_cond_broadcast(&slot->cv);
+        unlock_mutex(slot->mu);
     }
 }
 

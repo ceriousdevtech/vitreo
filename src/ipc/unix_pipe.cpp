@@ -99,8 +99,16 @@ void UnixPipe::release_path_ownership() noexcept {
     if (m_listener) m_listener->owns_path.store(false, std::memory_order_release);
 }
 
-std::shared_ptr<UnixPipe> UnixPipe::create_server(const std::string& win_name) {
+bool UnixPipe::has_server(const std::string& win_name) {
     const std::string path = posix_pipe_path(win_name);
+    std::lock_guard<std::mutex> registry_lock(listener_mutex());
+    const auto it = listener_registry().find(path);
+    return it != listener_registry().end() && !it->second.listener.expired();
+}
+
+std::shared_ptr<UnixPipe> UnixPipe::create_server(const std::string& win_name, bool* joined) {
+    const std::string path = posix_pipe_path(win_name);
+    if (joined != nullptr) *joined = false;
     // Hold the registry across lookup, unlink and bind so a concurrent
     // instance cannot bind over the socket this one is joining.
     std::lock_guard<std::mutex> registry_lock(listener_mutex());
@@ -110,6 +118,7 @@ std::shared_ptr<UnixPipe> UnixPipe::create_server(const std::string& win_name) {
             p->m_fd = listener->fd;
             p->m_listen = true;
             p->m_listener = std::move(listener);
+            if (joined != nullptr) *joined = true;
             return p;
         }
     }

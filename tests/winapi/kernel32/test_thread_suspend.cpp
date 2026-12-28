@@ -1,19 +1,24 @@
 /// @file test_thread_suspend.cpp
 /// @brief Tests for ThreadSuspendRegistry: live-state publish, cooperative
 ///        suspend/park with consistent snapshot capture, and SetThreadContext
-///        application on resume. Backs the real GetThreadContext contract that
-///        Chromium's sampling/watchdog threads depend on inside the Steam
-///        webhelper (previously a zeroed-CONTEXT fail-stub).
+///        application on resume. Backs the GetThreadContext contract that the
+///        sampling and watchdog threads of a browser engine depend on: they
+///        need the thread's real registers, not a zeroed CONTEXT.
 
 #include <gtest/gtest.h>
 #include <vitreo/common.hpp>
 #include <winapi/system/ntdll/thread/thread.hpp>
 #include <winapi/system/ntdll/thread/thread_suspend.hpp>
 #include <core/cpu/state/cpu_state.hpp>
+#include <ipc/named_sync.hpp>
 
 #include <atomic>
 #include <chrono>
+#include <functional>
+#include <string>
 #include <thread>
+
+#include <unistd.h>
 
 using namespace vitreo;
 using namespace vitreo::winapi;
@@ -88,7 +93,7 @@ TEST(ThreadSuspendRegistry, DuplicateTidPublisherKeepsSlotAlive) {
             std::this_thread::yield();
         }
 
-        // This locked a destroyed mutex in the original raw-pointer design.
+        // Locks the shared Slot's mutex: the second guard must not destroy it.
         guard.enter_host_call();
         guard.leave_host_call();
 
@@ -411,6 +416,201 @@ TEST(ThreadSuspendRegistry, ApplyWhileParkedTakesEffectOnResume) {
     worker.join();
 }
 
+namespace {
+/// A guest thread that counts, one checkpoint each.
+class Counter {
+public:
+    explicit Counter(std::function<void()> block = {}) : each_block(std::move(block)), m_thread([this] {
+        ThreadManager::set_current_thread_id(tid);
+        cpu::CpuState live{};
+        live.init_long_mode();
+        auto guard = ThreadSuspendRegistry::instance().publish(tid, &live);
+        while (!m_stop.load()) {
+            guard.checkpoint();
+            if (guard.terminate_requested()) break;
+            // What a chain of translated blocks asks between two of them.
+            if (guard.suspend_pending()) pending.fetch_add(1);
+            if (each_block) each_block();
+            if (host_call.load()) {
+                guard.enter_host_call();
+                in_host_call.store(true);
+                while (host_call.load()) std::this_thread::yield();
+                in_host_call.store(false);
+                guard.leave_host_call();
+            }
+            rax.store(live.gpr.rax);
+            live.rip += 1;
+            count.fetch_add(1);
+            std::this_thread::sleep_for(std::chrono::microseconds(50));
+        }
+        ended.store(true);
+    }) {
+        while (count.load() == 0) std::this_thread::yield();
+    }
+    ~Counter() {
+        m_stop.store(true);
+        ThreadSuspendRegistry::instance().end_rests();
+        m_thread.join();
+    }
+    /// Whether it counts in the next 20 ms.
+    [[nodiscard]] bool runs() const {
+        const u64 before = count.load();
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        return count.load() != before;
+    }
+    const u32 tid = fresh_tid();
+    std::atomic<u64> count{0}, pending{0}, rax{0};
+    std::atomic<bool> host_call{false}, in_host_call{false}, ended{false};
+    const std::function<void()> each_block;
+
+private:
+    std::atomic<bool> m_stop{false};
+    std::thread m_thread;
+};
+
+void rest(u32 tid, std::chrono::milliseconds time) {
+    ThreadSuspendRegistry::instance().request_rest(tid, std::chrono::steady_clock::now() + time);
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+}
+}  // namespace
+
+TEST(ThreadSuspendRegistry, ARestingThreadRunsNothingUntilItsTime) {
+    Counter thread;
+    EXPECT_TRUE(thread.runs());
+    rest(thread.tid, std::chrono::milliseconds(200));
+    EXPECT_FALSE(thread.runs());
+    std::this_thread::sleep_for(std::chrono::milliseconds(300));
+    EXPECT_TRUE(thread.runs());
+    // Nothing is left that would keep it from chaining blocks.
+    const u64 pending = thread.pending.load();
+    EXPECT_TRUE(thread.runs());
+    EXPECT_EQ(thread.pending.load(), pending);
+
+    rest(thread.tid, std::chrono::seconds(60));
+    EXPECT_FALSE(thread.runs());
+    ThreadSuspendRegistry::instance().end_rests();
+    EXPECT_TRUE(thread.runs());
+    rest(thread.tid, std::chrono::seconds(60));
+    ThreadSuspendRegistry::instance().release_all_for_shutdown();
+    EXPECT_TRUE(thread.runs());
+}
+
+// A named mutex may be what the game in front is waiting for.
+TEST(ThreadSuspendRegistry, AThreadThatOwnsANamedMutexDoesNotRest) {
+    const std::string name = "vitreo-rest-" + std::to_string(::getpid());
+    const auto mutex = ipc::SharedSyncObject::create_or_open(name, ipc::SyncKind::Mutex, 0, 0, true);
+    ASSERT_NE(mutex, nullptr);
+    std::atomic<int> wanted{0}, owned{0};
+    Counter thread([&] {
+        const u32 tid = ThreadManager::get_current_thread_id_static();
+        if (owned.load() < wanted.load()) {
+            if (mutex->try_consume(tid) == ipc::SyncConsumeResult::Acquired) ++owned;
+        } else if (owned.load() > wanted.load()) {
+            if (mutex->release_mutex(tid)) --owned;
+        }
+    });
+    const auto own = [&](int times) {
+        wanted.store(times);
+        while (owned.load() != times) std::this_thread::yield();
+    };
+    own(2);
+    rest(thread.tid, std::chrono::seconds(60));
+    EXPECT_TRUE(thread.runs());
+    EXPECT_FALSE(mutex->would_satisfy(fresh_tid()));
+    own(1);
+    rest(thread.tid, std::chrono::seconds(60));
+    EXPECT_TRUE(thread.runs()) << "taken twice, given back once";
+    own(0);
+    EXPECT_TRUE(thread.runs()) << "a rest it was spared does not come later";
+    EXPECT_TRUE(mutex->would_satisfy(fresh_tid()));
+    rest(thread.tid, std::chrono::seconds(60));
+    EXPECT_FALSE(thread.runs());
+    ThreadSuspendRegistry::instance().end_rests();
+    // The program's own SuspendThread stops it wherever it is.
+    own(1);
+    ASSERT_TRUE(ThreadSuspendRegistry::instance().request_suspend(thread.tid));
+    EXPECT_FALSE(thread.runs());
+    ThreadSuspendRegistry::instance().request_resume(thread.tid);
+    own(0);
+}
+
+// Whose mutex it is stands in the mutex, whoever writes it there or closes it.
+TEST(ThreadSuspendRegistry, OnlyTheOwnerOfANamedMutexIsSparedItsRests) {
+    const std::string name = "vitreo-rest-owner-" + std::to_string(::getpid());
+    const auto create = [&](const char* suffix, u32 owner) {
+        return ipc::SharedSyncObject::create_or_open(name + suffix, ipc::SyncKind::Mutex, 1,
+                                                     static_cast<i32>(owner), true);
+    };
+    Counter thread;
+    auto of_another = create("a", fresh_tid());
+    rest(thread.tid, std::chrono::seconds(60));
+    EXPECT_FALSE(thread.runs());
+    ThreadSuspendRegistry::instance().end_rests();
+    // As DuplicateHandle does when it moves a thread's mutex to where other
+    // processes can open it.
+    auto own = create("b", thread.tid);
+    auto own_too = create("c", thread.tid);
+    rest(thread.tid, std::chrono::seconds(60));
+    EXPECT_TRUE(thread.runs());
+    // TerminateThread of the one that owns the first.
+    const u32 ended = fresh_tid();
+    auto abandoned = create("d", ended);
+    EXPECT_TRUE(abandoned->abandon_mutex(ended));
+    own.reset();
+    rest(thread.tid, std::chrono::seconds(60));
+    EXPECT_TRUE(thread.runs());
+    // Closed without being given back: nobody can wait for it any more.
+    own_too.reset();
+    rest(thread.tid, std::chrono::seconds(60));
+    EXPECT_FALSE(thread.runs());
+    ThreadSuspendRegistry::instance().end_rests();
+}
+
+// The guest's own calls see a thread that waits for a processor: running, and
+// as ready to be suspended, read, redirected and ended as any other.
+TEST(ThreadSuspendRegistry, ARestingThreadIsSuspendedReadAndRedirected) {
+    auto& registry = ThreadSuspendRegistry::instance();
+    Counter thread;
+    rest(thread.tid, std::chrono::milliseconds(150));
+    ASSERT_TRUE(registry.request_suspend(thread.tid));
+    cpu::CpuState before{}, after{};
+    ASSERT_TRUE(registry.capture(thread.tid, before));
+    // The rest ends, the suspension does not.
+    std::this_thread::sleep_for(std::chrono::milliseconds(250));
+    EXPECT_FALSE(thread.runs());
+    ASSERT_TRUE(registry.capture(thread.tid, after));
+    EXPECT_EQ(before.rip, after.rip);
+    after.gpr.rax = 0x1234;
+    ASSERT_TRUE(registry.apply(thread.tid, after));
+    registry.request_resume(thread.tid);
+    EXPECT_TRUE(thread.runs());
+    EXPECT_EQ(thread.rax.load(), 0x1234u);
+
+    // And the other way round: a resumed thread still rests.
+    rest(thread.tid, std::chrono::seconds(60));
+    ASSERT_TRUE(registry.request_suspend(thread.tid));
+    registry.request_resume(thread.tid);
+    EXPECT_FALSE(thread.runs());
+    registry.request_terminate(thread.tid);
+    std::this_thread::sleep_for(std::chrono::milliseconds(20));
+    EXPECT_TRUE(thread.ended.load());
+}
+
+TEST(ThreadSuspendRegistry, ARestThatPassesInAHostCallLeavesNoTrace) {
+    Counter thread;
+    thread.host_call.store(true);
+    while (!thread.in_host_call.load()) std::this_thread::yield();
+    rest(thread.tid, std::chrono::milliseconds(30));
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+    const u64 pending = thread.pending.load();
+    thread.host_call.store(false);
+    EXPECT_TRUE(thread.runs());
+    EXPECT_LE(thread.pending.load(), pending + 1);
+    // A thread that is not there has nothing to rest.
+    ThreadSuspendRegistry::instance().request_rest(
+        fresh_tid(), std::chrono::steady_clock::now() + std::chrono::seconds(60));
+}
+
 // TerminateThread on a thread running guest code: the terminator does not
 // return until the target reached a checkpoint, and from then on the target's
 // dispatch loop sees terminate_requested() (terminate_thread_probe SPIN
@@ -549,11 +749,11 @@ struct NestedSuspendProbe {
 
 }  // namespace
 
-// The hang: host code that was not itself a counted host call (a host-side
-// message delivery, a fast-thunk path) ran a guest callback, and the callback
-// blocked in WaitForSingleObject. Its counters read 1 host call / 1 override,
-// which the old rule took for "running guest code", so SuspendThread waited
-// out the whole wait.
+// Host code that is not itself a counted host call (a host-side message
+// delivery, a fast-thunk path) can run a guest callback that blocks in
+// WaitForSingleObject. Its counters read 1 host call / 1 override, which must
+// not be taken for "running guest code": SuspendThread would wait out the
+// whole wait.
 TEST(ThreadSuspendRegistry, ACallbackThatBlocksIsSuspendableWhereverItWasEntered) {
     NestedSuspendProbe probe;
     const bool prompt = probe.suspend_returned_within(

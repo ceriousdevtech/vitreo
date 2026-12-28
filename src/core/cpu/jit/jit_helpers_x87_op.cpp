@@ -15,6 +15,7 @@
 #include "../interpreter/interpreter.hpp"
 #include "../interpreter/ops/exec_ops.hpp"
 #include "../seh/seh32.hpp"
+#include "core/cpu/x87_moves.hpp"
 #include "core/memory/mem_watch.hpp"
 #include "core/cpu/jit/core_jit_switches.hpp"
 
@@ -24,6 +25,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <optional>
 #include <utility>
 #include <vector>
 
@@ -680,6 +682,10 @@ extern "C" void jit_fpu_op(CpuState* cpu, GuestMemory* mem, u32 opcode_id, u64 a
     // do this too: an interpreter-only fix is bypassed the moment a block
     // containing this arithmetic is compiled.
     const GuestAddr gaddr = static_cast<GuestAddr>(addr);
+
+    // The translation installs the x87 class in front of arithmetic only.
+    std::optional<X87MoveEnvironment> environment;
+    if (is_x87_move(op)) environment.emplace(*cpu);
 
     if ((kind == kKindMem || kind == kKindM32Value ||
                        kind == kKindI64Value)) {

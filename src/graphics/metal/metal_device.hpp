@@ -160,6 +160,7 @@ public:
     [[nodiscard]] u32 simd_group_width() const override;
     [[nodiscard]] bool supports_raster_order_groups() const override;
     [[nodiscard]] bool supports_read_write_texture_tier2() const override;
+    [[nodiscard]] bool texture_bounds_match_d3d() const override;
     [[nodiscard]] bool supports_placement_heaps() const noexcept override;
     [[nodiscard]] usize typed_buffer_offset_alignment() const noexcept override {
         return m_typed_buffer_alignment;
@@ -281,6 +282,8 @@ public:
                                        const BackendTexture3D* src) override;
     void flush() override;
     [[nodiscard]] bool wants_early_submit() const override;
+    [[nodiscard]] QueueWork set_queue_work(QueueWork work) override;
+    void join_independent_work() override;
     [[nodiscard]] std::shared_ptr<GpuCompletion> flush_completion() override;
     [[nodiscard]] std::shared_ptr<GpuCompletion> flush_pollable_completion() override {
         return flush_completion();
@@ -300,7 +303,7 @@ public:
                                                  void* context) noexcept;
     /// Tests only: passes bound to an occlusion counter from now on count
     /// without MTLVisibilityResultTypeAccumulate -- a slot per pass, the
-    /// macOS 13 path -- on any macOS. Change it only while no pass is being
+    /// path before macOS 26 -- on any macOS. Change it only while no pass is being
     /// created.
     static void set_occlusion_reset_visibility_for_test(bool reset) noexcept;
     /// Tests only: the occlusion visibility pool's slots -- all it has
@@ -421,5 +424,9 @@ private:
     bool m_fill_tried = false;
     std::atomic<bool> m_gamma_active{false};
 };
+
+/// Tests only: drops the finished functions and pipeline states kept in this
+/// process, as a new process starts without them.
+void forget_compiled_pipelines_for_test();
 
 } // namespace vitreo::graphics

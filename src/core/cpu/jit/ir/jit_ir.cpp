@@ -2,11 +2,11 @@
 // Vitreo - Windows Runtime Engine for macOS ARM64
 
 /// @file jit_ir.cpp
-/// @brief Stage 1 block IR: construction, verification and printing.
+/// @brief The block IR: construction, verification and printing.
 ///
 /// See `jit_ir.hpp` for the data model. This file contains no ARM64 codegen
-/// and no dependency on
-/// `JitCompiler`, so it builds on both backends and its tests need neither.
+/// and no dependency on `JitCompiler`, so it builds on both backends and its
+/// tests need neither.
 
 #include "jit_ir.hpp"
 
@@ -193,6 +193,7 @@ const char* flag_repr_name(FlagRepr r) noexcept {
         case FlagRepr::InPstate:         return "pstate";
         case FlagRepr::InCpuStateRecord: return "record";
         case FlagRepr::InRflags:         return "rflags";
+        case FlagRepr::ByRecipe:         return "recipe";
     }
     return "?";
 }
@@ -223,7 +224,7 @@ const char* fault_state_name(FaultState s) noexcept {
 
 namespace {
 
-/// Names for the lazy records Stage 1 can produce. `FlagState::FlagOp` has
+/// Names for the lazy records the IR can produce. `FlagState::FlagOp` has
 /// roughly sixty enumerators covering every width and the ADC/SBB/ROL forms;
 /// spelling all of them here would be a maintenance liability for a debug
 /// printer, so anything outside the register-ALU set prints as `#N`. The
@@ -304,7 +305,7 @@ const char* gpr_name(GuestReg reg, bool is_64bit) noexcept {
         return kGpr8[reg.index - kHighByteBase + 4];
     if (reg.index > kMaxGuestGprIndex) return "r?";
     if (reg.width == Type::I64) return kGpr64[reg.index];
-    if (reg.index >= 8) return kGpr64[reg.index];  // r8d/r8w/r8b: Stage 2+
+    if (reg.index >= 8) return kGpr64[reg.index];  // r8d/r8w/r8b have no names here
     switch (reg.width) {
         case Type::I32: return kGpr32[reg.index];
         case Type::I16: return kGpr16[reg.index];
@@ -1402,7 +1403,7 @@ bool verify_int_binary_shape(const Inst& in, u32 i, Failer& fail) {
     for (u32 k = 0; k < 2; ++k) {
         // Immediates are not accepted here on purpose: `Const` makes a
         // literal an ordinary SSA value, so every later pass (CSE,
-        // constant folding, the Stage 2 EA commoner) sees one operand
+        // constant folding, the address commoner) sees one operand
         // shape instead of two.
         if (!operand_is(in, k, OperandKind::Value))
             return fail("op %u: %s operand %u must be a value", i,
@@ -1755,6 +1756,21 @@ bool verify_def_flags_shape(const Inst& in, u32 i, Failer& fail) {
     const bool merges = preserves_cf(in.flags.record);
     // A dead definition reads nothing, so it need not name anything.
     if (in.flags.repr == FlagRepr::Dead && in.operand_count == 0) return true;
+    // Its operands are what the plan has it store (verify_recipe_definition).
+    if (in.flags.repr == FlagRepr::ByRecipe) {
+        if (in.operand_count != 2 || in.flags.record == FlagState::FlagOp::None ||
+            preserves_cf(in.flags.record))
+            return fail("op %u: a recipe definition needs a record that defines "
+                        "every flag, and both operand slots", i);
+        for (u32 k = 0; k < 2; ++k) {
+            if (!operand_is(in, k, OperandKind::None) &&
+                (!operand_is(in, k, OperandKind::Value) ||
+                 !is_integer_type(in.operands[k].type)))
+                return fail("op %u: recipe operand %u must be an integer value "
+                            "or absent", i, k);
+        }
+        return true;
+    }
     const u32 value_sources =
         in.operand_count >= 3 ? in.operand_count - 1 : in.operand_count;
     if (value_sources == 0 || value_sources > 2)
@@ -1823,6 +1839,8 @@ bool verify_def_flags_shape(const Inst& in, u32 i, Failer& fail) {
                 f.record != FlagState::FlagOp::None)
                 return fail("op %u: materialized-RFLAGS flag def must "
                             "not also name PSTATE or a record", i);
+            break;
+        case FlagRepr::ByRecipe:   // checked above
             break;
     }
     if (f.keep_overlay && f.repr != FlagRepr::Dead)
@@ -2202,6 +2220,32 @@ bool verify_op_shape(const IrBlock& block, const Inst& in, u32 i, Failer& fail) 
     return verify_guest_reg_operands(block, in, i, fail);
 }
 
+/// A `ByRecipe` definition and its plan are about the same record, and store
+/// and read back the same operands.
+bool verify_recipe_definition(const IrBlock& block, const Inst& def, u32 i,
+                              bool killed, Failer& fail) {
+    if (!killed)
+        return fail("op %u: flag def %%%u is made by a recipe but nothing "
+                    "redefines flags before the block ends", i, def.result);
+    if (def.flags.recipe >= block.flag_recovery.size())
+        return fail("op %u: flag def %%%u names recipe %u of %zu", i, def.result,
+                    def.flags.recipe, block.flag_recovery.size());
+    const FlagRecoveryPlan& plan = block.flag_recovery[def.flags.recipe];
+    if (plan.def_rip != def.guest_rip || plan.merge_cf ||
+        plan.flag_op != static_cast<u8>(def.flags.record))
+        return fail("op %u: flag def %%%u names another definition's recipe", i,
+                    def.result);
+    if (plan.src_stored() != operand_is(def, 0, OperandKind::Value))
+        return fail("op %u: flag def %%%u and its recipe disagree about what is "
+                    "stored to flag_src", i, def.result);
+    if (plan.dst_stored() ? !operand_is(def, 1, OperandKind::Value)
+                          : operand_is(def, 1, OperandKind::Value) &&
+                                def.flags.nzcv == NzcvKind::None)
+        return fail("op %u: flag def %%%u and its recipe disagree about what is "
+                    "stored to flag_dst", i, def.result);
+    return true;
+}
+
 /// The flag/fault invariant, and the reason this IR exists.
 ///
 /// A flag definition is live from its defining op until the next `DefFlags`
@@ -2220,6 +2264,8 @@ bool verify_op_shape(const IrBlock& block, const Inst& in, u32 i, Failer& fail) 
 ///   * `InPstate` is never sufficient across a faulting op: the signal handler
 ///     does not persist host NZCV, so the flags simply are not there to
 ///     recover.
+///   * `ByRecipe` needs a killer and its own plan covering every fault before
+///     it, and stores exactly the operands that plan reads back.
 ///   * `InCpuStateRecord` / `InRflags` are architecturally visible, but the
 ///     faulting op must say so -- `fault_state` must be `RipAndFlags`, not
 ///     `RipOnly`. That is what makes "an optimization that cannot describe its
@@ -2246,6 +2292,9 @@ bool verify_flag_fault_invariant(const IrBlock& block, Failer& fail) {
             return fail("op %u: flag def %%%u is exit-deferred but is not a "
                         "record killed inside the block", i, def.result);
         }
+        const bool by_recipe = def.flags.repr == FlagRepr::ByRecipe;
+        if (by_recipe && !verify_recipe_definition(block, def, i, killer != n, fail))
+            return false;
 
         for (u32 j = i + 1; j < killer; ++j) {
             const Inst& mid = block.insts[j];
@@ -2257,12 +2306,13 @@ bool verify_flag_fault_invariant(const IrBlock& block, Failer& fail) {
             // the moment a block had two.
             bool covered = false;
             for (const FlagRecoveryPlan& plan : block.flag_recovery) {
-                if (plan.covers(def.guest_rip, mid.guest_rip)) {
+                if (plan.covers(def.guest_rip, mid.guest_rip) &&
+                    (!by_recipe || &plan == &block.flag_recovery[def.flags.recipe])) {
                     covered = true;
                     break;
                 }
             }
-            if (covered && def.flags.repr == FlagRepr::Dead) continue;
+            if (covered && (def.flags.repr == FlagRepr::Dead || by_recipe)) continue;
             // An exit-deferred record is absent on the fall-through, exactly
             // like a Dead one, so every fault before its killer needs a plan.
             if (def.flags.exit_deferred) {
@@ -2277,6 +2327,10 @@ bool verify_flag_fault_invariant(const IrBlock& block, Failer& fail) {
                     return fail("op %u: flag def %%%u is marked dead but op %u "
                                 "may fault before its killer; a fault would "
                                 "expose stale RFLAGS",
+                                i, def.result, j);
+                case FlagRepr::ByRecipe:
+                    return fail("op %u: flag def %%%u's recipe does not cover op "
+                                "%u, which may fault before its killer",
                                 i, def.result, j);
                 case FlagRepr::InPstate:
                     return fail("op %u: flag def %%%u lives only in PSTATE "
@@ -2505,6 +2559,7 @@ std::string print_inst(const IrBlock& block, InstId id) {
                 append_format(out, " record=#%u", static_cast<u32>(f.record));
             }
         }
+        if (f.repr == FlagRepr::ByRecipe) append_format(out, " recipe=%u", f.recipe);
         if (f.overlay_live) out += " overlay";
         if (f.keep_overlay) out += " keep_overlay";
     }

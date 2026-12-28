@@ -48,7 +48,8 @@ namespace vitreo::winapi::inline ntdll {
 
 Handle SyncManager::create_semaphore(i32 initial_count, i32 max_count,
                                      const std::string& raw_name,
-                                     bool inheritable, u32 desired_access) {
+                                     bool inheritable, u32 desired_access,
+                                     const SecurityFactory& security_factory) {
     // Learn (Kernel Object Namespaces): "Local\\" names the session
     // namespace a plain name already lives in, so Local\\X and X are one
     // object (nt_event_probe named_local_win32).
@@ -60,6 +61,10 @@ Handle SyncManager::create_semaphore(i32 initial_count, i32 max_count,
     using namespace sync_access;
     const u32 access =
         desired_access == 0 ? SEMAPHORE_ALL_ACCESS : desired_access;
+    // The descriptor is validated like CreateEvent's (SACL labels and audit
+    // ACEs; tools/oracle_probe/sync_sacl_label_probe.c).
+    object_access::Descriptor security;
+    if (!capture_object_security(security, security_factory)) return NULL_HANDLE;
     std::lock_guard<HostRwLock> lock(m_mutex);
     if (!name.empty()) {
         auto it = m_named_semaphores.find(name);
@@ -102,6 +107,8 @@ Handle SyncManager::create_semaphore(i32 initial_count, i32 max_count,
     Handle h = m_handles.allocate(HandleType::Semaphore, sem.get(),
                                   inheritable ? HandleFlags::Inherit : 0, granted);
     const bool already_exists = sem->shared && !sem->shared->was_created();
+    if (already_exists) sem->security.unknown = true;
+    else sem->security = std::move(security);
     m_semaphores[h] = sem;
     if (!name.empty()) {
         m_named_semaphores[name] = sem;
@@ -176,6 +183,7 @@ Handle SyncManager::open_semaphore(const std::string& raw_name, u32 desired_acce
             sem->name = name;
             sem->transfer_name = name;
             sem->shared = std::move(shared);
+            sem->security.unknown = true;
             Handle h = m_handles.allocate(
                 HandleType::Semaphore, sem.get(),
                 inheritable ? HandleFlags::Inherit : 0, granted);

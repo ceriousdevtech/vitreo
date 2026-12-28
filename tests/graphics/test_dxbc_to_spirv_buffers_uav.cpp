@@ -69,14 +69,14 @@ TEST(DxbcToSpirvTest, TranslatesRawBufferLoadAsAStorageBuffer) {
 // Microsoft Learn (RWStructuredBuffer): like its read-only counterpart, the
 // element type is opaque to the shader ISA -- store_structured addresses the
 // buffer as elementIndex * stride + byteOffset -- so a UAV declared with
-// dcl_uav_structured is a writable storage buffer, not a storage image. UE5's
-// compute shaders use this constantly, and refusing the declaration made
-// CreateComputeShader fail, which UE treats as fatal.
+// dcl_uav_structured is a writable storage buffer, not a storage image. Compute
+// shaders use this constantly, and refusing the declaration makes
+// CreateComputeShader fail, which a program can treat as fatal.
 // Microsoft Learn (RWBuffer): a typed buffer UAV is dimension 1 (BUFFER). It
 // is the writable counterpart of a Buffer<T> SRV -- a texture addressed by one
 // element index whose format decode lives in the view, not the shader -- so it
 // is a Dim=Buffer storage image (Metal texture_buffer), never a storage
-// buffer. Refusing it made CreateComputeShader fail, which UE treats as fatal.
+// buffer. Refusing it makes CreateComputeShader fail.
 TEST(DxbcToSpirvTest, TranslatesTypedBufferUavAsAStorageTextureBuffer) {
     // Resource return type 0x3333 is SINT on all four components: an
     // RWBuffer<int>. An integer view is a distinct family from the float one,
@@ -119,8 +119,8 @@ TEST(DxbcToSpirvTest, TranslatesTypedBufferUavAsAStorageTextureBuffer) {
 // Windows SDK D3D10_SB_RESOURCE_RETURN_TYPE: UNORM (1) and SNORM (2) views
 // are the float family -- normalisation is the view format's job, done by the
 // texture unit, so the shader reads and writes floats exactly as for FLOAT.
-// UE5's GPU skinning writes RWBuffer<snorm float4> tangents; refusing the
-// declaration failed CreateComputeShader, which UE treats as fatal.
+// GPU skinning, for example, writes tangents to an RWBuffer<snorm float4>;
+// refusing the declaration makes CreateComputeShader fail.
 TEST(DxbcToSpirvTest, TranslatesSnormAndUnormTypedUavsAsTheFloatFamily) {
     MslCompileOptions msl_options{};
     msl_options.argument_buffers = false;
@@ -149,7 +149,7 @@ TEST(DxbcToSpirvTest, TranslatesSnormAndUnormTypedUavsAsTheFloatFamily) {
 
 // Microsoft Learn (RWTexture3D): a typed UAV of dimension TEXTURE3D (5) is
 // addressed by an (x, y, z) texel position and bounded on all three axes.
-// UE5 fills its R8 volumes (distance fields, lookup tables) through one.
+// Compute shaders fill R8 volumes (distance fields, lookup tables) through one.
 TEST(DxbcToSpirvTest, TranslatesTypedVolumeUavAsAStorageTexture3D) {
     auto container = create_synthetic_typed_uav_store_compute_shader(
         /*resource_dimension=*/5u, /*packed_return_type=*/0x00005555u);
@@ -174,7 +174,7 @@ TEST(DxbcToSpirvTest, TranslatesTypedVolumeUavAsAStorageTexture3D) {
 // Microsoft Learn (InterlockedAdd / atomic_iadd, imm_atomic_iadd): the atomic_
 // forms are a read-modify-write with no result; the imm_atomic_ forms also
 // return the value held *before* the operation. Both address a UAV or
-// groupshared memory as 32-bit words. UE5 compute uses these for counters and
+// groupshared memory as 32-bit words. Compute shaders use these for counters and
 // histograms, and an unimplemented opcode fails the whole shader.
 TEST(DxbcToSpirvTest, TranslatesAtomicsOnARawUavAndGroupsharedMemory) {
     // The opcode numbers below are measured, not recalled: see
@@ -327,6 +327,12 @@ TEST(DxbcToSpirvTest, TranslatesAtomicsOnTypedUavs) {
     // table showed itself: OpAtomicUMax was emitting OpAtomicSMax, and the
     // MSL came out as spvTextureCast<texture2d<int>>(...).atomic_fetch_max.
     EXPECT_EQ(msl.find("spvTextureCast"), std::string::npos) << msl;
+
+    // The GPU is not asked about texture atomics past the view: their check
+    // stays when the loads and stores leave theirs to the hardware.
+    DxbcTranslationOptions hardware{};
+    hardware.uav_texture_bounds_in_hardware = true;
+    EXPECT_EQ(translate_dxbc_to_spirv(container, hardware).spirv, result.spirv);
 
     DxbcTranslationOptions legacy{};
     legacy.typed_buffer_bias = true;
@@ -497,10 +503,10 @@ TEST(DxbcToSpirvTest, TranslatesStructuredUavStoreAsAWritableStorageBuffer) {
     EXPECT_EQ(msl.find("const device"), std::string::npos) << msl;
     EXPECT_EQ(msl.find("texture"), std::string::npos) << msl;
     EXPECT_NE(msl.find("buffer(14)"), std::string::npos) << msl;
-    // Address arithmetic is elementIndex * stride + offset, read as words:
-    // a stride of 16 and a >> 2 word index.
-    EXPECT_NE(msl.find("* 16u"), std::string::npos) << msl;
-    EXPECT_NE(msl.find(">> 2u"), std::string::npos) << msl;
+    // The address is elementIndex * stride + offset, counted in words: a
+    // stride of 16 bytes is 4 of them.
+    EXPECT_NE(msl.find("* 4u"), std::string::npos) << msl;
+    EXPECT_EQ(msl.find("* 16u"), std::string::npos) << msl;
 }
 
 // Microsoft Learn (dcl_tgsm_structured): groupshared memory has no element

@@ -246,9 +246,9 @@ TEST_F(DWriteManagerTest, RepeatedFaceFilesKeepIdentityAndRepublishMissingFile) 
 
 // A second process over the same capsule (a fresh manager, cold cache) must
 // find the font file the first one published and hand out the same path,
-// without writing it again: Chromium's browser process resolves font files
-// for every renderer, and each new process used to re-read and re-hash every
-// font it touched.
+// without writing it again: a browser engine's main process resolves font files
+// for every renderer process, and reading and hashing each font again in every
+// new process would be slow.
 TEST_F(DWriteManagerTest, AnotherProcessReusesPublishedFontFileWithoutRewritingIt) {
     char pattern[] = "/tmp/vitreo-font-shared-XXXXXX";
     char* dir = ::mkdtemp(pattern);

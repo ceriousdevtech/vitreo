@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT vs Interpreter parity tests -- 64-bit long mode (CPU-048): 32-bit-operand
+// JIT vs Interpreter parity tests -- 64-bit long mode: 32-bit-operand
 // shifts and IMUL r32.
 
 #include "jit_parity_64_fixture.hpp"
 
 // ============================================================================
-// 32-bit-operand shifts inside a 64-bit block (native codegen added for the
-// Steam-extraction hot path: SHR/SHL/SAR r/m32 by imm8/1/CL). Each must match
-// the interpreter on result, flags, AND zero-extension of the upper 32 bits.
+// 32-bit-operand shifts inside a 64-bit block (native codegen: SHR/SHL/SAR
+// r/m32 by imm8/1/CL). Each must match the interpreter on result, flags, AND
+// zero-extension of the upper 32 bits.
 // ============================================================================
 
 TEST_F(JitParity64Test, ShrR32Imm8) {
@@ -71,9 +71,8 @@ TEST_F(JitParity64Test, ShrR32ByCLZero) {
 }
 
 // Every zero-count 32-bit shift, rotate and double-shift zero-extends the
-// destination register. Measured on real x86-64 hardware, not inferred: the
-// JIT rotate paths used to treat a zero count as a complete no-op and leave
-// bits 63:32 intact.
+// destination register (measured on real x86-64 hardware): a zero count is not a
+// complete no-op that leaves bits 63:32 intact.
 TEST_F(JitParity64Test, RorR32ByCLZeroZeroExtends) {
     // ROR EAX, CL with CL=0 -- D3 C8
     check_parity({0xD3, 0xC8},
@@ -166,8 +165,8 @@ TEST_F(JitParity64Test, NativeShrRm8OneMemoryUsesFullEa) {
 }
 
 TEST_F(JitParity64Test, NativeShrRm32Imm8Memory) {
-    // SHR dword ptr [RAX], 5 -- C1 /5. This was delegated in long mode and is
-    // a dominant Steam extraction fallback.
+    // SHR dword ptr [RAX], 5 -- C1 /5. Decompression code runs it often, so long
+    // mode must emit it natively and not delegate it to the interpreter.
     constexpr GuestAddr data_address = 0x2000;
     ASSERT_TRUE(m_memory->write_u32(data_address, 0x8000003Fu));
     check_native_parity({0xC1, 0x28, 0x05},

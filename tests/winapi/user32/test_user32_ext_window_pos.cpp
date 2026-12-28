@@ -131,6 +131,34 @@ TEST_F(User32ExtThunkTest, UnchangedWindowPositionDoesNotRepeatLayoutNotificatio
     EXPECT_EQ(messages, (std::vector<u32>{WM::WINDOWPOSCHANGING}));
 }
 
+// s1win_msgseq_probe.expected: a hidden window is moved to 92,97 with its own
+// size, CHANGING 0x001C and CHANGED 0x081D. The same for a placement over its
+// own rectangle with SWP_FRAMECHANGED (dxgi_fullscreen_refused_probe.expected:
+// 0x0030 and 0x1833), here without the Z order.
+TEST_F(User32ExtThunkTest, WhatAPlacementLeavesAsItWasIsReportedAsNotChanged) {
+    WindowData wd{};
+    wd.parent = HWND_DESKTOP;
+    wd.style = WS::POPUP;
+    wd.rect = {90, 95, 420, 315};
+    wd.client_rect = {0, 0, 330, 220};
+    wd.wndproc = 0x401000;
+    const HWND hwnd = hwnd_mgr_.create(wd);
+    MessageSendManager message_send(hwnd_mgr_, queue_, bridge_);
+    std::vector<u32> flags;
+    message_send.set_wndproc_callback([&](HWND, u32 message, u64, u64 lparam, u64) -> u64 {
+        if (message == WM::WINDOWPOSCHANGING || message == WM::WINDOWPOSCHANGED) {
+            flags.push_back(memory_.read_u32(lparam + 24).value_or(0));  // WINDOWPOS.flags, x86
+        }
+        return 0;
+    });
+    mgr_->set_message_send_manager(&message_send);
+    ASSERT_TRUE(mgr_->apply_set_window_pos(hwnd, HWND_TOP, 92, 97, 330, 220, 0x1C, true));
+    ASSERT_TRUE(mgr_->apply_set_window_pos(hwnd, HWND_TOP, 92, 97, 330, 220, 0x3C, true));
+    ASSERT_TRUE(mgr_->apply_set_window_pos(hwnd, HWND_TOP, 90, 95, 300, 200, 0x1C, true));
+    EXPECT_EQ(flags, (std::vector<u32>{0x001C, 0x081D, 0x003C, 0x183F, 0x001C, 0x001C}));
+    mgr_->set_message_send_manager(nullptr);
+}
+
 TEST_F(User32ExtThunkTest, SetWindowPosHonorsWindowPosChangingGeometry) {
     WindowData wd{};
     wd.parent = HWND_DESKTOP;

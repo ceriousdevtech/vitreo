@@ -302,6 +302,9 @@ struct FFPipelineState {
     /// read. Ignoring it leaves every sampled surface in gamma space, i.e.
     /// far too bright.
     u32 srgb_texture_mask = 0;
+    /// Bit N: a depth-stencil texture is bound to stage N, whose read is the
+    /// comparison translate_sm3_to_msl's depth_compare_mask describes.
+    u32 depth_compare_mask = 0;
     /// D3DRS_SRGBWRITEENABLE: gamma-encode the result on the way to the
     /// render target. D3D9 converts the shader output, so blending then
     /// operates on encoded values.

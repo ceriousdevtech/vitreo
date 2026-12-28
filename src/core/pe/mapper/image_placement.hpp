@@ -71,10 +71,22 @@ struct ImagePlacement {
 /// GuestMemory::enable_linear_jit_view). The view needs every region at or
 /// above 1 TiB. That is where Windows puts them for a 64-bit executable that is
 /// moved by ASLR and says it handles high addresses (HIGH_ENTROPY_VA); one
-/// that does not may rely on low ones and keeps the ordinary layout.
+/// that does not may rely on low ones and keeps the ordinary layout. An
+/// executable that says so but cannot be moved gets the view too, with a part
+/// of it at the image's own base (unmovable_image_range).
 /// A function of the file and VITREO_JIT_VIEW alone, so a parent and its child
 /// agree on it.
 [[nodiscard]] bool wants_linear_jit_view(const ParsedPe& pe) noexcept;
+
+/// Where a 64-bit executable that Windows does not move has to lie, when the
+/// host keeps that range free for it (core/memory/low_image_reserve.hpp).
+/// Empty for every other one. Host pages.
+struct UnmovableImageRange {
+    GuestAddr low{0};
+    GuestAddr high{0};
+    [[nodiscard]] explicit operator bool() const noexcept { return low < high; }
+};
+[[nodiscard]] UnmovableImageRange unmovable_image_range(const ParsedPe& pe) noexcept;
 
 /// Primary TEB of a process of this executable (the primary stack ends there):
 /// PRIMARY_TEB_ADDRESS, or the same offset inside the JIT view.

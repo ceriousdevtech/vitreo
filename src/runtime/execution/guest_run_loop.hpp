@@ -133,9 +133,10 @@ struct GuestCallbackReturnState {
 /// @param completed_normally Set true only when the callback returns through the sentinel
 /// @param kind           Top-level guest thread entry or nested API callback
 /// @param seh_abandon_ctx_addr If non-zero, this callback is a 32-bit frame SEH
-///        handler. Packers (Petite) may unwind past the dispatcher and jump to
-///        the OEP instead of returning a disposition. When guest ESP reaches
-///        at least @p seh_abandon_esp_min (the establisher frame) and RIP
+///        handler. The unpacker of a packed executable may unwind past the
+///        dispatcher and jump to the original entry point instead of returning
+///        a disposition. When guest ESP reaches at least
+///        @p seh_abandon_esp_min (the establisher frame) and RIP
 ///        leaves the handler's page, CPU state is retained directly and the
 ///        callback reports a transfer. This CONTEXT address enables detection;
 ///        it is never written after a transfer because its storage may overlap

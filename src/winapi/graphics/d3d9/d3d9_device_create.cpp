@@ -153,10 +153,13 @@ u32 D3D9Manager::create_surface_object(u32 device, u32 width, u32 height,
                 }
             }
         }
-    } else if ((usage & D3DUSAGE_DEPTHSTENCIL) != 0 && m_backend != nullptr &&
-               m_backend->available()) {
+    } else if ((usage & D3DUSAGE_DEPTHSTENCIL) != 0 &&
+               surface.kind != SurfaceState::Kind::TextureLevel &&
+               m_backend != nullptr && m_backend->available()) {
         // Depth-stencil surfaces need a real Metal attachment so texture RTs
-        // can depth-test.
+        // can depth-test. A depth texture's level is that texture's memory
+        // (Learn, IDirect3DTexture9::GetSurfaceLevel): what is drawn into it
+        // is what a shader reads from the texture.
         const ::vitreo::graphics::PixelFormat backend_format =
             d3d9_backend_format(format);
         if (backend_format == ::vitreo::graphics::PixelFormat::Unknown) {

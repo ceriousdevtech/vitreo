@@ -181,16 +181,6 @@ void JitCompiler::publish_compiled_block(BasicBlock&, CompiledBlock&) {
     std::abort();
 }
 
-// ---------------------------------------------------------------------------
-// Retained-IR budget
-//
-// The budget meters pre-decoded instruction arrays shared through the
-// process-wide compile memo. Nothing compiles here, so nothing is ever
-// admitted and the accounted total is permanently zero -- resetting it is a
-// genuine no-op rather than a skipped step.
-// ---------------------------------------------------------------------------
-void memo_ir_reset() noexcept {}
-
 // L3 in-chain API thunk calls exist only with a native backend: nothing is
 // compiled here, so no API-call tail exists to carry the stub.
 bool JitCompiler::inchain_thunks_codegen() noexcept { return false; }
@@ -253,7 +243,7 @@ void dump_stack_proof_stats() noexcept {}
 LinearReservationRegistration::~LinearReservationRegistration() = default;
 bool LinearReservationRegistration::acquire(u8*, usize) { return false; }
 // No JIT view exists to register, and acquire() never succeeds first.
-bool LinearReservationRegistration::acquire_jit_view(GuestAddr, GuestAddr) {
+bool LinearReservationRegistration::acquire_jit_view(GuestAddr, GuestAddr, GuestAddr, GuestAddr) {
     return false;
 }
 void LinearReservationRegistration::reset() noexcept {}

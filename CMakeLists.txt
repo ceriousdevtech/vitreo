@@ -50,6 +50,12 @@ add_compile_options(
     -Wold-style-cast
     -Woverloaded-virtual
     -Wshadow
+    # A call newer than the deployment target ends the process on an older
+    # macOS (an unrecognized selector, or a jump to address 0), and no test on
+    # the newest one notices. It takes an @available check that names the
+    # version the SDK header gives.
+    -Werror=unguarded-availability
+    -Werror=unguarded-availability-new
 )
 
 # Source-based coverage (-DVITREO_COVERAGE=ON).

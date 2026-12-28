@@ -231,6 +231,108 @@ TEST_F(IrEmit64SideExit, ExitsBeforeATerminatorThatReadsOrKeepsTheSameFlags) {
     expect_trace_matches({0x48,0x39,0xD1, 0x7C,0x30, 0x74,0x20, 0xEB,0x10}, cases());
 }
 
+// A record a later definition overwrites, with branches and accesses in
+// between, is made on the taken edge from wherever its operands are: guest
+// registers, constants, or the slots the definition stored them to.
+TEST_F(IrEmit64SideExit, RecordsMadeOnTheTakenEdgeForEveryDefinitionAndCondition) {
+    ASSERT_TRUE(memory.map_region(kData, 0x1000, MemoryProtection::ReadWrite));
+    const std::vector<std::vector<u8>> definitions{
+        {0x80, 0x3B, 0x05},                          // cmp byte [rbx],5
+        {0x38, 0x0B},                                // cmp [rbx],cl
+        {0x66, 0x39, 0x0B},                          // cmp [rbx],cx
+        {0x48, 0x3B, 0x0B},                          // cmp rcx,[rbx]
+        {0xF6, 0x03, 0x05},                          // test byte [rbx],5
+        {0x03, 0x0B},                                // add ecx,[rbx]
+        {0x48, 0x29, 0x0B},                          // sub [rbx],rcx
+        {0x28, 0xE9},                                // sub cl,ch
+        {0x48, 0x01, 0xC9},                          // add rcx,rcx
+        {0x11, 0xD1},                                // adc ecx,edx
+        {0x19, 0xD1},                                // sbb ecx,edx
+        {0xF7, 0xD9},                                // neg ecx
+        {0xC1, 0xE1, 0x03},                          // shl ecx,3
+        {0x0F, 0xAF, 0xCA},                          // imul ecx,edx
+        {0x48, 0xC1, 0xE0, 0x04, 0x48, 0x01, 0xC8},  // shl rax,4 ; add rax,rcx
+    };
+    // What stands between the branch and the next definition.
+    const std::vector<std::vector<u8>> gaps{
+        {},
+        {0x48, 0x8B, 0x43, 0x08},                    // mov rax,[rbx+8]
+        {0x89, 0xD1},                                // mov ecx,edx
+        {0x48, 0x89, 0x4B, 0x10, 0x8B, 0x03},        // mov [rbx+16],rcx ; mov eax,[rbx]
+    };
+    for (const auto& definition : definitions) {
+        for (const auto& gap : gaps) {
+            for (u8 cc = 0; cc < 16; ++cc) {
+                std::vector<u8> code = definition;
+                // jcc +0x30 ; GAP ; jcc' +0x20 ; add eax,ecx ; jnz +0x10
+                code.insert(code.end(), {static_cast<u8>(0x70 | cc), 0x30});
+                code.insert(code.end(), gap.begin(), gap.end());
+                code.insert(code.end(), {static_cast<u8>(0x70 | ((cc * 5 + 4) & 15)), 0x20,
+                                         0x01, 0xC8, 0x75, 0x10});
+                SCOPED_TRACE(testing::Message() << "definition " << std::hex
+                             << unsigned(definition[0]) << " " << unsigned(definition[1])
+                             << " gap " << gap.size() << " cc " << unsigned(cc));
+                expect_trace_matches(code, cases());
+                if (HasFatalFailure() || HasNonfatalFailure()) return;
+            }
+        }
+    }
+}
+
+// INC and DEC take the carry of a definition whose record was never made: off
+// host NZCV, and also with a carry overlay of an older shift in CpuState.
+TEST_F(IrEmit64SideExit, CarryMergeAfterADefinitionWithoutARecord) {
+    ASSERT_TRUE(memory.map_region(kData, 0x1000, MemoryProtection::ReadWrite));
+    for (const auto& definition : std::vector<std::vector<u8>>{
+             {0x48, 0x39, 0xD1},                           // cmp rcx,rdx
+             {0x3A, 0x0B},                                 // cmp cl,[rbx]
+             {0x48, 0x01, 0xD1},                           // add rcx,rdx
+             {0x85, 0xD1},                                 // test ecx,edx
+             {0x66, 0x39, 0xD1},                           // cmp cx,dx
+             {0x48, 0xC1, 0xE1, 0x3F, 0x48, 0x29, 0xD1}}) {  // shl rcx,63 ; sub rcx,rdx
+        for (const u8 merge : {u8{0xC0}, u8{0xC8}}) {      // inc eax / dec eax
+            for (const u8 cc : {u8{0x2}, u8{0x6}, u8{0x4}, u8{0x0}, u8{0xC}}) {
+                std::vector<u8> code = definition;
+                // je +0x40 ; MERGE ; jcc +0x30 ; mov ecx,[rbx] ; add eax,ecx ; jnz +0x10
+                code.insert(code.end(), {0x74, 0x40, 0xFF, merge,
+                                         static_cast<u8>(0x70 | cc), 0x30, 0x8B, 0x0B,
+                                         0x01, 0xC8, 0x75, 0x10});
+                SCOPED_TRACE(testing::Message() << "definition " << std::hex
+                             << unsigned(definition[0]) << " merge " << unsigned(merge)
+                             << " cc " << unsigned(cc));
+                expect_trace_matches(code, cases());
+                if (HasFatalFailure() || HasNonfatalFailure()) return;
+            }
+        }
+    }
+}
+
+// The straight path holds no trace of such a record: at most the store of the
+// operand that was loaded.
+TEST_F(IrEmit64SideExit, NoRecordOnThePathThatOverwritesIt) {
+    if (!ir::pass_enabled(ir::Pass::RecordRecipe)) GTEST_SKIP() << "RecordRecipe pass off";
+    jit = std::make_unique<JitCompiler>(memory);
+    // cmp byte [rbx],5 ; ja +0x40 ; je +0x30 ; mov eax,[rbx+8] ; cmp ecx,[rbx] ;
+    // jl +0x20 ; mov ecx,eax ; mov [rbx],eax ; sub eax,edx ; jnz +0x10
+    auto* native = compile({0x80,0x3B,0x05, 0x77,0x40, 0x74,0x30, 0x8B,0x43,0x08,
+                            0x3B,0x0B, 0x7C,0x20, 0x89,0xC1, 0x89,0x03,
+                            0x29,0xD0, 0x75,0x10});
+    ASSERT_NE(native, nullptr);
+    u32 by_recipe = 0;
+    for (const ir::Inst& in : jit->ir_block().insts)
+        by_recipe += in.op == ir::Op::DefFlags && in.flags.repr == ir::FlagRepr::ByRecipe;
+    EXPECT_EQ(by_recipe, 2u);
+    const auto* words = static_cast<const u32*>(native->code);
+    const usize count = native->code_size / sizeof(u32);
+    const u32 record_store = 0xB9000000u | ((flag_word_offset() >> 2) << 10) | (19u << 5);
+    usize branches = 0;
+    for (usize i = 0; i < count && branches < 3; ++i) {
+        EXPECT_NE(words[i] & ~31u, record_store) << "word " << i;
+        branches += (words[i] & 0xFF000010u) == 0x54000000u;
+    }
+    EXPECT_EQ(branches, 3u);
+}
+
 // `cmp ; ja ; je` is the shape of a switch: the second branch takes the
 // compare's own flags, not a copy read back from the record, and the
 // fall-through path stores no record at all.

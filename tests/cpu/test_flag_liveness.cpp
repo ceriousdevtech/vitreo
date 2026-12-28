@@ -120,8 +120,8 @@ TEST(FlagLivenessTest, ReusedScratchMatchesIsolatedAnalysisAcrossShapesAndModes)
 //
 // Reclassify any of these as Neutral and that stops being true. The predicted
 // walk does carry its own overlay gate, so the immediate result would be
-// correct -- but it would be correct on a path with no coverage, which is how
-// this defect class shipped the first two times.
+// correct -- but it would be correct on a path with no coverage, where a defect
+// of this class goes unnoticed.
 //
 // So: this is not a test of classification for its own sake. It is the reason
 // the predicted walk's gate is currently unreachable, made checkable.
@@ -214,7 +214,7 @@ TEST(FlagLivenessTest, MemoryMovBetweenWritersOmitsWithRecovery) {
     // CMP EAX, 0; MOV [EBX], EAX; ADD EAX, 1. The store may fault, but CMP's
     // operands stay in EAX / imm0 so a JitFlagRecovery plan can rebuild the
     // elided record. Omitting across Neutral memory is sound once that plan
-    // is published (ADR-0004 / stencil M5).
+    // is published (ADR-0004).
     const u8 code[] = {
         0x83, 0xF8, 0x00,
         0x89, 0x03,
@@ -368,7 +368,7 @@ TEST(FlagLivenessTest, TestCmpJccWalkOmitsFusedOnlyWriters) {
     compute_omit_lazy_flags(b, omit);
     ASSERT_EQ(omit.size(), 18u);
     // Escaping Jcc cold stubs still re-emit on the taken edge. Fall-through
-    // Neutral loads are covered by stencil M5 recovery plans. A FullWriter
+    // Neutral loads are covered by the flag recovery plans (ADR-0004). A FullWriter
     // with memory is a killer only under such a plan too: its own access can
     // fault before it writes a flag, and the exception context must then hold
     // the predecessor's flags (Intel SDM Vol. 3A 6.6). A memory-operand CMP
@@ -384,29 +384,24 @@ TEST(FlagLivenessTest, TestCmpJccWalkOmitsFusedOnlyWriters) {
 }
 
 TEST(FlagLivenessTest, LoopSubKillsWalkCmpButStaysLiveOut) {
-    // Same walk plus `SUB esi,1; JNZ` (counter after the body). The walk
-    // CMP is no longer live-out; the loop SUB is.
+    // Same walk plus `SUB esi,1; JNZ` (counter after the body). The loop SUB is
+    // live-out, and the walk CMP must keep its lazy record too.
     //
     // The `75 03` near the end targets the SUB at 0x1040 (index 18), so
-    // ARCHITECTURALLY the killer is on both edges. That is not enough, and
-    // this expectation has now been corrected a second time.
+    // ARCHITECTURALLY the killer is on both edges. That is not enough.
     //
     // control.cpp compiles every non-terminal, non-loop-back Jcc as
     // queue_mid_block_jcc_exit: a cold exit that publishes RIP and
     // re-dispatches. So an in-block forward target does not rejoin this
-    // translation -- the block EXITS there, with the walk CMP's flags live and
-    // its lazy record omitted, and the killer runs only in the next
-    // translation. The successor can then consume a stale record (or the
-    // published nzcv kind) and evaluate a condition wrongly.
+    // translation -- the block EXITS there with the walk CMP's flags live, and
+    // the killer runs only in the next translation. With the lazy record
+    // omitted, the successor could consume a stale record (or the published
+    // nzcv kind) and evaluate a condition wrongly.
     //
-    // That is the trace-formation bug: measured as Steam dying 16,368
-    // instructions in at RIP=0x14009ea3b. The shape only occurs when a block
-    // traces past a forward branch, which is why it went unseen -- and note
-    // this is a 32-bit block, so it is also the recorded 32-bit trace hazard.
-    //
-    // If in-block forward branches ever become real intra-block branches
-    // instead of exits, the old expectation becomes correct again and both
-    // this test and the `max_taken_target` logic should be restored together.
+    // The shape only occurs when a block traces past a forward branch. Only a
+    // 64-bit block can keep such a branch inside the translation, and only when
+    // it directly follows a register-only flag writer (`max_taken_target` in
+    // flag_liveness.cpp). This block is 32-bit.
     const u8 code[] = {
         0x85, 0xED, 0x0F, 0x8D, 0x2F, 0x01, 0x00, 0x00, 0x8B, 0x54,
         0x24, 0x18, 0x8B, 0x0A, 0x3B, 0x4C, 0x24, 0x20, 0x0F, 0x82,
@@ -732,8 +727,8 @@ TEST(FlagLivenessTest, X64CarryConsumerAtBranchTargetMatchesOracle) {
     EXPECT_EQ(cpu.flags.rflags & 0xC5u, 0x202u & 0xC5u);
 }
 
-// The two blocks that kept full x64 liveness off (fuzzer seeds 729195 and
-// 729288, tools/fuzz/repros/). Both end in SBB r64 reading CF across
+// Two fuzzer blocks (seeds 729195 and 729288, tools/fuzz/repros/) that need
+// full x64 liveness to be exact. Both end in SBB r64 reading CF across
 // spliced forward Jccs. Expected state is the recorded Rosetta result.
 TEST(FlagLivenessTest, X64SbbAfterRclAcrossJccsMatchesOracle) {
     const u8 code[] = {

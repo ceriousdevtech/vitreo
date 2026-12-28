@@ -21,6 +21,18 @@
 
 namespace vitreo::winapi::crt_stdio_internal {
 
+namespace {
+/// Whether a call owns the stream it works on for its duration, as measured
+/// for the UCRT by tools/oracle_probe/crt_lock_file_probe.c. fflush depends on
+/// the stream.
+bool export_owns_its_stream(std::string_view name) {
+    if (name.ends_with("_nolock")) return false;
+    constexpr std::string_view lock_free[] = {
+        "feof", "ferror", "_filbuf", "_flsbuf", "_get_stream_buffer_pointers", "fflush"};
+    return std::find(std::begin(lock_free), std::end(lock_free), name) == std::end(lock_free);
+}
+}  // namespace
+
 /// Wrap every registered entry in the stdio lock domain.
 void lock_crt_stdio_exports(DllExports& exports, const StdioContext& ctx,
                             std::shared_ptr<StdioArena> arena) {
@@ -74,7 +86,7 @@ void lock_crt_stdio_exports(DllExports& exports, const StdioContext& ctx,
                         {"fclose",0},{"fflush",0},{"feof",0},{"ferror",0},{"clearerr",0},
                         {"fseek",0},{"ftell",0},{"fseeki64",0},{"ftelli64",0},{"rewind",0},
                         {"setbuf",0},{"setvbuf",0},{"fgetpos",0},{"fsetpos",0},{"getw",0},
-                        {"get_stream_buffer_pointers",0},{"lock_file",0},{"unlock_file",0},
+                        {"get_stream_buffer_pointers",0},
                         {"fputc",1},{"putc",1},{"flsbuf",1},{"fputs",1},{"fputws",1},
                         {"ungetc",1},{"fputwc",1},{"putwc",1},{"ungetwc",1},{"putw",1},
                         {"fgets",2},{"fgetws",2},{"fread",3},{"fwrite",3},{"fread_s",4}};
@@ -84,6 +96,23 @@ void lock_crt_stdio_exports(DllExports& exports, const StdioContext& ctx,
                 }
             }
         }
+        i32 owned_argument = -1;
+        i32 owned_standard = -1;
+        if (!descriptor_argument && export_owns_its_stream(entry.name)) {
+            owned_argument = file_argument;
+            owned_standard = fixed_index;
+            if (api == "freopen" || api == "wfreopen") owned_argument = 2;
+            else if (api == "freopen_s" || api == "wfreopen_s") owned_argument = 3;
+            else if (api == "clearerr_s" || api == "pclose") owned_argument = 0;
+            // The guest's own fgetc and ungetc when they leave it to the host.
+            else if (entry.name == "__vitreo_fgetc_slow") owned_argument = 0;
+            else if (entry.name == "__vitreo_ungetc_slow") owned_argument = 1;
+        }
+        const bool flush_api = entry.name == "fflush";
+        const bool output_api = api.find("put") != std::string_view::npos ||
+                                api.find("printf") != std::string_view::npos || api == "fwrite";
+        const bool ordinary_fwrite = entry.name == "fwrite";
+        const bool secure_fread = entry.name == "fread_s";
         const bool duplicate_target = api == "_dup2";
         const bool read_api = api == "_read";
         const bool ordinary_fread = api == "fread";
@@ -94,6 +123,8 @@ void lock_crt_stdio_exports(DllExports& exports, const StdioContext& ctx,
         // an ExportHandler: a table row is wrapped exactly like a lambda.
         ExportHandler handler = std::move(entry.handler);
         entry.handler = [arena, handler = std::move(handler), fixed_index,
+                         owned_argument, owned_standard, flush_api, output_api,
+                         ordinary_fwrite, secure_fread,
                          descriptor_argument, file_argument, common_options,
                          ordinary_fread, ordinary_fgets, duplicate_target, read_api,
                          mirror_ioinfo, &crt_data,
@@ -107,6 +138,31 @@ void lock_crt_stdio_exports(DllExports& exports, const StdioContext& ctx,
                 if (crt_data.ioinfo_owner() == arena.get())
                     stdio_sync_ioinfo(mgr, crt_data, memory_manager);
             }
+            // Zero-item transfers do no I/O or stream validation, and
+            // parameter validation precedes waiting for the stream.
+            const auto no_items = [&marshaler](i32 size, i32 count) {
+                return marshaler.arg(size) == 0 || marshaler.arg(count) == 0;
+            };
+            const bool nothing_to_do =
+                (ordinary_fread && (marshaler.arg(0) == 0 || no_items(1, 2))) ||
+                (ordinary_fgets &&
+                 (marshaler.arg(0) == 0 || static_cast<i32>(marshaler.arg(1)) <= 0)) ||
+                (ordinary_fwrite && no_items(1, 2)) || (secure_fread && no_items(2, 3));
+            GuestAddr stream_key = 0;
+            if (owned_standard >= 0) {
+                stream_key = standard_stream_key(owned_standard);
+            } else if (owned_argument >= 0 || flush_api) {
+                const i32 argument = flush_api ? 0 : owned_argument +
+                    (common_options && !marshaler.cpu_is_64bit() ? 1 : 0);
+                stream_key = stdio_stream_key(crt_data, marshaler.arg_ptr(argument));
+            }
+            if (flush_api) {
+                StdioStateLock flush_lookup;
+                if (!stdio_stream_has_flush(mgr, stream_key)) stream_key = 0;
+            }
+            // Before the descriptor and table locks: the owner needs both to
+            // finish with the stream.
+            const auto stream_lock = lock_stream(nothing_to_do ? 0 : stream_key);
             i32 standard_index = fixed_index;
             bool read_was_open = false;
             if (descriptor_argument || file_argument >= 0) {
@@ -141,12 +197,7 @@ void lock_crt_stdio_exports(DllExports& exports, const StdioContext& ctx,
                     }
                 }
             }
-            // Zero-item fread does no I/O or stream validation. Parameter
-            // validation also precedes waiting on a FILE's I/O lock.
-            if ((ordinary_fread && (marshaler.arg(0) == 0 || marshaler.arg(1) == 0 || marshaler.arg(2) == 0)) ||
-                (ordinary_fgets && (marshaler.arg(0) == 0 || static_cast<i32>(marshaler.arg(1)) <= 0))) {
-                standard_index = -1;
-            }
+            if (nothing_to_do) standard_index = -1;
             i32 second_index = -1;
             if (duplicate_target) {
                 const auto target = static_cast<i32>(marshaler.arg(1));
@@ -162,6 +213,10 @@ void lock_crt_stdio_exports(DllExports& exports, const StdioContext& ctx,
                                                        : lock_standard_descriptor(standard_index);
             auto second_descriptor_lock = lock_lowio_descriptor(second_index);
             StdioStateLock lock;
+            if (output_api && stream_key != 0 && stream_key <= standard_stream_key(2)) {
+                std_descriptor(mgr, static_cast<i32>(stream_key - standard_stream_key(0)))
+                    .written = true;
+            }
             if (read_api && read_was_open && (standard_index <= 2
                     ? std_descriptor(mgr, standard_index).kind == StdKind::Closed
                     : !stdio_arena().descriptors.contains(standard_index))) {

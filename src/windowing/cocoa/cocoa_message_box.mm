@@ -128,7 +128,7 @@ int CocoaBridge::show_task_dialog(
             const bool was_hidden = m_cursor_hidden;
             if (was_hidden) set_cursor_visible(true);
 
-            [NSApp activateIgnoringOtherApps:YES];
+            request_app_activation();
             const NSModalResponse response = [alert runModal];
 
             if (fs) [fs setLevel:saved_level];
@@ -244,7 +244,7 @@ int CocoaBridge::show_message_box(const std::string& caption,
                 set_cursor_visible(true);
             }
 
-            [NSApp activateIgnoringOtherApps:YES];
+            request_app_activation();
             // A timed box (WTSSendMessage Timeout) ends its own modal
             // session: the timer fires inside the alert's modal run loop.
             __block bool timed_out = false;

@@ -172,8 +172,8 @@ bool SyncManager::wait_condition_variable(GuestAddr cv_addr,
         });
         signaled = !m_shutdown.load(std::memory_order_acquire);
     } else {
-        signaled = cv->cv.wait_for(
-            wait_lock, std::chrono::milliseconds(milliseconds), [&]() {
+        signaled = cv->cv.wait_until(
+            wait_lock, timeout_end(milliseconds), [&]() {
                 return m_shutdown.load(std::memory_order_acquire) ||
                        cv->generation.load(std::memory_order_acquire) !=
                            observed_generation;
@@ -319,11 +319,6 @@ SrwLock* SyncManager::srw_lock_if_present(GuestAddr lock_addr) {
     std::shared_lock<HostRwLock> guard(m_mutex);
     auto it = m_srw_locks.find(lock_addr);
     return it == m_srw_locks.end() ? nullptr : it->second.get();
-}
-
-void SyncManager::initialize_srw_lock(GuestAddr lock_addr) {
-    std::lock_guard<HostRwLock> lock(m_mutex);
-    get_or_create_srw_lock(lock_addr);
 }
 
 void SyncManager::acquire_srw_lock_exclusive(GuestAddr lock_addr) {
@@ -497,8 +492,8 @@ bool SyncManager::sleep_condition_variable_srw(GuestAddr cv_addr,
             });
             signaled = !m_shutdown.load(std::memory_order_acquire);
         } else {
-            signaled = cv->cv.wait_for(
-                wait_lock, std::chrono::milliseconds(milliseconds), [&]() {
+            signaled = cv->cv.wait_until(
+                wait_lock, timeout_end(milliseconds), [&]() {
                     return m_shutdown.load(std::memory_order_acquire) ||
                            cv->generation.load(std::memory_order_acquire) !=
                                observed_generation;
@@ -585,6 +580,11 @@ Handle SyncManager::create_mutex(bool initial_owner, const std::string& raw_name
         inheritable?HandleFlags::Inherit:0,granted);
 
     const bool already_exists = mtx->shared && !mtx->shared->was_created();
+    if (already_exists) {
+        // Created by another process, with a descriptor of its own.
+        mtx->security = {};
+        mtx->security.unknown = true;
+    }
     m_mutexes[h] = mtx;
     if (!name.empty()) {
         m_named_mutexes[name] = mtx;
@@ -648,6 +648,7 @@ Handle SyncManager::open_mutex(const std::string& raw_name,u32 desired_access,bo
             mtx->name = name;
             mtx->transfer_name = name;
             mtx->shared = std::move(shared);
+            mtx->security.unknown = true;
             Handle h = m_handles.allocate(HandleType::Mutex, mtx.get(),
                 inheritable?HandleFlags::Inherit:0,granted);
             m_mutexes[h] = mtx;

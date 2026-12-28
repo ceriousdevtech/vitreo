@@ -452,8 +452,8 @@ void crt_fdopen(Marshaler& m, StdioContext& c) {
     {
         // Learn (_fdopen): the mode gives the stream's access, as for the
         // pipe path above -- "r" read, "w"/"a" write, "+" both. Left at the
-        // VfsFile default (read) every fwrite on the stream failed EBADF and
-        // set _IOERR (VLC's vlcrc save: "cannot write configuration file").
+        // VfsFile default (read) every fwrite on the stream would fail EBADF
+        // and set _IOERR.
         const std::string& text = mode.value();
         const bool plus = text.find('+') != std::string::npos;
         const bool read = text.find('r') != std::string::npos;

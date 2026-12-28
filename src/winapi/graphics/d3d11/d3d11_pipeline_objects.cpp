@@ -234,6 +234,11 @@ GuestAddr D3D11Manager::create_compute_shader(
     shader.workgroup_size_y = translation->workgroup_size_y;
     shader.workgroup_size_z = translation->workgroup_size_z;
     if (hidden) shader.public_refs.initialize(0);
+    // As create_vertex_shader, with the key of the first dispatch.
+    if (!shader.msl_source.empty()) {
+        m_backend.prefetch_shader(shader.msl_source, "main0",
+                                  math_mode_for_dxbc(shader.bytecode), false);
+    }
     m_compute_shaders.emplace(address, std::move(shader));
     // The application's creation reference holds the device.
     if (!hidden) acquire_parent(device_owner);

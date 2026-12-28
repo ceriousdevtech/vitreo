@@ -31,6 +31,7 @@
 #include <unistd.h>
 #include <string>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <vector>
 
@@ -266,28 +267,27 @@ void D3D11Manager::unbind_outputs_overlapping(ContextState& state,
     }
 }
 
-void D3D11Manager::set_output_merger(GuestAddr context, u32 num_rtvs,
-                                     GuestAddr rtvs, GuestAddr dsv,
-                                     u32 uav_start, u32 num_uavs,
-                                     GuestAddr uavs, GuestAddr initial_counts) {
+bool D3D11Manager::plan_output_merger(GuestAddr context,
+                                      const OutputMergerCall& call,
+                                      const BoundOutputs& current,
+                                      OutputMergerPlan& plan) {
+    const auto [num_rtvs, rtvs, dsv, uav_start, num_uavs, uavs] = call;
     // D3D11_KEEP_RENDER_TARGETS_AND_DEPTH_STENCIL and
     // D3D11_KEEP_UNORDERED_ACCESS_VIEWS (d3d11.h): 0xffffffff.
     constexpr u32 kKeep = 0xFFFFFFFFu;
     constexpr u32 kRenderTargetSlots = 8; // D3D11_SIMULTANEOUS_RENDER_TARGET_COUNT
     const bool keep_rtvs = num_rtvs == kKeep;
     const bool keep_uavs = num_uavs == kKeep;
-    if (keep_rtvs && keep_uavs) return;
+    if (keep_rtvs && keep_uavs) return false;
     const auto owner_it = m_interfaces.find(context);
     const GuestAddr owner =
         owner_it != m_interfaces.end() ? owner_it->second.owner : 0;
-    auto& state = m_context_states[context];
     const usize ptr_size = m_is_64bit ? 8u : 4u;
 
     std::array<GuestAddr, kRenderTargetSlots> new_rtvs{};
-    GuestAddr new_dsv = 0;
-    std::array<GuestAddr, d3d11::UAV_SLOTS> new_uavs{};
-    // Index into ppUnorderedAccessViews (and pUAVInitialCounts) per u# slot.
-    std::array<u32, d3d11::UAV_SLOTS> uav_index{};
+    GuestAddr& new_dsv = plan.new_dsv;
+    auto& new_uavs = plan.new_uavs;
+    auto& uav_index = plan.uav_index;
     if (!keep_rtvs) {
         // More than eight is undefined (Windows crashed on nine); the first
         // eight are what any caller can mean.
@@ -345,9 +345,8 @@ void D3D11Manager::set_output_merger(GuestAddr context, u32 num_rtvs,
     // including the half that was valid, stays as it was (measured, for
     // duplicate RTVs, duplicate UAVs, two views of one subresource, and an
     // RTV/UAV pair).
-    std::array<BoundSubresources, kRenderTargetSlots + d3d11::UAV_SLOTS + 1>
-        written{};
-    usize written_count = 0;
+    auto& written = plan.written;
+    usize& written_count = plan.written_count;
     for (const GuestAddr rtv : new_rtvs) {
         if (rtv != 0) written[written_count++] = rtv_subresources(rtv);
     }
@@ -361,7 +360,7 @@ void D3D11Manager::set_output_merger(GuestAddr context, u32 num_rtvs,
                 d3d11_diag("ID3D11DeviceContext::OMSetRenderTargets%s: two "
                            "outputs share a subresource -> call dropped",
                            num_uavs != 0 ? "AndUnorderedAccessViews" : "");
-                return;
+                return false;
             }
         }
     }
@@ -413,14 +412,15 @@ void D3D11Manager::set_output_merger(GuestAddr context, u32 num_rtvs,
                        "targets / depth-stencil differ in size, array size or "
                        "sample count -> call dropped",
                        num_uavs != 0 ? "AndUnorderedAccessViews" : "");
-            return;
+            return false;
         }
     }
 
-    auto final_rtvs = keep_rtvs ? state.render_targets.values() : new_rtvs;
-    const GuestAddr final_dsv = keep_rtvs ? state.depth_stencil_view : new_dsv;
-    auto final_uavs =
-        keep_uavs ? state.output_merger_unordered_access_views : new_uavs;
+    auto& final_rtvs = plan.outputs.rtvs;
+    auto& final_uavs = plan.outputs.uavs;
+    final_rtvs = keep_rtvs ? current.rtvs : new_rtvs;
+    plan.outputs.dsv = keep_rtvs ? current.dsv : new_dsv;
+    final_uavs = keep_uavs ? current.uavs : new_uavs;
     const std::span<const BoundSubresources> new_rtv_sets(written.data(),
                                                           rtv_written);
     const std::span<const BoundSubresources> new_uav_sets(
@@ -458,6 +458,28 @@ void D3D11Manager::set_output_merger(GuestAddr context, u32 num_rtvs,
             }
         }
     }
+
+    return true;
+}
+
+void D3D11Manager::set_output_merger(GuestAddr context,
+                                     const OutputMergerCall& call,
+                                     GuestAddr initial_counts) {
+    auto& state = m_context_states[context];
+    OutputMergerPlan plan{};
+    if (!plan_output_merger(context, call,
+                            {state.render_targets.values(),
+                             state.depth_stencil_view,
+                             state.output_merger_unordered_access_views},
+                            plan)) {
+        return;
+    }
+    const auto& [final_rtvs, final_dsv, final_uavs] = plan.outputs;
+    const GuestAddr new_dsv = plan.new_dsv;
+    const auto& new_uavs = plan.new_uavs;
+    const auto& uav_index = plan.uav_index;
+    auto& written = plan.written;
+    usize& written_count = plan.written_count;
 
     // Reference the new set before releasing the old one: a view that stays
     // bound must not reach zero in between.
@@ -503,6 +525,83 @@ void D3D11Manager::set_output_merger(GuestAddr context, u32 num_rtvs,
         if (new_uavs[slot] != 0) {
             apply_initial_count(initial_counts, uav_index[slot], new_uavs[slot]);
         }
+    }
+}
+
+void D3D11Manager::follow_bound_outputs(Marshaler& m, usize slot,
+                                        GuestAddr context,
+                                        std::optional<BoundOutputs>& outputs) {
+    // D3D11_KEEP_RENDER_TARGETS_AND_DEPTH_STENCIL and
+    // D3D11_KEEP_UNORDERED_ACCESS_VIEWS (d3d11.h).
+    constexpr u32 kKeep = 0xFFFFFFFFu;
+    switch (slot) {
+    case 33:    // OMSetRenderTargets
+    case 34: {  // OMSetRenderTargetsAndUnorderedAccessViews
+        OutputMergerCall call{static_cast<u32>(m.arg(1)), m.arg_ptr(2),
+                              m.arg_ptr(3), 0, 0, 0};
+        if (slot == 34) {
+            call.uav_start = static_cast<u32>(m.arg(4));
+            call.num_uavs = static_cast<u32>(m.arg(5));
+            call.uavs = m.arg_ptr(6);
+        }
+        // Half of what is bound stays bound: that half has to be known.
+        if (!outputs && (call.num_rtvs == kKeep || call.num_uavs == kKeep)) {
+            return;
+        }
+        OutputMergerPlan plan{};
+        // A dropped call leaves the bindings (known or not) as they were.
+        if (plan_output_merger(context, call,
+                               outputs ? *outputs : BoundOutputs{}, plan)) {
+            outputs = plan.outputs;
+        }
+        return;
+    }
+    case 110:  // ClearState
+        outputs = BoundOutputs{};
+        return;
+    case 68: {  // CSSetUnorderedAccessViews(StartSlot, NumUAVs, ppUAVs, ...)
+        // An output bound to the compute stage displaces the output
+        // merger's views of the same subresource.
+        const usize ptr_size = m_is_64bit ? 8u : 4u;
+        const u32 count = std::min<u32>(static_cast<u32>(m.arg(2)),
+                                        d3d11::UAV_SLOTS);
+        const GuestAddr views = m.arg_ptr(3);
+        for (u32 i = 0; outputs && views != 0 && i < count; ++i) {
+            GuestAddr view = 0;
+            if (!read_pointer(views + i * ptr_size, view) || view == 0) {
+                continue;
+            }
+            const BoundSubresources set = uav_subresources(view);
+            for (const GuestAddr rtv : outputs->rtvs) {
+                if (rtv != 0 && subresources_overlap(rtv_subresources(rtv), set)) {
+                    outputs.reset();
+                    return;
+                }
+            }
+            for (const GuestAddr uav : outputs->uavs) {
+                if (uav != 0 && subresources_overlap(uav_subresources(uav), set)) {
+                    outputs.reset();
+                    return;
+                }
+            }
+        }
+        return;
+    }
+    case 37:  // SOSetTargets displaces the output merger's UAVs of a buffer
+        if (outputs) {
+            for (const GuestAddr uav : outputs->uavs) {
+                if (uav != 0) {
+                    outputs.reset();
+                    return;
+                }
+            }
+        }
+        return;
+    case 58:  // ExecuteCommandList restores or clears the whole state
+        outputs.reset();
+        return;
+    default:
+        return;
     }
 }
 

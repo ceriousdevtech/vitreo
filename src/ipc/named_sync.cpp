@@ -7,6 +7,7 @@
 #include "ipc/shared_memory.hpp"
 #include "core/sync/ntsync.hpp"
 
+#include <algorithm>
 #include <atomic>
 #include <bitset>
 #include <cerrno>
@@ -27,6 +28,17 @@
 namespace vitreo::ipc {
 
 namespace {
+/// The named mutexes this process has open. Never destroyed: threads may rest
+/// while the program ends.
+struct OpenMutexes {
+    std::mutex mu;
+    std::vector<const SharedSyncObject*> objects;
+};
+OpenMutexes& open_mutexes() {
+    static OpenMutexes* const mutexes = new OpenMutexes;
+    return *mutexes;
+}
+
 constexpr std::uint32_t kWaiterSlots = 64;
 }
 
@@ -121,7 +133,7 @@ PeerWakePages& peer_wake_pages() {
 void bump_and_wake(std::atomic<std::uint32_t>* word) noexcept {
     word->fetch_add(1, std::memory_order_acq_rel);
     (void)::vitreo::platform::address_wake_all(
-        word, sizeof(*word), OS_SYNC_WAKE_BY_ADDRESS_SHARED);
+        word, sizeof(*word), ::vitreo::platform::kAddressWakeShared);
 }
 
 void log_wake_page_failure(const char* what, std::uint32_t pid) {
@@ -170,7 +182,7 @@ bool wake_slot(std::uint32_t pid, std::uint32_t offset) {
     auto* word = static_cast<std::atomic<std::uint32_t>*>(it->second.map) + index;
     word->fetch_add(1, std::memory_order_acq_rel);
     if (::vitreo::platform::address_wake_all(
-            word, sizeof(*word), OS_SYNC_WAKE_BY_ADDRESS_SHARED) == 0) {
+            word, sizeof(*word), ::vitreo::platform::kAddressWakeShared) == 0) {
         return true;
     }
     // Nobody parked on the word: its waiter is between probes, or its
@@ -234,18 +246,18 @@ void WakeSlot::park(std::uint32_t seen, std::uint64_t max_ns, std::uint64_t obje
         object != 0 ? object : reinterpret_cast<std::uintptr_t>(m_word));
     if (max_ns == 0) {
         (void)::vitreo::platform::address_wait(
-            m_word, seen, sizeof(*m_word), OS_SYNC_WAIT_ON_ADDRESS_SHARED);
+            m_word, seen, sizeof(*m_word), ::vitreo::platform::kAddressWaitShared);
         return;
     }
     (void)::vitreo::platform::address_wait_with_timeout(
-        m_word, seen, sizeof(*m_word), OS_SYNC_WAIT_ON_ADDRESS_SHARED,
+        m_word, seen, sizeof(*m_word), ::vitreo::platform::kAddressWaitShared,
         OS_CLOCK_MACH_ABSOLUTE_TIME, max_ns);
 }
 
 void SharedSyncObject::wake_shared(ControlBlock* c) noexcept {
     c->wake_gen.fetch_add(1, std::memory_order_acq_rel);
     (void)::vitreo::platform::address_wake_all(&c->wake_gen, sizeof(c->wake_gen),
-                                      OS_SYNC_WAKE_BY_ADDRESS_SHARED);
+                                      ::vitreo::platform::kAddressWakeShared);
     // Pairs with the fence in add_waiter: either this scan sees the entry,
     // or that waiter's re-probe sees the state change made before this call.
     std::atomic_thread_fence(std::memory_order_seq_cst);
@@ -324,10 +336,20 @@ std::shared_ptr<SharedSyncObject> SharedSyncObject::create_or_open(
         }
         obj->m_kind = static_cast<SyncKind>(c->kind);
     }
+    if (obj->m_kind == SyncKind::Mutex) {
+        OpenMutexes& open = open_mutexes();
+        const std::lock_guard lock(open.mu);
+        open.objects.push_back(obj.get());
+    }
     return obj;
 }
 
 SharedSyncObject::~SharedSyncObject() {
+    if (m_kind == SyncKind::Mutex) {
+        OpenMutexes& open = open_mutexes();
+        const std::lock_guard lock(open.mu);
+        std::erase(open.objects, this);
+    }
     if (m_map != nullptr) {
         SharedMemory::unmap_view(m_map, m_map_len);
     }
@@ -355,6 +377,17 @@ bool SharedSyncObject::event_manual_reset() const {
 
 bool SharedSyncObject::reset_event() {
     return cb()->state.exchange(0, std::memory_order_acq_rel) != 0;
+}
+
+bool SharedSyncObject::thread_owns_mutex(std::uint32_t tid) {
+    const auto self = static_cast<std::uint32_t>(::getpid());
+    OpenMutexes& open = open_mutexes();
+    const std::lock_guard lock(open.mu);
+    return std::any_of(open.objects.begin(), open.objects.end(), [&](const SharedSyncObject* mutex) {
+        const ControlBlock* c = mutex->cb();
+        return c->owner_tid.load(std::memory_order_relaxed) == tid &&
+               c->owner_pid.load(std::memory_order_relaxed) == self;
+    });
 }
 
 bool SharedSyncObject::release_mutex(std::uint32_t tid, std::int32_t* previous_count) {
@@ -543,7 +576,7 @@ void SharedSyncObject::park_until_changed(std::uint32_t seen,
         diagnostics::wait_trace::Kind::SharedObject, trace_key());
     (void)::vitreo::platform::address_wait_with_timeout(
         &c->wake_gen, seen, sizeof(c->wake_gen),
-        OS_SYNC_WAIT_ON_ADDRESS_SHARED, OS_CLOCK_MACH_ABSOLUTE_TIME, max_ns);
+        ::vitreo::platform::kAddressWaitShared, OS_CLOCK_MACH_ABSOLUTE_TIME, max_ns);
 }
 
 std::uint64_t SharedSyncObject::trace_key() const noexcept {

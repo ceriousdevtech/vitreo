@@ -212,7 +212,8 @@ CriticalSectionManager::get_or_create(GuestAddr cs_addr) {
         // and the guest deadlocks. There is no way to tell "uninitialized
         // garbage" from "held" by inspecting the word, so the accelerated
         // protocol simply requires InitializeCriticalSection -- which Windows
-        // requires too. The legacy path keeps the old nicety.
+        // requires too. Without the accelerated protocol the
+        // host sees every acquire, so an unknown section can start unlocked.
         if (!cs_accel_enabled()) {
             const CsLayout& L = layout();
             (void)m_memory.write_u32(cs_addr + L.off_lock_count,

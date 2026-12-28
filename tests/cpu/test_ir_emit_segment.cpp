@@ -13,12 +13,12 @@ using namespace vitreo::cpu::jit::test::ir_emit;
 
 // Segment-override addressing.
 //
-// `mov eax, fs:[0x18]` is how a Win32 guest reaches its TEB, and on
-// RollerCoaster Tycoon 3 the FS override alone was 3014 declines -- 35% of
-// everything left. The base comes from CpuState, so every segment uses the
-// same mechanism; FS is just the one with a non-zero base in practice, which
-// is exactly why a test that only used a zero-base segment would prove
-// nothing.
+// `mov eax, fs:[0x18]` is how a Win32 guest reaches its TEB, so a compiler that
+// declines the FS override declines a large part of a 32-bit program (3014
+// declines, 35% of the total, in one game). The base comes from CpuState, so
+// every segment uses the same mechanism; FS is just the one with a non-zero
+// base in practice, which is exactly why a test that only used a zero-base
+// segment would prove nothing.
 namespace {
 
 void expect_segment_matches_interpreter(const std::vector<u8>& code,

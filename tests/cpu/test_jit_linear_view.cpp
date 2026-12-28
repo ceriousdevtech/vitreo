@@ -76,6 +76,13 @@ constexpr GuestAddr kHostPageMask = (GuestAddr{1} << kLinearHostPageShift) - 1;
 //   8           not mapped
 constexpr GuestAddr kData = kLinearJitViewLow + 0x80000000ull;
 constexpr GuestAddr kPage = 0x4000;
+// Where an executable without relocations lies: a part of the view of its own.
+//   0  RW
+//   1  mixed: guest pages RW, READONLY, RW, RW
+//   2  READONLY
+//   3  RW
+constexpr GuestAddr kImage = 0x140000000ull;
+constexpr GuestAddr kImageEnd = kImage + 4 * kPage;
 constexpr GuestAddr kMixed = kData + 2 * kPage;
 constexpr GuestAddr kNone = kData + 4 * kPage;
 constexpr GuestAddr kReadOnly = kData + 5 * kPage;
@@ -197,6 +204,13 @@ const Target kTargets[] = {
     {"READONLY into a watched page", [](GuestAddr w) { return kWatched - w / 2; }, true},
     {"watched page", [](GuestAddr) { return kWatched + 0x1040; }},
     {"watched page into nothing", [](GuestAddr w) { return kUnmapped - w / 2; }, true},
+    {"image", [](GuestAddr) { return kImage + 0x100; }},
+    {"image, across 16 bytes", [](GuestAddr w) { return kImage + 0x300 - w / 2; }, true},
+    {"image, mixed page, RW part", [](GuestAddr) { return kImage + kPage + 0x100; }},
+    {"image, mixed page, READONLY part", [](GuestAddr) { return kImage + kPage + 0x1100; }},
+    {"image, READONLY page", [](GuestAddr) { return kImage + 2 * kPage + 0x40; }},
+    {"over the end of the image", [](GuestAddr w) { return kImageEnd - w / 2; }, true},
+    {"behind the image", [](GuestAddr) { return kImageEnd + 0x40; }},
     {"nothing mapped", [](GuestAddr) { return kUnmapped + 0x40; }},
     {"below the view", [](GuestAddr) { return kBelow + 0x80; }},
     {"below the view, across 16 bytes", [](GuestAddr w) { return kBelow + 0x90 - w / 2; }, true},
@@ -247,15 +261,22 @@ protected:
         m_memory = std::make_unique<GuestMemory>();
         ASSERT_TRUE(m_memory->enable_linear_reservation(kReservation));
         ASSERT_TRUE(m_memory->enable_linear_hardware_protection());
-        ASSERT_TRUE(m_memory->enable_linear_jit_view());
+        ASSERT_TRUE(m_memory->enable_linear_jit_view(kImage, kImageEnd));
         ASSERT_TRUE(register_linear_reservation(m_memory->linear_base(), kReservation));
-        ASSERT_TRUE(register_linear_jit_view(m_memory->linear_jit_view_low(),
-                                             m_memory->linear_size()));
+        ASSERT_TRUE(register_linear_jit_view(
+            m_memory->linear_jit_view_low(), m_memory->linear_size(),
+            m_memory->linear_jit_view_image_low(), m_memory->linear_jit_view_image_high()));
         const auto rw = MemoryProtection::ReadWrite;
         ASSERT_TRUE(m_memory->map_region(kCode, kCodeSize, rw));
         ASSERT_TRUE(m_memory->map_region(kData, 8 * kPage, rw));
         ASSERT_TRUE(m_memory->map_region(kData + 9 * kPage, kPage, rw));
         ASSERT_TRUE(m_memory->map_region(kBelow, 2 * kPage, rw));
+        ASSERT_TRUE(m_memory->map_region(kImage, kImageEnd - kImage, rw));
+        for (GuestAddr a = kImage; a < kImageEnd; a += 8) {
+            ASSERT_TRUE(m_memory->write_u64(a, 0x0101010101010101ull * (a / 8 & 0x7F)));
+        }
+        protect(kImage + kPage + 0x1000, 0x1000, MemoryProtection::Read);
+        protect(kImage + 2 * kPage, kPage, MemoryProtection::Read);
         for (GuestAddr a = 0; a < 8 * kPage; a += 8) {
             ASSERT_TRUE(m_memory->write_u64(kData + a, 0x0101010101010101ull * (a / 8 & 0x7F)));
         }
@@ -388,6 +409,7 @@ protected:
         };
         for (GuestAddr a = 0; a < kDataPages * kPage; a += 0x1000) add(kData + a, 0x1000);
         for (GuestAddr a = 0; a < 2 * kPage; a += 0x1000) add(kBelow + a, 0x1000);
+        for (GuestAddr a = kImage; a < kImageEnd; a += 0x1000) add(a, 0x1000);
         add(code_tail(c.rip), 0x200);
         return out;
     }

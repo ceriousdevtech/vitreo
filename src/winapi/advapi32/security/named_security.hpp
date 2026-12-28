@@ -92,8 +92,11 @@ struct Principal {
 [[nodiscard]] std::vector<u8> build_acl(u8 revision,
                                         const std::vector<std::vector<u8>>& aces);
 /// Serialise only the components selected by `info` (SACL ACEs filtered to
-/// the selected classes).
-[[nodiscard]] std::vector<u8> build_sd(const Parts& parts, u32 info);
+/// the selected classes). A SACL without ACEs of the selected classes is left
+/// out for files and keys; a kernel object that has one reports it empty, and
+/// one that has none still reports SE_SACL_AUTO_INHERITED
+/// (kernel_object_security_probe token_after_nullsacl, event_label).
+[[nodiscard]] std::vector<u8> build_sd(const Parts& parts, u32 info, bool kernel_object = false);
 
 /// SecurityInfo bit selecting an ACE of `type` inside a SACL.
 [[nodiscard]] u32 sacl_class_of(u8 ace_type) noexcept;

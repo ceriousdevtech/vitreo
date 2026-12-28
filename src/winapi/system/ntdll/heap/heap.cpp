@@ -54,15 +54,11 @@ bool Heap::refresh_identity(bool is_64bit) {
 }
 
 Heap::~Heap() {
-    // Release direct-VirtualAlloc allocations (not slab sub-allocations).
-    for (auto& [addr, info] : m_allocations) {
-        if (!info.from_slab) {
-            m_vmm.virtual_free_internal(
-                info.region_base != 0 ? info.region_base : addr);
-        }
+    for (const auto& [addr, block] : m_large) {
+        m_vmm.virtual_free_internal(block.region_base);
     }
     // Release all slabs as whole regions.
-    for (auto& slab : m_slabs) {
+    for (const auto& slab : m_slabs) {
         m_vmm.virtual_free_internal(slab.base);
     }
     if (m_identity != 0) m_vmm.virtual_free_internal(m_identity);
@@ -112,9 +108,9 @@ u64 Heap::alloc(u64 size, u32 flags) {
         if (fl_it != m_slab_free_lists.end() && !fl_it->second.empty()) {
             u64 addr = fl_it->second.back();
             fl_it->second.pop_back();
-            auto& info = m_allocations[addr];
-            info.in_use = true;
-            info.requested_size = requested;
+            HeapSlabs::Block& block = *m_slabs.find(addr);
+            block.in_use = 1;
+            block.requested_size = static_cast<u32>(requested) & 0x7FFFFFFFu;
             if (flags & HEAP_ZERO_MEMORY) {
                 auto* p = m_guest_memory.host_ptr_mut(
                     static_cast<GuestAddr>(addr), static_cast<usize>(size));
@@ -123,7 +119,7 @@ u64 Heap::alloc(u64 size, u32 flags) {
             return addr;
         }
 
-        u64 addr = slab_bump_alloc(aligned_size);
+        u64 addr = slab_bump_alloc(aligned_size, requested);
         if (addr == 0) {
         ipc::ipc_log("HeapAlloc FAIL: slab_bump_alloc returned 0 (req=%llu aligned=%llu)",
                      static_cast<unsigned long long>(size),
@@ -134,7 +130,6 @@ u64 Heap::alloc(u64 size, u32 flags) {
                 static_cast<unsigned long long>(aligned_size));
             return 0;
         }
-        m_allocations[addr] = AllocationInfo{requested, aligned_size, true, true};
         // Fresh slab memory is already zeroed by VirtualAlloc.
         return addr;
     }
@@ -164,9 +159,9 @@ u64 Heap::alloc(u64 size, u32 flags) {
     if (pool_it != m_free_pool.end() && !pool_it->second.empty()) {
         u64 addr = pool_it->second.back();
         pool_it->second.pop_back();
-        auto& info = m_allocations[addr];
-        info.in_use = true;
-        info.requested_size = requested;
+        LargeBlock& block = m_large[addr];
+        block.in_use = true;
+        block.requested_size = requested;
         if (flags & HEAP_ZERO_MEMORY) {
             auto* p = m_guest_memory.host_ptr_mut(
                 static_cast<GuestAddr>(addr), static_cast<usize>(size));
@@ -195,7 +190,7 @@ u64 Heap::alloc(u64 size, u32 flags) {
     m_committed_bytes += alloc_size;
 
     const u64 addr = base + SLAB_SEGMENT_PREFIX;
-    m_allocations[addr] = AllocationInfo{requested, alloc_size, true, false, base};
+    m_large[addr] = LargeBlock{requested, alloc_size, true, base};
 
     VITREO_TRACE("[heap] HeapAlloc(size=%llu, flags=0x%x) -> 0x%llx (alloc_size=%llu)\n",
                  static_cast<unsigned long long>(size),
@@ -212,20 +207,11 @@ u64 Heap::alloc(u64 size, u32 flags) {
 }
 
 // Caller holds m_mutex (heap_alloc).
-u64 Heap::slab_bump_alloc(u64 aligned_size) {
+u64 Heap::slab_bump_alloc(u64 aligned_size, u64 requested_size) {
     // Try the current slab first.
-    if (!m_slabs.empty()) {
-        auto& slab = m_slabs.back();
-        if (slab.offset + aligned_size <= slab.size) {
-            u64 addr = slab.base + slab.offset;
-            slab.offset += aligned_size;
-            return addr;
-        }
-        // Non-growable: cannot add another slab once the maximum is reserved.
-        if (m_max_size != 0) {
-            return 0;
-        }
-    }
+    if (m_slabs.fits(aligned_size)) return m_slabs.add_block(aligned_size, requested_size);
+    // Non-growable: cannot add another slab once the maximum is reserved.
+    if (!m_slabs.empty() && m_max_size != 0) return 0;
     // Need a new slab. Leave a committed prefix so the first user pointer is
     // not the region base -- NT heap segments store HEAP/HEAP_SEGMENT there.
     u64 slab_size = std::max(SLAB_SIZE, SLAB_SEGMENT_PREFIX + aligned_size);
@@ -244,27 +230,40 @@ u64 Heap::slab_bump_alloc(u64 aligned_size) {
         return 0;
     }
     m_committed_bytes += slab_size;
-    m_slabs.push_back(Slab{base, slab_size, SLAB_SEGMENT_PREFIX + aligned_size});
-    return base + SLAB_SEGMENT_PREFIX;
+    m_slabs.add_slab(base, slab_size, SLAB_SEGMENT_PREFIX);
+    return m_slabs.add_block(aligned_size, requested_size);
+}
+
+void Heap::release_large(std::unordered_map<u64, LargeBlock>::iterator block) {
+    m_vmm.virtual_free_internal(block->second.region_base);
+    m_committed_bytes -= std::min(m_committed_bytes, block->second.committed_size);
+    m_large.erase(block);
 }
 
 bool Heap::free(u64 address) {
     std::lock_guard<std::recursive_mutex> lock(m_mutex);
     if (m_destroyed) return false;
 
-    auto it = m_allocations.find(address);
-    if (it == m_allocations.end() || !it->second.in_use) {
+    if (HeapSlabs::Block* const block = m_slabs.find(address)) {
+        if (block->in_use == 0) return false;
+        block->in_use = 0;
+        // Return to the slab free list for reuse (no size limit -- the memory
+        // lives inside an arena that is freed only when the heap is destroyed).
+        m_slab_free_lists[block->committed_size].push_back(address);
+        VITREO_TRACE("[heap] HeapFree(0x%llx)\n",
+                     static_cast<unsigned long long>(address));
+        return true;
+    }
+
+    auto it = m_large.find(address);
+    if (it == m_large.end() || !it->second.in_use) {
         return false;
     }
 
     const u64 committed = it->second.committed_size;
     it->second.in_use = false;
 
-    if (it->second.from_slab) {
-        // Return to the slab free list for reuse (no size limit -- the memory
-        // lives inside an arena that is freed only when the heap is destroyed).
-        m_slab_free_lists[committed].push_back(address);
-    } else if (committed >= LARGE_FREE_THRESHOLD) {
+    if (committed >= LARGE_FREE_THRESHOLD) {
         // Large allocations: free immediately to avoid holding address space.
         // Growing-buffer patterns (realloc N → N+1 → N+2) create unique sizes
         // so pooling would never reuse them -- just accumulate dead weight.
@@ -274,12 +273,7 @@ bool Heap::free(u64 address) {
                 static_cast<unsigned long long>(address),
                 static_cast<unsigned long long>(committed));
         }
-        m_vmm.virtual_free_internal(
-            it->second.region_base != 0 ? it->second.region_base : address);
-        if (m_committed_bytes >= committed) {
-            m_committed_bytes -= committed;
-        }
-        m_allocations.erase(it);
+        release_large(it);
     } else {
         // Direct-VirtualAlloc block: keep a small pool per size bucket.
         static constexpr usize kMaxPoolPerBucket = 4;
@@ -287,12 +281,7 @@ bool Heap::free(u64 address) {
         if (bucket.size() < kMaxPoolPerBucket) {
             bucket.push_back(address);
         } else {
-            m_vmm.virtual_free_internal(
-                it->second.region_base != 0 ? it->second.region_base : address);
-            if (m_committed_bytes >= committed) {
-                m_committed_bytes -= committed;
-            }
-            m_allocations.erase(it);
+            release_large(it);
         }
     }
 
@@ -305,15 +294,16 @@ u64 Heap::realloc(u64 address, u64 new_size, u32 flags) {
     std::lock_guard<std::recursive_mutex> lock(m_mutex);
     if (m_destroyed) return 0;
 
-    auto it = m_allocations.find(address);
-    if (it == m_allocations.end() || !it->second.in_use) {
+    HeapSlabs::Block* const small = m_slabs.find(address);
+    const auto it = small != nullptr ? m_large.end() : m_large.find(address);
+    if (small != nullptr ? small->in_use == 0 : it == m_large.end() || !it->second.in_use) {
         return 0;
     }
 
-    const u64 old_size = it->second.requested_size;
+    const u64 old_size = small != nullptr ? small->requested_size : it->second.requested_size;
 
-    const u64 usable = it->second.from_slab
-        ? it->second.committed_size
+    const u64 usable = small != nullptr
+        ? small->committed_size
         : (it->second.committed_size > SLAB_SEGMENT_PREFIX
                ? it->second.committed_size - SLAB_SEGMENT_PREFIX
                : 0);
@@ -323,7 +313,11 @@ u64 Heap::realloc(u64 address, u64 new_size, u32 flags) {
     // in place with or without the flag (heap_contract_probe: inplace_shrink
     // and inplace_grow_small return the same pointer, last error untouched).
     if (usable >= new_size) {
-        it->second.requested_size = new_size;
+        if (small != nullptr) {
+            small->requested_size = static_cast<u32>(new_size) & 0x7FFFFFFFu;
+        } else {
+            it->second.requested_size = new_size;
+        }
         if (flags & HEAP_ZERO_MEMORY && new_size > old_size) {
             const u64 extra = new_size - old_size;
             auto* p = m_guest_memory.host_ptr_mut(
@@ -370,8 +364,11 @@ u64 Heap::size(u64 address) const {
     std::lock_guard<std::recursive_mutex> lock(m_mutex);
     if (m_destroyed) return ~0ULL;
 
-    auto it = m_allocations.find(address);
-    if (it == m_allocations.end() || !it->second.in_use) {
+    if (const HeapSlabs::Block* const block = m_slabs.find(address)) {
+        return block->in_use != 0 ? block->requested_size : ~0ULL;
+    }
+    const auto it = m_large.find(address);
+    if (it == m_large.end() || !it->second.in_use) {
         return ~0ULL;
     }
     return it->second.requested_size;
@@ -512,24 +509,21 @@ bool HeapManager::heap_walk(GuestAddr heap, GuestAddr entry, bool is_64bit) {
                            h->m_identity + GUEST_PAGE_SIZE});
     }
 
-    for (const auto& [address, block] : h->m_allocations) {
-        if (!block.from_slab && !block.in_use) continue;
-        usize index = 0;
-        if (block.from_slab) {
-            const auto slab = std::find_if(h->m_slabs.begin(), h->m_slabs.end(),
-                [address](const Heap::Slab& candidate) {
-                    return address >= candidate.base && address - candidate.base < candidate.size;
-                });
-            index = static_cast<usize>(slab - h->m_slabs.begin());
-        } else {
-            index = std::max<usize>(64, h->m_slabs.size());
-        }
-        const u64 size = block.in_use ? block.requested_size : block.committed_size;
-        if (size > std::numeric_limits<u32>::max()) {
+    for (usize i = 0; i < h->m_slabs.size(); ++i) {
+        h->m_slabs.for_each_block(i, [&](u64 address, const HeapSlabs::Block& block) {
+            const bool busy = block.in_use != 0;
+            const u64 size = busy ? block.requested_size : block.committed_size;
+            entries.push_back({address, size, block.committed_size - size, i,
+                               busy ? busy_flag : u16{0}});
+        });
+    }
+    for (const auto& [address, block] : h->m_large) {
+        if (!block.in_use) continue;
+        if (block.requested_size > std::numeric_limits<u32>::max()) {
             return fail(error_codes::ERROR_NOT_SUPPORTED);
         }
-        entries.push_back({address, size, block.from_slab ? block.committed_size - size : 0,
-                           index, block.in_use ? busy_flag : u16{0}});
+        entries.push_back({address, block.requested_size, 0,
+                           std::max<usize>(64, h->m_slabs.size()), busy_flag});
     }
     std::sort(entries.begin(), entries.end(), [](const Entry& lhs, const Entry& rhs) {
         return lhs.address < rhs.address;

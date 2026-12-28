@@ -89,8 +89,9 @@ struct CpuState {
     // Type aliases -- canonical definitions live in ExceptionState (exception_state.hpp)
     using PendingRaiseException = ExceptionState::PendingRaise;
     /// PendingRaiseException::code of a request that is not an exception: a
-    /// store helper found its target inside the code being executed, wrote
-    /// nothing, and asks for the instruction to be run by the interpreter
+    /// store helper found its target inside the code being executed, or a
+    /// divide cannot complete. Nothing was written, and the instruction is to
+    /// be run by the interpreter
     /// (JitCompiler::execute consumes it; the run loops never see it).
     static constexpr u32 kPendingReinterpretInstruction = 0x00564954u;
     /// PendingRaiseException::code of a request that is not an exception: an

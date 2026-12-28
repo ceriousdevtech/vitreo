@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// SSE data transfer instruction execution (CPU-031)
+// SSE data transfer instruction execution
 //
 // Integration checklist (modifications to existing files):
 //

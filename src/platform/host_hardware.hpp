@@ -159,9 +159,10 @@ void set_host_hardware_for_testing(const HostHardwareProfile* profile);
 /// every core reports the same cache descriptors. Windows builds its own cache
 /// records (GetLogicalProcessorInformation(Ex)) from CPUID leaf 4 on each
 /// processor, so they carry the same values. The P/E split stays visible
-/// through EfficiencyClass and CPU sets. Caches that differed per core under a
-/// non-hybrid CPUID were the configuration Denuvo-protected titles failed on
-/// (Intel's 2021 Alder Lake DRM list). Null when the host reports no classes.
+/// through EfficiencyClass and CPU sets. Copy protection that identifies the
+/// machine by its CPUID can take cores that report different values for
+/// different machines and stop the program (Intel's 2021 list of programs with
+/// that problem on Alder Lake). Null when the host reports no classes.
 [[nodiscard]] inline const HostCoreClass* reported_core_class(const HostHardwareProfile& host) noexcept {
     for (const HostCoreClass& c : host.cpu.core_classes) {
         if (!c.efficiency) return &c;

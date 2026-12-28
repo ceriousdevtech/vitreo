@@ -23,18 +23,62 @@ bool presentation_has_taskbar_identity(const PresentationSignals& s) noexcept {
         (s.ex_style & (WS_EX::TOOLWINDOW | WS_EX::NOACTIVATE)) == 0;
 }
 
+bool presentation_is_placed_on_screen(u32 style, const Rect& client,
+                                      const Rect& monitor) noexcept {
+    if (!presentation_is_borderless_popup(style)) return false;
+    return (client.left == monitor.left && client.top == monitor.top) ||
+           (client.left <= monitor.left && client.right >= monitor.right);
+}
+
+bool presentation_covers_monitor(const Rect& client, const Rect& monitor) noexcept {
+    const i32 width = monitor.width();
+    const i32 height = monitor.height();
+    if (width <= 0 || height <= 0) return false;
+    const i32 left = client.left - monitor.left;
+    const i32 right = monitor.right - client.right;
+    const i32 top = client.top - monitor.top;
+    const i32 bottom = monitor.bottom - client.bottom;
+    // Centering an odd remainder leaves one side a pixel larger.
+    const auto centered = [](i32 before, i32 after) {
+        return before - after <= 1 && after - before <= 1;
+    };
+    // A strip far smaller than the monitor is a bar, not a picture that fills
+    // it.
+    const auto inside = [&](i32 before, i32 after, i32 extent) {
+        return before >= 0 && after >= 0 && centered(before, after) &&
+               extent - before - after >= extent / 3;
+    };
+    // The display modes go up to the panel's pixels, two for each of the
+    // desktop's. One laid across several monitors is larger than that.
+    const auto spans = [&](i32 before, i32 after, i32 extent) {
+        return before <= 0 && after <= 0 && centered(before, after) &&
+               extent - before - after <= 2 * extent;
+    };
+    const bool full_width = spans(left, right, width);
+    const bool full_height = spans(top, bottom, height);
+    return (full_width && (full_height || inside(top, bottom, height))) ||
+           (full_height && inside(left, right, width));
+}
+
 bool presentation_is_borderless_fullscreen(
     const PresentationSignals& s, bool has_gpu_surface,
     const Rect& client, const Rect& monitor) noexcept {
-    return has_gpu_surface && !s.is_dialog && !s.is_message_only &&
-           !s.has_owner && !s.owns_other_toplevels &&
-           (s.style & WS::CHILD) == 0 &&
-           (s.ex_style & (WS_EX::TOOLWINDOW | WS_EX::NOACTIVATE |
-                          WS_EX::LAYERED)) == 0 &&
-           (s.client_drawn_frame || presentation_is_borderless_popup(s.style)) &&
-           monitor.width() > 0 && monitor.height() > 0 &&
-           client.left == monitor.left && client.top == monitor.top &&
-           client.right == monitor.right && client.bottom == monitor.bottom;
+    if (!has_gpu_surface || s.is_dialog || s.is_message_only || s.has_owner ||
+        s.owns_other_toplevels || (s.style & WS::CHILD) != 0 ||
+        (s.ex_style & (WS_EX::TOOLWINDOW | WS_EX::NOACTIVATE |
+                       WS_EX::LAYERED)) != 0) {
+        return false;
+    }
+    if (!s.client_drawn_frame && !presentation_is_borderless_popup(s.style)) return false;
+    // One with a frame that the guest draws over, or that can be sized, covers
+    // part of the monitor when it is maximized. A window without a frame has
+    // nothing but its client area, so client_drawn_frame holds for it too.
+    if (presentation_has_caption(s.style) || (s.style & WS::THICKFRAME) != 0) {
+        return monitor.width() > 0 && monitor.height() > 0 &&
+               client.left == monitor.left && client.top == monitor.top &&
+               client.right == monitor.right && client.bottom == monitor.bottom;
+    }
+    return presentation_covers_monitor(client, monitor);
 }
 
 WindowPresentationKind classify_window_presentation(

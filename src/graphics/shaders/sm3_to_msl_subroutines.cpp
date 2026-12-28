@@ -52,11 +52,7 @@ std::string Translator::subroutine_param_list() const {
     for (u32 sampler = 0; sampler < m_result.samplers_used.size();
          ++sampler) {
         if (!m_result.samplers_used[sampler]) continue;
-        const u8 dim = m_sampler_dim[sampler];
-        const char* texture_ty = "texture2d";
-        if (dim == 3) texture_ty = "texturecube";
-        else if (dim == 4) texture_ty = "texture3d";
-        add(std::string(texture_ty) + "<float> tex" +
+        add(std::string(texture_type(sampler)) + " tex" +
             std::to_string(sampler));
         add("sampler samp" + std::to_string(sampler));
     }

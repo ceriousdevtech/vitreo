@@ -316,7 +316,11 @@ void ModuleManager::unmap_module(GuestAddr base) {
         // LoadLibrary that happens to reuse the same base.
         release_dll_tls_slots_in_range(info.base_address,
                                        info.image_end);
-        if (m_pe_loader) {
+        if (info.image_unmapped) {
+            // The view the program put at the module's base goes instead; any
+            // other view of its own stays.
+            if (m_unmap_view) m_unmap_view(info.base_address);
+        } else if (m_pe_loader) {
             pe::LoadedImage unload_img{};
             unload_img.image_base = info.base_address;
             unload_img.image_end = info.image_end;

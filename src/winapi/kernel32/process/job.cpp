@@ -25,6 +25,7 @@
 #include "winapi/system/ntdll/object/named_object_directory.hpp"
 #include "winapi/kernel32/synchronization/sync_exports.hpp"
 #include "winapi/advapi32/security/security.hpp"
+#include "winapi/advapi32/security/object_security.hpp"
 #include "winapi/system/ntdll/nls/codepage_convert.hpp"
 #include "winapi/system/ntdll/nls/string_conv.hpp"
 #include "ipc/hwnd_registry.hpp"
@@ -94,45 +95,6 @@ constexpr u32 kJobGenericWrite = sync_access::READ_CONTROL | kJobAssignProcess |
                                  kJobSetAttributes | kJobSecurityAttributes;
 constexpr u32 kJobGenericExecute = sync_access::READ_CONTROL | sync_access::SYNCHRONIZE |
                                    kJobTerminate;
-
-struct JobSecurityHeader {
-    u32 owner_size;
-    u32 label_rid;
-    u32 label_policy;
-    u32 flags;
-};
-
-enum JobSecurityFlag : u32 { Dacl = 1, Label = 2, Audit = 4, UnsupportedSacl = 8 };
-
-std::vector<u8> encode_job_security(const object_access::Descriptor& descriptor) {
-    const JobSecurityHeader header{static_cast<u32>(descriptor.owner.size()),
-        descriptor.label_rid, descriptor.label_policy,
-        (descriptor.dacl ? Dacl : 0u) | (descriptor.has_label ? Label : 0u) |
-        (descriptor.has_audit ? Audit : 0u) | (descriptor.unsupported_sacl ? UnsupportedSacl : 0u)};
-    std::vector<u8> out(sizeof(header));
-    std::memcpy(out.data(), &header, sizeof(header));
-    out.insert(out.end(), descriptor.owner.begin(), descriptor.owner.end());
-    if (descriptor.dacl) out.insert(out.end(), descriptor.dacl->begin(), descriptor.dacl->end());
-    return out;
-}
-
-bool decode_job_security(std::span<const u8> source, object_access::Descriptor& descriptor) {
-    JobSecurityHeader header{};
-    if (source.size() < sizeof(header)) return false;
-    std::memcpy(&header, source.data(), sizeof(header));
-    source = source.subspan(sizeof(header));
-    if (header.owner_size > source.size()) return false;
-    const auto owner = source.first(header.owner_size);
-    descriptor.owner.assign(owner.begin(), owner.end());
-    source = source.subspan(header.owner_size);
-    if (header.flags & Dacl) descriptor.dacl.emplace(source.begin(), source.end());
-    descriptor.has_label = (header.flags & Label) != 0;
-    descriptor.has_audit = (header.flags & Audit) != 0;
-    descriptor.unsupported_sacl = (header.flags & UnsupportedSacl) != 0;
-    descriptor.label_rid = header.label_rid;
-    descriptor.label_policy = header.label_policy;
-    return true;
-}
 
 u32 job_access_error(object_access::Result result) {
     if (result == object_access::Result::Unsupported) {
@@ -245,6 +207,7 @@ void Kernel32ExtManager::create_or_open_job(Marshaler& m, bool create, bool wide
     u32 granted = kJobAllAccess;
     if (name.empty()) {
         if (!capture_security()) return;
+        state->security = descriptor;
         if (m_process_session) {
             state->shared = ipc::SharedJob::create_anonymous();
             if (!state->shared) {
@@ -279,7 +242,7 @@ void Kernel32ExtManager::create_or_open_job(Marshaler& m, bool create, bool wide
                         access_error = get_last_error();
                         return false;
                     }
-                    *initial_security = encode_job_security(descriptor);
+                    *initial_security = object_access::encode_descriptor(descriptor);
                     return true;
                 }
                 const u32 mapped = object_access::map_generic(
@@ -288,13 +251,16 @@ void Kernel32ExtManager::create_or_open_job(Marshaler& m, bool create, bool wide
                     (mapped & ~(kJobAllAccess | sync_access::MAXIMUM_ALLOWED |
                                 sync_access::ACCESS_SYSTEM_SECURITY)) != 0) return false;
                 object_access::Descriptor stored;
-                if (!decode_job_security(bytes, stored)) {
+                if (!object_access::decode_descriptor(bytes, stored)) {
                     access_error = error_codes::ERROR_INVALID_SECURITY_DESCR;
                     return false;
                 }
                 const auto access = object_access::evaluate(stored, token, desired, kJobAllAccess,
                     kJobGenericRead, kJobGenericWrite, kJobGenericExecute, granted);
-                if (access == object_access::Result::Granted) return true;
+                if (access == object_access::Result::Granted) {
+                    state->security = std::move(stored);
+                    return true;
+                }
                 access_error = job_access_error(access);
                 return false;
             }, status, created);
@@ -315,20 +281,34 @@ void Kernel32ExtManager::create_or_open_job(Marshaler& m, bool create, bool wide
                 break;
             }
         }
-        const Handle handle = m_handle_table->allocate(HandleType::Job, nullptr, handle_flags, granted);
+        const Handle handle =
+            m_handle_table->allocate(HandleType::Job, state.get(), handle_flags, granted);
         m_jobs[handle] = state;
+        if (created) state->security = descriptor;
+        keep_job_security(handle, *state);
         if (create) set_last_error(created ? error_codes::ERROR_SUCCESS : error_codes::ERROR_ALREADY_EXISTS);
         m.set_return(handle);
         return;
     }
 
-    const Handle handle = m_handle_table->allocate(HandleType::Job, nullptr, handle_flags, granted);
+    const Handle handle =
+        m_handle_table->allocate(HandleType::Job, state.get(), handle_flags, granted);
     {
         std::lock_guard lock(m_job_mutex);
+        keep_job_security(handle, *state);
         m_jobs[handle] = std::move(state);
     }
     set_last_error(error_codes::ERROR_SUCCESS);
     m.set_return(handle);
+}
+
+Kernel32ExtManager::JobState::~JobState() { object_security::forget(this); }
+
+/// The descriptor the job was created with is the object's own from now on.
+void Kernel32ExtManager::keep_job_security(Handle handle, const JobState& job) {
+    if (m_security_stubs != nullptr && job.security.supplied) {
+        object_security::adopt(*m_security_stubs, handle, job.security);
+    }
 }
 
 std::shared_ptr<Kernel32ExtManager::JobState> Kernel32ExtManager::job_from_handle(
@@ -359,21 +339,23 @@ std::optional<std::string> Kernel32ExtManager::prepare_job_transfer_descriptor(
         set_last_error(error_codes::ERROR_NOT_SUPPORTED);
         return std::nullopt;
     }
-    access = object_access::map_generic(access, kJobAllAccess, kJobGenericRead,
-                                        kJobGenericWrite, kJobGenericExecute);
-    if ((access & ~m_handle_table->get_access(source)) != 0) {
-        set_last_error(error_codes::ERROR_ACCESS_DENIED);
-        return std::nullopt;
-    }
     return "J," + std::to_string(source) + ',' + std::to_string(access) + ',' +
            std::to_string(inherit ? HandleFlags::Inherit : 0) + ',' +
-           std::to_string(job->shared->identity());
+           std::to_string(job->shared->identity()) + ',' +
+           object_access::descriptor_text(job->security);
 }
 
 Handle Kernel32ExtManager::import_job_transfer_descriptor(std::string_view descriptor,
                                                           bool inherited) {
     if (!descriptor.starts_with("J,") || m_handle_table == nullptr) return NULL_HANDLE;
     descriptor.remove_prefix(2);
+    const auto security_at = descriptor.rfind(',');
+    object_access::Descriptor security;
+    if (security_at == std::string_view::npos ||
+        !object_access::descriptor_from_text(descriptor.substr(security_at + 1), security)) {
+        return NULL_HANDLE;
+    }
+    descriptor = descriptor.substr(0, security_at);
     std::array<u64, 4> fields{};
     for (usize i = 0; i < fields.size(); ++i) {
         const auto comma = descriptor.find(',');
@@ -403,22 +385,25 @@ Handle Kernel32ExtManager::import_job_transfer_descriptor(std::string_view descr
         (void)shared->release_handle(false);
         return NULL_HANDLE;
     }
+    if (!state) {
+        state = std::make_shared<JobState>();
+        state->shared = shared;
+        state->security = std::move(security);
+    }
     Handle handle = static_cast<Handle>(value);
     const auto granted = static_cast<u32>(access);
     const auto handle_flags = static_cast<u32>(flags);
     if (inherited) {
-        if (!m_handle_table->allocate_at(handle, HandleType::Job, nullptr, handle_flags, granted)) {
+        if (!m_handle_table->allocate_at(handle, HandleType::Job, state.get(), handle_flags,
+                                         granted)) {
             if (!name.empty() && !already_registered) named_object_unregister(name, NamedObjectKind::Job);
             (void)shared->release_handle(false);
             return NULL_HANDLE;
         }
     } else {
-        handle = m_handle_table->allocate(HandleType::Job, nullptr, handle_flags, granted);
+        handle = m_handle_table->allocate(HandleType::Job, state.get(), handle_flags, granted);
     }
-    if (!state) {
-        state = std::make_shared<JobState>();
-        state->shared = std::move(shared);
-    }
+    keep_job_security(handle, *state);
     m_jobs.emplace(handle, std::move(state));
     return handle;
 }
@@ -478,19 +463,33 @@ bool Kernel32ExtManager::watch_shared_job_member(u64 identity) {
     }
     const auto done = std::make_shared<std::atomic<bool>>(false);
     std::thread observer([this, shared = std::move(shared), current, done] {
-        while (!m_shutdown.load(std::memory_order_acquire)) {
+        // Every change is announced; this only limits what a lost one costs.
+        constexpr auto kLongestWait = std::chrono::seconds(2);
+        ipc::JobHolderWatch holders(shared);
+        for (;;) {
+            const u32 seen = shared->changes();
+            // Set before the announcement that ends this wait.
+            if (m_shutdown.load(std::memory_order_acquire)) break;
+            holders.follow(shared->holders());
             (void)shared->release_handle(true);
             if (const auto code = shared->pending_termination(current)) {
                 record_current_job_usage();
                 ipc::terminate_worker(*code);
             }
-            std::this_thread::sleep_for(std::chrono::milliseconds(15));
+            shared->wait_for_change(seen, kLongestWait);
         }
         done->store(true, std::memory_order_release);
     });
     std::lock_guard lock(m_job_watchers_mutex);
     m_job_watchers.push_back(JobWatcher{std::move(observer), done});
     return true;
+}
+
+void Kernel32ExtManager::wake_job_observers() {
+    std::lock_guard lock(m_job_mutex);
+    for (const auto& job : m_current_jobs) {
+        if (job->shared) job->shared->announce_change();
+    }
 }
 
 void Kernel32ExtManager::impl_AssignProcessToJobObject(Marshaler& m) {

@@ -1,0 +1,176 @@
+create plain ok 0 name="\VitreoPnf" wait=1/0 open=0 name="\VitreoPnf" plain=0
+reach plain wait=1/0 open=0 name="\VitreoPnf"
+create question ok 0 name="\VitreoPnf" wait=0/161 open=0 name="\VitreoPnf" plain=0
+reach question wait=0/161 open=0 name="\VitreoPnf"
+create upper ok 0 name="\VITREOPNF" wait=1/0 open=0 name="\VITREOPNF" plain=0
+reach upper wait=1/0 open=0 name="\VitreoPnf"
+create all_slashes ok 0 name="\VitreoPnf" wait=1/0 open=0 name="\VitreoPnf" plain=0
+reach all_slashes wait=1/0 open=0 name="\VitreoPnf"
+create question_slashes ok 0 name="\VitreoPnf" wait=0/161 open=0 name="\VitreoPnf" plain=0
+reach question_slashes wait=0/161 open=0 name="\VitreoPnf"
+create last_slash ok 0 name="\VitreoPnf" wait=1/0 open=0 name="\VitreoPnf" plain=0
+reach last_slash wait=1/0 open=0 name="\VitreoPnf"
+create mixed_lead ok 0 name="\VitreoPnf" wait=1/0 open=0 name="\VitreoPnf" plain=0
+reach mixed_lead wait=1/0 open=0 name="\VitreoPnf"
+create mixed_dot ok 0 name="\VitreoPnf" wait=1/0 open=0 name="\VitreoPnf" plain=0
+reach mixed_dot wait=1/0 open=0 name="\VitreoPnf"
+create question_last_slash failed 2
+reach question_last_slash wait=0/161 open=2
+create double_before_pipe ok 0 name="\VitreoPnf" wait=0/161 open=0 name="\VitreoPnf" plain=0
+reach double_before_pipe wait=0/161 open=0 name="\VitreoPnf"
+create double_after_pipe ok 0 name="\VitreoPnf" wait=1/0 open=0 name="\VitreoPnf" plain=0
+reach double_after_pipe wait=1/0 open=0 name="\VitreoPnf"
+create double_slash_after_pipe ok 0 name="\VitreoPnf" wait=1/0 open=0 name="\VitreoPnf" plain=0
+reach double_slash_after_pipe wait=1/0 open=0 name="\VitreoPnf"
+create dot_part ok 0 name="\VitreoPnf" wait=0/2 open=0 name="\VitreoPnf" plain=0
+reach dot_part wait=0/2 open=0 name="\VitreoPnf"
+create dotdot_part ok 0 name="\VitreoPnf" wait=0/2 open=0 name="\VitreoPnf" plain=0
+reach dotdot_part wait=0/2 open=0 name="\VitreoPnf"
+create dotdot_over_pipe ok 0 name="\VitreoPnf" wait=0/161 open=0 name="\VitreoPnf" plain=0
+reach dotdot_over_pipe wait=0/161 open=0 name="\VitreoPnf"
+create question_dotdot ok 0 name="\x\..\VitreoPnf" wait=0/161 open=0 name="\x\..\VitreoPnf" plain=2
+reach question_dotdot wait=0/161 open=2
+create trailing_dot ok 0 name="\VitreoPnf" wait=0/2 open=0 name="\VitreoPnf" plain=0
+reach trailing_dot wait=0/2 open=0 name="\VitreoPnf"
+create trailing_space ok 0 name="\VitreoPnf" wait=0/2 open=0 name="\VitreoPnf" plain=0
+reach trailing_space wait=0/2 open=0 name="\VitreoPnf"
+create trailing_backslash ok 0 name="\VitreoPnf\" wait=1/0 open=0 name="\VitreoPnf\" plain=2
+reach trailing_backslash wait=0/2 open=123
+create trailing_slash ok 0 name="\VitreoPnf\" wait=1/0 open=0 name="\VitreoPnf\" plain=2
+reach trailing_slash wait=0/2 open=123
+create question_trailing_dot ok 0 name="\VitreoPnf." wait=0/161 open=0 name="\VitreoPnf." plain=2
+reach question_trailing_dot wait=0/161 open=2
+create nt_prefix ok 0 name="\VitreoPnf" wait=0/161 open=0 name="\VitreoPnf" plain=0
+reach nt_prefix wait=0/161 open=0 name="\VitreoPnf"
+create globalroot ok 0 name="\VitreoPnf" wait=0/161 open=0 name="\VitreoPnf" plain=0
+reach globalroot wait=0/161 open=0 name="\VitreoPnf"
+create global ok 0 name="\VitreoPnf" wait=0/161 open=0 name="\VitreoPnf" plain=0
+reach global wait=0/161 open=0 name="\VitreoPnf"
+create server_dot_unc failed 53
+reach server_dot_unc wait=0/161 open=53
+create localhost failed 123
+reach localhost wait=1/0 open=0 name="\localhost\pipe\VitreoPn"
+create leading_space failed 123
+reach leading_space wait=0/161 open=3
+create bare failed 123
+reach bare wait=0/161 open=2
+create bare_pipe failed 123
+reach bare_pipe wait=0/161 open=3
+create bare_backslash_pipe failed 123
+reach bare_backslash_pipe wait=0/161 open=3
+create drive failed 123
+reach drive wait=0/161 open=3
+create other_device failed 2
+reach other_device wait=0/161 open=2
+create prefix_run_on failed 3
+reach prefix_run_on wait=0/161 open=3
+create no_name failed 123
+reach no_name wait=0/87 open=0 name="\"
+create no_name_slash failed 123
+reach no_name_slash wait=0/87 open=0 name="\"
+create device_only failed 123
+reach device_only wait=0/161 open=0 name=c000000d
+create empty failed 3
+reach empty wait=0/161 open=3
+create triple_after_pipe ok 0 name="\VitreoPnf" wait=0/2 open=0 name="\VitreoPnf" plain=0
+reach triple_after_pipe wait=0/2 open=0 name="\VitreoPnf"
+create question_no_name failed 123
+reach question_no_name wait=0/161 open=0 name="\"
+create question_double_after_pipe ok 0 name="\\VitreoPnf" wait=0/161 open=0 name="\\VitreoPnf" plain=2
+reach question_double_after_pipe wait=0/161 open=2
+create question_device_only failed 123
+reach question_device_only wait=0/161 open=0 name=c000000d
+create question_other_path failed 3
+reach question_other_path wait=0/161 open=3
+create nt_prefix_slash failed 2
+reach nt_prefix_slash wait=0/161 open=2
+create globalroot_lower ok 0 name="\vitreopnf" wait=0/161 open=0 name="\vitreopnf" plain=0
+reach globalroot_lower wait=0/161 open=0 name="\VitreoPnf"
+create globalroot_missing failed 3
+reach globalroot_missing wait=0/161 open=3
+create nul failed 123
+reach nul wait=0/161 open=0 name=c0000003
+create nul_path failed 123
+reach nul_path wait=0/161 open=0 name=c0000003
+create device_drive failed 123
+reach device_drive wait=0/161 open=32
+create device_drive_path failed 123
+reach device_drive_path wait=0/161 open=2
+create mailslot failed 123
+reach mailslot wait=0/161 open=2
+create localhost_slashes failed 123
+reach localhost_slashes wait=1/0 open=0 name="\localhost\pipe\VitreoPn"
+create localhost_upper failed 123
+reach localhost_upper wait=1/0 open=0 name="\LOCALHOST\PIPE\VITREOPN"
+create loopback failed 123
+reach loopback wait=1/0 open=0 name="\127.0.0.1\pipe\VitreoPn"
+create localhost_share failed 67
+reach localhost_share wait=0/161 open=67
+create localhost_unc failed 123
+reach localhost_unc wait=0/161 open=0 name="\localhost\pipe\VitreoPn"
+create localhost_no_name failed 123
+reach localhost_no_name wait=0/87 open=123
+create server_only failed 161
+reach server_only wait=0/161 open=161
+create two_backslashes failed 123
+reach two_backslashes wait=0/161 open=123
+create computer_name failed 123
+reach computer_name wait=1/0 open=0
+create wrong_dot failed 53
+reach wrong_dot wait=0/53 open=53
+create inner_backslash ok 0 name="\VitreoPnf\a\b" wait=1/0 open=0 name="\VitreoPnf\a\b" plain=0
+create inner_slash ok 0 name="\VitreoPnf\a\b" wait=1/0 open=0 name="\VitreoPnf\a\b" plain=0
+create question_inner_slash ok 0 name="\VitreoPnf/a/b" wait=0/161 open=0 name="\VitreoPnf/a/b" plain=2
+create inner_double ok 0 name="\VitreoPnf\a" wait=0/2 open=0 name="\VitreoPnf\a" plain=0
+create inner_dots ok 0 name="\VitreoPnf.a.b" wait=1/0 open=0 name="\VitreoPnf.a.b"
+create inner_part_dot ok 0 name="\VitreoPnf\a" wait=0/2 open=0 name="\VitreoPnf\a" plain=0
+create inner_space ok 0 name="\Vitreo Pnf" wait=1/0 open=0 name="\Vitreo Pnf"
+create colon ok 0 name="\VitreoPnf:1" wait=1/0 open=0 name="\VitreoPnf:1"
+create star ok 0 name="\VitreoPnf*" wait=1/0 open=0 name="\VitreoPnf*"
+create query_mark ok 0 name="\VitreoPnf?" wait=1/0 open=0 name="\VitreoPnf?"
+create angle_bar_quote ok 0 name="\Vitreo<P>n|f"" wait=1/0 open=0 name="\Vitreo<P>n|f""
+create braces ok 0 name="\{VitreoPnf}" wait=1/0 open=0 name="\{VitreoPnf}"
+create non_ascii ok 0 name="\VitreoPnf<e9><4e2d>" wait=1/0 open=0 name="\VitreoPnf<e9><4e2d>"
+create control_char ok 0 name="\VitreoPnf<1>" wait=1/0 open=0 name="\VitreoPnf<1>"
+create nul_device ok 0 name="\NUL" wait=1/0 open=0 name="\NUL"
+create only_dot failed 123
+create only_dotdot failed 123
+create question_only_dot ok 0 name="\." wait=0/161 open=0 name="\."
+create length_240 ok 0 name="\nnnnnnnnnnnnnnnnnnnnnnn" wait=1/0 open=0 name="\nnnnnnnnnnnnnnnnnnnnnnn"
+create length_246 ok 0 name="\nnnnnnnnnnnnnnnnnnnnnnn" wait=1/0 open=0 name="\nnnnnnnnnnnnnnnnnnnnnnn"
+create length_247 ok 0 name="\nnnnnnnnnnnnnnnnnnnnnnn" wait=1/0 open=0 name="\nnnnnnnnnnnnnnnnnnnnnnn"
+create length_248 ok 0 name="\nnnnnnnnnnnnnnnnnnnnnnn" wait=1/0 open=0 name="\nnnnnnnnnnnnnnnnnnnnnnn"
+create length_249 ok 0 name="\nnnnnnnnnnnnnnnnnnnnnnn" wait=1/0 open=0 name="\nnnnnnnnnnnnnnnnnnnnnnn"
+create length_250 ok 0 name="\nnnnnnnnnnnnnnnnnnnnnnn" wait=1/0 open=0 name="\nnnnnnnnnnnnnnnnnnnnnnn"
+create length_251 failed 3
+create length_252 failed 3
+create length_255 failed 3
+create length_256 failed 3
+create length_257 failed 3
+create length_300 failed 3
+create length_question_240 ok 0 name="\nnnnnnnnnnnnnnnnnnnnnnn" wait=0/161 open=0 name="\nnnnnnnnnnnnnnnnnnnnnnn"
+create length_question_246 ok 0 name="\nnnnnnnnnnnnnnnnnnnnnnn" wait=0/161 open=0 name="\nnnnnnnnnnnnnnnnnnnnnnn"
+create length_question_247 ok 0 name="\nnnnnnnnnnnnnnnnnnnnnnn" wait=0/161 open=0 name="\nnnnnnnnnnnnnnnnnnnnnnn"
+create length_question_248 ok 0 name="\nnnnnnnnnnnnnnnnnnnnnnn" wait=0/161 open=0 name="\nnnnnnnnnnnnnnnnnnnnnnn"
+create length_question_249 ok 0 name="\nnnnnnnnnnnnnnnnnnnnnnn" wait=0/161 open=0 name="\nnnnnnnnnnnnnnnnnnnnnnn"
+create length_question_250 ok 0 name="\nnnnnnnnnnnnnnnnnnnnnnn" wait=0/161 open=0 name="\nnnnnnnnnnnnnnnnnnnnnnn"
+create length_question_251 ok 0 name="\nnnnnnnnnnnnnnnnnnnnnnn" wait=0/161 open=0 name="\nnnnnnnnnnnnnnnnnnnnnnn"
+create length_question_252 ok 0 name="\nnnnnnnnnnnnnnnnnnnnnnn" wait=0/161 open=0 name="\nnnnnnnnnnnnnnnnnnnnnnn"
+create length_question_255 ok 0 name="\nnnnnnnnnnnnnnnnnnnnnnn" wait=0/161 open=0 name="\nnnnnnnnnnnnnnnnnnnnnnn"
+create length_question_256 ok 0 name="\nnnnnnnnnnnnnnnnnnnnnnn" wait=0/161 open=0 name="\nnnnnnnnnnnnnnnnnnnnnnn"
+create length_question_257 ok 0 name="\nnnnnnnnnnnnnnnnnnnnnnn" wait=0/161 open=0 name="\nnnnnnnnnnnnnnnnnnnnnnn"
+create length_question_300 ok 0 name="\nnnnnnnnnnnnnnnnnnnnnnn" wait=0/161 open=0 name="\nnnnnnnnnnnnnnnnnnnnnnn"
+order bad_name_bad_mode failed 87
+order bad_name_no_instances failed 87
+order bad_name_no_access failed 87
+order no_access failed 87
+order no_instances failed 87
+order instances_256 failed 87
+order bad_mode failed 87
+order message_read_of_bytes failed 87
+order bad_open_bits failed 87
+order null_name failed 3
+order null_name_no_instances failed 87
+second_instance ok 183 name="\VitreoPnf"
+first_only_again failed 5
+ansi_slashes ok 0 name="\VitreoPnf"

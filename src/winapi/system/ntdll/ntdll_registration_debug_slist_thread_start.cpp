@@ -159,6 +159,11 @@ constexpr ExportRow<NtdllExtManager> kSecurityObjectExports[] = {
     row<NtdllExtManager, ntdll::impl_NtSetSecurityObject>("ZwSetSecurityObject", 0, 12),
 };
 
+// RtlCreateUserThread (thread/user_thread.cpp).
+constexpr ExportRow<NtdllExtManager> kUserThreadExports[] = {
+    row<NtdllExtManager, ntdll::impl_RtlCreateUserThread>("RtlCreateUserThread", 0, 40),
+};
+
 constexpr ExportRow<void> kUuidExports[] = {
     row<void, ntdll_NtAllocateUuids>("NtAllocateUuids", 0, 16),
 };
@@ -237,6 +242,7 @@ void append_debug_slist_thread_start_exports(NtdllExtManager& mgr,
     // NtAllocateUuids: name-only (ordinal 0), see kUuidExports.
     append_rows(exports, kUuidExports);
     append_rows(exports, kSecurityObjectExports, mgr);
+    append_rows(exports, kUserThreadExports, mgr);
     // The Rtl counted-string family (rtl_strings.cpp): name-only entries at
     // the very end of the table, after every ordinal handed out above.
     append_rtl_string_exports(mgr, exports);

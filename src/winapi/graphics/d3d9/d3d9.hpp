@@ -11,6 +11,7 @@
 /// and OpenGL frontends share; there is no D3D9-private backend.
 
 #include <vitreo/common.hpp>
+#include "core/sync/recursive_lock.hpp"
 #include "graphics/contracts/backend_device.hpp"
 #include "winapi/core/thunk_registry.hpp"
 #include <array>
@@ -34,6 +35,7 @@ struct FFPipelineState;
 namespace vitreo::winapi::inline d3d9 {
 
 struct D3d9DrawSnapshot;
+struct D3d9StreamSource;
 struct D3d9ClearSnapshot;
 struct D3d9ColorFillSnapshot;
 class D3d9SubmitQueue;
@@ -542,13 +544,27 @@ public:
         m_refresh_rate_resolver = std::move(r);
     }
 
+    /// SetRenderState on the device itself, also while a state block is being
+    /// recorded: for the states the D3D8 frontend sets of its own accord.
+    void set_device_render_state(u32 device, u32 render_state, u32 value);
+
     /// Dispatch one vtable slot. `m.arg_ptr(0)` is the guest `this`.
     void impl_method(Marshaler& m, D3D9InterfaceId iface, usize slot);
+
+    /// The same call on DirectThunk::brief's terms, for the slots
+    /// d3d9_method_is_brief names: it makes the call and answers true, or
+    /// answers false with nothing done when another thread is inside D3D9,
+    /// or the call would destroy an object or has an error to report
+    /// (d3d9_in_chain.cpp).
+    [[nodiscard]] bool brief_method(Marshaler& m, D3D9InterfaceId iface,
+                                    usize slot);
 
     /// Wait until queued D3D9 draws have been built into the open pass.
     void d3d9_cs_flush();
     /// Same wait; `clear_pipelines` drops the worker PSO cache (Reset/dtor).
     void d3d9_cs_drain(bool clear_pipelines = false);
+    /// What became of draw `number` of the captured frame.
+    static void draw_capture_outcome(u32 number, const char* dropped);
 
     // Retained name for the IDirect3D9 factory interface.
     void impl_D3D9Method(Marshaler& m, usize slot) {
@@ -623,6 +639,10 @@ private:
     friend class D3d9SubmitQueue;
 
     [[nodiscard]] ComObject* find(u32 object, D3D9InterfaceId iface);
+    /// Say which method answered D3DERR_INVALIDCALL, with its arguments and
+    /// the surfaces and textures among them: once per method and shape.
+    void log_invalid_call(Marshaler& m, D3D9InterfaceId iface, usize slot);
+    [[nodiscard]] std::string draw_state_text(u32 device);
     [[nodiscard]] ComObject* find_any(u32 object);
     [[nodiscard]] u32 add_ref(u32 object);
     [[nodiscard]] u32 release(u32 object);
@@ -646,6 +666,13 @@ private:
     void direct3d9_get_device_caps(Marshaler& m);
     void direct3d9_get_adapter_monitor(Marshaler& m);
     void dispatch_device(Marshaler& m, usize slot, u32 self);
+    /// Slot @p slot (3 or higher) of the device @p self, whose state is
+    /// @p state.
+    void device_method(Marshaler& m, usize slot, u32 self, DeviceState& state);
+    /// The object binding method @p slot is about to give up its reference
+    /// to, or 0 (d3d9_in_chain.cpp).
+    [[nodiscard]] u32 binding_replaced_by(const Marshaler& m, usize slot,
+                                          const DeviceState& state) const;
     /// dispatch_device's own slots (d3d9_device_dispatch.cpp only).
     void device_get_direct3d(Marshaler& m, DeviceState& state);
     void device_get_device_caps(Marshaler& m, DeviceState& state);
@@ -675,6 +702,17 @@ private:
     void dispatch_device_state(Marshaler& m, usize slot, DeviceState& state);
     void dispatch_device_state_blocks(Marshaler& m, usize slot, u32 self,
                                       DeviceState& state);
+    /// Hand @p block to the guest as a new IDirect3DStateBlock9 at @p out.
+    void return_state_block(Marshaler& m, u32 self, GuestAddr out,
+                            std::unique_ptr<StateBlockState> block);
+    void capture_state_block(StateBlockState& block, const DeviceState& state);
+    void apply_state_block(const StateBlockState& block, DeviceState& state);
+    void release_state_block(StateBlockState& block);
+    /// Let @p slot name @p object (or 0) and own a reference to it.
+    void set_reference(u32& slot, u32 object);
+    /// SetStreamSource's part of @p stream, a device's or a state block's.
+    void set_stream(D3d9StreamSource& stream, u32 buffer, u32 offset,
+                    u32 stride);
     void dispatch_device_texture_state(Marshaler& m, usize slot,
                                        DeviceState& state);
     /// dispatch_device_texture_state's slots (d3d9_device_texture_state.cpp
@@ -867,14 +905,13 @@ private:
     void draw_primitive_up(Marshaler& m, u32 self, bool indexed);
     /// IDirect3DDevice9::ProcessVertices -- CPU FF or subset VS into a dest VB.
     void process_vertices(Marshaler& m, u32 self);
-    /// Transient VB/IB from host bytes (refcount 1).
-    [[nodiscard]] u32 create_host_buffer(u32 device, bool index_buffer,
-                                         u32 length, u32 fvf_or_format,
-                                         const void* data);
-    /// Transient VB/IB for a user-pointer draw (refcount 1).
-    [[nodiscard]] u32 create_up_buffer(u32 device, bool index_buffer,
-                                       u32 length, u32 fvf_or_format,
-                                       GuestAddr data, Marshaler& m);
+    /// Append vertices or indices (of the D3DFORMAT `index_format`) to the
+    /// device's transient buffer of that kind. Returns the buffer object,
+    /// which the device owns, and the byte offset they start at, or 0.
+    [[nodiscard]] u32 append_transient(u32 device, DeviceState& state,
+                                       bool index_buffer, u32 index_format,
+                                       const void* data, u32 length,
+                                       u32& offset);
 
     /// Submit the scene's render pass, if one is open.
     /// End the open pass and start a new occlusion counter interval shared by
@@ -898,22 +935,28 @@ private:
                                          SurfaceState& surface, u32 hdc);
     /// One-frame draw capture for oracle replay (d3d9_draw_capture.cpp):
     /// armed by /tmp/vitreo-d3d9-capture, checked once per Present.
-    /// True when a draw or clear on the back buffer must use the bound depth
-    /// stencil surface's own depth rather than the swap chain's
-    /// (d3d9_draw_pass.cpp).
-    [[nodiscard]] bool back_buffer_depth_is_foreign(const DeviceState& state);
     void draw_capture_on_present();
+    /// One line of the captured frame's text; nothing while none is captured.
+    [[gnu::format(printf, 1, 2)]] static void draw_capture_note(const char* format, ...);
     void draw_capture_dump_target(u32 surface_id);
-    void draw_capture_record(Marshaler& m, DeviceState& state, bool indexed,
+    void draw_capture_dump_stencil(u32 surface_id);
+    /// The draw's number in the capture, from 1; 0 when it is not in one.
+    u32 draw_capture_record(Marshaler& m, DeviceState& state, bool indexed,
                              u32 primitive_type, i32 base_vertex, u32 min_index,
                              u32 num_vertices, u32 index_start,
                              u32 primitive_count);
     void restart_occlusion_interval(DeviceState& state);
     void flush_render_pass(DeviceState& state);
+    /// Hand the recorded passes to a GPU that is about to run out of work,
+    /// instead of keeping the whole frame until Present: the results the
+    /// frame asks for (occlusion queries above all) are then ready when the
+    /// next frame reads them. A driver may submit at any time.
+    void submit_early(DeviceState& state);
 
     /// Worker entry: pipeline / constant pack / BackendDrawCall. Must not
     /// find() COM objects, read live DeviceState, or wait on the Metal CS.
-    void execute_recorded_draw(D3d9DrawSnapshot& snap);
+    /// Null once the draw is recorded, otherwise why there is none.
+    [[nodiscard]] const char* execute_recorded_draw(D3d9DrawSnapshot& snap);
     /// Worker entry: EndPass (record only) then GPU clear. No wait_encoded.
     void execute_recorded_clear(D3d9ClearSnapshot& snap);
     /// Worker entry: EndPass (record only) then GPU ColorFill.
@@ -928,12 +971,18 @@ private:
     [[nodiscard]] ::vitreo::graphics::BackendTexture2D*
     resolve_render_target_color(u32 surface, u32 back_buffer_surface);
 
-    /// Depth attachment for the current colour target. Exact-size DS backends
-    /// are preferred; when Windows allows a larger DS than the RT, a scratch
-    /// depth texture matching the RT size is used (Metal size constraint).
-    [[nodiscard]] ::vitreo::graphics::BackendTexture2D*
-    resolve_depth_attachment(DeviceState& state, u32 color_width,
-                             u32 color_height);
+    /// The texture (and mip level and cube face of it) behind the bound depth
+    /// stencil surface. Every surface has exactly one, whatever it is used
+    /// with; the automatic one's is the swap chain's.
+    struct DepthAttachment {
+        ::vitreo::graphics::BackendTexture2D* texture{nullptr};
+        unsigned level{0};
+        unsigned slice{0};
+        u32 width{0};
+        u32 height{0};
+        bool has_stencil{false};
+    };
+    [[nodiscard]] DepthAttachment depth_attachment(const DeviceState& state);
 
     /// Enumerate an FVF's elements in memory order. On failure, @p rejection
     /// names the part Vitreo cannot express.
@@ -963,12 +1012,9 @@ private:
     /// Shared implementation of the four float shader-constant accessors.
     /// Constants are guest-visible state: a setter without a matching getter
     /// would report values the guest never wrote.
-    void set_shader_constant_f(Marshaler& m, std::array<float, 1024>& store);
     void get_shader_constant_f(Marshaler& m,
                                const std::array<float, 1024>& store);
-    void set_shader_constant_i(Marshaler& m, std::array<i32, 64>& store);
     void get_shader_constant_i(Marshaler& m, const std::array<i32, 64>& store);
-    void set_shader_constant_b(Marshaler& m, std::array<u32, 16>& store);
     void get_shader_constant_b(Marshaler& m, const std::array<u32, 16>& store);
 
     /// Surface transfer APIs (UpdateSurface / UpdateTexture / StretchRect /
@@ -1140,7 +1186,19 @@ private:
     std::vector<u32> m_free_obj_addrs;
 
     std::unordered_map<u32, ComObject> m_objects;
-    std::recursive_mutex m_mutex;
+    /// Where the objects of the last lookups are: most calls name the device
+    /// or one of a few dozen others. An object stays where it is in m_objects
+    /// until it is erased, and then its entry here goes, too.
+    struct Lookup {
+        u32 id{0};  ///< 0: none
+        ComObject* object{nullptr};
+    };
+    static constexpr usize kLookups = 512;
+    std::array<Lookup, kLookups> m_lookups{};
+    [[nodiscard]] Lookup& lookup_of(u32 object) noexcept {
+        return m_lookups[(object >> 3 ^ object >> 12) % kLookups];
+    }
+    RecursiveLock m_mutex;
 
 public:
     /// Temporarily drops the manager lock around a call that BLOCKS.
@@ -1166,12 +1224,12 @@ public:
         UnlockDuringBlockingCall(const UnlockDuringBlockingCall&) = delete;
         UnlockDuringBlockingCall& operator=(const UnlockDuringBlockingCall&) = delete;
     private:
-        std::unique_lock<std::recursive_mutex>* m_lock = nullptr;
+        std::unique_lock<RecursiveLock>* m_lock = nullptr;
     };
 
 private:
     /// The unique_lock `impl_method` is holding on this thread, if any.
-    static thread_local std::unique_lock<std::recursive_mutex>* t_active_lock;
+    static thread_local std::unique_lock<RecursiveLock>* t_active_lock;
 
 };
 

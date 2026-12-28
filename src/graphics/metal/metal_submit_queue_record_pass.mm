@@ -132,7 +132,7 @@ u64 MetalSubmitQueue::begin_pass_locked(CsBeginPass&& pass, bool retained) {
     // the pass recorded last, so reopen that one instead. Its EndPass is
     // dropped; this pass's attachments are that pass's, which its own
     // BeginPass holds.
-    const CsBeginPass* const open = m_fold.begin;
+    CsBeginPass* const open = m_fold.begin;
     if (m_fold.pass_id != 0 && m_fold.ended &&
         open != nullptr && pass.visibility_buffer == nullptr &&
         open->visibility_buffer == nullptr && pass_merge_enabled() &&
@@ -161,16 +161,13 @@ u64 MetalSubmitQueue::begin_pass_locked(CsBeginPass&& pass, bool retained) {
         }
         m_fold.reopened = true;
         m_fold.ended = false;
+        open->join_access(pass);
         if (retained) release_begin_attachments(pass);
         m_fold.replaced = std::move(pass);
         // Its draws join the open encoder. A split begins it again after
         // some of them, and they must be loaded.
         m_fold.replaced.loads_what_was_drawn();
         const u64 folded = ++m_passes_folded;
-        if (m_lane) {
-            instance().m_lane_passes_folded.fetch_add(
-                1, std::memory_order_relaxed);
-        }
         if (slim_record::count_tick(folded)) {
             std::fprintf(stderr, "[wpr2] pass-fold folded=%llu split=%llu\n",
                          static_cast<unsigned long long>(folded),
@@ -202,8 +199,10 @@ u64 MetalSubmitQueue::begin_pass_locked(CsBeginPass&& pass, bool retained) {
 }
 
 u64 MetalSubmitQueue::record_begin_pass(CsBeginPass pass) {
+    if (!pass.access) pass.access = GpuAccessScope::current();
     if (appends_in_place()) {
-        std::lock_guard<std::mutex> lock(m_mu);
+        std::unique_lock<std::mutex> lock(m_mu);
+        join_work_locked(lock);
         note_recorded_locked();
         return begin_pass_locked(std::move(pass), false);
     }
@@ -255,16 +254,16 @@ void MetalSubmitQueue::fold_trailing_clears_locked(CsBeginPass& next) {
     // ClearRenderTargetView records a pass of its own (clear, store, no
     // draws), and the pass that then renders to that view loads it straight
     // back: on a tile GPU, a full store and a full load of the target for
-    // nothing. One frame spent ~1 ms of GPU per 1440p frame in clear-only
-    // passes. When the clear's EndPass is the last op recorded, nothing --
+    // nothing. Clear-only passes can cost ~1 ms of GPU time per 1440p
+    // frame. When the clear's EndPass is the last op recorded, nothing --
     // no draw, dispatch, copy, readback or present -- can observe the target
     // between the two, so clearing it as this pass's load action is the same
     // result. A run of such clears folds back to front; when one view was
     // cleared twice, the later clear is the one that reaches this pass.
     // Barriers, timestamps and debug markers may lie between: they read no
     // target, they only order or date the work around them. An explicit API
-    // has some after nearly every clear, and Unreal Engine's five G-buffer
-    // targets were cleared, stored and loaded back every frame.
+    // has some after nearly every clear; if they ended the fold, the targets of
+    // a G-buffer would be cleared, stored and loaded back every frame.
     // VITREO_METAL_NO_CLEAR_FOLD=1 records them as separate passes again.
     const bool off = switches::graphics_metal::metal_no_clear_fold.enabled();
     // A discard marker is never encoded: a clear folded into it is lost.
@@ -427,6 +426,7 @@ bool MetalSubmitQueue::merge_clear_locked(u64 pass_id) {
     }
     into.color_count = colors;
     into.color_clear_mask = static_cast<u8>((1u << colors) - 1u);
+    into.join_access(from);
     release_op(last);
     m_recording.pop_back();
     fold_reset_locked();  // the candidate was the dropped pass
@@ -493,9 +493,6 @@ void MetalSubmitQueue::resume_pass_locked(u64 pass_id) {
         m_fold.reopened = true;
     }
     ++m_passes_folded;
-    if (m_lane) {
-        instance().m_lane_passes_folded.fetch_add(1, std::memory_order_relaxed);
-    }
 }
 
 void MetalSubmitQueue::fold_split_locked(bool end_first) {
@@ -584,7 +581,8 @@ void MetalSubmitQueue::record_draw(OpPayload<CsDraw>&& payload, u64 pass_id) {
     // ---- end state census
     // Build the op in its destination instead of moving a stack op in.
     if (appends_in_place()) {
-        std::lock_guard<std::mutex> lock(m_mu);
+        std::unique_lock<std::mutex> lock(m_mu);
+        join_work_locked(lock);
         note_recorded_locked();
         materialize_end_locked();
         break_delta_chain_locked();
@@ -679,7 +677,8 @@ bool MetalSubmitQueue::end_pass_locked(u64 pass_id) {
 
 void MetalSubmitQueue::record_end_pass(u64 pass_id) {
     if (appends_in_place()) {
-        std::lock_guard<std::mutex> lock(m_mu);
+        std::unique_lock<std::mutex> lock(m_mu);
+        join_work_locked(lock);
         if (end_pass_locked(pass_id)) note_recorded_locked();
         return;
     }

@@ -158,6 +158,10 @@ bool env_excluded(std::string_view name) noexcept {
         "VITREO_INPUT_LATENCY_ALL",
         "VITREO_INPUT_LATENCY_TRACE",
         "VITREO_WAKE_LATENCY",
+        // Alternates changes outside the emitter while a program runs. A
+        // measurement with it needs the same warm store as a run without.
+        "VITREO_AB_CYCLE_S",
+        "VITREO_AB_CYCLE_ONLY",
         "VITREO_LOG_PRESENT_VIEW",
         "VITREO_WINHTTP_DIAG",
         "VITREO_IOCP_DIAG",
@@ -300,7 +304,13 @@ const HostImage& host_image() noexcept {
                 have_uuid = true;
             } else if (lc->cmd == LC_SEGMENT_64) {
                 const auto* seg = reinterpret_cast<const segment_command_64*>(lc);
-                if (std::strncmp(seg->segname, "__PAGEZERO", 16) != 0) {
+                // __GUEST_IMAGE holds guest addresses (low_image_reserve.hpp):
+                // a constant in it is the guest's. __LINKEDIT lies behind it
+                // and holds nothing translated code refers to.
+                const auto is = [&](const char* name) {
+                    return std::strncmp(seg->segname, name, 16) == 0;
+                };
+                if (!is("__PAGEZERO") && !is("__GUEST_IMAGE") && !is("__LINKEDIT")) {
                     vm_lo = std::min<u64>(vm_lo, seg->vmaddr);
                     vm_hi = std::max<u64>(vm_hi, seg->vmaddr + seg->vmsize);
                 }
@@ -345,10 +355,12 @@ constexpr u32 kRecordMagic = 0x31525354u;  // "TSR1"
 // carry them (and so continuation bytes the key never hashed): never adopt.
 // 13: VITREO_JIT_IND_IC_ADAPT inline-cache tails (full-miss counter after
 // the sets, ADR-named demote stub) and the wider ind_ic table.
-// 14: main merge -- StoredKey bit 10 is VolatileRelax (MSVC volatile
-// metadata), the shadow-RET bits move to 11..13; native CALL/RET is on for
-// image code by default.
-constexpr u32 kFormatVersion = 15;
+// 14: StoredKey bit 10 is VolatileRelax (MSVC volatile metadata), the
+// shadow-RET bits move to 11..13; native CALL/RET is on for image code by
+// default.
+// 16: 32-bit blocks reach memory through their JIT view, with its base in X15.
+// 17: flag-recovery plans carry the previous iteration's record of a loop.
+constexpr u32 kFormatVersion = 17;
 constexpr usize kMaxRecordBytes = 1u << 20;
 /// Compaction merges dead segments smaller than this into segments of at
 /// most this size; full ones are left alone, so a store at its cap is not
@@ -388,9 +400,10 @@ static_assert(sizeof(RecordHeader) == 112);
 /// Sidecar index `seg-*.tsi` beside each segment: one entry per record, in
 /// segment order, appended only after the record bytes are written. A new
 /// process reads these (16 bytes per record) instead of walking every
-/// record header of every segment (1.5 GB for one CEF guest). It is a hint:
-/// lookup re-checks bounds, header, key, guest bytes and MAC, and the part
-/// of a segment the sidecar does not cover is scanned as before.
+/// record header of every segment (1.5 GB for one program that embeds a
+/// browser engine). It is a hint: lookup re-checks bounds, header, key, guest
+/// bytes and MAC, and the part of a segment the sidecar does not cover is
+/// scanned record by record.
 constexpr u32 kSidecarMagic = 0x31495354u;  // "TSI1"
 struct SidecarHeader {
     u32 magic;
@@ -1500,11 +1513,11 @@ bool activate() {
     }
     s.build_tag = VITREO_JIT_SOURCE_IDENTITY;
     write_build_tag(s.dir, s.build_tag);
-    // A multi-process browser's image translations across its process types
-    // measured ~1.7M records (Chrome 158): 2.1 GB in format 9, over the old 2
-    // GB cap, so each activation evicted records the previous run had used
-    // and they were compiled again. Format 10 records are ~30% smaller; the
-    // cap leaves that set room to grow.
+    // The image translations of a multi-process browser, over all its process
+    // types, are ~1.7M records: 2.1 GB in format 9, ~30% less since format 10.
+    // Under a cap smaller than that set each activation evicts records the
+    // previous run used, and they are compiled again. This cap leaves the set
+    // room to grow.
     u64 cap_mb = 4096;
     if (const char* v = switches::core_jit::translation_store_max_mb.read_now();
         v != nullptr && *v) {
@@ -1592,19 +1605,20 @@ bool relocate(StoredEmission& e, u64 producer_base, u64 target_base) noexcept {
 // ---------------------------------------------------------------------------
 // Cross-build helper relocation (VITREO_TRANSLATION_STORE_XBUILD, default on)
 // ---------------------------------------------------------------------------
-// A record whose words bake host helper addresses (emit_host_addr_imm64) was
-// adoptable only by the build that wrote it, so every relink -- even one
-// that touches no JIT source and keeps this directory -- compiled those
-// blocks again (~9% of a CEF renderer's records). This directory is keyed on
-// the JIT source identity, so another build that opens it compiled every
-// helper from the same sources with the same flags: the helper with the same
-// exported name is the same code. Each producer build appends, once per
-// helper, `<image offset> <symbol> <MAC>` to syms-<build>.map; a consumer of
-// another build maps each baked address through that line to its own
-// dlsym() of the name. A helper that is not exactly an exported symbol
-// (dladdr start != address, or the name does not resolve back to it) is
-// never entered, so its records stay same-build only. Lines carry a
-// SipHash-2-4 MAC under the capsule key; an unauthenticated line is ignored.
+// Without relocation a record whose words bake host helper addresses
+// (emit_host_addr_imm64) can be adopted only by the build that wrote it, and
+// every relink, even one that touches no JIT source and keeps this directory,
+// compiles those blocks again (~9% of the records of a browser engine's
+// renderer). This directory is keyed on the JIT source identity, so another
+// build that opens it compiled every helper from the same sources with the
+// same flags: the helper with the same exported name is the same code. Each
+// producer build appends, once per helper, `<image offset> <symbol> <MAC>` to
+// syms-<build>.map; a consumer of another build maps each baked address
+// through that line to its own dlsym() of the name. A helper that is not
+// exactly an exported symbol (dladdr start != address, or the name does not
+// resolve back to it) is never entered, so its records stay same-build only.
+// Lines carry a SipHash-2-4 MAC under the capsule key; an unauthenticated line
+// is ignored.
 // Shadow verification compares a relocated adoption with a fresh compile
 // word for word, the helper addresses included.
 
@@ -1822,7 +1836,10 @@ bool stencil_recovery_equal(const StencilFlagRecovery& a, const StencilFlagRecov
            a.src_is_imm == b.src_is_imm && a.src_reg == b.src_reg && a.src_imm == b.src_imm &&
            a.dst_is_imm == b.dst_is_imm && a.dst_reg == b.dst_reg && a.dst_imm == b.dst_imm &&
            a.def_rip == b.def_rip && a.first_rip == b.first_rip && a.last_rip == b.last_rip &&
-           a.width == b.width && a.merge_cf == b.merge_cf;
+           a.width == b.width && a.merge_cf == b.merge_cf &&
+           a.loop_carried == b.loop_carried && a.carry_op == b.carry_op &&
+           a.carry_width == b.carry_width && a.carry_dst == b.carry_dst &&
+           a.carry_recompute == b.carry_recompute;
 }
 
 // Payload integers are LEB128 (signed ones zigzag-mapped first): almost
@@ -1982,6 +1999,11 @@ void encode_stored_emission(const StoredEmission& e, std::vector<u8>& out) {
         w.put(p.last_rip);
         w.put(p.width);
         w.put_bool(p.merge_cf);
+        w.put_bool(p.loop_carried);
+        w.put(p.carry_op);
+        w.put(p.carry_width);
+        w.put(p.carry_dst);
+        w.put_bool(p.carry_recompute);
     }
     w.put<u32>(static_cast<u32>(e.lean_ranges.size()));
     for (const auto& r : e.lean_ranges) {
@@ -2094,6 +2116,11 @@ bool decode_stored_emission(const u8* data, usize size, StoredEmission& e) {
         p.last_rip = r.get<u64>();
         p.width = r.get<u8>();
         p.merge_cf = r.get_bool();
+        p.loop_carried = r.get_bool();
+        p.carry_op = r.get<u8>();
+        p.carry_width = r.get<u8>();
+        p.carry_dst = r.get<u8>();
+        p.carry_recompute = r.get_bool();
     }
     const u32 nlean = r.count(kMaxSmall);
     e.lean_ranges.resize(nlean);
@@ -2840,6 +2867,7 @@ u64 TranslationStore::config_hash(const JitConfig& c) noexcept {
     w.put_bool(c.tso_crossing_fault);
     w.put_bool(c.linear64_range_by_fault);
     w.put_bool(c.linear64_jit_view);
+    w.put_bool(c.linear32_jit_view);
     w.put_bool(c.xmm_cache);
     w.put_bool(c.xmm_dse);
     w.put_bool(c.native_cvtsi2sd);

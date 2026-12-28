@@ -85,7 +85,7 @@ template <typename T>
     else
         access([&] { return mem->read_u64(addr); }, [&](T v) { return mem->write_u64(addr, v); });
     if (!ok) {
-        jit_lock_raise_av(cpu, addr, true);
+        jit_lock_raise_av(cpu, mem, addr, sizeof(T), true);
         return 0;
     }
     return old;

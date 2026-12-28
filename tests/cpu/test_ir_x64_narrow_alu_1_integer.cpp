@@ -80,6 +80,42 @@ TEST_F(IrEmit64NarrowAlu, ImmediateFormsIncludingSignExtendedImm8) {
     }
 }
 
+// AND/OR/XOR/TEST by a constant the ARM instruction can hold: runs of ones, also
+// rotated and repeated, at both widths. The constant takes no register.
+TEST_F(IrEmit64NarrowAlu, BitmaskConstantsAreInTheInstruction) {
+    ASSERT_TRUE(memory.map_region(kData, 0x1000, MemoryProtection::ReadWrite));
+    const auto holds = [](const CompiledBlock& native, u32 field) {
+        const auto* const words = static_cast<const u32*>(native.code);
+        return std::any_of(words, words + native.code_size / sizeof(u32), [&](u32 w) {
+            return (w & 0x1F800000u) == 0x12000000u && ((w >> 10) & 0x1FFFu) == field;
+        });
+    };
+    const auto with = [](std::vector<u8> code, u32 constant) {
+        append_disp32(code, static_cast<i32>(constant));
+        return code;
+    };
+    for (const u32 constant : {0x00FFFF00u, 0x0F0F0F0Fu, 0x80000001u, 0xFFFFFFFEu, 0x00000010u,
+                               0x7FFFFFFFu, 0x55555555u}) {
+        SCOPED_TRACE(testing::Message() << std::hex << constant);
+        for (const u8 modrm : {u8{0xE1}, u8{0xC9}, u8{0xF1}}) {   // and, or, xor ecx
+            expect_alu_matches_interpreter(with({0x81, modrm}, constant));
+            expect_alu_matches_interpreter(with({0x48, 0x81, modrm}, constant));
+            // xor edx,edx first: the other operand is a known zero.
+            expect_alu_matches_interpreter(
+                with({0x31, 0xD2, 0x81, static_cast<u8>(modrm + 1)}, constant), 2);
+        }
+        expect_alu_matches_interpreter(with({0xF7, 0xC1}, constant));         // test ecx
+        expect_alu_matches_interpreter(with({0x48, 0xF7, 0xC1}, constant));   // test rcx
+        jit = std::make_unique<JitCompiler>(memory);
+        const CompiledBlock* const native = compile(with({0x81, 0xE1}, constant));
+        ASSERT_NE(native, nullptr);
+        EXPECT_TRUE(holds(*native, arm64::logical_imm("test", constant, 32)));
+    }
+    // One that it cannot hold.
+    expect_alu_matches_interpreter(with({0x81, 0xE1}, 0x12345678u));
+    expect_alu_matches_interpreter(with({0x48, 0x81, 0xF1}, 0x12345678u));
+}
+
 TEST_F(IrEmit64NarrowAlu, MemoryOperandsAtBothWidths) {
     ASSERT_TRUE(memory.map_region(kData, 0x1000, MemoryProtection::ReadWrite));
     for (const u8 base : {u8{0x00}, u8{0x08}, u8{0x20}, u8{0x28}, u8{0x30}, u8{0x38}}) {

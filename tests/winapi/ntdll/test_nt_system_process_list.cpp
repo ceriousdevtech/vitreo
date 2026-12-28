@@ -113,6 +113,32 @@ TEST_P(NtSystemProcessListTest, EntriesThreadsAndNames) {
     }
 }
 
+// The same list for host code: the entries and values of the process classes.
+TEST_P(NtSystemProcessListTest, HostListHoldsTheSameProcesses) {
+    const auto list = list_system_processes();
+    ASSERT_EQ(list.size(), 3u);
+    EXPECT_EQ(list[0].process_id, 0u);
+    EXPECT_TRUE(list[0].image_name.empty());
+    EXPECT_EQ(list[1].process_id, 4u);
+    EXPECT_EQ(list[1].image_name, "System");
+    EXPECT_EQ(list[1].session_id, 0u);
+    EXPECT_FALSE(list[1].current);
+    const auto& self = list[2];
+    EXPECT_TRUE(self.current);
+    EXPECT_EQ(self.process_id, 0x5E68u);
+    EXPECT_EQ(self.parent_process_id, 0x2294u);
+    EXPECT_EQ(self.session_id, 1u);
+    EXPECT_EQ(self.image_name, "ntpl.exe");
+    EXPECT_EQ(self.image_path, "C:\\ntpl.exe");
+    EXPECT_EQ(self.thread_count, 2u);
+    EXPECT_EQ(self.handle_count, std::optional<u32>(1));
+    query_system_process_list(m, 5, BUF, 0x10000, RET);
+    ASSERT_EQ(m.return_value(), 0u);
+    GuestAddr e = BUF;
+    while (const u32 next = memory.read_u32(e).value()) e += next;
+    EXPECT_EQ(memory.read_u64(e + 0x20).value(), self.creation_time);
+}
+
 TEST_P(NtSystemProcessListTest, HandleListsAndProcessorPerformance) {
     (void)memory.write_u32(RET, 0);
     query_system_handle_list(m, 16, BUF, 1, RET);

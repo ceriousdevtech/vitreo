@@ -859,6 +859,136 @@ TEST(IrPasses, OverlayObservedBeforeItsKillerIsKept) {
     }
 }
 
+namespace {
+
+struct RecipeBlock {
+    IrBlock block;
+    IrBuilder b{block};
+    ValueId flags{};
+    RecipeBlock() {
+        block.entry_rip = kRip0;
+        block.is_64bit = true;
+        block.recovery_gprs = 0xFFFFu;
+    }
+    /// `cmp ecx, [rax]`: the source operand is in no register.
+    void compare_with_memory() {
+        b.set_rip(kRip0);
+        const ValueId p = b.gpr_read(kRax);
+        const ValueId m = b.load(Type::I32, p, FaultState::RipAndFlags);
+        const ValueId a = b.gpr_read(kEcx);
+        const ValueId r = b.binary(Op::Sub, Type::I32, a, m);
+        FlagDef def = published(FlagState::FlagOp::Sub32);
+        def.nzcv = NzcvKind::Sub;
+        flags = b.def_flags(def, m, r);
+    }
+    void load_at(u64 rip) {
+        b.set_rip(rip);
+        const ValueId p = b.gpr_read(kRax);
+        (void)b.load(Type::I64, p, FaultState::RipAndFlags);
+    }
+    u32 run() {
+        PassStats stats;
+        const u32 made = make_records_by_recipe(block, stats);
+        EXPECT_EQ(made, stats.flags_by_recipe);
+        stored = stats.recipe_operands_stored;
+        std::string why;
+        EXPECT_TRUE(verify(block, &why)) << why;
+        return made;
+    }
+    const Inst& definition() const {
+        for (const Inst& in : block.insts)
+            if (in.op == Op::DefFlags) return in;
+        return block.insts.front();
+    }
+    u32 stored{0};
+};
+
+}  // namespace
+
+TEST(IrPasses, RecordBeforeAFaultAndAKillerIsMadeByARecipe) {
+    RecipeBlock t;
+    t.compare_with_memory();
+    t.load_at(kRip1);
+    emit_add64(t.b, kRip2);
+    EXPECT_EQ(t.run(), 1u);
+    // CMP discards its result, and its first operand stays in ECX.
+    EXPECT_EQ(t.stored, 1u);
+    const Inst& def = t.definition();
+    EXPECT_EQ(def.flags.repr, FlagRepr::ByRecipe);
+    EXPECT_EQ(def.operands[0].kind, OperandKind::Value);
+    EXPECT_EQ(def.operands[1].kind, OperandKind::None);
+    ASSERT_EQ(t.block.flag_recovery.size(), 1u);
+    const FlagRecoveryPlan& plan = t.block.flag_recovery[def.flags.recipe];
+    EXPECT_TRUE(plan.src_stored());
+    EXPECT_TRUE(plan.recompute_dst);
+    EXPECT_EQ(plan.dst_reg, 1u);
+    EXPECT_TRUE(plan.covers(kRip0, kRip1));
+
+    // The verifier holds the plan to its definition.
+    IrBlock bad = t.block;
+    bad.flag_recovery[0].last_rip = bad.flag_recovery[0].first_rip = kInvalidRip;
+    EXPECT_FALSE(verify(bad, nullptr)) << "the fault is not covered";
+    bad = t.block;
+    bad.flag_recovery[0].src_reg = 2;
+    EXPECT_FALSE(verify(bad, nullptr)) << "stores an operand the plan does not read";
+    bad = t.block;
+    bad.flag_recovery.clear();
+    EXPECT_FALSE(verify(bad, nullptr)) << "no such recipe";
+}
+
+TEST(IrPasses, RecordWithAReaderAPlanCannotServeStaysPublished) {
+    {   // Nothing overwrites it: a successor sees it.
+        RecipeBlock t;
+        t.compare_with_memory();
+        t.load_at(kRip1);
+        EXPECT_EQ(t.run(), 0u);
+    }
+    {   // PF is not in host NZCV, so the evaluator reads the record.
+        RecipeBlock t;
+        t.compare_with_memory();
+        t.b.set_rip(kRip1);
+        t.b.gpr_write(GuestReg{2, Type::I8}, t.b.eval_cc(t.flags, 0xA));
+        emit_add64(t.b, kRip2);
+        EXPECT_EQ(t.run(), 0u);
+    }
+    {   // CF is, and the reader is served by it.
+        RecipeBlock t;
+        t.compare_with_memory();
+        t.b.set_rip(kRip1);
+        t.b.gpr_write(GuestReg{2, Type::I8}, t.b.eval_cc(t.flags, 0x2));
+        emit_add64(t.b, kRip2);
+        EXPECT_EQ(t.run(), 1u);
+    }
+    {   // A 128-bit access in front of the reader ends the claim on NZCV.
+        RecipeBlock t;
+        t.compare_with_memory();
+        t.b.set_rip(kRip1);
+        const ValueId p = t.b.gpr_read(kRax);
+        (void)t.b.load(Type::V128, p, FaultState::RipAndFlags);
+        t.b.gpr_write(GuestReg{2, Type::I8}, t.b.eval_cc(t.flags, 0x2));
+        emit_add64(t.b, kRip2);
+        EXPECT_EQ(t.run(), 0u);
+    }
+    {   // A 32-bit block has its own emitter.
+        RecipeBlock t;
+        t.block.is_64bit = false;
+        t.compare_with_memory();
+        t.load_at(kRip1);
+        emit_add64(t.b, kRip2);
+        PassStats stats;
+        EXPECT_EQ(make_records_by_recipe(t.block, stats), 0u);
+    }
+    {   // A register the fault handler cannot reach is no home.
+        RecipeBlock t;
+        t.block.recovery_gprs = 0;
+        t.compare_with_memory();
+        t.load_at(kRip1);
+        emit_add64(t.b, kRip2);
+        EXPECT_EQ(t.run(), 1u);
+        EXPECT_EQ(t.stored, 2u);
+    }
+}
+
 // INC preserves CF, so it READS the overlay through its merge edge.
 TEST(IrPasses, OverlayBeforeACarryPreservingWriterIsKept) {
     IrBlock block;

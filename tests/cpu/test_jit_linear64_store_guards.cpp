@@ -393,10 +393,9 @@ TEST_F(JitLinear64Test, StoreSeesCodePagePublishedDuringNativeExecution) {
 // Hardware enforcement must not cost the write-watch dirty set a single page.
 //
 // An under-reported GetWriteWatch is a silent lie that makes a guest collector
-// free live objects (docs: getwritewatch_gc_landmine), and it is exactly the
-// kind of thing a change to *when host pages get mprotected* could break. The
-// store here runs at 6 GiB, on a page whose protection is now stated by the
-// host page rather than by a slot table.
+// free live objects, and it is exactly the kind of thing a change to *when host
+// pages get mprotected* could break. The store here runs at 6 GiB, on a page
+// whose protection is stated by the host page rather than by a slot table.
 TEST_F(JitLinear64Test, WriteWatchStillSeesDirectStoresUnderHardwareProtection) {
     ASSERT_TRUE(m_memory->linear_hardware_protection());
     std::array<u8, 8> dirty{};

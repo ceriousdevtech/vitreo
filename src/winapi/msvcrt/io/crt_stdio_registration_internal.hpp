@@ -64,6 +64,13 @@ i32 stdio_bind_stream_descriptor(capsule::Vfs& vfs, CrtMemoryManager& memory_man
 /// 0-2 when @p stream is stdin/stdout/stderr of either CRT flavor, else -1.
 i32 stdio_standard_stream_index(CrtDataBlock& crt_data, GuestAddr stream);
 
+/// The name of a FILE's lock (lock_stream).
+GuestAddr stdio_stream_key(CrtDataBlock& crt_data, GuestAddr stream);
+
+/// Whether a flush of the stream has something to write or commit. Only then
+/// does the CRT wait for the stream's lock to flush it.
+bool stdio_stream_has_flush(CrtStdioManager& mgr, GuestAddr key);
+
 /// The host FILE* behind a standard stream, or nullptr.
 FILE* stdio_host_standard_stream(CrtStdioManager& mgr, CrtDataBlock& crt_data,
                                  GuestAddr stream);

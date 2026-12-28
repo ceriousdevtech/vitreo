@@ -36,6 +36,15 @@ int __ulock_wake(uint32_t operation, void* addr, uint64_t wake_value);
 
 namespace vitreo::platform {
 
+/// OS_SYNC_WAIT_ON_ADDRESS_NONE / _SHARED and OS_SYNC_WAKE_BY_ADDRESS_NONE /
+/// _SHARED (0 and 1 in the SDK). The SDK's names carry a 14.4 availability
+/// attribute even though they are plain enum values, so naming one outside a
+/// version check is an error.
+inline constexpr auto kAddressWaitNone = static_cast<os_sync_wait_on_address_flags_t>(0);
+inline constexpr auto kAddressWaitShared = static_cast<os_sync_wait_on_address_flags_t>(1);
+inline constexpr auto kAddressWakeNone = static_cast<os_sync_wake_by_address_flags_t>(0);
+inline constexpr auto kAddressWakeShared = static_cast<os_sync_wake_by_address_flags_t>(1);
+
 namespace address_wait_detail {
 
 // xnu bsd/sys/ulock.h

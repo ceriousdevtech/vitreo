@@ -274,9 +274,8 @@ bool DxbcTranslator::declare_tiled_status_variables() {
         return variable;
     };
     // A descriptor-heap window's companions (heap_window) are its
-    // auxiliary region: one array aliasing the window's argument buffer,
-    // element limit + 1 + k heap slot k's companion
-    // (kDescriptorHeapWindowAuxBinding).
+    // auxiliary region: one array aliasing the window's argument buffer
+    // (heap_window_aux_index).
     const auto declare_window = [&](DxbcRegisterClass cls, u32 key,
                                     u32 element_pointer,
                                     const std::string& name) -> u32 {

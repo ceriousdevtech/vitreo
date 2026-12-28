@@ -413,11 +413,11 @@ TEST_F(DefWindowProcManagerTest, MakeExportsIncludesWindowAndDialogDefaults) {
 // ---------------------------------------------------------------------------
 // Interactive resize routing (WM_NCLBUTTONDOWN on a sizing border, SC_SIZE)
 //
-// A guest that paints its own frame -- every CEF/Electron app, and the only
-// kind whose wndproc reports HT border codes at all -- resizes by sending
-// DefWindowProc one of these. Before HT::LEFT..BOTTOMRIGHT existed, every one
-// of them fell through the HTCAPTION test and returned 0, which is the whole
-// of "the window cannot be resized". These pin the routing, not the gesture.
+// A guest that paints its own frame -- the only kind whose wndproc reports HT
+// border codes at all -- resizes by sending DefWindowProc one of these. A code
+// in HT::LEFT..BOTTOMRIGHT that only fell through the HTCAPTION test and
+// returned 0 would leave a window that cannot be resized. These pin the
+// routing, not the gesture.
 // ---------------------------------------------------------------------------
 
 TEST_F(DefWindowProcManagerTest, NcLButtonDownOnEachSizingBorderStartsAResize) {
@@ -493,9 +493,9 @@ TEST_F(DefWindowProcManagerTest, ResizeRoutingIsSafeWithNoHostHookInstalled) {
     EXPECT_EQ(dwp.def_window_proc(test_hwnd, WM::SYSCOMMAND, SC::SIZE | 8, 0), 0u);
 }
 
-// GuestOwnedFrame. The Electron rects are VS Code's main window under Vitreo:
-// WS_CAPTION | WS_THICKFRAME, the client takes the caption and keeps 8 px
-// left/right/bottom borders.
+// GuestOwnedFrame. The custom-frame rects are those of a main window that draws
+// its own title bar: WS_CAPTION | WS_THICKFRAME, the client takes the caption
+// and keeps 8 px left/right/bottom borders.
 TEST(NcCalcSizeGuestFrameTest, CaptionConsumedByClientIsGuestOwned) {
     const u32 overlapped = WS::CAPTION | WS::THICKFRAME | WS::SYSMENU |
                            WS::MINIMIZEBOX | WS::MAXIMIZEBOX;
@@ -503,10 +503,10 @@ TEST(NcCalcSizeGuestFrameTest, CaptionConsumedByClientIsGuestOwned) {
     // Whole window is client.
     EXPECT_TRUE(nccalcsize_guest_owns_frame(outer, outer, overlapped));
     EXPECT_TRUE(nccalcsize_guest_owns_frame(outer, outer, 0));
-    // Electron restored: no top inset, invisible resize borders elsewhere.
+    // Custom frame, restored: no top inset, invisible resize borders elsewhere.
     EXPECT_TRUE(nccalcsize_guest_owns_frame(
         outer, Rect{67, 246, 1251, 1038}, overlapped));
-    // Electron maximized: the top inset is only the off-screen border.
+    // Custom frame, maximized: the top inset is only the off-screen border.
     EXPECT_TRUE(nccalcsize_guest_owns_frame(
         Rect{-8, -8, 1928, 1088}, Rect{0, 0, 1920, 1080}, overlapped));
     // Stock frame: border plus caption band stays native chrome.

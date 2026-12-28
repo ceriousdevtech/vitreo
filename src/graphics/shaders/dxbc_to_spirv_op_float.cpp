@@ -162,36 +162,37 @@ bool DxbcTranslator::translate_float_sqrt() {
     if (src.modifier == 1u || src.modifier == 3u) {
         value = m_builder.emit_fnegate(m_type_vec4, value);
     }
-    // Metal's sqrt is off by up to 1.5 ulp in every math mode (Windows
+    // Metal's sqrt is off by up to 1.8 ulp in every math mode (Windows
     // a09a accuracy set: sqrt(65504) -> 0x437FEFFE, WARP 0x437FEFFF).
-    // One Newton step on the residual, computed exactly by fma, brings a
-    // positive normal input to the correctly rounded root; zero,
-    // denormals (flushed to zero), negatives, INF and NaN keep Metal's
-    // result, whose special values are already the spec's.
-    const u32 root = m_builder.emit_ext_inst(
-        m_type_vec4, m_glsl_std450, kGlslStd450Sqrt, {value});
+    // One Newton step on the residual, computed exactly by fma, brings the
+    // root of a positive normal input to the correctly rounded one. The
+    // root and the step share one reciprocal root, by far the dearest part
+    // of the sequence on the GPU. Where the input is zero (a denormal
+    // counts as zero) 1 takes its place, and the root is the input itself
+    // with its sign; INF is its own root; a negative input and NaN give
+    // NaN through the reciprocal root.
+    const u32 is_zero = m_builder.emit_integer_compare(
+        SpvOp::OpFOrdEqual, m_type_bvec4, value,
+        make_vec4_imm(0.0f, 0.0f, 0.0f, 0.0f));
+    const u32 reciprocal = m_builder.emit_select(
+        m_type_vec4, is_zero, make_vec4_imm(1.0f, 1.0f, 1.0f, 1.0f),
+        m_builder.emit_ext_inst(m_type_vec4, m_glsl_std450,
+                                kGlslStd450InverseSqrt, {value}));
+    const u32 root = m_builder.emit_fmul(m_type_vec4, value, reciprocal);
     const u32 residual = m_builder.emit_ext_inst(
         m_type_vec4, m_glsl_std450, kGlslStd450Fma,
         {m_builder.emit_fnegate(m_type_vec4, root), root, value});
     const u32 half_reciprocal = m_builder.emit_fmul(
-        m_type_vec4,
-        m_builder.emit_ext_inst(m_type_vec4, m_glsl_std450,
-                                kGlslStd450InverseSqrt, {value}),
-        make_vec4_imm(0.5f, 0.5f, 0.5f, 0.5f));
+        m_type_vec4, reciprocal, make_vec4_imm(0.5f, 0.5f, 0.5f, 0.5f));
     const u32 corrected = m_builder.emit_ext_inst(
         m_type_vec4, m_glsl_std450, kGlslStd450Fma,
         {residual, half_reciprocal, root});
-    // bits - 0x00800000 < 0x7F000000: a positive, finite, normal input.
-    const u32 bits = m_builder.emit_bitcast(m_type_uvec4, value);
-    const u32 positive_normal = m_builder.emit_integer_compare(
-        SpvOp::OpULessThan, m_type_bvec4,
-        m_builder.emit_isub(m_type_uvec4, bits,
-                            make_uvec4_imm(0x00800000u, 0x00800000u,
-                                           0x00800000u, 0x00800000u)),
-        make_uvec4_imm(0x7F000000u, 0x7F000000u, 0x7F000000u,
-                       0x7F000000u));
-    const u32 result = m_builder.emit_select(m_type_vec4, positive_normal,
-                                             corrected, root);
+    const u32 is_infinity = m_builder.emit_integer_compare(
+        SpvOp::OpIEqual, m_type_bvec4,
+        m_builder.emit_bitcast(m_type_uvec4, value),
+        make_uvec4_imm(0x7F800000u, 0x7F800000u, 0x7F800000u, 0x7F800000u));
+    const u32 result = m_builder.emit_select(m_type_vec4, is_infinity, value,
+                                             corrected);
     if (!store_vec4(dst, result)) return false;
     return true;
 }

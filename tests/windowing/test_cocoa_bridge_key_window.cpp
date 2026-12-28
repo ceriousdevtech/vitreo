@@ -33,9 +33,9 @@ private:
 TEST_F(CocoaBridgeTest, AppActivationDoesNotRestoreHiddenWindows) {
     // Windows generates WM_SYSCOMMAND SC_RESTORE from the system menu or the
     // taskbar for a *minimized* window; activating an application never
-    // restores an ordinary hidden window. Battle.net creates its CEF `#49158`
-    // host and Qt's popup save-bits window without WS_VISIBLE, so broadcasting
-    // SC_RESTORE on activation popped both up as empty 640x480 windows.
+    // restores an ordinary hidden window. A program may keep helper windows (a
+    // browser host, a popup's save-bits window) without WS_VISIBLE, so
+    // broadcasting SC_RESTORE on activation would pop them up as empty windows.
     MessageQueue queue;
     bridge.set_message_queue(queue);
 
@@ -55,14 +55,13 @@ TEST_F(CocoaBridgeTest, AppActivationDoesNotRestoreHiddenWindows) {
 }
 
 TEST_F(CocoaBridgeTest, ShowingAChildOfAHiddenTopLevelShowsAndActivatesNothing) {
-    // Spotify (CEF): ShowWindow(SW_SHOW) on its "Chrome Legacy Window" child
-    // while the top-level was still hidden put the top-level's NSWindow on
-    // screen and made it key, and USER32 then activated the hidden window
-    // before Chromium had built its widget: a NULL dereference in the
-    // WM_SETFOCUS handler, after which crashpad terminated the browser
-    // process. Learn IsWindowVisible: a window is visible only when it and
-    // all its parents are. ShowWindow on a WS_CHILD window activates nothing
-    // (SWP_NOACTIVATE, measured setparent_child_to_desktop).
+    // ShowWindow(SW_SHOW) on a child whose top-level is still hidden must not
+    // put the top-level's NSWindow on screen or make it key: USER32 would then
+    // activate the hidden window, and a program that has not built its widgets
+    // yet may dereference NULL in its WM_SETFOCUS handler. Learn
+    // IsWindowVisible: a window is visible only when it and all its parents
+    // are. ShowWindow on a WS_CHILD window activates nothing (SWP_NOACTIVATE,
+    // measured setparent_child_to_desktop).
     MessageQueue queue;
     bridge.set_message_queue(queue);
     std::vector<std::pair<HWND, bool>> transitions;

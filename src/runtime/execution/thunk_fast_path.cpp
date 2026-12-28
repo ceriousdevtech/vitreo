@@ -97,7 +97,7 @@ winapi::SyncManager* fast_thunk_sync_manager() noexcept {
 }
 
 // =============================================================================
-// Hot-thunk fast path (Stage B2)
+// Hot-thunk fast path
 // -----------------------------------------------------------------------------
 // GetLastError / SetLastError / GetCurrentThreadId are called extremely
 // frequently from CRT/COM/winhttp code paths. The generic dispatch path
@@ -115,9 +115,9 @@ winapi::SyncManager* fast_thunk_sync_manager() noexcept {
 // and is_lean_hot_thunk is a 19-way chain, and both are walked on every thunk
 // dispatch. A dispatch that is not a fast thunk -- the common case, since the
 // registered-handler path is much larger than this set -- pays all 49 compares
-// before falling through. Measured on a live browser renderer,
-// `is_lean_hot_thunk` was the single largest non-idle symbol in the process and
-// import-thunk dispatch was 19.5% of non-parked time against 4.2% spent
+// before falling through. In a browser engine's renderer that makes
+// `is_lean_hot_thunk` the single largest non-idle symbol in the process and
+// import-thunk dispatch 19.5% of non-parked time against 4.2% spent
 // actually running translated guest code.
 //
 // So reject in O(1) first. An open-addressed set keyed on the dispatch address

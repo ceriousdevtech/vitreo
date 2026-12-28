@@ -16,8 +16,8 @@ namespace {
 
 // Windows' x64 user space is 128 TiB and high system DLLs load just under
 // 0x7FFF'FFFEFFFF -- far above the 2^46 linear reservation. Capping the guest
-// VA at the reservation (measured on Steam) relocated every high DLL to
-// 0x3ffa... and wedged CEF, so regions above the window now fall back to the
+// VA at the reservation would relocate every high DLL to 0x3ffa..., where
+// Windows loads none of them, so regions above the window fall back to the
 // scattered model. These prove the fallback end to end: the mapping works, a
 // JIT access reaches it with the right value (through the checked helper,
 // because the bounds check rejects the address before any direct access), and
@@ -223,13 +223,12 @@ TEST_F(JitLinear64Test, HighRegionRepeatedStoresUsePublishedCache) {
 }
 
 // A high-region slot is trusted only while the thread's protect_sequence_seen
-// matches the live sequence, and only execute() used to advance it. So after
-// any map/commit/protect ANYWHERE in the process, every scattered access of a
-// running chain missed its slot and took the C++ helper until the chain went
-// back to the dispatcher -- in an x64 game, every read of a DLL loaded above
-// the window, while its allocator commits and decommits on other threads. The
-// helper now drains the invalidations itself, so each one costs one helper
-// call and the next access hits the republished slot again.
+// matches the live sequence. If only execute() advanced it, any
+// map/commit/protect ANYWHERE in the process would make every scattered access
+// of a running chain (a read of a DLL loaded above the window, for example)
+// miss its slot and take the C++ helper until the chain goes back to the
+// dispatcher. So the helper drains the invalidations itself: each one costs one
+// helper call and the next access hits the republished slot again.
 TEST_F(JitLinear64Test, HighRegionSlotRecoversFromProtectChangesInsideAChain) {
     constexpr GuestAddr high = 0x00007FFA10000000ull;
     ASSERT_GT(high, kReservation64);
@@ -269,8 +268,8 @@ TEST_F(JitLinear64Test, HighRegionSlotRecoversFromProtectChangesInsideAChain) {
     started.store(true, std::memory_order_release);
     // The loop leaves on its hop budget with RIP at the JNZ; play the
     // dispatcher's part (take the branch while RCX is non-zero) and re-enter.
-    // Each entry drains the invalidations too, which bounds the stale window
-    // without the fix -- the assertion allows one helper read per entry.
+    // Each entry drains the invalidations too, so the assertion allows one
+    // helper read per entry.
     const GuestAddr jnz = kCode64 + 6;
     const GuestAddr fallthrough = kCode64 + code.size();
     u64 entries = 0;

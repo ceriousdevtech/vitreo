@@ -161,10 +161,6 @@ void device_not_implemented(Marshaler& m, const D3D9MethodDesc* methods,
 }
 
 void D3D9Manager::dispatch_device(Marshaler& m, usize slot, u32 self) {
-    usize method_count = 0;
-    const D3D9MethodDesc* methods =
-        d3d9_interface_methods(D3D9InterfaceId::Device, method_count);
-
     if (dispatch_unknown(m, slot, self, D3D9InterfaceId::Device)) return;
 
     ComObject* entry = find(self, D3D9InterfaceId::Device);
@@ -172,8 +168,14 @@ void D3D9Manager::dispatch_device(Marshaler& m, usize slot, u32 self) {
         m.set_return(D3DERR_INVALIDCALL);
         return;
     }
-    DeviceState& state = *entry->device_state;
+    device_method(m, slot, self, *entry->device_state);
+}
 
+void D3D9Manager::device_method(Marshaler& m, usize slot, u32 self,
+                                DeviceState& state) {
+    usize method_count = 0;
+    const D3D9MethodDesc* methods =
+        d3d9_interface_methods(D3D9InterfaceId::Device, method_count);
     const auto not_implemented = [&](const char* contract) {
         device_not_implemented(m, methods, slot, contract);
     };

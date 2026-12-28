@@ -24,6 +24,8 @@
 #include <algorithm>
 #include <cwctype>
 #include <cstring>
+#include <memory>
+#include <span>
 #include <vector>
 #include <unistd.h>
 #include <sys/time.h>
@@ -114,17 +116,6 @@ void ntdll::impl_NtReadFile(Marshaler& m, NtdllExtManager& mgr) {
         }
     }
 
-    // Validate buffer
-    if (buffer_addr == 0 && length > 0) {
-        if (io_status_ptr != 0) {
-            (void)m.write_u32(io_status_ptr, nt_status::STATUS_INVALID_PARAMETER);
-            (void)m.write_ptr(
-                io_status_ptr + (m.cpu_is_64bit() ? 8 : 4), 0);
-        }
-        m.set_return(static_cast<u64>(nt_status::STATUS_INVALID_PARAMETER));
-        return;
-    }
-
     if (is_win32_stream_handle(mgr, file_handle)) {
         u32 got = 0;
         // The service leaves the thread's last error alone.
@@ -134,6 +125,12 @@ void ntdll::impl_NtReadFile(Marshaler& m, NtdllExtManager& mgr) {
         u32 status = ok ? nt_status::STATUS_SUCCESS
                         : io_status_for_win32_error(winapi::get_last_error());
         winapi::set_last_error(saved_error);
+        if (status == nt_status::STATUS_ACCESS_VIOLATION) {
+            // The buffer is checked before there is a request to complete:
+            // status block and event stay as they are (read_split_buffer_probe).
+            m.set_return(status);
+            return;
+        }
         // ReadFile reports end of file as success with no bytes; the service
         // reports STATUS_END_OF_FILE for a file handle there.
         if (ok && got == 0 && length != 0 &&
@@ -164,13 +161,24 @@ void ntdll::impl_NtReadFile(Marshaler& m, NtdllExtManager& mgr) {
         status = mgr.nt_read_file(file_handle,
                                   std::span<u8>(reinterpret_cast<u8*>(target), length),
                                   byte_offset, bytes_read);
+    } else if (length != 0 &&
+               !m.memory().is_range_writable(buffer_addr, length, m.cpu_is_64bit())) {
+        // Handle, access, buffer, in this order; an empty read tells about the
+        // first two. Status block and event stay as they are
+        // (read_split_buffer_probe).
+        status = mgr.nt_read_file(file_handle, std::span<u8>{}, -1, bytes_read);
+        m.set_return(status == nt_status::STATUS_SUCCESS ? nt_status::STATUS_ACCESS_VIOLATION
+                                                         : status);
+        return;
     } else {
-        std::vector<u8> host_buf(length);
-        status = mgr.nt_read_file(file_handle, std::span<u8>(host_buf), byte_offset, bytes_read);
+        // Not cleared: see FileManager::read_file_impl.
+        const auto host_buf = std::make_unique_for_overwrite<u8[]>(length);
+        status = mgr.nt_read_file(file_handle, std::span<u8>(host_buf.get(), length),
+                                  byte_offset, bytes_read);
         if (status == nt_status::STATUS_SUCCESS && bytes_read > 0 &&
-            m.memory().write_bytes(buffer_addr, reinterpret_cast<const Byte*>(host_buf.data()),
+            m.memory().write_bytes(buffer_addr, reinterpret_cast<const Byte*>(host_buf.get()),
                                    bytes_read).is_err()) {
-            status = nt_status::STATUS_ACCESS_DENIED;
+            status = nt_status::STATUS_ACCESS_VIOLATION;
             bytes_read = 0;
         }
     }

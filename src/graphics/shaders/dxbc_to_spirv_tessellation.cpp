@@ -12,11 +12,19 @@ namespace vitreo::graphics::dxbc_spirv_detail {
 // `ret` (the program, or one hull-shader phase).
 bool DxbcTranslator::declare_function_temps(usize start_token) {
     m_temp_vars.clear();
+    m_temp_lane_vars.clear();
     m_indexable_temp_vars.clear();
     if (!declare_readonly_indexable_arrays()) return false;
+    // Registers shared with subroutines stay whole: each variable is an
+    // argument of every function.
+    if (!m_temps_private) m_lane_temps = scan_lane_temps();
     const u32 temp_count = scan_temp_count(start_token);
+    std::erase_if(m_lane_temps,
+                  [&](const auto& temp) { return temp.first >= temp_count; });
     for (u32 i = 0; i < temp_count; ++i) {
-        (void)get_temp_variable(i);
+        const auto lanes = m_lane_temps.find(i);
+        if (lanes != m_lane_temps.end()) declare_temp_lanes(i, lanes->second);
+        else (void)get_temp_variable(i);
     }
     for (const auto& [slot, declaration] : scan_indexable_temps(start_token)) {
         if (m_readonly_indexable_words.contains(slot))

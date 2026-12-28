@@ -204,7 +204,7 @@ constexpr ExportRow<User32ExtManager> kInputMenuScrollExports[] = {
     row<User32ExtManager, &User32ExtManager::impl_GetMenuStringW>("GetMenuStringW", 0, 20),
     row<User32ExtManager, &User32ExtManager::impl_GetMenuItemID>("GetMenuItemID", 0, 8),
     row<User32ExtManager, &User32ExtManager::impl_InsertMenuW>("InsertMenuW", 0, 20),
-    // InsertMenuA -- same arity/contract as W; Petite/SecuROM resolve this by name.
+    // InsertMenuA -- same arity/contract as W; packed executables resolve this by name.
     row<User32ExtManager, &User32ExtManager::impl_InsertMenuA>("InsertMenuA", 0, 20),
     row<User32ExtManager, &User32ExtManager::impl_GetMenuItemCount>("GetMenuItemCount", 0, 4),
     row<User32ExtManager, &User32ExtManager::impl_SetMenuItemBitmaps>("SetMenuItemBitmaps", 0, 20),

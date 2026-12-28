@@ -220,6 +220,21 @@ public:
         jit_hot_threshold_slot().store(threshold, std::memory_order_relaxed);
     }
 
+    /// Guest functions a table hands over to be called once: _initterm,
+    /// atexit, _onexit. While one of these is alive, a block this thread meets
+    /// runs on the interpreter until its kRunOnceThreshold-th execution, so a
+    /// loop or a shared function still compiles. A program can register tens
+    /// of thousands of such functions, and compiling a block costs a hundred
+    /// times what interpreting it once does.
+    class RunOnceCode {
+    public:
+        RunOnceCode() noexcept { ++t_run_once_depth; }
+        ~RunOnceCode() { --t_run_once_depth; }
+        RunOnceCode(const RunOnceCode&) = delete;
+        RunOnceCode& operator=(const RunOnceCode&) = delete;
+    };
+    static constexpr u64 kRunOnceThreshold = 3;
+
     /// The interpret-first gate, shared by every site that hands a
     /// decoded-but-uncompiled block to compile(): true when the execution
     /// about to happen is the one that makes `block` hot, i.e. its count
@@ -231,7 +246,9 @@ public:
     /// each execution is counted exactly once whichever path reached it.
     [[nodiscard]] static bool execution_reaches_hot_threshold(
             const BasicBlock& block) noexcept {
-        return block.execution_count + 1 >= jit_hot_threshold();
+        const u64 threshold = jit_hot_threshold();
+        return block.execution_count + 1 >=
+               (t_run_once_depth == 0 ? threshold : std::max(threshold, kRunOnceThreshold));
     }
 
     /// Total number of blocks compiled

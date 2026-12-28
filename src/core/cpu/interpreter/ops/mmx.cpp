@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// MMX instruction execution (CPU-045).
+// MMX instruction execution.
 //
 // MMX registers MM0-MM7 are aliased to the low 64 bits of the x87 FPU registers.
 // The FpuState::get_mm/set_mm methods handle this aliasing.

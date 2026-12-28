@@ -18,11 +18,13 @@
 #include "winapi/kernel32/environment/environment.hpp"
 #include "winapi/system/ntdll/io/file.hpp"
 #include "winapi/kernel32/filesystem/file_path_internal.hpp"
+#include "winapi/kernel32/filesystem/pipe_name.hpp"
 #include "winapi/system/ntdll/sync/sync.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "platform/host_user_name.hpp"
 #include "core/memory/guest_memory.hpp"
 #include "ipc/ipc_gate.hpp"
+#include "ipc/unix_pipe.hpp"
 
 #include <cstdio>
 #include <cstdlib>
@@ -271,8 +273,8 @@ void Kernel32ExtManager::impl_WaitNamedPipeW(Marshaler& m) {
 namespace {
 
 /// CallNamedPipe*: WaitNamedPipe → CreateFile → WriteFile → ReadFile → Close.
-/// SecuROM (RCT3) resolves CallNamedPipeA early; without the export,
-/// GetProcAddress returns NULL and the DRM path degrades.
+/// Copy protection code resolves CallNamedPipeA early with GetProcAddress;
+/// without the export it gets NULL and does not work fully.
 bool call_named_pipe_common(FileManager& fm, const std::string& name,
                             GuestAddr input, u32 input_size, GuestAddr output,
                             u32 output_size, GuestAddr bytes_read,
@@ -403,6 +405,15 @@ void Kernel32ExtManager::create_named_pipe_impl(Marshaler& m, bool wide) {
     constexpr u32 PIPE_MODE_SUPPORTED =
         PIPE_NOWAIT | PIPE_READMODE_MESSAGE | PIPE_TYPE_MESSAGE |
         PIPE_REJECT_REMOTE_CLIENTS;
+    // Learn (CreateNamedPipeW dwOpenMode): an access mode, which must be
+    // there, with FILE_FLAG_* and WRITE_DAC / WRITE_OWNER /
+    // ACCESS_SYSTEM_SECURITY. FILE_FLAG_FIRST_PIPE_INSTANCE and WRITE_OWNER
+    // are the same bit.
+    constexpr u32 PIPE_ACCESS_DUPLEX = 0x00000003;
+    constexpr u32 FILE_FLAG_FIRST_PIPE_INSTANCE = 0x00080000;
+    constexpr u32 OPEN_MODE_SUPPORTED =
+        PIPE_ACCESS_DUPLEX | FILE_FLAG_FIRST_PIPE_INSTANCE | 0xC0000000u |
+        0x00040000u | 0x01000000u;
     const GuestAddr name_ptr = m.arg_ptr(0);
     const u32 open_mode = static_cast<u32>(m.arg(1));
     const u32 pipe_mode = static_cast<u32>(m.arg(2));
@@ -423,9 +434,11 @@ void Kernel32ExtManager::create_named_pipe_impl(Marshaler& m, bool wide) {
         (pipe_mode & PIPE_READMODE_MESSAGE) != 0;
     if ((pipe_mode & ~PIPE_MODE_SUPPORTED) != 0 ||
         (message_read && !message_type) ||
+        (open_mode & PIPE_ACCESS_DUPLEX) == 0 ||
+        (open_mode & ~OPEN_MODE_SUPPORTED) != 0 ||
         max_instances == 0 || max_instances > 255) {
         set_last_error(error_codes::ERROR_INVALID_PARAMETER);
-        m.set_return(static_cast<u64>(INVALID_HANDLE));
+        m.set_return(guest_file_handle(m.cpu_is_64bit(), INVALID_HANDLE));
         return;
     }
 
@@ -450,23 +463,31 @@ void Kernel32ExtManager::create_named_pipe_impl(Marshaler& m, bool wide) {
         if (name_res.is_err()) {
             // The caller supplied a pointer Windows would dereference.
             set_last_error(error_codes::ERROR_NOACCESS);
-            m.set_return(static_cast<u64>(INVALID_HANDLE));
+            m.set_return(guest_file_handle(m.cpu_is_64bit(), INVALID_HANDLE));
             return;
         }
-        // Learn (CreateNamedPipeW): lpName must have the form
-        // \\.\pipe\pipename (also accepting the extended \\?\ prefix).
-        // Anything else is ERROR_INVALID_NAME; it must not
+        // Learn (CreateNamedPipeW): lpName has the form \\.\pipe\pipename, in
+        // any spelling the Win32 path rules take. Anything else must not
         // become a listener under some other host path.
-        if (!is_named_pipe_path(name_res.value())) {
-            ipc::ipc_log("CreateNamedPipe '%s' -> ERROR_INVALID_NAME",
-                         name_res.value().c_str());
-            set_last_error(error_codes::ERROR_INVALID_NAME);
-            m.set_return(static_cast<u64>(INVALID_HANDLE));
+        u32 name_error = error_codes::ERROR_INVALID_NAME;
+        const auto pipe_name = new_pipe_path(name_res.value(), name_error);
+        if (!pipe_name) {
+            ipc::ipc_log("CreateNamedPipe '%s' -> error %u",
+                         name_res.value().c_str(), name_error);
+            set_last_error(name_error);
+            m.set_return(guest_file_handle(m.cpu_is_64bit(), INVALID_HANDLE));
+            return;
+        }
+        if ((open_mode & FILE_FLAG_FIRST_PIPE_INSTANCE) != 0 &&
+            ipc::UnixPipe::has_server(*pipe_name)) {
+            set_last_error(error_codes::ERROR_ACCESS_DENIED);
+            m.set_return(guest_file_handle(m.cpu_is_64bit(), INVALID_HANDLE));
             return;
         }
         {
+            bool joined = false;
             Handle h = m_file_manager->create_named_pipe_server(
-                name_res.value(), inheritable, config);
+                *pipe_name, inheritable, config, &joined);
             if (h != INVALID_HANDLE && h != NULL_HANDLE) {
                 ipc::ipc_log(
                     "CreateNamedPipe '%s' open=0x%x mode=0x%x instances=%u "
@@ -482,7 +503,9 @@ void Kernel32ExtManager::create_named_pipe_impl(Marshaler& m, bool wide) {
                     max_instances, out_buffer_size, in_buffer_size,
                     default_timeout, inheritable ? 1 : 0,
                     static_cast<unsigned>(h));
-                set_last_error(error_codes::ERROR_SUCCESS);
+                // A further instance of a name reports that it exists.
+                set_last_error(joined ? error_codes::ERROR_ALREADY_EXISTS
+                                      : error_codes::ERROR_SUCCESS);
                 m.set_return(static_cast<u64>(h));
                 return;
             }
@@ -492,23 +515,18 @@ void Kernel32ExtManager::create_named_pipe_impl(Marshaler& m, bool wide) {
         // allocated. Windows reports a resource failure here; what must never
         // happen is INVALID_HANDLE_VALUE with a zero last-error.
         set_last_error(error_codes::ERROR_NOT_ENOUGH_MEMORY);
-        m.set_return(static_cast<u64>(INVALID_HANDLE));
+        m.set_return(guest_file_handle(m.cpu_is_64bit(), INVALID_HANDLE));
         return;
     }
 
-    // Only reachable with lpName == NULL: no listener can be published under a
-    // name that does not exist, so this is a process-local instance.
-    if (m_file_manager) {
-        const Handle h = m_file_manager->create_local_named_pipe(std::string{});
-        if (h != INVALID_HANDLE && h != NULL_HANDLE) {
-            set_last_error(error_codes::ERROR_SUCCESS);
-            m.set_return(static_cast<u64>(h));
-            return;
-        }
+    if (name_ptr == 0) {
+        set_last_error(error_codes::ERROR_PATH_NOT_FOUND);
+        m.set_return(guest_file_handle(m.cpu_is_64bit(), INVALID_HANDLE));
+        return;
     }
 
     set_last_error(error_codes::ERROR_NOT_ENOUGH_MEMORY);
-    m.set_return(static_cast<u64>(INVALID_HANDLE));
+    m.set_return(guest_file_handle(m.cpu_is_64bit(), INVALID_HANDLE));
 }
 void Kernel32ExtManager::impl_ConnectNamedPipe(Marshaler& m) {
     const auto h = static_cast<Handle>(m.arg(0));

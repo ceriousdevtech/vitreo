@@ -14,6 +14,7 @@
 #include "core/cpu/state/xstate_context.hpp"
 #include "core/memory/guest_memory.hpp"
 #include "core/pe/loader/teb_setup.hpp"
+#include "core/sync/timer_tick.hpp"
 #include "winapi/kernel32/system/time.hpp"
 #include "winapi/kernel32/system/sysinfo.hpp"
 #include "winapi/kernel32/system/processor_topology.hpp"
@@ -91,6 +92,20 @@ constexpr u64 kTickInterval100ns = kClockTickInterval100ns;
 // tick at 250 wakeups/s per process.
 constexpr auto kClockPeriod = kCoarseFiletimePeriod;
 
+// Windows moves the clocks more often than once a tick only for a program that
+// asked for it, and it need not honor the request of a program nobody can see
+// (timeBeginPeriod; timer_resolution_set_out_of_sight). Every process has this
+// thread, so the longer period saves two thirds of the wakeups of each hidden
+// one. The host may end the sleep a quarter late, and a step still stays within
+// one tick.
+constexpr auto kUnseenClockPeriod = std::chrono::milliseconds(12);
+
+[[nodiscard]] std::chrono::milliseconds clock_period() noexcept {
+    return g_timer_tick_ns.load(std::memory_order_relaxed) == 0
+               ? std::chrono::milliseconds(kClockPeriod)
+               : kUnseenClockPeriod;
+}
+
 // The address space whose page the clock source keeps current, and its host
 // view. Guarded by clock_mutex(), which also serialises writers. The mutex is
 // never destroyed: the clock thread is detached and keeps running while
@@ -155,14 +170,19 @@ void start_clock_source() {
         std::thread([] {
             // The zone is re-read once a minute: a transition is seen
             // within that, and the lookup stays off the 4 ms path.
-            constexpr u32 kZonePeriodTicks = 60 * 250;
-            for (u32 tick = 1;; ++tick) {
+            constexpr auto kZonePeriod = std::chrono::minutes(1);
+            auto zone_due = std::chrono::steady_clock::now() + kZonePeriod;
+            for (;;) {
                 {
                     std::lock_guard<std::mutex> lock(clock_mutex());
                     write_clocks_locked();
-                    if (tick % kZonePeriodTicks == 0) write_time_zone_locked();
+                    if (const auto now = std::chrono::steady_clock::now();
+                        now >= zone_due) {
+                        write_time_zone_locked();
+                        zone_due = now + kZonePeriod;
+                    }
                 }
-                std::this_thread::sleep_for(kClockPeriod);
+                std::this_thread::sleep_for(clock_period());
             }
         }).detach();
     });

@@ -69,13 +69,10 @@ void JitCompiler::publish_compiled_block(BasicBlock& block,
 
     // compile() returns the last record in this thread-owned vector. Dispatch
     // copies its executable metadata into BasicBlock immediately, so retaining
-    // every fully native return record makes a compile storm grow this vector
-    // without bound. A record with decoded_owner is different: generated
-    // delegate stencils embed pointers into that owned snapshot.
+    // every return record makes a compile storm grow this vector without
+    // bound.
     std::lock_guard<std::mutex> lock(m_compile_mutex);
-    if (!compiled.decoded_owner && !m_compiled_blocks.empty() &&
-        &m_compiled_blocks.back() == &compiled &&
-        !m_compiled_blocks.back().decoded_owner) {
+    if (!m_compiled_blocks.empty() && &m_compiled_blocks.back() == &compiled) {
         m_compiled_blocks.pop_back();
     }
 }
@@ -86,9 +83,7 @@ void JitCompiler::publish_adopted_block(BasicBlock& block,
     // As publish_compiled_block: the transient record goes once the cache
     // entry holds every field dispatch needs.
     std::lock_guard<std::mutex> lock(m_compile_mutex);
-    if (!compiled.decoded_owner && !m_compiled_blocks.empty() &&
-        &m_compiled_blocks.back() == &compiled &&
-        !m_compiled_blocks.back().decoded_owner) {
+    if (!m_compiled_blocks.empty() && &m_compiled_blocks.back() == &compiled) {
         m_compiled_blocks.pop_back();
     }
 }
@@ -106,9 +101,9 @@ void JitCompiler::link_published_block(const CompiledBlock& compiled) {
     // every slot as a patch site, and the loop below patches what already
     // resolves. Nothing reads the entry again -- a recompile or re-adoption
     // of this block re-populates it from the memo record -- so it is a
-    // HANDOFF from compile()/try_adopt_shared_block() to this point, not a
-    // table. Kept as a table it was ~75 B per block per thread for the life
-    // of the thread (node, edge vector and bucket), measured in
+    // handoff from compile()/try_adopt_shared_block() to this point, not a
+    // table. Kept as a table it would cost ~75 B per block per thread for the
+    // life of the thread (node, edge vector and bucket), measured in
     // tests/cpu/test_jit_memory_footprint.cpp.
     std::vector<JitCompileMemo::DirectLinkMeta> legacy_links;
     decltype(m_direct_links)::node_type node;
@@ -243,11 +238,6 @@ bool JitCompiler::try_adopt_shared_block(GuestAddr addr, bool is_64bit,
     JitCompileMemo::CompiledRecord legacy_rec{};
     JitCompileMemo::CompiledRecord& rec =
         legacy_reentry ? legacy_rec : m_adopt_record;
-    // The reused record must not keep a decoded array alive past this call.
-    struct DropInsns {
-        JitCompileMemo::CompiledRecord& r;
-        ~DropInsns() { r.insns.reset(); }
-    } drop_insns{rec};
     bool found = false;
     {
         JitCompileMemo::Shard& shard = JitCompileMemo::shard_for(addr);
@@ -260,8 +250,6 @@ bool JitCompiler::try_adopt_shared_block(GuestAddr addr, bool is_64bit,
                 return false;
             }
         }
-        auto lit = shard.compiled.find(addr);
-        if (lit == shard.compiled.end()) return false;
         // Prefer a tier-1 (or untiered) record over a tier-0 one, then a
         // residency variant over the record it was profiled from. A tier-0
         // record's counter is shared, so adopting it still tiers up.
@@ -272,7 +260,7 @@ bool JitCompiler::try_adopt_shared_block(GuestAddr addr, bool is_64bit,
                 : (k.ir_policy & kIrKeyUncounted) != 0 ? 2 : 0;
             return tier + (k.cold_residency ? 1 : 0);
         };
-        lit->second.for_each([&](const JitCompileMemo::CompiledEntry& e) {
+        shard.compiled.for_each_at(addr, [&](const JitCompileMemo::CompiledEntry& e) {
             const JitCompileMemo::CompiledKey& candidate = e.key;
             if (candidate.is_64bit != is_64bit ||
                 candidate.pin_layout != fixed_layout ||
@@ -281,7 +269,7 @@ bool JitCompiler::try_adopt_shared_block(GuestAddr addr, bool is_64bit,
                 candidate.native_callret != m_cfg.native_callret_enabled ||
                 (candidate.ir_policy &
                  ~(kIrKeyTiered | kIrKeyTier0 | kIrKeyUncounted)) != policy ||
-                candidate.linear64_jit_view != m_cfg.linear64_jit_view) {
+                candidate.jit_view != m_cfg.jit_view()) {
                 return;
             }
             // A lazy translation of a block whose lazy stub could not be
@@ -302,7 +290,8 @@ bool JitCompiler::try_adopt_shared_block(GuestAddr addr, bool is_64bit,
                 return;
             }
             key = candidate;
-            rec = e.record;
+            static_cast<JitCompileMemo::CompiledFacts&>(rec) = e.record;
+            shard.compiled.copy_links(e, rec.links);
             found = true;
         });
     }
@@ -320,7 +309,6 @@ bool JitCompiler::try_adopt_shared_block(GuestAddr addr, bool is_64bit,
         g_cold_hash_mismatches.fetch_add(1, std::memory_order_relaxed);
         return false;
     }
-    if (rec.insns && rec.insns->size() != rec.instruction_count) return false;
     u32 hot_dump_variant = hot_dump::kInvalidCodeVariant;
     if (mapped != nullptr) {
         hot_dump_variant = hot_dump::record_compile(
@@ -333,28 +321,24 @@ bool JitCompiler::try_adopt_shared_block(GuestAddr addr, bool is_64bit,
     out.instruction_count = rec.instruction_count;
     out.is_64bit = is_64bit;
     out.ends_with_branch = rec.ends_with_branch;
-    if (rec.insns) {
-        // Delegate stencils in the shared code dereference this exact array;
-        // the per-thread entry co-owns it, as memo reuse already does.
-        out.instructions = DecodedInsns{rec.insns};
-    } else if (rec.instruction_count != 0) {
-        // Fully native: nothing in the arena refers to a decode, and this
-        // thread never made one. The entry is in the same state a compiled
+    if (rec.instruction_count != 0) {
+        // Nothing in the arena refers to a decode, and this thread never
+        // made one. The entry is in the same state a compiled
         // block reaches after release_block_decoded(); the interpreter
         // fallback re-decodes on demand.
         out.instructions_released = true;
     }
 
     CompiledBlock compiled{rec.code, rec.code_size, addr, key.guest_size,
-                           rec.arena_generation, {}};
+                           rec.arena_generation};
     compiled.native_insns = rec.native_insns;
+    compiled.has_delegate = rec.has_delegate;
     compiled.terminal_opcode = rec.terminal_opcode;
     compiled.hot_dump_variant = hot_dump_variant;
     compiled.link_code_offset = rec.link_code_offset;
     compiled.call_code_offset = rec.call_code_offset;
     compiled.requires_protection_lease = rec.requires_protection_lease;
     compiled.pin_layout = key.pin_layout;
-    compiled.delegate_insns = rec.insns;
     publish_compiled(out, compiled);
     if (!rec.links.empty()) {
         if (legacy_reentry) {

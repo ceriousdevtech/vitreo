@@ -396,7 +396,7 @@ TEST_F(JitStackLeaseProofTest, StackEntryProofRejectsUnsafeInterveningInstructio
         EXPECT_NE(compiled->link_entry(), nullptr);
         if (cases[index].delegated) {
             EXPECT_EQ(compiled->native_insns, block.instruction_count - 1);
-            EXPECT_NE(compiled->delegate_insns, nullptr);
+            EXPECT_TRUE(compiled->has_delegate);
         }
     }
 }

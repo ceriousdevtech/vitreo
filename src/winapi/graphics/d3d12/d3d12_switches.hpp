@@ -29,11 +29,9 @@ inline constexpr u32 kAutomaticCullPeerCorners = 1536;
     return direct_indexed && corners >= kAutomaticCullPeerCorners && corners % 3u == 0u;
 }
 
-[[nodiscard]] inline bool use_native_instance_cull(u32 corners, bool index32 = false) noexcept {
+[[nodiscard]] inline bool use_native_instance_cull() noexcept {
     const char* override = d3d12_native_instance_cull.c_str();
-    if (override != nullptr) return !(override[0] == '0' && override[1] == '\0');
-    // The R32 fixture won at 3,072 corners. Keep the existing R16 threshold.
-    return corners >= (index32 ? 3072u : 6144u);
+    return override == nullptr || !(override[0] == '0' && override[1] == '\0');
 }
 
 }  // namespace vitreo::switches::d3d12

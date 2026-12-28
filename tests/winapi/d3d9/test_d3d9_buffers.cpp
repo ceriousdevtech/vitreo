@@ -27,6 +27,95 @@ TEST_F(D3D9ManagerTest, CreateVertexBufferSucceedsWhenPreferredLockWindowIsFull)
     EXPECT_NE(memory_.read_u32(SCRATCH_ADDR).value(), 0u);
 }
 
+namespace {
+
+/// Map every free page of [first, end), so that nothing else fits there.
+void occupy(GuestMemory& memory, GuestAddr first, GuestAddr end) {
+    for (usize size = 0x10000000; size >= 0x1000; size /= 4) {
+        for (GuestAddr at = memory.find_free_gap(first, size);
+             at != 0 && at < end && size <= end - at;
+             at = memory.find_free_gap(at + size, size)) {
+            ASSERT_TRUE(memory.map_region(at, size,
+                                          MemoryProtection::ReadWrite)
+                            .is_ok());
+        }
+    }
+}
+
+} // namespace
+
+TEST_F(D3D9ManagerTest, ResourceMemoryUsesTheWholeUserAddressSpace) {
+    // Learn: a create fails with E_OUTOFMEMORY / D3DERR_OUTOFVIDEOMEMORY only
+    // when the process has no memory left, and a large-address-aware 32-bit
+    // image has 4 GiB of address space on 64-bit Windows.
+    const auto [factory, device] = create_device();
+    ASSERT_NE(device, 0u);
+    memory_.set_maximum_user_address(0xFFFEFFFFull);
+    occupy(memory_, 0x50000000ull, 0x7F000000ull);
+
+    ASSERT_EQ(invoke(D3D9InterfaceId::Device, 26,
+                     {device, 36864, 0, 0, 0,
+                      static_cast<u32>(SCRATCH_ADDR), 0}),
+              D3D_OK);
+    const u32 buffer = memory_.read_u32(SCRATCH_ADDR).value();
+    ASSERT_NE(buffer, 0u);
+    ASSERT_EQ(invoke(D3D9InterfaceId::VertexBuffer, 11,
+                     {buffer, 0, 0, static_cast<u32>(SCRATCH_ADDR + 0x100),
+                      0}),
+              D3D_OK);
+    const u32 pointer = memory_.read_u32(SCRATCH_ADDR + 0x100).value();
+    EXPECT_GE(pointer, 0x80000000u);
+    EXPECT_TRUE(memory_.write_u32(pointer, 0x12345678u).is_ok());
+    EXPECT_EQ(invoke(D3D9InterfaceId::VertexBuffer, 12, {buffer}), D3D_OK);
+}
+
+TEST_F(D3D9ManagerTest, ResourceMemoryStaysBelowTheHighestUserAddress) {
+    // An image without IMAGE_FILE_LARGE_ADDRESS_AWARE never sees a pointer
+    // above 2 GiB: what is left for it is the space below the window.
+    const auto [factory, device] = create_device();
+    ASSERT_NE(device, 0u);
+    memory_.set_maximum_user_address(0x7FFEFFFFull);
+    occupy(memory_, 0x50000000ull, 0x7F000000ull);
+
+    ASSERT_EQ(invoke(D3D9InterfaceId::Device, 26,
+                     {device, 36864, 0, 0, 0,
+                      static_cast<u32>(SCRATCH_ADDR), 0}),
+              D3D_OK);
+    const u32 buffer = memory_.read_u32(SCRATCH_ADDR).value();
+    ASSERT_NE(buffer, 0u);
+    ASSERT_EQ(invoke(D3D9InterfaceId::VertexBuffer, 11,
+                     {buffer, 0, 0, static_cast<u32>(SCRATCH_ADDR + 0x100),
+                      0}),
+              D3D_OK);
+    const u32 pointer = memory_.read_u32(SCRATCH_ADDR + 0x100).value();
+    EXPECT_NE(pointer, 0u);
+    EXPECT_LT(pointer, 0x50000000u);
+    EXPECT_EQ(invoke(D3D9InterfaceId::VertexBuffer, 12, {buffer}), D3D_OK);
+}
+
+TEST_F(D3D9ManagerTest, CubeRenderTargetFacesExistWhenTheLockWindowIsFull) {
+    // Learn: GetCubeMapSurface fails with D3DERR_INVALIDCALL only for an
+    // invalid argument.
+    const auto [factory, device] = create_device();
+    ASSERT_NE(device, 0u);
+    memory_.set_maximum_user_address(0xFFFEFFFFull);
+    ASSERT_EQ(invoke(D3D9InterfaceId::Device, 25,
+                     {device, 2048, 1, 1 /* RENDERTARGET */, 21, 0,
+                      static_cast<u32>(SCRATCH_ADDR), 0}),
+              D3D_OK);
+    const u32 cube = memory_.read_u32(SCRATCH_ADDR).value();
+    ASSERT_NE(cube, 0u);
+    occupy(memory_, 0x50000000ull, 0x7F000000ull);
+    for (u32 face = 0; face < 6; ++face) {
+        EXPECT_EQ(invoke(D3D9InterfaceId::CubeTexture, 18,
+                         {cube, face, 0,
+                          static_cast<u32>(SCRATCH_ADDR + 0x100)}),
+                  D3D_OK)
+            << face;
+        EXPECT_NE(memory_.read_u32(SCRATCH_ADDR + 0x100).value(), 0u) << face;
+    }
+}
+
 TEST_F(D3D9ManagerTest, VertexBufferLockGivesGuestMemoryAndUnlockUploadsIt) {
     const auto [factory, device] = create_device();
     EXPECT_EQ(invoke(D3D9InterfaceId::Device, 26,

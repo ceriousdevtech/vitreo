@@ -204,6 +204,58 @@ TEST_F(CrtAuditTest, BeginthreadexMarksLaunchedAndFailsWithZero) {
     EXPECT_EQ(handler_calls, 2);
 }
 
+// crt_thread_module_ref_probe.expected (x86 = x64): the UCRT keeps the module
+// of the thread procedure loaded until the procedure returns or _endthread(ex)
+// ends it; msvcrt.dll does not. Both close _beginthread's handle there. After
+// ExitThread neither happens.
+TEST_F(CrtAuditTest, BeginthreadHoldsTheModuleOfItsProcedure) {
+    ProcessManager process_mgr;
+    HandleTable handles;
+    ThreadManager thread_mgr(handles);
+    CrtDataBlock crt_data;
+    ASSERT_TRUE(crt_data.initialize(memory));
+    static constexpr GuestAddr kModule = 0x400000;
+    static constexpr GuestAddr kProcedure = kModule + 0x1000;
+    int held = 0;
+    thread_mgr.set_module_references(
+        {[&held](GuestAddr address) -> GuestAddr {
+             EXPECT_EQ(address, kProcedure);
+             ++held;
+             return kModule;
+         },
+         [&held](GuestAddr module) {
+             EXPECT_EQ(module, kModule);
+             --held;
+         }});
+    thread_mgr.set_run_callback([&thread_mgr](u32 tid, GuestAddr, GuestAddr, u64, u64, usize) {
+        ThreadManager::adopt_procedure_end(
+            std::exchange(thread_mgr.get_thread(tid)->procedure_end, nullptr));
+    });
+    add(create_crt_process_thunks(process_mgr, crt_data, thread_mgr, memory_manager));
+
+    enum class End { Return, EndThread, ExitThread };
+    for (const CrtDllFlavor flavor : {CrtDllFlavor::Ucrt, CrtDllFlavor::Msvcrt}) {
+        const CrtDllFlavorScope scope(flavor);
+        for (const bool ex : {true, false}) {
+            for (const End end : {End::Return, End::EndThread, End::ExitThread}) {
+                SCOPED_TRACE(testing::Message() << "msvcrt " << (flavor == CrtDllFlavor::Msvcrt) << " ex " << ex
+                                                << " end " << static_cast<int>(end));
+                held = 0;
+                const u64 h = ex ? call("_beginthreadex", {0, 0, kProcedure, 0})
+                                 : call("_beginthread", {kProcedure, 0, 0});
+                const int taken = flavor == CrtDllFlavor::Ucrt ? 1 : 0;
+                EXPECT_EQ(held, taken);
+                if (end == End::EndThread) call(ex ? "_endthreadex" : "_endthread", {7});
+                if (end == End::ExitThread) thread_mgr.exit_current_thread_noreturn(marshaler, 7);
+                ThreadManager::run_procedure_end();  // the run loop, after every way out
+                EXPECT_EQ(held, end == End::ExitThread ? taken : 0);
+                EXPECT_EQ(handles.get_type(static_cast<Handle>(h)) == HandleType::Thread,
+                          ex || end == End::ExitThread);
+            }
+        }
+    }
+}
+
 } // namespace
 
 namespace {

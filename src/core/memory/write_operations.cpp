@@ -159,7 +159,7 @@ WriteResult GuestMemory::write_bytes(GuestAddr addr, const Byte* buffer, usize s
                 const usize count = std::min({size - done,
                     mapped->requested_size - offset, span.end - offset});
                 chunks.push_back({mapped->region.ptr_at(offset), count});
-                executable |= has_flag(span.protection, MemoryProtection::Execute);
+                executable |= run_reports_stores(*mapped, span);
                 done += count;
             }
             if (write_watch::any_active()) write_watch::record_store(addr, size);

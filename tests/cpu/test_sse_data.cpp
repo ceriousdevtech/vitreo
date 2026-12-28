@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// SSE data transfer instruction tests (CPU-031)
+// SSE data transfer instruction tests
 //
 // Integration: add to tests/CMakeLists.txt:
 //     cpu/test_sse_data.cpp
@@ -268,7 +268,7 @@ TEST_F(SseDataTest, MovdquUnalignedLoad) {
 }
 
 // ============================================================================
-// Test 10b: LDDQU unaligned load (SSE3; Spotify/CEF renderer)
+// Test 10b: LDDQU unaligned load (SSE3)
 // Intel SDM Vol. 2: F2 0F F0 /r -- same architectural result as MOVDQU load.
 // ============================================================================
 TEST_F(SseDataTest, LddquUnalignedLoad) {
@@ -397,10 +397,7 @@ TEST_F(SseDataTest, FxsaveWritesLegacyStateImageInProtectedMode) {
 // aligned, like every other legacy SSE form that is not one of the explicitly
 // unaligned spellings.
 //
-// Measured, not reasoned. These two were previously exempt in both engines --
-// the interpreter read them through the unchecked loader and the JIT listed
-// them as exclusions -- with a comment saying they were unmeasured and asking
-// for an oracle run before changing anything. The run says they fault:
+// Measured, not reasoned:
 // `movshdup xmm0,[eax]` and `movsldup xmm0,[eax]` with the operand misaligned
 // by one both report FAULT code=c0000005 on real silicon (Windows
 // 10.0.26200), recorded in tools/oracle_probe/sse_align_probe.expected.
@@ -548,7 +545,7 @@ TEST_F(SseDataTest, MovntpsAlignedStore) {
     }
     m_cpu->gpr.set64(static_cast<u8>(RegIndex::RCX), 0x2000);
 
-    // 0F 2B 01 -- MOVNTPS [rcx], xmm0  (Steam/SDL login path)
+    // 0F 2B 01 -- MOVNTPS [rcx], xmm0
     u8 code[] = { 0x0F, 0x2B, 0x01 };
     write_code(code, sizeof(code));
 

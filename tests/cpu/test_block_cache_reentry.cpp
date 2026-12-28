@@ -37,7 +37,9 @@ using vitreo::cli::reset_decode_memo;
 namespace {
 
 constexpr GuestAddr kBase = 0x00400000;
-constexpr GuestAddr kStride = 32;
+/// Too far from one block to the next for the decoder to go on in the target
+/// of the JMP between them.
+constexpr GuestAddr kStride = 288;
 
 struct MemoGuard {
     MemoGuard() {
@@ -433,14 +435,14 @@ TEST_P(BlockCacheReentryTest, ReleasedArrayIsRebuiltForTheInterpreterAfterReentr
     }
 
     // Re-enter block 1 (released again), then change its shape underneath:
-    // xor ecx,ebx -> jmp +0 ends the block two bytes early.
+    // xor ecx,ebx -> ret ; nop ends the block early.
     ASSERT_NE(d.resolve(block_addr(2)), nullptr);
     ASSERT_NE(d.resolve(block_addr(3)), nullptr);
     BasicBlock* stale = d.resolve(block_addr(1));
     ASSERT_NE(stale, nullptr);
     ASSERT_TRUE(stale->instructions.empty());
-    const u8 jmp0[] = {0xEB, 0x00};
-    ASSERT_TRUE(m_memory->write_bytes(block_addr(1) + 3, jmp0, sizeof(jmp0)));
+    const u8 ret[] = {0xC3, 0x90};
+    ASSERT_TRUE(m_memory->write_bytes(block_addr(1) + 3, ret, sizeof(ret)));
     EXPECT_FALSE(rematerialize_block_instructions(*m_memory, *stale))
         << "an array for different bytes was handed to the interpreter";
 }

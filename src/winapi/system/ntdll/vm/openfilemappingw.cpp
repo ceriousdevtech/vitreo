@@ -66,20 +66,6 @@ u32 map_section_generic(u32 access) {
     return out;
 }
 
-/// The access a DuplicateHandle (no DUPLICATE_SAME_ACCESS) of a section grants
-/// for @p desired, or nullopt for ERROR_ACCESS_DENIED. Rights the section type
-/// does not define (0x20, 0x40) and MAXIMUM_ALLOWED are dropped (measured:
-/// granted 0). A named section carries the default DACL, which grants
-/// SECTION_ALL_ACCESS but not SYNCHRONIZE; an unnamed one has no security
-/// descriptor and grants SYNCHRONIZE too.
-std::optional<u32> section_duplicate_access(u32 desired, bool named) {
-    if ((desired & kReservedAccess) != 0) return std::nullopt;
-    const u32 access = map_section_generic(desired & ~kMaximumAllowed) &
-                       (kSectionAllAccess | kSynchronize | kAccessSystemSecurity);
-    if (named && (access & kSynchronize) != 0) return std::nullopt;
-    return access;
-}
-
 /// The access OpenFileMappingW grants for @p desired (after the FILE_MAP_COPY
 /// and FILE_MAP_EXECUTE translations), or nullopt for ERROR_ACCESS_DENIED: a
 /// named section's default DACL grants SECTION_ALL_ACCESS, MAXIMUM_ALLOWED
@@ -162,6 +148,7 @@ Handle FileMappingManager::open_file_mapping(u32 desired_access,
             obj->protection = *creator_protection;
             obj->writable = is_writable_protect(obj->protection);
             obj->shared = std::move(shared);
+            obj->security.unknown = true;
             FileMappingObject* raw = obj.get();
             Handle h = m_handles.allocate(
                 HandleType::FileMapping, raw,
@@ -259,33 +246,9 @@ Handle FileMappingManager::duplicate_handle(Handle source, u32 flags,
         set_last_error(error_codes::ERROR_INVALID_HANDLE);
         return NULL_HANDLE;
     }
-    // Handles created by CreateFileMapping carry HandleAccess::All as the
-    // table's internal unrestricted-access sentinel. Preserve it for
-    // DUPLICATE_SAME_ACCESS rather than treating it as a guest access mask.
-    // Any other request maps generic rights through the section
-    // GENERIC_MAPPING (section_duplicate_access).
-    if (access != HandleAccess::All) {
-        const auto granted = section_duplicate_access(access, !it->second->name.empty());
-        if (!granted) {
-            set_last_error(error_codes::ERROR_ACCESS_DENIED);
-            return NULL_HANDLE;
-        }
-        access = *granted;
-    }
-
-    // A restricted section handle cannot be used to manufacture a handle
-    // with rights it was not granted. A caller distinguishes a read-only
-    // shared-memory handle by attempting a FILE_MAP_WRITE duplicate and
-    // expects ERROR_ACCESS_DENIED when the source
-    // handle only carries FILE_MAP_READ | SECTION_QUERY.
-    const u32 source_access = m_handles.get_access(source);
-    if (source_access != HandleAccess::All &&
-        access != HandleAccess::All &&
-        (access & ~source_access) != 0) {
-        set_last_error(error_codes::ERROR_ACCESS_DENIED);
-        return NULL_HANDLE;
-    }
-
+    // The access was decided by object_security::duplicate_access; a handle
+    // from CreateFileMapping carries HandleAccess::All, which
+    // DUPLICATE_SAME_ACCESS passes on.
     const auto& mapping = it->second;
     Handle duplicate = m_handles.allocate(
         HandleType::FileMapping, mapping.get(), flags, access);
@@ -509,7 +472,8 @@ FileMappingManager::prepare_inherited_handles(
                        std::to_string(mapping->writable ? 1 : 0) + "," +
                        std::to_string(m_handles.get_access(handle)) + "," +
                        hex_encode(mapping->transfer_name) + "," +
-                       hex_encode(mapping->name);
+                       hex_encode(mapping->name) + "," +
+                       object_access::descriptor_text(mapping->security);
     }
     return descriptors;
 }
@@ -524,7 +488,7 @@ bool FileMappingManager::import_inherited_handles(
                         ? descriptors.size() - offset
                         : end - offset);
 
-        std::array<std::string_view, 7> fields{};
+        std::array<std::string_view, 8> fields{};
         usize field_start = 0;
         for (usize index = 0; index < fields.size(); ++index) {
             const usize comma = item.find(',', field_start);
@@ -550,6 +514,8 @@ bool FileMappingManager::import_inherited_handles(
             !transfer_name || transfer_name->empty() || !visible_name) {
             return false;
         }
+        object_access::Descriptor security;
+        if (!object_access::descriptor_from_text(fields[7], security)) return false;
         const Handle handle = static_cast<Handle>(*handle_value);
         auto shared = ipc::SharedMemory::create_or_open(
             *transfer_name, 0, /*create=*/false);
@@ -563,6 +529,7 @@ bool FileMappingManager::import_inherited_handles(
         mapping->file_handle = FILE_MAPPING_INVALID_FILE;
         mapping->writable = *writable_value != 0;
         mapping->shared = std::move(shared);
+        mapping->security = std::move(security);
         if (!m_handles.allocate_at(
                 handle, HandleType::FileMapping, mapping.get(),
                 HandleFlags::Inherit, *access)) {
@@ -600,21 +567,6 @@ FileMappingManager::prepare_transferred_handle(
         set_last_error(error_codes::ERROR_INVALID_HANDLE);
         return std::nullopt;
     }
-    if (access != HandleAccess::All) {
-        const auto granted = section_duplicate_access(access, !source_mapping->name.empty());
-        if (!granted) {
-            set_last_error(error_codes::ERROR_ACCESS_DENIED);
-            return std::nullopt;
-        }
-        access = *granted;
-    }
-    const u32 source_access = m_handles.get_access(source);
-    if (source_access != HandleAccess::All &&
-        access != HandleAccess::All &&
-        (access & ~source_access) != 0) {
-        set_last_error(error_codes::ERROR_ACCESS_DENIED);
-        return std::nullopt;
-    }
     if (!make_mapping_transferable(source_mapping)) {
         set_last_error(error_codes::ERROR_NOT_ENOUGH_MEMORY);
         return std::nullopt;
@@ -626,12 +578,13 @@ FileMappingManager::prepare_transferred_handle(
            std::to_string(mapping->writable ? 1 : 0) + "," +
            std::to_string(access) + "," + std::to_string(flags) + "," +
            hex_encode(mapping->transfer_name) + "," +
-           hex_encode(mapping->name);
+           hex_encode(mapping->name) + "," +
+           object_access::descriptor_text(mapping->security);
 }
 
 Handle FileMappingManager::import_transferred_handle(
     std::string_view descriptor) {
-    std::array<std::string_view, 8> fields{};
+    std::array<std::string_view, 9> fields{};
     usize field_start = 0;
     for (usize index = 0; index < fields.size(); ++index) {
         const usize comma = descriptor.find(',', field_start);
@@ -690,6 +643,11 @@ Handle FileMappingManager::import_transferred_handle(
             (transfer_name && !transfer_name->empty()) ? 1 : 0);
         return NULL_HANDLE;
     }
+    object_access::Descriptor security;
+    if (!object_access::descriptor_from_text(fields[8], security)) {
+        ipc::ipc_log("import runtime M FAIL stage=security");
+        return NULL_HANDLE;
+    }
     auto shared = ipc::SharedMemory::create_or_open(
         *transfer_name, 0, /*create=*/false);
     if (!shared) {
@@ -718,6 +676,7 @@ Handle FileMappingManager::import_transferred_handle(
     mapping->file_handle = FILE_MAPPING_INVALID_FILE;
     mapping->writable = *writable_value != 0;
     mapping->shared = std::move(shared);
+    mapping->security = std::move(security);
     const Handle handle = m_handles.allocate(
         HandleType::FileMapping, mapping.get(), *flags, *access);
     {

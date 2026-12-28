@@ -48,6 +48,23 @@ TEST_F(RecentPresentsTest, CountsTheLastSecondAndItsIntervals) {
     EXPECT_GE(recent.worst_ms, recent.average_ms);
 }
 
+// The pictures frame generation puts on the display are counted apart: they
+// are no frames of the program's.
+TEST_F(RecentPresentsTest, GeneratedPicturesAreNotFrames) {
+    EXPECT_EQ(shown_pictures(present_clock_ns()).all, 0u);
+    for (int i = 0; i < 4; ++i) {
+        note_present(false);
+        note_shown_picture(true);
+        note_shown_picture(false);
+    }
+    const ShownPictures shown = shown_pictures(present_clock_ns());
+    EXPECT_EQ(shown.all, 8u);
+    EXPECT_EQ(shown.generated, 4u);
+    EXPECT_EQ(recent_presents(present_clock_ns()).frames, 4u);
+    // Switched off, they are gone a second later.
+    EXPECT_EQ(shown_pictures(present_clock_ns() + 1500000000ull).all, 0u);
+}
+
 // A second later the same frames are out of the window, and the interval
 // still open -- the stall -- is the worst one.
 TEST_F(RecentPresentsTest, FramesAgeOutAndAStallShowsAsTheWorstInterval) {

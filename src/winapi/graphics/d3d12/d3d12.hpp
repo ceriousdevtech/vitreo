@@ -186,6 +186,9 @@ public:
     /// ID3D12Device slot @p slot (an in-chain one) through
     /// Frontend::device_entry.
     void impl_DeviceEntry(Marshaler& m, usize slot);
+    /// The brief forms of the two (DirectHandler::brief).
+    [[nodiscard]] bool impl_BriefCommandListEntry(Marshaler& m, usize slot);
+    [[nodiscard]] bool impl_BriefDeviceEntry(Marshaler& m, usize slot);
 
     // d3d12_root_signature.cpp
     void impl_BlobMethod(Marshaler& m, usize slot);

@@ -88,6 +88,46 @@ bool behind_focused_game(u32 pid, WindowActivity activity,
            });
 }
 
+bool draws_for_nobody(WindowActivity activity, const std::vector<ActivityWindow>& windows) {
+    return activity == WindowActivity::Background &&
+           std::any_of(windows.begin(), windows.end(), [](const ActivityWindow& w) {
+               return w.focused && w.game && w.pointer_hidden;
+           });
+}
+
+bool shows_window(u32 pid, const std::vector<ActivityWindow>& windows) {
+    return std::any_of(windows.begin(), windows.end(), [pid](const ActivityWindow& w) {
+        return w.owner_pid == pid && w.visible;
+    });
+}
+
+std::vector<u32> work_for_the_same_window(u32 pid, const std::vector<ActivityProcess>& processes,
+                                          const std::vector<ActivityWindow>& windows) {
+    const auto parent_of = [&](u32 id) -> u32 {
+        for (const ActivityProcess& p : processes) {
+            if (p.pid == id) return p.parent_pid;
+        }
+        return 0;
+    };
+    // The process itself or the nearest above it that owns a window.
+    const auto window_owner = [&](u32 id) -> u32 {
+        for (usize depth = 0; id != 0 && depth <= processes.size(); ++depth, id = parent_of(id)) {
+            if (std::any_of(windows.begin(), windows.end(),
+                            [id](const ActivityWindow& w) { return w.owner_pid == id; })) {
+                return id;
+            }
+        }
+        return 0;
+    };
+    std::vector<u32> others;
+    const u32 owner = window_owner(pid);
+    if (owner == 0) return others;
+    for (const ActivityProcess& p : processes) {
+        if (p.pid != pid && window_owner(p.pid) == owner) others.push_back(p.pid);
+    }
+    return others;
+}
+
 WindowStanding current_window_standing(bool audible) {
     const char* scope = std::getenv("VITREO_IPC_SCOPE");
     if (scope == nullptr || scope[0] == '\0') return {};
@@ -124,14 +164,25 @@ WindowStanding current_window_standing(bool audible) {
             w.right = a->right;
             w.bottom = a->bottom;
             w.game = a->game;
+            w.pointer_hidden = a->pointer_hidden;
         }
         windows.push_back(w);
     }
     const u32 self = guest_process_id();
     const WindowActivity activity =
         classify_window_activity(self, audible, processes, windows);
-    return {activity, owns_focused_game(self, windows),
-            behind_focused_game(self, activity, windows)};
+    WindowStanding standing{activity, owns_focused_game(self, windows),
+                            behind_focused_game(self, activity, windows),
+                            draws_for_nobody(activity, windows), shows_window(self, windows), {}};
+    if (standing.draws_for_nobody) {
+        const std::vector<u32> relatives = work_for_the_same_window(self, processes, windows);
+        for (const auto& [host, guest] : by_host) {
+            if (std::find(relatives.begin(), relatives.end(), guest) != relatives.end()) {
+                standing.relatives.push_back(host);
+            }
+        }
+    }
+    return standing;
 }
 
 } // namespace vitreo::ipc

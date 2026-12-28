@@ -68,15 +68,18 @@ void ntdll_NtQueryInformationFile(Marshaler& m, NtdllExtManager& mgr) {
             // it. libuv's fs__stat_handle relies on exactly that.
             const bool wrote_data = status == nt_status::STATUS_SUCCESS ||
                                     status == nt_status::STATUS_BUFFER_OVERFLOW;
-            if (wrote_data && info_length > 0 && info_ptr != 0) {
-                (void)m.memory().write_bytes(info_ptr, buf.data(), info_length);
+            // The rest of a larger buffer stays as it was.
+            if (wrote_data && produced > 0 &&
+                m.memory().write_bytes(info_ptr, buf.data(), produced).is_err()) {
+                status = nt_status::STATUS_ACCESS_VIOLATION;
             }
 
-            if (io_status != 0) {
+            // An error leaves the status block alone
+            // (nt_file_name_information_probe).
+            const bool failed = status >= 0xC0000000u;
+            if (io_status != 0 && !failed) {
                 (void)m.write_u32(io_status, status);
-                (void)m.write_ptr(
-                    io_status + (m.cpu_is_64bit() ? 8 : 4),
-                    wrote_data ? produced : 0);
+                (void)m.write_ptr(io_status + (m.cpu_is_64bit() ? 8 : 4), produced);
             }
 
             std::fprintf(stderr, "[ntdll] NtQueryInformationFile(handle=0x%x, class=%u, len=%u) -> 0x%x\n",

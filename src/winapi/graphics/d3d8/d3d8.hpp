@@ -201,7 +201,7 @@ private:
     /// (CreateDevice and Reset).
     void apply_creation_defaults(Object& dev);
     /// D3DRS_ZBIAS as D3D9 D3DRS_DEPTHBIAS for the bound depth buffer.
-    u32 apply_zbias(Object& dev);
+    void apply_zbias(Object& dev);
     /// True (and logged) when a draw would need N-patch tessellation.
     bool npatch_draw(Object& dev);
     u32 device_set_render_state(Object& dev, u32 state, u32 value);

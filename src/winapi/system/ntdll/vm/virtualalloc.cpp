@@ -107,8 +107,8 @@ u64 VirtualMemoryManager::virtual_alloc_reset(u64 address, u64 size,
     // Measured on Windows, x86 and x64 alike (tools/oracle_probe/
     // mem_reset_probe{32,64}.expected), through VirtualAlloc and VirtualAlloc2:
     //   - pages only need to be RESERVED: a reset over a reserved NOACCESS
-    //     range (Chromium's PartitionAlloc pools) succeeds and leaves state
-    //     and protection untouched;
+    //     range (such as an allocator's address pool) succeeds and leaves
+    //     state and protection untouched;
     //   - the base is used as given: NULL or not page aligned is
     //     ERROR_INVALID_ADDRESS, as is any range not inside one allocation
     //     (freed memory, past its end); it is not rounded down;
@@ -388,10 +388,10 @@ bool VirtualMemoryManager::fits_process_address_space(
 // result is the lowest granularity-aligned base >= start whose whole
 // range is free. A page-aligned search followed by rounding up and
 // re-checking finds the same base, but every small reservation leaves a
-// free, misaligned page tail before the next boundary, so it stepped
+// free, misaligned page tail before the next boundary, so it would step
 // through those tails one region per iteration -- O(regions) per call,
-// and with UE's thousands of small reservations the single largest
-// runtime cost (it also held m_mutex, stalling VirtualFree on other
+// which dominates for a program with thousands of small reservations (it
+// would also hold m_mutex all that time and stall VirtualFree on other
 // threads). One aligned search also keeps a single stable key in
 // GuestMemory's first-fit floor cache. The process-specific ceiling is
 // enforced here because the generic GuestMemory table also serves 64-bit

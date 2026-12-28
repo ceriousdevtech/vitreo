@@ -467,9 +467,9 @@ TEST_F(ShlwapiTest, EdgeCase_FindFilename_OnlySeparators) {
 // SHStripMneumonic (ordinals 225 / 203)
 // =============================================================================
 
-// Spotify's launcher delay-loads this by ordinal. When the export was missing,
-// GetProcAddress returned NULL, the Visual C++ delay-load helper raised
-// 0xC06D007F (ERROR_PROC_NOT_FOUND), and the guest then called the address the
+// A program can delay-load this by ordinal. When the export is missing,
+// GetProcAddress returns NULL, the Visual C++ delay-load helper raises
+// 0xC06D007F (ERROR_PROC_NOT_FOUND), and the guest then calls the address the
 // helper never filled in -- landing at EIP 0.
 class ShStripMneumonicTest : public ::testing::Test {
 protected:
@@ -971,10 +971,8 @@ TEST_F(PathRenameExtensionATest, PublishesWideExport) {
 //
 // Learn: "Deletes a subkey and all its descendants", returning a system error
 // code. The recursion is the point -- RegDeleteKey on NT refuses a key that
-// still has subkeys. Unity's PlayerPrefs.DeleteAll goes through this export,
-// and before this both forms were stubs (SHDeleteKeyA fabricated
-// ERROR_FILE_NOT_FOUND; SHDeleteKeyW did not exist at all, so it reached the
-// missing-export stub and returned 0xFFFFFFFF).
+// still has subkeys. Both forms must do the work and report its result: a
+// caller that clears its settings trusts the returned error code.
 // =============================================================================
 
 class ShDeleteKeyTest : public ::testing::Test {
@@ -1023,14 +1021,14 @@ protected:
         return static_cast<u32>(cpu.gpr.rax);
     }
 
-    /// Build HKCU\Software\<company>\<product> with a value, the shape Unity
-    /// PlayerPrefs creates and DeleteAll then removes.
+    /// Build HKCU\Software\<company>\<product> with a value, the usual shape of
+    /// a program's settings, which SHDeleteKey then removes.
     void seed_player_prefs() {
         u64 key = 0;
         u32 disposition = 0;
         ASSERT_EQ(thunks->reg_create_key_ex_w(
                       capsule::HKEY_CURRENT_USER,
-                      L"Software\\Johan Gronvall\\BoplBattle",
+                      L"Software\\Example Studio\\ExampleGame",
                       &key, &disposition),
                   ERROR_SUCCESS);
         const u32 value = 7;
@@ -1070,24 +1068,24 @@ TEST_F(ShDeleteKeyTest, BothFormsRegisteredAsStdcallTwoArgs) {
 
 TEST_F(ShDeleteKeyTest, WideFormDeletesKeyAndAllDescendants) {
     seed_player_prefs();
-    ASSERT_EQ(open_status(L"Software\\Johan Gronvall\\BoplBattle"),
+    ASSERT_EQ(open_status(L"Software\\Example Studio\\ExampleGame"),
               ERROR_SUCCESS);
 
     // The parent still has a subkey, which is exactly what plain RegDeleteKey
     // refuses; SHDeleteKey must remove the whole tree.
-    write_wide(SUBKEY, L"Software\\Johan Gronvall");
+    write_wide(SUBKEY, L"Software\\Example Studio");
     EXPECT_EQ(call("SHDeleteKeyW", capsule::HKEY_CURRENT_USER, SUBKEY), ERROR_SUCCESS);
 
-    EXPECT_NE(open_status(L"Software\\Johan Gronvall\\BoplBattle"),
+    EXPECT_NE(open_status(L"Software\\Example Studio\\ExampleGame"),
               ERROR_SUCCESS);
-    EXPECT_NE(open_status(L"Software\\Johan Gronvall"), ERROR_SUCCESS);
+    EXPECT_NE(open_status(L"Software\\Example Studio"), ERROR_SUCCESS);
 }
 
 TEST_F(ShDeleteKeyTest, AnsiFormDeletesKeyAndAllDescendants) {
     seed_player_prefs();
-    write_ansi(SUBKEY, "Software\\Johan Gronvall");
+    write_ansi(SUBKEY, "Software\\Example Studio");
     EXPECT_EQ(call("SHDeleteKeyA", capsule::HKEY_CURRENT_USER, SUBKEY), ERROR_SUCCESS);
-    EXPECT_NE(open_status(L"Software\\Johan Gronvall"), ERROR_SUCCESS);
+    EXPECT_NE(open_status(L"Software\\Example Studio"), ERROR_SUCCESS);
 }
 
 TEST_F(ShDeleteKeyTest, MissingKeyReportsFileNotFound) {
@@ -1104,15 +1102,16 @@ TEST_F(ShDeleteKeyTest, NullSubkeyClearsKeyInPlace) {
     // caller holds open survives.
     u64 company = 0;
     ASSERT_EQ(thunks->reg_open_key_ex_w(
-                  capsule::HKEY_CURRENT_USER, L"Software\\Johan Gronvall", 0, 0xF003Fu /* KEY_ALL_ACCESS */,
+                  capsule::HKEY_CURRENT_USER, L"Software\\Example Studio", 0,
+                  0xF003Fu /* KEY_ALL_ACCESS */,
                   &company),
               ERROR_SUCCESS);
     EXPECT_EQ(call("SHDeleteKeyW", company, 0), ERROR_SUCCESS);
     EXPECT_EQ(thunks->reg_close_key(company), ERROR_SUCCESS);
 
-    EXPECT_NE(open_status(L"Software\\Johan Gronvall\\BoplBattle"),
+    EXPECT_NE(open_status(L"Software\\Example Studio\\ExampleGame"),
               ERROR_SUCCESS);
-    EXPECT_EQ(open_status(L"Software\\Johan Gronvall"), ERROR_SUCCESS);
+    EXPECT_EQ(open_status(L"Software\\Example Studio"), ERROR_SUCCESS);
 }
 
 TEST_F(ShDeleteKeyTest, WithoutRegistryFailsHonestly) {
@@ -1125,7 +1124,7 @@ TEST_F(ShDeleteKeyTest, WithoutRegistryFailsHonestly) {
     }
     ASSERT_NE(entry, nullptr);
 
-    write_wide(SUBKEY, L"Software\\Johan Gronvall");
+    write_wide(SUBKEY, L"Software\\Example Studio");
     cpu.gpr.rcx = capsule::HKEY_CURRENT_USER;
     cpu.gpr.rdx = SUBKEY;
     Marshaler m(memory);
@@ -1135,7 +1134,7 @@ TEST_F(ShDeleteKeyTest, WithoutRegistryFailsHonestly) {
 }
 
 // =============================================================================
-// S7 audit: shlwapi path contracts measured on Windows 11
+// shlwapi path contracts measured on Windows 11
 // (tools/oracle_probe/s7_shlwapi_probe.expected; x86 and x64 agree except
 // IsOS(OS_WOW6432)). Driven through the exports as a 32-bit guest.
 // =============================================================================

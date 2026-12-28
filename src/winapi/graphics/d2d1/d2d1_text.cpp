@@ -237,7 +237,7 @@ void D2DManager::draw_text(Marshaler &m, usize slot) {
     return;
   }
   auto &t = *resource->target;
-  if (!t.drawing || !t.dc) {
+  if (!t.drawing || !t.ready()) {
     t.latch(D2DERR_WRONG_STATE);
     return;
   }
@@ -252,7 +252,7 @@ void D2DManager::draw_text(Marshaler &m, usize slot) {
       t.latch(D2DERR_WRONG_FACTORY);
       return false;
     }
-    if (it->second.target != resource->target) {
+    if (it->second.target->family != t.family) {
       t.latch(D2DERR_WRONG_RESOURCE_DOMAIN);
       return false;
     }
@@ -334,11 +334,9 @@ void D2DManager::draw_text(Marshaler &m, usize slot) {
                              (origin_y + height) * sy + dy};
     if (box[0] > box[2]) std::swap(box[0], box[2]);
     if (box[1] > box[3]) std::swap(box[1], box[3]);
-    if (!t.clips.empty()) {
-      const auto &c = t.clips.back();
-      box = {std::max(box[0], c[0]), std::max(box[1], c[1]), std::min(box[2], c[2]), std::min(box[3], c[3])};
-    }
-    t.clips.push_back(box);
+    Target::Clip clip;
+    clip.box = t.clipped(aliased_edges(box));
+    t.clips.push_back(std::move(clip));
   }
   render_text(m, t, *resource, default_brush, glyph_runs, options | (rendering_mode ? (*rendering_mode << 8) : 0));
   if (t.error == S_OK) {
@@ -396,12 +394,7 @@ void D2DManager::render_text(Marshaler &m, Target &t, Resource &resource, GuestA
   auto transform = t.transform;
   for (usize i : {usize(0), usize(2), usize(4)}) transform[i] *= t.dpi_x / dip_screen_dpi;
   for (usize i : {usize(1), usize(3), usize(5)}) transform[i] *= t.dpi_y / dip_screen_dpi;
-  std::array<i32, 4> clip{0, 0, i32(t.width), i32(t.height)};
-  if (!t.clips.empty()) {
-    const auto &c = t.clips.back();
-    const auto edge = [](float x, u32 size) { return i32(std::ceil(std::clamp(x - .5f, 0.f, float(size)))); };
-    clip = {edge(c[0], t.width), edge(c[1], t.height), edge(c[2], t.width), edge(c[3], t.height)};
-  }
+  const auto clip = t.clip_box();
   for (const TextRun &run : runs) {
     if (run.glyphs.empty()) continue;
     if (run.sideways) {
@@ -474,7 +467,7 @@ void D2DManager::render_text(Marshaler &m, Target &t, Resource &resource, GuestA
       t.pending_bitmaps.push_back(image);
       if (!t.gpu->draw_bitmap(*image->texture,
                               {float(mask->left), float(mask->top), float(mask->right), float(mask->bottom)},
-                              {0, 0, 1, 1}, 1, false, false, clip)) {
+                              {0, 0, float(width), float(height)}, 1, false, false, clip)) {
         t.latch(D2DERR_RECREATE_TARGET);
         return;
       }

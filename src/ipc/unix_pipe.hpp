@@ -30,7 +30,13 @@ public:
     /// existing listening socket instead of binding over it. Binding over it
     /// left the earlier instance's ConnectNamedPipe waiting forever.
     /// nullptr on error.
-    [[nodiscard]] static std::shared_ptr<UnixPipe> create_server(const std::string& win_name);
+    /// @p joined, when given, tells whether this process already had an
+    /// instance of the name.
+    [[nodiscard]] static std::shared_ptr<UnixPipe> create_server(const std::string& win_name,
+                                                                 bool* joined = nullptr);
+
+    /// This process has a server instance of @p win_name.
+    [[nodiscard]] static bool has_server(const std::string& win_name);
 
     /// Client: connect to an existing server for @p win_name. nullptr on error
     /// (e.g. no server listening → maps to ERROR_FILE_NOT_FOUND / pipe busy).

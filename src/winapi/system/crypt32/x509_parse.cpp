@@ -507,7 +507,8 @@ std::string format_distinguished_name(std::span<const u8> name_der,
         const auto& attr = attributes[i];
         if (simple) {
             // Values keep CertNameToStr quoting in the simple form too
-            // (wintrust_signer_name_probe.expected: '"Rockstar Games, Inc."').
+            // (wintrust_signer_name_probe.expected: a name with a comma is in
+            // quotes).
             out += !no_quote && needs_x500_quotes(attr.value) ? quote_x500_value(attr.value)
                                                               : attr.value;
             continue;
@@ -652,6 +653,15 @@ u32 algorithm_identifier_error(std::span<const u8> content) {
 }
 
 } // namespace
+
+u32 next_element(std::span<const u8>& rest, Element& out) {
+    Cursor c{rest.data(), rest.data() + rest.size()};
+    if (!read_tag_len(c, out.tag, out.content)) return kCryptEAsn1Eod;
+    const usize used = static_cast<usize>(c.p - rest.data());
+    out.whole = rest.first(used);
+    rest = rest.subspan(used);
+    return 0;
+}
 
 u32 certificate_decode_error(std::span<const u8> der) {
     if (der.empty()) return kCryptEAsn1Eod;

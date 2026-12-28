@@ -33,8 +33,20 @@ namespace {
 // Vitreo's streams write straight through to the VFS, so there is no
 // buffering to configure; the call succeeds for the modes the CRT accepts
 // and fails for anything else, which is what a caller can observe.
-void crt_setvbuf(Marshaler& m) {
-    (void)m.arg(0);
+/// Vitreo's streams write through; what the guest can see of its choice is
+/// whether a flush has work (stdio_stream_has_flush).
+void set_stream_buffered(StdioContext& c, GuestAddr stream, bool buffered) {
+    const i32 index = stdio_standard_stream_index(c.crt_data, stream);
+    if (index >= 0) {
+        std_descriptor(c.mgr, index).buffered = buffered;
+        return;
+    }
+    const auto it = stdio_arena().files.find(stream);
+    if (it != stdio_arena().files.end()) it->second.unbuffered = !buffered;
+}
+
+void crt_setvbuf(Marshaler& m, StdioContext& c) {
+    const GuestAddr stream = m.arg_ptr(0);
     (void)m.arg(1);
     const auto mode = static_cast<i32>(m.arg(2));
     constexpr i32 IOFBF = 0, IOLBF = 64, IONBF = 4;
@@ -42,6 +54,7 @@ void crt_setvbuf(Marshaler& m) {
         m.set_return(0xFFFFFFFFu);
         return;
     }
+    set_stream_buffered(c, stream, mode != IONBF);
     m.set_return(0);
 }
 
@@ -286,9 +299,9 @@ void crt_flsbuf(Marshaler& m, StdioContext& c) {
 // call, so the guest's buffer is never used; the observable contract
 // (data reaching the file) is stronger than what buffering would give and
 // setbuf returns void, so there is nothing to report.
-void crt_setbuf(Marshaler& m) {
-    (void)m.arg(0);
-    (void)m.arg(1);
+void crt_setbuf(Marshaler& m, StdioContext& c) {
+    // Learn setbuf: setvbuf(stream, buffer, buffer ? _IOFBF : _IONBF, BUFSIZ)
+    set_stream_buffered(c, m.arg_ptr(0), m.arg_ptr(1) != 0);
 }
 
 // In registration order (thunk addresses follow it).

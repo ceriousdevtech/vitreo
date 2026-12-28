@@ -419,6 +419,44 @@ u32 DxbcTranslator::get_temp_variable(u32 index) {
     return var_id;
 }
 
+void DxbcTranslator::declare_temp_lanes(u32 index, u32 lanes) {
+    for (u32 lane = 0; lane < 4u; ++lane) {
+        if ((lanes & (1u << lane)) == 0u) continue;
+        const u32 variable = m_builder.emit_variable(
+            m_builder.emit_type_pointer(temp_storage_class(), m_type_float),
+            temp_storage_class());
+        m_builder.emit_name(variable, "r" + std::to_string(index) + "_" +
+                                          "xyzw"[lane]);
+        m_temp_lane_vars[index * 4u + lane] = variable;
+    }
+}
+
+u32 DxbcTranslator::temp_lane_variable(u32 index, u32 lane) const {
+    const auto it = m_temp_lane_vars.find(index * 4u + lane);
+    return it != m_temp_lane_vars.end() ? it->second : 0u;
+}
+
+u32 DxbcTranslator::load_temp(u32 index, u32 swizzle) {
+    if (!m_lane_temps.contains(index)) {
+        return apply_swizzle(
+            m_builder.emit_load(m_type_vec4, get_temp_variable(index)),
+            swizzle);
+    }
+    std::array<u32, 4> loaded{};
+    std::vector<u32> lanes(4);
+    for (u32 i = 0; i < 4u; ++i) {
+        const u32 lane = (swizzle >> (2u * i)) & 3u;
+        if (loaded[lane] == 0u) {
+            const u32 variable = temp_lane_variable(index, lane);
+            loaded[lane] = variable != 0u
+                ? m_builder.emit_load(m_type_float, variable)
+                : m_builder.emit_constant_float(m_type_float, 0.0f);
+        }
+        lanes[i] = loaded[lane];
+    }
+    return m_builder.emit_composite_construct(m_type_vec4, lanes);
+}
+
 u32 DxbcTranslator::temp_pointer_type() {
     if (!m_temps_private) return m_type_ptr_function_vec4;
     if (m_type_ptr_private_vec4 == 0) {

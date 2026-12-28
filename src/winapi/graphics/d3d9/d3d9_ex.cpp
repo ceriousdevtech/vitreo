@@ -79,7 +79,7 @@ u32 d3d9ex_present_flags_rule(u32 flags, u32 swap_effect,
 
 u32 D3D9Manager::direct3d_create9_ex(Marshaler& m, u32 sdk_version,
                                      GuestAddr object_out) {
-    std::lock_guard<std::recursive_mutex> lock(m_mutex);
+    std::lock_guard<RecursiveLock> lock(m_mutex);
     VITREO_TRACE("[d3d9] Direct3DCreate9Ex(SDKVersion=0x%x)\n", sdk_version);
     if (object_out != 0) (void)m.write_ptr(object_out, 0);
     // Learn Direct3DCreate9Ex: D3DERR_NOTAVAILABLE "if Direct3DEx features

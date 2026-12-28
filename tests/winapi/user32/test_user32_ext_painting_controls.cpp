@@ -143,9 +143,9 @@ TEST_F(User32ExtThunkTest, ScrollInfoClampsRangeAndKeepsAxesIndependent) {
 
 // =============================================================================
 // DrawStateW / DrawStateA against tools/oracle_probe/draw_state_probe.expected
-// (Windows, x86 == x64). Unreal's splash screen draws its image with
-// DrawStateW(DST_BITMAP); the stub returned TRUE and drew nothing, leaving a
-// white window where the logo belongs.
+// (Windows, x86 == x64). A splash screen can draw its image with
+// DrawStateW(DST_BITMAP): returning TRUE without drawing would leave a white
+// window where the image belongs.
 // =============================================================================
 
 namespace {
@@ -566,10 +566,9 @@ TEST_F(User32ExtThunkTest, FlatScrollInfoUpdatesStandardWindowState) {
 //   https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getdc
 //   https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getwindowdc
 //   https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-getdcex
-// (This replaces the old fake HDC 0xDC000001.) The screen (hWnd NULL) is used
-// so the window-validity check does not decide the result. Stdcall bytes follow
-// the winuser.h prototypes: GetDC(HWND)=4, GetWindowDC(HWND)=4,
-// GetDCEx(HWND, HRGN, DWORD)=12.
+// The screen (hWnd NULL) is used so the window-validity check does not decide
+// the result. Stdcall bytes follow the winuser.h prototypes: GetDC(HWND)=4,
+// GetWindowDC(HWND)=4, GetDCEx(HWND, HRGN, DWORD)=12.
 TEST_F(User32ExtThunkTest, WindowDcExportsReturnNullWithoutGdiManager) {
     struct Case {
         const char* name;

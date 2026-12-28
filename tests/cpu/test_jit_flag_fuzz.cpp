@@ -95,6 +95,7 @@
 #include "core/cpu/decode/decoder.hpp"
 #include "core/cpu/interpreter/interpreter.hpp"
 #include "core/cpu/jit/direct_access.hpp"
+#include "core/cpu/jit/ir/ir_frontend_internal.hpp"
 #include "core/cpu/jit/jit_compiler.hpp"
 #include "core/math/host_fenv.hpp"
 #include "core/memory/guest_memory.hpp"
@@ -1452,12 +1453,29 @@ Program ProgramBuilder::build_trace(bool calls) {
 
 /// No instruction the JIT emits is zero: such a word is a branch whose target
 /// was never filled in. The word behind BLR X30 is data, and zero in a counter
-/// site without a counter.
+/// site without a counter. So are the instruction records of the interpreter
+/// delegates (ADR X2 loads their addresses), the last thing in the block.
 bool has_empty_word(const CompiledBlock& block) {
-    const auto empty_in = [](const void* code, usize bytes) {
+    const u32* records = nullptr;
+    const auto find_records = [&records](const void* code, usize bytes) {
+        const auto* const words = static_cast<const u32*>(code);
+        for (usize i = 0; code != nullptr && i < bytes / 4; ++i) {
+            if (words + i == records) return;
+            if ((words[i] & 0x9F00001Fu) != 0x10000002u) continue;
+            const i64 high = static_cast<i32>(words[i] << 8) >> 13;
+            const u32* const at = words + i + high;
+            if (records == nullptr || at < records) records = at;
+        }
+    };
+    if (block.has_delegate) {
+        find_records(block.code, block.code_size);
+        find_records(block.cold_code(), block.cold_size);
+    }
+    const auto empty_in = [&records](const void* code, usize bytes) {
         constexpr u32 kBlrX30 = 0xD63F03C0u;
         const auto* const words = static_cast<const u32*>(code);
         for (usize i = 0; code != nullptr && i < bytes / 4; ++i) {
+            if (words + i == records) return false;
             if (words[i] == 0 && (i == 0 || words[i - 1] != kBlrX30)) return true;
         }
         return false;
@@ -1568,6 +1586,7 @@ struct Stats {
     u64 delegate_blocks{0};
     u64 native_insns{0};
     u64 block_insns{0};
+    std::string rejected;  ///< the first block whose IR the verifier refused
 };
 
 /// Native CALL and RET with the CALL's continuation compiled behind it, as one
@@ -1887,7 +1906,14 @@ private:
             CompiledBlock* compiled = nullptr;
             {
                 IrTierThreshold tier(threshold);
+                const u64 rejected = ir::verifier_rejections();
                 compiled = jit.compile(*block);
+                if (ir::verifier_rejections() != rejected && m_stats.rejected.empty()) {
+                    std::vector<u8> bytes(block->byte_length);
+                    (void)m_memory->read_bytes(block->start_addr, bytes.data(), bytes.size());
+                    m_stats.rejected = hex(block->start_addr) + ":";
+                    for (const u8 b : bytes) m_stats.rejected += " " + hex(b);
+                }
                 if (compiled != nullptr) {
                     if (jit.ir_emit_active()) ++m_stats.tier1_blocks;
                     else ++m_stats.tier0_blocks;
@@ -1911,7 +1937,7 @@ private:
                 StoredEmission emission;
                 (void)jit.compile_for_image(*block, emission);
             }
-            if (compiled->delegate_insns) ++m_stats.delegate_blocks;
+            if (compiled->has_delegate) ++m_stats.delegate_blocks;
             if (m_mem == MemKind::View64) m_stats.direct_accesses += direct_accesses(*compiled);
             m_stats.native_insns += compiled->native_insns;
             m_stats.block_insns += block->instruction_count;
@@ -2101,7 +2127,11 @@ void run_fuzz(Tier tier, MemKind mem, u64 seed_offset, bool traces = false,
         if (mem != MemKind::Region64) GTEST_SKIP() << "no linear reservation";
         FAIL() << "cannot map the fuzz region";
     }
+    const u64 rejected = ir::verifier_rejections();
     fuzz.run_all();
+    EXPECT_EQ(ir::verifier_rejections(), rejected)
+        << "the frontend or a pass built IR that the verifier refuses, first for "
+        << fuzz.stats().rejected;
     EXPECT_LE(fuzz.stats().declined_blocks * 100,
               fuzz.stats().tier0_blocks + fuzz.stats().tier1_blocks)
         << "the compiler refuses more than one block in a hundred";

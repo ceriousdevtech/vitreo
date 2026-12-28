@@ -265,11 +265,11 @@ TEST(NativeSurfacePointTest, NestedSurfaceOriginScaleOcclusionAndInverseAgree) {
 }
 
 TEST(NativeSurfacePointTest, LetterboxedFullscreenCornersMapIntoTheFit) {
-    // StarCraft: a 640x480 DirectDraw mode aspect-fit into a 1800x1130
-    // display-covering window (fit 1507x1130, x inset 146.5). ClipCursor
-    // (0,0)-(640,480) maps its corner pixels through the presentation; a
-    // corner that silently fell back to 1:1 desktop coordinates confined the
-    // host cursor to a 640x480-point box in the top-left of the display.
+    // A 640x480 DirectDraw mode aspect-fit into a 1800x1130 display-covering
+    // window (fit 1507x1130, x inset 146.5). ClipCursor (0,0)-(640,480) maps
+    // its corner pixels through the presentation; a corner that silently falls
+    // back to 1:1 desktop coordinates would confine the host cursor to a
+    // 640x480-point box in the top-left of the display.
     using namespace vitreo;
     using namespace vitreo::windowing;
     @autoreleasepool {
@@ -424,7 +424,7 @@ TEST(NativeMessageWaitTest, EventPumpServicesGuestReply) {
 // A main thread that is itself waiting -- inside a cross-thread SendMessage to
 // a guest thread, pumping events until the reply comes -- may not reach the
 // run loop that would run a worker's vtr_run_on_main_sync block. If that
-// worker is the thread it waits for, neither proceeds (Satisfactory: the game
+// worker is the thread it waits for, neither proceeds (for example a guest
 // thread in SetCursor, the main thread nested in WM_ACTIVATE sends). The
 // main thread's waits drain the queue themselves; here the main thread only
 // ever drains and never runs its run loop, and the worker's requests must
@@ -591,9 +591,9 @@ TEST(NativeToolbarTest, ImageListPixelsKeepStraightAlpha) {
 }
 
 // SetWindowRgn: Learn says nothing outside the region is displayed. A shaped
-// window (Unreal's splash cuts its logo out with a region built from the
-// image's opaque pixels) used to keep only the region's bounding box, so the
-// cut-away pixels showed as a black rectangle.
+// window (a splash screen can cut its logo out with a region built from the
+// image's opaque pixels) needs every rectangle of the region: with only its
+// bounding box, the cut-away pixels show as a black rectangle.
 TEST(NativeWindowRegionTest, EveryRectangleOfTheRegionShapesTheWindow) {
     using namespace vitreo::windowing;
     CocoaBridge bridge;
@@ -640,8 +640,8 @@ TEST(NativeWindowRegionTest, EveryRectangleOfTheRegionShapesTheWindow) {
 
 // A shown window that has not painted is its class brush's erase colour on
 // Windows, and opaque black for a NULL brush
-// (tools/oracle_probe/unpainted_window_probe). AppKit's light plate showed
-// instead: Steam's SDL popup menus (NULL brush) flashed white.
+// (tools/oracle_probe/unpainted_window_probe). AppKit's light plate must not
+// show instead: a popup menu whose class has a NULL brush would flash white.
 TEST(NativeWindowPlateTest, UnpaintedWindowShowsItsEraseColourOrBlack) {
     using namespace vitreo::windowing;
     CocoaBridge bridge;
@@ -681,8 +681,8 @@ TEST(NativeWindowPlateTest, UnpaintedWindowShowsItsEraseColourOrBlack) {
 // A window the platform moves itself (AppKit runs the caption drag that
 // DefWindowProc hands it for WM_NCLBUTTONDOWN(HTCAPTION)) must report its new
 // Win32 client origin to USER32. Without this, GetWindowRect/ClientToScreen
-// kept the pre-drag position and every popup the guest placed from them
-// (Steam's menus) opened where the window used to be.
+// keep the pre-drag position and every popup the guest places from them, such
+// as a menu, opens where the window was before the drag.
 TEST(NativeWindowMoveTest, PlatformMoveReportsNewClientOriginButGuestMoveDoesNot) {
     using namespace vitreo::windowing;
     CocoaBridge bridge;

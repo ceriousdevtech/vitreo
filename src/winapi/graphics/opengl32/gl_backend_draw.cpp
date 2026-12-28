@@ -466,6 +466,7 @@ bool GlBatcher::upload(::vitreo::graphics::GraphicsBackendDevice& device, std::u
     // fragment writes every colour target itself (FFPipelineState::
     // color_targets).
     desc.vertex_entry_point = "ff_vertex";
+    desc.preserve_invariance = true;
     desc.fragment_entry_point = "ff_fragment";
     // The generator numbers attributes in FVF order (ff_vertex_layout.hpp):
     // position, [normal], diffuse, [texture coordinates], then the GL
@@ -493,6 +494,8 @@ bool GlBatcher::upload(::vitreo::graphics::GraphicsBackendDevice& device, std::u
     desc.depth_format = layout.depth_format;
     desc.input_primitive_class = ::vitreo::graphics::BackendPrimitiveClass::Triangle;
     desc.cache_key = cache_key;
+    // The draw is recorded now and waits for its shaders when it is encoded.
+    desc.deferred_compile = true;
     slot = device.create_pipeline(desc);
     ++stats.pipelines_created;
     if (slot && !slot->valid()) slot.reset();

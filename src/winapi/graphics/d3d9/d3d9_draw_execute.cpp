@@ -15,11 +15,16 @@
 #include <vitreo/diagnostics.hpp>
 
 #include <algorithm>
+#include <bit>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <optional>
 #include <set>
+#include <string>
+#include <string_view>
 #include <unordered_set>
+#include <utility>
 #include <vector>
 
 namespace vitreo::winapi::inline d3d9 {
@@ -95,6 +100,21 @@ namespace {
     }
 }
 
+/// D3DSTENCILOP (d3d9types.h).
+[[nodiscard]] ::vitreo::graphics::BackendStencilOperation stencil_operation(u32 d3d_op) {
+    using Op = ::vitreo::graphics::BackendStencilOperation;
+    switch (d3d_op) {
+    case 2: return Op::Zero;
+    case 3: return Op::Replace;
+    case 4: return Op::IncrementClamp;
+    case 5: return Op::DecrementClamp;
+    case 6: return Op::Invert;
+    case 7: return Op::IncrementWrap;
+    case 8: return Op::DecrementWrap;
+    default: return Op::Keep;
+    }
+}
+
 [[nodiscard]] ::vitreo::graphics::BackendAddressMode address_mode(u32 d3d_address) {
     switch (d3d_address) {
     case 1: return ::vitreo::graphics::BackendAddressMode::Wrap;
@@ -111,6 +131,45 @@ namespace {
 [[nodiscard]] ::vitreo::graphics::BackendFilter texture_filter(u32 d3d_filter) {
     return d3d_filter >= 2 ? ::vitreo::graphics::BackendFilter::Linear
                            : ::vitreo::graphics::BackendFilter::Nearest;
+}
+
+/// Learn, D3DSAMPLERSTATETYPE / D3DTEXTUREFILTERTYPE: D3DSAMP_MAXANISOTROPY is
+/// the limit of D3DTEXF_ANISOTROPIC and means nothing to the other filters.
+/// Metal has one limit and applies it whenever it is above 1, so the sampler
+/// gets it only with an anisotropic minification filter. An anisotropic
+/// magnification filter needs nothing: a magnified footprint is below one
+/// texel on both axes, where bilinear is the same filter.
+[[nodiscard]] u32 max_anisotropy(u32 min_filter, u32 limit) {
+    constexpr u32 D3DTEXF_ANISOTROPIC = 3;
+    return min_filter == D3DTEXF_ANISOTROPIC ? std::clamp(limit, 1u, 16u) : 1u;
+}
+
+/// A translated pixel shader for a draw without a depth-stencil surface.
+/// Direct3D 9 draws with whatever shader is set (Learn,
+/// SetDepthStencilSurface: null disables the depth-stencil operation), so an
+/// oDepth value just has nowhere to go; Metal refuses a pipeline whose
+/// fragment shader has a depth output and no attachment to take it.
+[[nodiscard]] std::string without_depth_output(std::string msl) {
+    constexpr std::string_view kMember = "    float depth [[depth(any)]];\n";
+    constexpr std::string_view kOutput = "    Sm3FragmentOut out;\n";
+    constexpr std::string_view kWritten = "out.depth";
+    constexpr std::string_view kUnused = "unused_depth";
+    const usize member = msl.find(kMember);
+    if (member == std::string::npos) return msl;
+    msl.erase(member, kMember.size());
+    const usize output = msl.find(kOutput);
+    if (output == std::string::npos) return msl;
+    msl.insert(output + kOutput.size(), "    float unused_depth = 0.0;\n");
+    for (usize at = msl.find(kWritten); at != std::string::npos;
+         at = msl.find(kWritten, at + kUnused.size())) {
+        msl.replace(at, kWritten.size(), kUnused);
+    }
+    return msl;
+}
+
+[[nodiscard]] constexpr bool d3d9_draws_triangles(u32 primitive_type) noexcept {
+    return primitive_type != D3DPT_POINTLIST && primitive_type != D3DPT_LINELIST &&
+           primitive_type != D3DPT_LINESTRIP;
 }
 
 /// Values execute_recorded_draw derives from one draw snapshot and hands to
@@ -132,6 +191,12 @@ struct RecordedDrawState {
     bool use_vertex_fog_factor{false};
     std::array<float, ::vitreo::graphics::SM3_MAX_SAMPLERS> pixel_lod_biases{};
     std::array<float, ::vitreo::graphics::SM3_MAX_SAMPLERS> vertex_lod_biases{};
+    /// A sampler the stage's shader reads has a bias: the shader adds the
+    /// stage's biases, which its uniforms carry.
+    bool pixel_lod_bias{false};
+    bool vertex_lod_bias{false};
+    /// D3DRS_DEPTHBIAS in post-projection z; 0 for points and lines.
+    float depth_bias{0.0f};
 
     bool blend_enabled{false};
     u32 source_blend{0};
@@ -144,6 +209,9 @@ struct RecordedDrawState {
     std::array<u32, 4> color_writes{};
     bool has_depth{false};
 
+    /// What the pixel shader's samplers s8..s15 read, when it has any.
+    std::optional<::vitreo::graphics::BackendUpperFragmentTextures> upper_textures;
+
     std::array<bool, D3D9_MAX_STREAMS> vertex_buffer_per_instance{};
     std::array<unsigned, D3D9_MAX_STREAMS> vertex_buffer_step_rates{};
     unsigned instance_count{1};
@@ -154,6 +222,8 @@ struct RecordedDrawState {
     u32 ps_alpha_func{0};
     u32 ps_alpha_ref{0};
     u32 ps_srgb_texture_mask{0};
+    /// d3d9_depth_compare_mask of the stages the pixel pipeline reads.
+    u32 depth_compare_mask{0};
     bool ps_srgb_write{false};
     bool ps_vertex_fog{false};
     bool ps_table_fog{false};
@@ -323,6 +393,11 @@ template <typename RenderStateFn>
                        : snap.rt_depth != nullptr;
 }
 
+/// A stream bound with stride 0: every vertex reads the same data.
+[[nodiscard]] bool constant_stream(const D3d9DrawSnapshot& snap, u32 slot) noexcept {
+    return snap.stream_used[slot] && snap.streams[slot].stride == 0;
+}
+
 /// VITREO_D3D9_LAYOUT_LOG: one line per distinct (vertex shader, layout).
 void log_recorded_draw_layout(D3d9DrawSnapshot& snap) {
     static std::set<u64> logged;
@@ -364,9 +439,8 @@ void audit_recorded_draw_declaration(D3d9DrawSnapshot& snap, u64 shader_hash) {
         const char* problem = nullptr;
         if (stream.buffer == 0) {
             problem = "element names an unbound stream";
-        } else if (stream.stride == 0) {
-            problem = "stream stride is 0";
-        } else if (element.offset + size > stream.stride) {
+        } else if (stream.stride != 0 &&
+                   element.offset + size > stream.stride) {
             problem = "element runs past the vertex stride";
         }
         if (problem == nullptr) continue;
@@ -412,14 +486,12 @@ void audit_recorded_draw_declaration(D3d9DrawSnapshot& snap, u64 shader_hash) {
 
 /// The pipeline cache key: every state the specialized shaders and the
 /// pipeline descriptor depend on, plus the ps_1_x per-stage specialization.
-template <typename RenderStateFn, typename StateValueFn,
-          typename SamplerLodBiasFn>
+template <typename RenderStateFn, typename StateValueFn>
 [[gnu::always_inline]] void mix_recorded_pipeline_key(
     D3d9DrawSnapshot& snap, ::vitreo::graphics::FFPipelineState& ff,
     std::vector<::vitreo::graphics::BackendVertexAttribute>& attributes, u64 shader_hash,
     RecordedDrawState& st, const RenderStateFn& render_state,
-    const StateValueFn& state_value,
-    const SamplerLodBiasFn& sampler_lod_bias) {
+    const StateValueFn& state_value) {
     const bool programmable_vs = st.programmable_vs;
     const bool programmable_ps = st.programmable_ps;
     const bool programmable_pair = st.programmable_pair;
@@ -448,6 +520,7 @@ template <typename RenderStateFn, typename StateValueFn,
         mix(snap.color_formats[slot]);
     }
     mix(st.has_depth ? 1u : 0u);
+    mix(snap.rt_depth != nullptr ? static_cast<u64>(snap.rt_depth->desc().pixel_format) : 0u);
     st.raster_samples = [&]() -> unsigned {
         if (snap.to_back_buffer) {
             return d3d9_raster_sample_count(snap.multi_sample_type,
@@ -484,6 +557,19 @@ template <typename RenderStateFn, typename StateValueFn,
     if (st.ps_srgb_write) {
         mix(8u);
     }
+    if (programmable_ps) {
+        u32 used = 0;
+        for (u32 slot = 0; slot < pixel_shader->samplers_used.size(); ++slot) {
+            if (pixel_shader->samplers_used[slot]) used |= 1u << slot;
+        }
+        st.depth_compare_mask = d3d9_depth_compare_mask(snap, used);
+    } else {
+        st.depth_compare_mask = ff.depth_compare_mask;
+    }
+    if (st.depth_compare_mask != 0) {
+        mix(11u);
+        mix(st.depth_compare_mask);
+    }
     st.ps_vertex_fog =
         programmable_ps && programmable_vs &&
         render_state(D3DRS_FOGENABLE) != 0 &&
@@ -508,22 +594,29 @@ template <typename RenderStateFn, typename StateValueFn,
     if (programmable_vs && st.clip_planes_enabled) {
         mix(5u);
     }
-    if (programmable_ps) {
-        for (u32 slot = 0; slot < pixel_shader->samplers_used.size(); ++slot) {
-            if (pixel_shader->samplers_used[slot]) {
-                mix(sampler_lod_bias(slot, false).first);
-            }
+    const auto any_lod_bias = [](const ::vitreo::graphics::Sm3Shader& shader,
+                                 const auto& biases) {
+        for (u32 slot = 0; slot < biases.size(); ++slot) {
+            if (shader.samplers_used[slot] && biases[slot] != 0.0f) return true;
         }
+        return false;
+    };
+    st.pixel_lod_bias =
+        programmable_ps && any_lod_bias(*pixel_shader, st.pixel_lod_biases);
+    st.vertex_lod_bias =
+        programmable_vs && any_lod_bias(*vertex_shader, st.vertex_lod_biases);
+    if (st.pixel_lod_bias) {
+        mix(9u);
     }
-    if (programmable_vs) {
-        for (u32 slot = 0; slot < D3D9_VERTEX_TEXTURE_SAMPLER_COUNT; ++slot) {
-            if (vertex_shader->samplers_used[slot]) {
-                mix(sampler_lod_bias(slot, true).first);
-            }
-        }
+    if (st.vertex_lod_bias) {
+        mix(10u);
+    }
+    if (st.depth_bias != 0.0f) {
+        mix(12u);
     }
     for (u32 slot = 0; slot < D3D9_MAX_STREAMS; ++slot) {
         mix(snap.stream_layout_strides[slot]);
+        mix(constant_stream(snap, slot) ? 1u : 0u);
         mix(st.vertex_buffer_per_instance[slot] ? 1u : 0u);
         mix(st.vertex_buffer_step_rates[slot]);
     }
@@ -553,11 +646,11 @@ template <typename RenderStateFn, typename StateValueFn,
             mix(st.sm1_stage_dims[stage]);
         }
         for (u32 stage = 0; stage < st.sm1_stage_ttf.size(); ++stage) {
-            const auto& map = snap.tables->stage_states[stage];
-            const auto found = map.find(D3DTSS_TEXTURETRANSFORMFLAGS);
+            const u32* const found = snap.tables->stage_states[stage].find(
+                D3DTSS_TEXTURETRANSFORMFLAGS);
             st.sm1_stage_ttf[stage] =
-                found != map.end()
-                    ? found->second
+                found != nullptr
+                    ? *found
                     : d3d9_default_texture_stage_state(
                           stage, D3DTSS_TEXTURETRANSFORMFLAGS);
             mix(st.sm1_stage_ttf[stage]);
@@ -586,8 +679,9 @@ template <typename RenderStateFn>
     ::vitreo::graphics::BackendPipelineDesc desc{};
     const auto specialized_vs_msl = [&]() -> std::string {
         std::string msl = vertex_shader->msl;
-        msl = ::vitreo::graphics::apply_sm3_sampler_lod_bias(
-            std::move(msl), st.vertex_lod_biases);
+        if (st.vertex_lod_bias) {
+            msl = ::vitreo::graphics::apply_sm3_sampler_lod_bias(std::move(msl));
+        }
         if (st.flat_shading) {
             msl = ::vitreo::graphics::apply_sm3_flat_shading(std::move(msl));
         }
@@ -602,19 +696,21 @@ template <typename RenderStateFn>
     };
     auto specialized_ps_msl = [&]() -> std::string {
         std::string msl = pixel_shader->msl;
-        if ((st.sm1_projected || st.sm1_non_2d) && snap.ps_bytecode != nullptr &&
+        if ((st.sm1_projected || st.sm1_non_2d || st.depth_compare_mask != 0) &&
+            snap.ps_bytecode != nullptr &&
             snap.ps_bytecode_size > 0) {
             ::vitreo::graphics::Sm3Shader specialized =
                 ::vitreo::graphics::translate_sm3_to_msl(
                     snap.ps_bytecode, snap.ps_bytecode_size,
                     st.sm1_stage_ttf.data(), st.sm1_stage_ttf.size(),
-                    st.sm1_stage_dims.data());
+                    st.sm1_stage_dims.data(), st.depth_compare_mask);
             if (specialized.ok && !specialized.msl.empty()) {
                 msl = std::move(specialized.msl);
             }
         }
-        msl = ::vitreo::graphics::apply_sm3_sampler_lod_bias(
-            std::move(msl), st.pixel_lod_biases);
+        if (st.pixel_lod_bias) {
+            msl = ::vitreo::graphics::apply_sm3_sampler_lod_bias(std::move(msl));
+        }
         if (st.ps_table_fog) {
             msl = ::vitreo::graphics::apply_sm3_table_fog(
                 std::move(msl), render_state(D3DRS_FOGTABLEMODE),
@@ -639,6 +735,7 @@ template <typename RenderStateFn>
         if (st.ps_srgb_write) {
             msl = ::vitreo::graphics::apply_sm3_srgb_write(std::move(msl));
         }
+        if (!st.has_depth) msl = without_depth_output(std::move(msl));
         return msl;
     };
     if (programmable_pair) {
@@ -685,10 +782,16 @@ template <typename RenderStateFn>
         desc.vertex_entry_point = "ff_vertex";
         desc.fragment_entry_point = "ff_fragment";
     }
+    if (st.depth_bias != 0.0f) {
+        desc.vertex_shader_msl =
+            ::vitreo::graphics::apply_vertex_depth_bias(std::move(desc.vertex_shader_msl));
+    }
+    desc.preserve_invariance = true;
     desc.vertex_attributes = attributes;
     desc.vertex_stride = snap.stream_layout_strides[0];
     for (u32 slot = 0; slot < D3D9_MAX_STREAMS; ++slot) {
         desc.vertex_buffer_strides[slot] = snap.stream_layout_strides[slot];
+        desc.vertex_buffer_constant[slot] = constant_stream(snap, slot);
         desc.vertex_buffer_per_instance[slot] =
             st.vertex_buffer_per_instance[slot];
         desc.vertex_buffer_step_rates[slot] =
@@ -702,6 +805,9 @@ template <typename RenderStateFn>
         }
     }
     desc.depth_attachment = st.has_depth;
+    if (snap.rt_depth != nullptr) {
+        desc.depth_format = snap.rt_depth->desc().pixel_format;
+    }
     desc.blend_enabled = st.blend_enabled;
     desc.source_blend = blend_factor(st.source_blend);
     desc.destination_blend = blend_factor(st.destination_blend);
@@ -725,6 +831,8 @@ template <typename RenderStateFn>
     desc.color_write_mask = desc.color_write_masks[0];
     desc.sample_count = st.raster_samples;
     desc.cache_key = pipeline_key;
+    // The draw is recorded now and waits for its shaders when it is encoded.
+    desc.deferred_compile = true;
 
     auto created = snap.backend->create_pipeline(desc);
     if (!created || !created->valid()) {
@@ -738,8 +846,18 @@ template <typename RenderStateFn>
     return pipeline;
 }
 
+/// The block apply_sm3_sampler_lod_bias() declares after a shader's own.
+void append_lod_biases(
+    const std::array<float, ::vitreo::graphics::SM3_MAX_SAMPLERS>& biases,
+    std::vector<u8>& uniforms) {
+    const usize offset = uniforms.size();
+    uniforms.resize(offset + sizeof(biases));
+    std::memcpy(uniforms.data() + offset, biases.data(), sizeof(biases));
+}
+
 /// Uniforms of a programmable vertex shader: its constants, then the
-/// viewport, point-size and clip-plane blocks the specializations read.
+/// viewport, sampler-bias, point-size and clip-plane blocks the
+/// specializations read.
 template <typename PackConstantsFn>
 [[gnu::always_inline]] void pack_programmable_vertex_uniforms(
     D3d9DrawSnapshot& snap, RecordedDrawState& st,
@@ -761,6 +879,7 @@ template <typename PackConstantsFn>
         std::memcpy(vertex_uniforms.data() + offset, viewport,
                     sizeof(viewport));
     }
+    if (st.vertex_lod_bias) append_lod_biases(st.vertex_lod_biases, vertex_uniforms);
     if (st.point_size_output) {
         const float params[4] = {st.point_size, st.point_minimum,
                                  st.point_maximum, 0.0f};
@@ -788,7 +907,8 @@ template <typename PackConstantsFn>
 }
 
 /// Uniforms of a programmable pixel shader: its constants, then the bump,
-/// table-fog, alpha-test and vertex-fog blocks the specializations read.
+/// sampler-bias, table-fog, alpha-test and vertex-fog blocks the
+/// specializations read.
 template <typename PackConstantsFn, typename RenderStateFn>
 [[gnu::always_inline]] void pack_programmable_fragment_uniforms(
     D3d9DrawSnapshot& snap, ::vitreo::graphics::FFPipelineState& ff,
@@ -811,12 +931,13 @@ template <typename PackConstantsFn, typename RenderStateFn>
                                    D3DTSS_BUMPENVLOFFSET};
         float bump_env[16][4] = {};
         for (u32 stage = 0; stage < 8; ++stage) {
-            const auto& map = snap.tables->stage_states[stage];
+            const D3d9TextureStageStates& states =
+                snap.tables->stage_states[stage];
             float values[6] = {};
             for (u32 k = 0; k < 6; ++k) {
-                const auto found = map.find(kStates[k]);
-                const u32 bits = found != map.end()
-                                     ? found->second
+                const u32* const found = states.find(kStates[k]);
+                const u32 bits = found != nullptr
+                                     ? *found
                                      : d3d9_default_texture_stage_state(
                                            stage, kStates[k]);
                 std::memcpy(&values[k], &bits, sizeof(float));
@@ -833,6 +954,7 @@ template <typename PackConstantsFn, typename RenderStateFn>
         std::memcpy(fragment_uniforms.data() + offset, bump_env,
                     sizeof(bump_env));
     }
+    if (st.pixel_lod_bias) append_lod_biases(st.pixel_lod_biases, fragment_uniforms);
     if (st.ps_table_fog) {
         const float params[4] = {
             ff.fog_start, ff.fog_end, ff.fog_density, 0.0f};
@@ -915,13 +1037,12 @@ template <typename RenderStateFn, typename StateFloatFn>
     call.fragment_constants = fragment_uniforms.data();
     call.fragment_constants_size = fragment_uniforms.size();
     call.blend_color = color_to_rgba(render_state(D3DRS_BLENDFACTOR));
-    // Direct3D 9 defines both states as floating-point values whose bits are
-    // passed through SetRenderState.  The shared backend owns the matching
-    // post-clip triangle depth adjustment; points and lines are excluded by
-    // the native rasterizer contract.
-    call.depth_bias = state_float(D3DRS_DEPTHBIAS);
-    call.depth_bias_slope_scale =
-        state_float(D3DRS_SLOPESCALEDEPTHBIAS);
+    // Learn, "Depth Bias (Direct3D 9)": offset = m * SLOPESCALEDEPTHBIAS +
+    // DEPTHBIAS, on triangles only. Metal's slope term is the same; the
+    // constant one is in the vertex shader (apply_vertex_depth_bias).
+    if (d3d9_draws_triangles(snap.primitive_type)) {
+        call.depth_bias_slope_scale = state_float(D3DRS_SLOPESCALEDEPTHBIAS);
+    }
 }
 
 /// Pixel and vertex textures and samplers of the draw call; an unbacked
@@ -935,19 +1056,28 @@ template <typename RenderStateFn, typename StateFloatFn>
     const ::vitreo::graphics::Sm3Shader* vertex_shader = st.vertex_shader;
     const ::vitreo::graphics::Sm3Shader* pixel_shader = st.pixel_shader;
 
-    const u32 texture_slots =
-        programmable_ps ? ::vitreo::graphics::BACKEND_MAX_TEXTURE_SLOTS
-                        : std::min(ff.active_texture_stages,
-                                   ::vitreo::graphics::BACKEND_MAX_TEXTURE_SLOTS);
+    // ps_2_0 and later read sixteen samplers, s0..s15 (Learn, "ps_2_0
+    // Registers"); the fixed function reads the eight texture stages.
+    constexpr u32 kLowSlots = ::vitreo::graphics::BACKEND_MAX_TEXTURE_SLOTS;
+    static_assert(kLowSlots + ::vitreo::graphics::BACKEND_UPPER_TEXTURE_SLOTS == D3D9_MAX_SAMPLERS);
+    const u32 texture_slots = programmable_ps ? static_cast<u32>(D3D9_MAX_SAMPLERS)
+                                              : std::min(ff.active_texture_stages, kLowSlots);
     for (u32 slot = 0; slot < texture_slots; ++slot) {
         if (programmable_ps && !pixel_shader->samplers_used[slot]) {
             continue;
         }
+        const bool upper = slot >= kLowSlots;
+        if (upper && !st.upper_textures) {
+            call.upper_fragment_textures = &st.upper_textures.emplace();
+        }
+        const ::vitreo::graphics::BackendTexture2D*& bound_2d =
+            upper ? st.upper_textures->textures[slot - kLowSlots] : call.textures[slot];
         const D3d9DrawSnapshot::TextureSnap& tex = snap.textures[slot];
         if (tex.tex2d != nullptr) {
-            call.textures[slot] = tex.tex2d;
+            bound_2d = tex.tex2d;
         } else if (tex.tex3d != nullptr) {
-            call.textures_3d[slot] = tex.tex3d;
+            (upper ? st.upper_textures->textures_3d[slot - kLowSlots] : call.textures_3d[slot]) =
+                tex.tex3d;
         } else {
             if (tex.missing_backing) {
                 static u32 missing_backing = 0;
@@ -962,16 +1092,17 @@ template <typename RenderStateFn, typename StateFloatFn>
             if (snap.white_texture == nullptr) {
                 continue;
             }
-            call.textures[slot] = snap.white_texture;
+            bound_2d = snap.white_texture;
         }
 
         const auto sampler_state = [&](u32 which) {
-            const auto& map = snap.tables->sampler_states[slot];
-            const auto found = map.find(which);
-            return found != map.end() ? found->second
-                                      : d3d9_default_sampler_state(which);
+            const u32* const found =
+                snap.tables->sampler_states[slot].find(which);
+            return found != nullptr ? *found
+                                    : d3d9_default_sampler_state(which);
         };
-        ::vitreo::graphics::BackendSamplerDesc& sampler = call.samplers[slot];
+        ::vitreo::graphics::BackendSamplerDesc& sampler =
+            upper ? st.upper_textures->samplers[slot - kLowSlots] : call.samplers[slot];
         sampler.min_filter = texture_filter(sampler_state(D3DSAMP_MINFILTER));
         sampler.mag_filter = texture_filter(sampler_state(D3DSAMP_MAGFILTER));
         const u32 mip_texf = sampler_state(D3DSAMP_MIPFILTER);
@@ -982,15 +1113,19 @@ template <typename RenderStateFn, typename StateFloatFn>
         sampler.address_w = address_mode(sampler_state(D3DSAMP_ADDRESSW));
         sampler.border_color = sampler_state(D3DSAMP_BORDERCOLOR);
         sampler.max_anisotropy =
-            std::max(1u, sampler_state(D3DSAMP_MAXANISOTROPY));
-        const u32 lod_bias_bits = sampler_state(D3DSAMP_MIPMAPLODBIAS);
-        std::memcpy(&sampler.lod_bias, &lod_bias_bits,
-                    sizeof(sampler.lod_bias));
+            max_anisotropy(sampler_state(D3DSAMP_MINFILTER), sampler_state(D3DSAMP_MAXANISOTROPY));
+        sampler.lod_bias =
+            sampler_lod_bias_value(sampler_state(D3DSAMP_MIPMAPLODBIAS));
         // D3DSAMP_MAXMIPLEVEL names the most *detailed* mip the sampler may
         // use (0 = the whole chain), which is a minimum LOD clamp. Ignoring it
         // samples sharper levels than the guest allowed.
         sampler.lod_min_clamp =
             static_cast<float>(sampler_state(D3DSAMP_MAXMIPLEVEL));
+        if (((st.depth_compare_mask >> slot) & 1u) != 0) {
+            // In light (1) unless the reference is greater than the depth.
+            sampler.comparison_enabled = true;
+            sampler.comparison = ::vitreo::graphics::BackendCompare::LessEqual;
+        }
     }
     if (programmable_vs) {
         for (u32 slot = 0;
@@ -999,6 +1134,12 @@ template <typename RenderStateFn, typename StateFloatFn>
             const D3d9DrawSnapshot::TextureSnap& tex =
                 snap.vertex_textures[slot];
             if (tex.tex2d != nullptr) {
+                if (tex.tex2d->desc().depth_stencil) {
+                    d3d9_log_unimplemented_once(
+                        "d3d9!SetTexture",
+                        "reading a depth texture in a vertex shader: "
+                        "the stored depth is returned, not a comparison");
+                }
                 call.vertex_textures[slot] = tex.tex2d;
             } else if (tex.tex3d != nullptr) {
                 call.vertex_textures_3d[slot] = tex.tex3d;
@@ -1007,11 +1148,10 @@ template <typename RenderStateFn, typename StateFloatFn>
             }
 
             const auto sampler_state = [&](u32 which) {
-                const auto& map = snap.tables->vertex_sampler_states[slot];
-                const auto found = map.find(which);
-                return found != map.end()
-                           ? found->second
-                           : d3d9_default_sampler_state(which);
+                const u32* const found =
+                    snap.tables->vertex_sampler_states[slot].find(which);
+                return found != nullptr ? *found
+                                        : d3d9_default_sampler_state(which);
             };
             ::vitreo::graphics::BackendSamplerDesc& sampler =
                 call.vertex_samplers[slot];
@@ -1032,10 +1172,8 @@ template <typename RenderStateFn, typename StateFloatFn>
             // Learn: anisotropic filtering is not supported for vertex
             // samplers; MAXANISOTROPY is ignored.
             sampler.max_anisotropy = 1;
-            const u32 lod_bias_bits =
-                sampler_state(D3DSAMP_MIPMAPLODBIAS);
-            std::memcpy(&sampler.lod_bias, &lod_bias_bits,
-                        sizeof(sampler.lod_bias));
+            sampler.lod_bias =
+                sampler_lod_bias_value(sampler_state(D3DSAMP_MIPMAPLODBIAS));
         }
     }
 }
@@ -1099,14 +1237,54 @@ template <typename RenderStateFn>
     call.depth_write_enabled =
         call.depth_test_enabled && render_state(D3DRS_ZWRITEENABLE) != 0;
     call.depth_compare = compare_function(render_state(D3DRS_ZFUNC));
+
+    // The stencil test runs with D3DRS_ZENABLE off too; a depth format
+    // without stencil bits has nothing to test.
+    if (st.has_depth && snap.depth_has_stencil && render_state(D3DRS_STENCILENABLE) != 0) {
+        call.stencil_test_enabled = true;
+        call.stencil_read_mask = static_cast<u8>(render_state(D3DRS_STENCILMASK));
+        call.stencil_write_mask = static_cast<u8>(render_state(D3DRS_STENCILWRITEMASK));
+        call.stencil_reference = render_state(D3DRS_STENCILREF) & 0xFFu;
+        const auto face = [&](u32 fail, u32 depth_fail, u32 pass, u32 function) {
+            return ::vitreo::graphics::BackendStencilFaceDesc{
+                stencil_operation(render_state(fail)),
+                stencil_operation(render_state(depth_fail)),
+                stencil_operation(render_state(pass)),
+                compare_function(render_state(function))};
+        };
+        // Learn, D3DRS_TWOSIDEDSTENCILMODE: D3DRS_STENCIL* for clockwise
+        // triangles, D3DRS_CCW_STENCIL* for counter-clockwise ones; off, the
+        // first set is for all.
+        const auto clockwise = face(D3DRS_STENCILFAIL, D3DRS_STENCILZFAIL,
+                                    D3DRS_STENCILPASS, D3DRS_STENCILFUNC);
+        const auto counter_clockwise =
+            render_state(D3DRS_TWOSIDEDSTENCILMODE) != 0
+                ? face(D3DRS_CCW_STENCILFAIL, D3DRS_CCW_STENCILZFAIL,
+                       D3DRS_CCW_STENCILPASS, D3DRS_CCW_STENCILFUNC)
+                : clockwise;
+        call.front_stencil = call.front_counter_clockwise ? counter_clockwise : clockwise;
+        call.back_stencil = call.front_counter_clockwise ? clockwise : counter_clockwise;
+    }
+
+    // D3DFILLMODE: 1 point, 2 wireframe, 3 solid.
+    const u32 fill = render_state(D3DRS_FILLMODE);
+    if (fill == 2u) {
+        call.fill_mode = ::vitreo::graphics::BackendFillMode::Lines;
+    } else if (fill == 1u) {
+        static bool reported = false;
+        if (!std::exchange(reported, true)) {
+            std::fprintf(stderr, "[vitreo] UNIMPLEMENTED d3d9!Draw: D3DFILL_POINT "
+                                 "(filled solid)\n");
+        }
+    }
 }
 
 } // namespace
 
-void D3D9Manager::execute_recorded_draw(D3d9DrawSnapshot& snap) {
+const char* D3D9Manager::execute_recorded_draw(D3d9DrawSnapshot& snap) {
     if (snap.render_pass == nullptr || snap.backend == nullptr ||
         snap.tables == nullptr) {
-        return;
+        return "no render pass, device or state";
     }
 
     const bool programmable_vs = snap.programmable_vs;
@@ -1117,7 +1295,7 @@ void D3D9Manager::execute_recorded_draw(D3d9DrawSnapshot& snap) {
     const ::vitreo::graphics::Sm3Shader* pixel_shader = snap.ps_translated;
     if ((programmable_vs && vertex_shader == nullptr) ||
         (programmable_ps && pixel_shader == nullptr)) {
-        return;
+        return "a shader has no translation";
     }
 
     std::vector<::vitreo::graphics::BackendVertexAttribute> attributes;
@@ -1127,19 +1305,17 @@ void D3D9Manager::execute_recorded_draw(D3d9DrawSnapshot& snap) {
 
     if (!collect_draw_vertex_attributes(snap, programmable_vs, vertex_shader,
                                         attributes)) {
-        return;
+        return "the vertex layout does not fit the shader";
     }
 
     if (need_ff) {
         if (!build_ff_state(snap, ff)) {
-            VITREO_TRACE("[d3d9] Draw: the current fixed-function state has "
-                         "no shader translation\n");
-            return;
+            return "the fixed-function state has no shader translation";
         }
         if (snap.fvf == 0 && !snap.elements.empty()) {
             if (!rebuild_declaration_ff_layout(snap, programmable_vs, ff,
                                                attributes)) {
-                return;
+                return "the declaration does not fit the fixed-function state";
             }
         }
     }
@@ -1152,9 +1328,9 @@ void D3D9Manager::execute_recorded_draw(D3d9DrawSnapshot& snap) {
     st.pixel_shader = pixel_shader;
 
     const auto state_value = [&](u32 which) {
-        const auto found = snap.tables->render_states.find(which);
-        return found != snap.tables->render_states.end()
-                   ? found->second
+        const u32* const found = snap.tables->render_states.find(which);
+        return found != nullptr
+                   ? *found
                    : d3d9_default_render_state(which, snap.auto_depth_stencil);
     };
     st.flat_shading = state_value(D3DRS_SHADEMODE) == 1u;
@@ -1170,6 +1346,13 @@ void D3D9Manager::execute_recorded_draw(D3d9DrawSnapshot& snap) {
         std::memcpy(&value, &bits, sizeof(value));
         return value;
     };
+    if (d3d9_draws_triangles(snap.primitive_type)) {
+        // The viewport scales z by MaxZ - MinZ after the vertex shader.
+        float z[2]{};
+        std::memcpy(z, &snap.viewport[4], sizeof(z));
+        const float bias = state_float(D3DRS_DEPTHBIAS);
+        if (std::isfinite(bias) && z[1] > z[0]) st.depth_bias = bias / (z[1] - z[0]);
+    }
     st.point_minimum =
         std::max(0.0f, state_float(D3DRS_POINTSIZE_MIN));
     st.point_maximum = std::min(
@@ -1188,34 +1371,22 @@ void D3D9Manager::execute_recorded_draw(D3d9DrawSnapshot& snap) {
     const auto sampler_lod_bias = [&](u32 slot, bool vertex) {
         const auto& states = vertex ? snap.tables->vertex_sampler_states[slot]
                                     : snap.tables->sampler_states[slot];
-        const auto found = states.find(D3DSAMP_MIPMAPLODBIAS);
-        const u32 bits = found != states.end()
-                             ? found->second
-                             : d3d9_default_sampler_state(
-                                   D3DSAMP_MIPMAPLODBIAS);
-        float value = 0.0f;
-        std::memcpy(&value, &bits, sizeof(value));
-        return std::pair{bits, value};
+        const u32* const found = states.find(D3DSAMP_MIPMAPLODBIAS);
+        return sampler_lod_bias_value(
+            found != nullptr
+                ? *found
+                : d3d9_default_sampler_state(D3DSAMP_MIPMAPLODBIAS));
     };
     for (u32 slot = 0; slot < ::vitreo::graphics::SM3_MAX_SAMPLERS; ++slot) {
-        st.pixel_lod_biases[slot] = sampler_lod_bias(slot, false).second;
+        st.pixel_lod_biases[slot] = sampler_lod_bias(slot, false);
         if (slot < D3D9_VERTEX_TEXTURE_SAMPLER_COUNT) {
-            st.vertex_lod_biases[slot] = sampler_lod_bias(slot, true).second;
+            st.vertex_lod_biases[slot] = sampler_lod_bias(slot, true);
         }
     }
 
-    if (programmable_pair) {
-        shader_hash = snap.vertex_shader;
-        shader_hash = (shader_hash << 32) ^ snap.pixel_shader;
-    } else if (programmable_vs) {
-        shader_hash = snap.vertex_shader;
-        shader_hash = (shader_hash << 32) ^ ff.hash();
-    } else if (programmable_ps) {
-        shader_hash = snap.pixel_shader;
-        shader_hash = (shader_hash << 32) ^ ff.hash();
-    } else {
-        shader_hash = ff.hash();
-    }
+    if (programmable_vs) shader_hash = std::rotl(snap.vs_code_hash, 1) + 1;
+    if (programmable_ps) shader_hash = std::rotl(shader_hash, 31) ^ snap.ps_code_hash;
+    if (!programmable_pair) shader_hash = std::rotl(shader_hash, 31) ^ ff.hash();
 
     const auto render_state = [&](u32 which) { return state_value(which); };
     read_recorded_blend_state(snap, st, render_state);
@@ -1241,7 +1412,7 @@ void D3D9Manager::execute_recorded_draw(D3d9DrawSnapshot& snap) {
 
     compute_recorded_stream_instancing(snap, st);
     mix_recorded_pipeline_key(snap, ff, attributes, shader_hash, st,
-                              render_state, state_value, sampler_lod_bias);
+                              render_state, state_value);
 
     auto& queue = D3d9SubmitQueue::instance();
     ::vitreo::graphics::BackendPipeline* pipeline = queue.cached_pipeline(st.pipeline_key);
@@ -1249,7 +1420,7 @@ void D3D9Manager::execute_recorded_draw(D3d9DrawSnapshot& snap) {
         pipeline = create_recorded_draw_pipeline(snap, ff, attributes, st,
                                                  queue, render_state);
         if (pipeline == nullptr) {
-            return;
+            return "no pipeline for its state";
         }
     }
 
@@ -1297,6 +1468,12 @@ void D3D9Manager::execute_recorded_draw(D3d9DrawSnapshot& snap) {
     } else {
         pack_vertex_uniforms(snap, ff, vertex_uniforms);
     }
+    if (st.depth_bias != 0.0f) {
+        const float bias[4] = {st.depth_bias, 0.0f, 0.0f, 0.0f};
+        const usize offset = (vertex_uniforms.size() + 15u) & ~static_cast<usize>(15u);
+        vertex_uniforms.resize(offset + sizeof(bias));
+        std::memcpy(vertex_uniforms.data() + offset, bias, sizeof(bias));
+    }
     if (programmable_ps) {
         pack_programmable_fragment_uniforms(snap, ff, st, pack_shader_constants,
                                             render_state, fragment_uniforms);
@@ -1311,11 +1488,13 @@ void D3D9Manager::execute_recorded_draw(D3d9DrawSnapshot& snap) {
     bind_recorded_draw_textures(snap, ff, st, call);
     fill_recorded_draw_raster(snap, ff, st, call, render_state);
 
-    if (!snap.render_pass->draw(call)) {
-        VITREO_TRACE("[d3d9] Draw: the shared backend rejected the draw "
-                     "call (fvf=0x%08x elements=%u)\n",
-                     snap.fvf, snap.element_count);
+    if (!snap.render_pass->count_into(snap.occlusion_interval)) {
+        return "no pass counts into the open occlusion queries' interval";
     }
+    if (!snap.render_pass->draw(call)) {
+        return "the graphics backend rejected the call";
+    }
+    return nullptr;
 }
 
 } // namespace vitreo::winapi::d3d9

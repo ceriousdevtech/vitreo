@@ -171,10 +171,17 @@ std::vector<Form> forms() {
             add("xadd" + operand, {0x0F, static_cast<u8>(byte ? 0xC0 : 0xC1), 0x1A});
             if (locked) {
                 add("xchg" + operand, {static_cast<u8>(byte ? 0x86 : 0x87), 0x1A});
-                if (!byte) {
-                    add("bts" + operand, {0x0F, 0xAB, 0x1A});
-                    add("btr" + operand, {0x0F, 0xB3, 0x1A});
-                    add("btc" + operand, {0x0F, 0xBB, 0x1A});
+            }
+            if (!byte) {
+                add("bts" + operand, {0x0F, 0xAB, 0x1A});
+                add("btr" + operand, {0x0F, 0xB3, 0x1A});
+                add("btc" + operand, {0x0F, 0xBB, 0x1A});
+                // The pattern has set and clear bits among these numbers.
+                for (u8 bit : {u8{0}, u8{2}, u8{7}}) {
+                    const std::string by = ",imm " + std::to_string(bit);
+                    add("bts" + operand + by, {0x0F, 0xBA, 0x2A, bit});
+                    add("btr" + operand + by, {0x0F, 0xBA, 0x32, bit});
+                    add("btc" + operand + by, {0x0F, 0xBA, 0x3A, bit});
                 }
             }
             for (bool match : {false, true}) {

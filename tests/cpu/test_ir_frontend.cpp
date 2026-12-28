@@ -371,7 +371,7 @@ TEST(IrFrontend, EmptyBlockDeclines) {
     EXPECT_EQ(r.reason, DeclineReason::NoInstructions);
 }
 
-// 48 01 08  add [rax], rcx -- long-mode read-modify-write, now lowered with
+// 48 01 08  add [rax], rcx -- long-mode read-modify-write, lowered with
 // the same ordering contract as the 32-bit form: load, compute, STORE, then
 // publish flags. A faulting write-back must leave the previous instruction's
 // flags visible, so the definition cannot precede the store.
@@ -489,7 +489,7 @@ TEST(IrFrontend, AluWithMemorySourceIsAccepted) {
 }
 
 // 39 01  cmp [ecx], eax -- a memory DESTINATION on a compare is also accepted,
-// because CMP never writes it. The read-modify-write forms still decline.
+// because CMP never writes it.
 TEST(IrFrontend, CompareWithMemoryDestinationIsAccepted) {
     const Built built = build({0x39, 0x01});
     ASSERT_TRUE(built.result.ok) << decline_reason_name(built.result.reason);
@@ -498,7 +498,7 @@ TEST(IrFrontend, CompareWithMemoryDestinationIsAccepted) {
     EXPECT_EQ(text.find("store"), std::string::npos) << text;
 }
 
-// 01 08  add [eax], ecx -- a read-modify-write, now accepted. The ORDER is
+// 01 08  add [eax], ecx -- a read-modify-write is accepted. The ORDER is
 // the content: load, compute, STORE, then publish flags. Measured against the
 // interpreter, a faulting RMW leaves the previous instruction's flags visible.
 TEST(IrFrontend, ReadModifyWriteStoresBeforePublishingFlags) {
@@ -524,15 +524,15 @@ TEST(IrFrontend, LockPrefixDeclinesOnThePrefix) {
 }
 
 // 66 01 c8  add ax, cx -- the operand-size override changes the width of the
-// operation, and 16-bit merges are M2 completion work.
+// operation, and the 32-bit frontend lowers no 16-bit ALU register write.
 TEST(IrFrontend, OperandSizeOverrideDeclines) {
     expect_declined({0x66, 0x01, 0xC8}, DeclineReason::UnsupportedPrefix);
 }
 
-// 64 8b 00 -- `mov eax, fs:[eax]`. An FS override changes the address space,
-// and this DECLINED until the segment base became an explicit IR value
-// (`Op::SegBase`) added to the effective address. It is accepted now: on
-// RollerCoaster Tycoon 3 the FS override alone was 3014 declines.
+// 64 8b 00 -- `mov eax, fs:[eax]`. An FS override changes the address space:
+// the segment base is an explicit IR value (`Op::SegBase`) added to the
+// effective address. Win32 code reaches its TEB this way (exception handling,
+// thread-local storage), so the form is common.
 TEST(IrFrontend, SegmentOverrideIsAccepted) {
     const Built built = build({0x64, 0x8B, 0x00});
     EXPECT_TRUE(built.result.ok)
@@ -548,7 +548,7 @@ TEST(IrFrontend, SegmentOverrideOnAnImplicitStackOperandStillDeclines) {
 }
 
 // 00 c8  add al, cl -- an 8-bit write is a read-modify-write merge into the
-// low byte, which this increment does not express.
+// low byte, which the 32-bit frontend does not lower for an ALU form.
 TEST(IrFrontend, EightBitFormDeclines) {
     expect_declined({0x00, 0xC8}, DeclineReason::UnsupportedOpcode);
 }
@@ -579,14 +579,14 @@ TEST(IrFrontend, IncMergesFromAnEarlierDefinitionWhenThereIsOne) {
     EXPECT_NE(text.find("merge"), std::string::npos) << text;
 }
 
-// 11 c8  adc eax, ecx -- the carry input is a USE of a flag value (M3).
+// 11 c8  adc eax, ecx -- the carry input is a USE of a flag value.
 TEST(IrFrontend, AdcDeclines) {
     expect_declined({0x11, 0xC8}, DeclineReason::UnsupportedOpcode);
 }
 
 // c1 e0 04  shl eax, 4 -- x86 masks the count to 5 bits and a masked count of
-// zero leaves the flags UNCHANGED, a runtime-conditional flag definition this
-// IR cannot yet express (M3).
+// zero leaves the flags UNCHANGED. An immediate count is known at compile time,
+// so a nonzero one is an ordinary full flag definition.
 TEST(IrFrontend, ImmediateShiftIsAccepted) {
     const Built built = build({0xC1, 0xE0, 0x04});   // shl eax, 4
     EXPECT_TRUE(built.result.ok)
@@ -600,7 +600,7 @@ TEST(IrFrontend, ClCountShiftStillDeclines) {
     expect_declined({0xD3, 0xE0}, DeclineReason::UnsupportedOpcode);
 }
 
-// eb 05  jmp +5 -- terminal unconditional branch, accepted (M7).
+// eb 05  jmp +5 -- terminal unconditional branch, accepted.
 TEST(IrFrontend, TerminalJmpIsAccepted) {
     const Built built = build({0xEB, 0x05});
     ASSERT_TRUE(built.result.ok) << decline_reason_name(built.result.reason);
@@ -623,8 +623,8 @@ TEST(IrFrontend, TerminalJccReadsThePrecedingFlagDefinition) {
 }
 
 // A Jcc with no flag definition before it in the block tests the flags the
-// block was ENTERED with. That used to decline for want of a value to name;
-// `flags.in` names it.
+// block was ENTERED with. The branch needs a value to name, and `flags.in`
+// names it.
 TEST(IrFrontend, JccWithNoPrecedingFlagDefinitionUsesBlockInputFlags) {
     const Built built = build({0x74, 0x05});
     ASSERT_TRUE(built.result.ok) << decline_reason_name(built.result.reason);
@@ -674,8 +674,8 @@ TEST(IrFrontend, IndirectCallRegisterFormIsAccepted) {
     EXPECT_NE(text.find("jmp.indirect"), std::string::npos) << text;
 }
 
-// ff 10  call [eax] -- an import thunk, and the single most common blocker
-// measured on real 32-bit code. The target is loaded FIRST so a faulting load
+// ff 10  call [eax] -- the shape of a call through an import table, which is
+// very common in 32-bit code. The target is loaded FIRST so a faulting load
 // commits nothing, and ESP is committed only after the push store retires, so
 // a fault at either access leaves the guest untouched.
 TEST(IrFrontend, IndirectCallThroughMemoryIsAccepted) {
@@ -692,9 +692,8 @@ TEST(IrFrontend, IndirectCallThroughMemoryIsAccepted) {
     EXPECT_LT(store_at, esp_at) << "ESP commits after the push:\n" << text;
 }
 
-// ff e0  jmp eax -- an indirect branch, and the single most common reason a
-// real block declined before it was supported. The terminator already existed
-// for RET; only the frontend had to learn the opcode.
+// ff e0  jmp eax -- an indirect branch, with the same indirect terminator that
+// RET builds.
 TEST(IrFrontend, IndirectJumpIsAccepted) {
     const Built built = build({0xFF, 0xE0});
     ASSERT_TRUE(built.result.ok) << decline_reason_name(built.result.reason);
@@ -761,9 +760,8 @@ TEST(IrFrontend, DeclineReasonNamesAreAllDistinct) {
 // exactly the register being written. The flag definition must therefore be
 // emitted before the register write.
 //
-// This was a real wrong-flags bug, found by comparing materialized RFLAGS on
-// asymmetric operands; an ADD-shaped corpus cannot see it, because ADD's flag
-// source is the other operand and nothing clobbers it.
+// An ADD-shaped corpus cannot see the wrong order, because ADD's flag source is
+// the other operand and nothing clobbers it.
 TEST(IrFrontend, FlagDefinitionPrecedesTheRegisterWrite) {
     const Built built = build({0xF7, 0xD8});  // neg eax
     ASSERT_TRUE(built.result.ok);
@@ -807,8 +805,8 @@ TEST(IrFrontend, LongModeIndexedMemoryAcceptedPartialWidthsDecline) {
     // Both are narrow register-to-register MOVs, and both are PARTIAL writes:
     // the IR must carry a narrow gpr.write, not a full-width one that would
     // zero the bits x86 preserves. `mov al, spl` is only expressible at all
-    // because the high bytes have their own index space -- under the old
-    // encoding its REX source would have read as AH.
+    // because the high bytes have their own index space -- in a shared one its
+    // REX source would read as AH.
     for (const std::vector<u8>& bytes : {std::vector<u8>{0x40, 0x88, 0xE0},
                                          std::vector<u8>{0x66, 0x89, 0xC8}}) {
         const Built built = build(bytes, DecodeMode::Mode64);
@@ -840,8 +838,8 @@ TEST(IrFrontend, RotateForcesCarryWithoutPublishingARecord) {
     EXPECT_NE(print(by_one.block).find("set.of"), std::string::npos);
 }
 
-// The partial-width forms that are still unmet, kept explicit so the tranches
-// above cannot quietly be read as covering all of Appendix A.
+// The partial-width forms the frontend does not lower, kept explicit so the
+// tests above cannot be read as covering all of them.
 TEST(IrFrontend, LongModeRemainingPartialWidthFormsStillDecline) {
     // 8E /r: mov ss, ax -- segment-register MOVs need descriptor semantics.
     expect_declined({0x8E, 0xD0}, DeclineReason::UnsupportedOpcode,
@@ -865,8 +863,8 @@ TEST(IrFrontend, LongModeRemainingPartialWidthFormsStillDecline) {
                     DecodeMode::Mode64);
 }
 
-// The M12 near-transfer and stack forms that are still unmet, kept explicit
-// so the tranche above cannot quietly be read as covering Appendix B.
+// The near-transfer and stack forms the frontend does not lower, kept explicit
+// so the tests above cannot be read as covering all of them.
 TEST(IrFrontend, LongModeRemainingStackFormsStillDecline) {
     // 0F A1 / 0F A9: the FS and GS POPs. Loading a segment register reloads
     // its descriptor, which is a contract this IR does not model. The

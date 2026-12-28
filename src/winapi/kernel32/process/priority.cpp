@@ -444,9 +444,8 @@ void Kernel32ExtManager::impl_GetProcessTimes(Marshaler& m) {
         return;
     }
 
-    // Windows FILETIME counts 100ns units; proc_pid_rusage reports nanoseconds.
-    const u64 kernel_time = ri.ri_system_time / 100ULL;
-    const u64 user_time = ri.ri_user_time / 100ULL;
+    const u64 kernel_time = filetime_from_host_ticks(ri.ri_system_time);
+    const u64 user_time = filetime_from_host_ticks(ri.ri_user_time);
 
     // ri_proc_start_abstime is a mach absolute timestamp, so convert it to wall
     // clock by measuring how long ago it was and subtracting that from now.

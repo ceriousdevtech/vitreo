@@ -13,6 +13,7 @@
 #include "graphics/metal/metal_minmax_rebuild.hpp"
 
 #include <atomic>
+#include <functional>
 #include <memory>
 #include <string>
 
@@ -44,6 +45,16 @@ std::string shader_tag(const char* stage, const std::string& msl);
 /// lives as long as @p render_pipeline_state.
 [[nodiscard]] void* metal_depth_free_twin(void* render_pipeline_state) noexcept;
 
+/// Runs @p build in the background and returns a retained object that stands
+/// in for the pipeline state until it is done. @p build returns a retained
+/// render or compute pipeline state, or null.
+[[nodiscard]] void* start_deferred_pipeline_state(std::function<void*()> build);
+/// The native pipeline state of what a draw or dispatch recorded: @p recorded
+/// itself, or, for a stand-in (start_deferred_pipeline_state), the state it
+/// stands for, waiting until that is built. Null when the build failed.
+/// Lives as long as @p recorded.
+[[nodiscard]] void* metal_pipeline_state_of(void* recorded) noexcept;
+
 class MetalBackendPipeline final : public BackendPipeline {
 public:
     MetalBackendPipeline(void* device, const BackendPipelineDesc& desc);
@@ -54,7 +65,8 @@ public:
 
     bool valid() const noexcept override { return m_state.load() != nullptr; }
     /// The render pipeline state, rebuilt with the MIN/MAX reduction first
-    /// when that was compiled out (metal_minmax_rebuild.hpp).
+    /// when that was compiled out (metal_minmax_rebuild.hpp), or the
+    /// stand-in of one still compiling (metal_pipeline_state_of).
     /// @p features: SamplerFeature bits the draw's own sampler tables ask for.
     void* state(unsigned features = 0) const noexcept {
         return m_sampler_features ? m_sampler_features->current(m_state, enabled_sampler_features() | features) : m_state.load(std::memory_order_acquire);
@@ -75,6 +87,11 @@ public:
     /// Compatibility alias for single-stream frontends (D3D9 / slot 0).
     static constexpr NSUInteger VERTEX_BUFFER_INDEX = VERTEX_BUFFER_BASE;
 private:
+    /// Keeps what a rebuild for a sampler feature the state was compiled
+    /// without needs; nothing when it has every feature its shaders name.
+    void keep_for_rebuild(void* device, const BackendPipelineDesc& desc,
+                          unsigned source_features, unsigned compiled_features);
+
     mutable std::atomic<void*> m_state{nullptr};
     std::unique_ptr<SamplerFeatureRebuild> m_sampler_features;
     bool m_dynamic_vertex_strides{false};

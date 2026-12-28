@@ -420,6 +420,10 @@ void JitCompiler::emit_load_linear_base() {
     emit(arm64::ldr_x_uoff(REG_LINEAR_BASE, REG_JIT_CTX,
                             (m_block_is_64bit ? JIT_CTX_OFF_WINDOW_BASE
                                               : JIT_CTX_OFF_LINEAR_BASE) >> 3));
+    if (!m_block_is_64bit && m_cfg.linear32_jit_view) {
+        emit(arm64::ldr_x_uoff(REG_VIEW_BASE, REG_JIT_CTX,
+                               JIT_CTX_OFF_LINEAR32_VIEW_BASE >> 3));
+    }
 }
 
 void JitCompiler::emit_load_linear64_check_map() {

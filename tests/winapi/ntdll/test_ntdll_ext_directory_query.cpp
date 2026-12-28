@@ -72,12 +72,11 @@ protected:
 // =============================================================================
 
 // Learn (ZwQueryDirectoryFile): FileName is honoured on every call, not only
-// the first -- a new expression restarts the enumeration under that mask. This
-// test used to assert the opposite (later expressions ignored). Caching the
-// first call's mask made a handle answer every later lookup with the first
-// match it had already found, and Electron's module resolver -- which probes a
-// directory one name at a time with ReturnSingleEntry plus a fresh mask --
-// span 3.9 million identical calls on one handle because of it.
+// the first -- a new expression restarts the enumeration under that mask. A
+// handle that caches the first call's mask answers every later lookup with the
+// first match it already found, and a program that probes a directory one name
+// at a time, with ReturnSingleEntry plus a fresh mask, repeats the same call
+// without end (3.9 million times on one handle in one program).
 TEST_F(NtdllDirectoryQueryTest, HonoursANewExpressionOnEveryCall) {
     const Handle directory = open_directory();
     std::vector<u8> buffer(256, 0);

@@ -113,8 +113,8 @@ TEST_F(Advapi32RegistryTest,
     EXPECT_EQ(m_thunks->reg_close_key(key), ERROR_SUCCESS);
 }
 
-// Storm builds HKCU\Software\Blizzard Entertainment\Internal and queries
-// "Debug Memory" / "Protect Memory" as REG_DWORD via the ANSI APIs.
+// Key paths and value names may contain spaces: a REG_DWORD stored under such
+// names is read back through the ANSI APIs.
 TEST_F(Advapi32RegistryTest, AnsiQueryLoadsSpacedBlizzardInternalDword) {
     constexpr u32 KEY_READ = 0x00020019u;
     u64 key = 0;
@@ -190,9 +190,8 @@ TEST_F(Advapi32RegistryTest, RegOpenKeyAWritesPointerSizedHkeyOnX64) {
 // RegCreateKeyW is the legacy 3-argument form of RegCreateKeyExW: it creates
 // the subkey when absent, opens it when present, writes the handle through
 // phkResult and returns ERROR_SUCCESS (a system error code, not a BOOL).
-// Unity's PlayerPrefs stores values under HKCU\Software\<company>\<product>
-// through exactly this export, so a missing implementation surfaced as
-// "PlayerPrefsException: Could not store preference value".
+// Programs store their settings under HKCU\Software\<company>\<product> through
+// this export, so without it such a program cannot save a setting.
 TEST_F(Advapi32RegistryTest, RegCreateKeyWCreatesSubkeyAndWritesHandle) {
     constexpr GuestAddr memory_base = 0x1000;
     constexpr GuestAddr stack = 0x8000;
@@ -202,7 +201,7 @@ TEST_F(Advapi32RegistryTest, RegCreateKeyWCreatesSubkeyAndWritesHandle) {
     ASSERT_TRUE(memory.map_region(
         memory_base, 0x10000, MemoryProtection::ReadWrite).is_ok());
 
-    const std::wstring path = L"Software\\Johan Gronvall\\BoplBattle";
+    const std::wstring path = L"Software\\Example Studio\\ExampleGame";
     for (usize i = 0; i <= path.size(); ++i) {
         ASSERT_TRUE(memory.write_u16(
             subkey + i * 2,

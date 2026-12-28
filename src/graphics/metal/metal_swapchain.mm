@@ -4,6 +4,7 @@
 /// @brief CAMetalLayer swapchain -- Objective-C++ implementation
 
 #import <Metal/Metal.h>
+#import <QuartzCore/CAAnimation.h>
 #import <QuartzCore/CAMetalLayer.h>
 #import <QuartzCore/CAShapeLayer.h>
 #import <QuartzCore/CATransaction.h>
@@ -19,8 +20,10 @@
 #include "metal_swapchain.hpp"
 
 #include "metal_command.hpp"
+#include "metal_frame_pacer.hpp"
 #include "metal_submit_queue.hpp"
 #include "metal_device.hpp"
+#include "graphics/common/frame_generation.hpp"
 #include "graphics/common/surface_presenter.hpp"
 #include "graphics/common/present_rate.hpp"
 #include "windowing/messages/input_latency.hpp"
@@ -63,6 +66,26 @@ namespace {
     return env[0] != '0';
 }
 
+/// Highest refresh among attached screens: a window can be dragged to any of
+/// them, and capping a 240 Hz panel at a 60 Hz sibling's rate is wrong.
+///
+/// Queried directly, never through run_on_main_sync. This runs inside
+/// present(), which the guest calls from its own threads; a hop to the main
+/// thread here deadlocks whenever the main thread is waiting on that guest.
+/// CocoaBridge::get_all_monitor_info reads NSScreen off the main thread for
+/// the same reason.
+[[nodiscard]] double highest_refresh_rate() {
+    double hz = 0.0;
+    @autoreleasepool {
+        for (NSScreen* screen in [NSScreen screens]) {
+            if ([screen respondsToSelector:@selector(maximumFramesPerSecond)]) {
+                hz = std::max(hz, static_cast<double>([screen maximumFramesPerSecond]));
+            }
+        }
+    }
+    return hz > 0.0 ? hz : 60.0;  // headless / pre-AppKit
+}
+
 } // namespace
 
 bool metal_layer_supports_pixel_format(u32 pixel_format) {
@@ -90,12 +113,14 @@ bool metal_layer_supports_pixel_format(u32 pixel_format) {
 }
 
 MetalSwapchain::MetalSwapchain(const SwapchainDesc& desc)
-    : m_vsync(desc.vsync)
+    : m_opaque(desc.opaque)
+    , m_vsync(desc.vsync)
     , m_width(desc.width)
     , m_height(desc.height)
     , m_pixel_format(desc.pixel_format) {
     m_acquire_queue = (__bridge_retained void*)dispatch_queue_create(
         "dev.vitreo.metal.drawable", DISPATCH_QUEUE_SERIAL);
+    m_refit_target->swapchain = this;
     // Refuse, never throw: the caller sees an invalid swapchain.
     if (!metal_layer_supports_pixel_format(desc.pixel_format)) {
         std::fprintf(stderr,
@@ -202,8 +227,8 @@ MetalSwapchain::MetalSwapchain(const SwapchainDesc& desc)
             // AppKit has real bounds" note below does not apply to it -- its
             // bounds keep whatever the orphan was constructed with (800x600)
             // and every frame is aspect-fit down into that. A 1280x800 client
-            // client rendered into an 800x500 layer that way, which reaches
-            // the owner as a black content area.
+            // would render into an 800x500 layer that way, which reaches the
+            // owner as a black content area.
             //
             // An offscreen target has no layout authority, so the swapchain's
             // own size is the only meaningful bounds for it.
@@ -261,6 +286,15 @@ MetalSwapchain::~MetalSwapchain() {
     // Wake a worker blocked on a deferred blit before waiting for it. The
     // acquire queue is synced below, after the worker has left present.
     abandon_blits();
+    // The same for one that waits for a texture of the pacer's. The display
+    // link lets go of the layer here.
+    std::shared_ptr<MetalFramePacer> pacer;
+    {
+        std::lock_guard<std::mutex> lock(m_pacer_mu);
+        m_pacer_closed = true;
+        pacer = m_pacer;
+    }
+    if (pacer) pacer->stop();
     // Present staging is owned per swapchain (DXGI: back buffers belong to the
     // swap chain). Release ours before the object goes away.
     MetalSubmitQueue::instance().forget_swapchain(this);
@@ -280,6 +314,9 @@ MetalSwapchain::~MetalSwapchain() {
         if (m_layer) {
             CAMetalLayer* layer = (__bridge CAMetalLayer*)m_layer;
             direct_display_restore(m_direct_display, m_layer);
+            if (m_heartbeat != nullptr) {
+                [(__bridge_transfer CALayer*)std::exchange(m_heartbeat, nullptr) removeFromSuperlayer];
+            }
             [layer removeFromSuperlayer];
             CFRelease(m_layer);
             m_layer = nullptr;
@@ -299,6 +336,7 @@ void MetalSwapchain::apply_layer_frame_on_main() {
     if (m_layer != nullptr) {
         direct_display_update(m_direct_display, m_layer, m_composition_mode,
                               placement().active);
+        update_heartbeat_on_main();
     }
 }
 
@@ -392,10 +430,6 @@ void MetalSwapchain::queue_async_layer_refit() {
         return;
     }
     m_last_async_refit_ns.store(now_ns, std::memory_order_relaxed);
-    {
-        std::lock_guard<std::mutex> lock(m_refit_target->mutex);
-        m_refit_target->swapchain = this;
-    }
     // The block holds the target, not the swapchain: a swapchain destroyed
     // on the main thread before the block runs (its teardown does not drain
     // the main queue there) leaves it a cleared target.
@@ -605,7 +639,7 @@ void MetalSwapchain::commit_layer_blit(void* drawable, LayerBlit blit) {
         // (often the acquire queue, concurrently with next_drawable). Sharing
         // it released another thread's drawable, or CFRelease(NULL) -- the
         // SIGTRAP in CoreFoundation the swap-chain probe's present hit.
-        void* queue = MetalDevice::instance().command_queue_ptr();
+        void* queue = blit.queue;
         id<CAMetalDrawable> metal =
             (__bridge id<CAMetalDrawable>)drawable;
         const u32 dest_w =
@@ -635,7 +669,7 @@ void MetalSwapchain::commit_layer_blit(void* drawable, LayerBlit blit) {
 }
 
 bool MetalSwapchain::enqueue_layer_blit(void* src, u32 width, u32 height,
-                                        u32 sync_interval, u8* held) {
+                                        u32 sync_interval, u8* held, void* queue) {
     if (src == nullptr || held == nullptr) return false;
     std::vector<LayerBlit> replaced;
     {
@@ -648,7 +682,7 @@ bool MetalSwapchain::enqueue_layer_blit(void* src, u32 width, u32 height,
         *held = 1;
         CFRetain(src);
         m_blits.push_back(
-            LayerBlit{src, width, height, sync_interval, held});
+            LayerBlit{src, width, height, sync_interval, held, queue});
     }
     release_blits(replaced);
     note_display_wait(replaced.size(), 0);
@@ -662,11 +696,12 @@ void MetalSwapchain::start_drawable_acquire() {
     if (layer == nullptr) return;
     // Enqueued while holding the lock the destructor marks m_closing under:
     // a block is either ahead of the destructor's drain or never queued. A
-    // block queued after that drain ran note_acquired_drawable on a freed
-    // object (std::mutex::lock threw, SIGABRT, swap-chain probe resize).
+    // block queued after that drain would run note_acquired_drawable on a freed
+    // object, where std::mutex::lock can throw and end the process.
     std::lock_guard<std::mutex> lock(m_drawable_mu);
-    // Closing, already have one waiting, or already asking for one.
-    if (m_closing || m_pending_drawable != nullptr || m_acquire_in_flight) {
+    // Closing, not ours to ask, already have one waiting, or already asking
+    // for one.
+    if (m_closing || m_paced || m_pending_drawable != nullptr || m_acquire_in_flight) {
         return;
     }
     m_acquire_in_flight = true;
@@ -834,23 +869,21 @@ void MetalSwapchain::present_drawable(void* drawable_ref, void* cmd_buf,
 
         // Cap presentation by RATE, not by the panel.
         //
-        // Vsync means display refresh: a 60Hz iMac is a 60fps cap, a 240Hz
-        // monitor is effectively none. Each present costs a full-screen
-        // staging blit plus a submit, and in this guest the MAIN thread is
-        // also the loader -- sampled on the 240Hz panel it sat 90% blocked
-        // inside MetalSubmitQueue::submit, leaving ~10% of its time to make
-        // load progress against ~78% at 60 presents/sec.
+        // Vsync means display refresh: a 60 Hz panel is a 60 fps cap, a 240 Hz
+        // panel is effectively none. Each present costs a full-screen staging
+        // blit plus a submit. A guest whose main thread is also its loader
+        // then blocks inside MetalSubmitQueue::submit: sampled on a 240 Hz
+        // panel, ~10% of that thread's time is left for loading, against ~78%
+        // at 60 presents per second.
         //
         // afterMinimumDuration paces at the API level and still presents every
-        // frame. That distinction matters: skipping presents to cap the rate
-        // was tried twice on this title and broke it both times (it flickered
-        // once and hung the frame loop once), because the guest's loop
+        // frame. That distinction matters: skipping presents to cap the rate can
+        // make a guest flicker or hang its frame loop, because the loop
         // desynchronises when a Present does not land.
         //
         // The DEFAULT follows the display, it is not 60.
         //
-        // A hardcoded 60 was a workaround for the guest described above, and
-        // it silently became everyone's ceiling. On a 240 Hz panel that is not
+        // A fixed 60 would be a ceiling for every program. On a 240 Hz panel that is not
         // just three quarters of the frames thrown away: afterMinimumDuration
         // asks CA to hold the drawable on screen for at least that long, so a
         // frame finished 4 ms after the last one still waits until 16.7 ms.
@@ -866,27 +899,7 @@ void MetalSwapchain::present_drawable(void* drawable_ref, void* cmd_buf,
                 const double fps = std::atof(env);
                 return fps > 0.0 ? 1.0 / fps : 0.0;
             }
-            // Highest refresh among attached screens: a window can be dragged
-            // to any of them, and capping a 240 Hz panel at a 60 Hz sibling's
-            // rate is the bug this replaces.
-            //
-            // Queried DIRECTLY, never through run_on_main_sync. This runs
-            // inside present(), which the guest calls from its own threads; a
-            // main-thread hop here deadlocks whenever the main thread is
-            // waiting on that guest. Trying it that way produced a run with
-            // nine frames in six seconds. CocoaBridge::get_all_monitor_info
-            // already reads NSScreen off-main for the same reason.
-            double hz = 0.0;
-            @autoreleasepool {
-                for (NSScreen* screen in [NSScreen screens]) {
-                    if ([screen respondsToSelector:
-                                    @selector(maximumFramesPerSecond)]) {
-                        hz = std::max(hz,
-                            static_cast<double>([screen maximumFramesPerSecond]));
-                    }
-                }
-            }
-            if (hz <= 0.0) hz = 60.0;   // headless / pre-AppKit
+            const double hz = highest_refresh_rate();
             std::fprintf(stderr,
                          "[swapchain] present pacing: %.0f fps (display)\n", hz);
             return 1.0 / hz;
@@ -904,27 +917,18 @@ void MetalSwapchain::present_drawable(void* drawable_ref, void* cmd_buf,
             [buffer presentDrawable:drawable];
         }
 
-        // One frame reached the compositor. See present_rate.hpp: this is the
-        // only place an out-of-process swapchain's frame rate is observable.
-        vitreo::graphics::note_present(m_vsync);
-        vitreo::graphics::note_present_size(
-            static_cast<u32>(drawable.texture.width),
-            static_cast<u32>(drawable.texture.height));
-        // Stops the click-to-pixels clock started when the action was
-        // dequeued: this frame is the guest's visible answer to it.
-        (void)vitreo::windowing::input_latency::take_pending_action_age();
+        note_frame(static_cast<u32>(drawable.texture.width),
+                   static_cast<u32>(drawable.texture.height));
 
         // Start recycling the NEXT drawable now, while the guest is busy
         // producing frame N+1.
         //
         // next_drawable() is a mailbox that returns null -- dropping the frame --
-        // whenever nothing is already pending, and it only *started* an
-        // acquisition at that point. So the steady state was
-        // present, skip, present, skip: the guest asked, found nothing, kicked
-        // off an acquire, and lost the frame; the drawable then sat ready until
-        // the guest came back a whole frame later. That is exactly half rate,
-        // and it is what put 71% of this app's frames in the 30 fps bucket
-        // while they were being vsync-paced for 60.
+        // whenever nothing is already pending. If an acquisition started only at
+        // that point, the steady state would be present, skip, present, skip: the
+        // guest asks, finds nothing, starts an acquire and loses the frame; the
+        // drawable then sits ready until the guest comes back a whole frame later.
+        // That is exactly half rate: frames paced for 60 fps are shown at 30.
         //
         // Priming here keeps the never-block-the-guest property that motivated
         // the mailbox (nextDrawable waits on the main CFRunLoop to recycle, so
@@ -932,6 +936,130 @@ void MetalSwapchain::present_drawable(void* drawable_ref, void* cmd_buf,
         // maximumDrawableCount is the swapchain's buffer count, so holding one
         // pending plus one current still leaves the pool a spare.
         start_drawable_acquire();
+    }
+}
+
+void MetalSwapchain::note_frame(u32 width, u32 height) {
+    // One frame reached the compositor. See present_rate.hpp: this is the
+    // only place an out-of-process swapchain's frame rate is observable.
+    vitreo::graphics::note_present(m_vsync);
+    vitreo::graphics::note_present_size(width, height);
+    // Stops the click-to-pixels clock started when the action was
+    // dequeued: this frame is the guest's visible answer to it.
+    (void)vitreo::windowing::input_latency::take_pending_action_age();
+}
+
+std::shared_ptr<MetalFramePacer> MetalSwapchain::frame_pacer(u32 pixel_format) {
+    if (!frame_generation() && m_pacer == nullptr) return nullptr;
+    if (!frame_generation() || !m_opaque || !m_standard_colors || m_composition_mode ||
+        pixel_format != m_pixel_format || !MetalFramePacer::handles(pixel_format) ||
+        placement().active) {
+        stop_pacing();
+        return nullptr;
+    }
+    if (m_pacer != nullptr) return m_pacer;
+    if (m_next_pacer == nullptr) {
+        // The main thread knows the display, and the GPU programs take a while
+        // to compile. Frames go on without it.
+        auto next = std::make_shared<PacerInTheMaking>();
+        m_next_pacer = next;
+        CAMetalLayer* layer = (__bridge CAMetalLayer*)m_layer;
+        dispatch_async(dispatch_get_main_queue(), ^{
+          next->screen = make_layer_screen((__bridge void*)layer, highest_refresh_rate());
+          dispatch_async(dispatch_get_global_queue(QOS_CLASS_UTILITY, 0), ^{
+            next->pacer = MetalFramePacer::create((__bridge void*)layer.device, pixel_format,
+                                                  std::move(next->screen));
+            next->done.store(true, std::memory_order_release);
+          });
+        });
+    }
+    if (!m_next_pacer->done.load(std::memory_order_acquire) || m_next_pacer->pacer == nullptr) {
+        return nullptr;
+    }
+    {
+        // The frames that wait for a drawable are shown first.
+        std::lock_guard<std::mutex> lock(m_drawable_mu);
+        if (m_closing || !m_blits.empty()) return nullptr;
+        m_paced = true;
+    }
+    if (m_current_drawable != nullptr) CFRelease(std::exchange(m_current_drawable, nullptr));
+    const std::shared_ptr<MetalFramePacer> pacer = m_next_pacer->pacer;
+    m_next_pacer.reset();
+    {
+        std::lock_guard<std::mutex> lock(m_pacer_mu);
+        if (m_pacer_closed) return nullptr;
+        m_pacer = pacer;
+    }
+    // Behind the last nextDrawable, whose drawable goes back.
+    dispatch_async((__bridge dispatch_queue_t)m_acquire_queue, ^{
+      void* unused = nullptr;
+      {
+          std::lock_guard<std::mutex> lock(m_drawable_mu);
+          unused = std::exchange(m_pending_drawable, nullptr);
+      }
+      if (unused != nullptr) CFRelease(unused);
+      pacer->start();
+    });
+    apply_display_sync();
+    return pacer;
+}
+
+void MetalSwapchain::stop_pacing() {
+    m_next_pacer.reset();
+    if (m_pacer == nullptr) return;
+    m_pacer->stop();
+    {
+        std::lock_guard<std::mutex> lock(m_pacer_mu);
+        m_pacer.reset();
+    }
+    {
+        std::lock_guard<std::mutex> lock(m_drawable_mu);
+        m_paced = false;
+    }
+    apply_display_sync();
+}
+
+void MetalSwapchain::apply_display_sync() {
+    std::shared_ptr<RefitTarget> target = m_refit_target;
+    dispatch_async(dispatch_get_main_queue(), ^{
+      std::lock_guard<std::mutex> lock(target->mutex);
+      if (MetalSwapchain* self = target->swapchain; self != nullptr && self->m_layer != nullptr) {
+          CAMetalLayer* layer = (__bridge CAMetalLayer*)self->m_layer;
+          layer.displaySyncEnabled = !self->m_paced && resolve_vsync(self->m_vsync) ? YES : NO;
+          self->update_heartbeat_on_main();
+      }
+    });
+}
+
+void MetalSwapchain::update_heartbeat_on_main() {
+    // macOS composes the screen when something on it changes. Pictures that
+    // are the only change set the pace themselves, and it comes out uneven:
+    // some are on the display for a millisecond, others for three refreshes.
+    // In full screen nothing is composed, and nothing should make it so.
+    CALayer* host = ((__bridge CAMetalLayer*)m_layer).superlayer;
+    const bool wanted = m_paced && host != nil && m_direct_display.last_block != DirectDisplayBlock::None;
+    if (wanted == (m_heartbeat != nullptr)) return;
+    if (!wanted) {
+        [(__bridge_transfer CALayer*)std::exchange(m_heartbeat, nullptr) removeFromSuperlayer];
+        return;
+    }
+    if (@available(macOS 14.0, *)) {
+        CALayer* beat = [CALayer layer];
+        beat.frame = CGRectMake(0, 0, 1, 1);
+        beat.backgroundColor = CGColorGetConstantColor(kCGColorBlack);
+        CABasicAnimation* change = [CABasicAnimation animationWithKeyPath:@"opacity"];
+        change.fromValue = @0.01;
+        change.toValue = @0.05;
+        change.duration = 1.0;
+        change.autoreverses = YES;
+        change.repeatCount = HUGE_VALF;
+        change.removedOnCompletion = NO;
+        const double hz = highest_refresh_rate();
+        const auto rate = static_cast<float>(hz > 0.0 ? hz : 60.0);
+        change.preferredFrameRateRange = CAFrameRateRangeMake(rate, rate, rate);
+        [beat addAnimation:change forKey:@"heartbeat"];
+        [host insertSublayer:beat below:(__bridge CAMetalLayer*)m_layer];
+        m_heartbeat = (__bridge_retained void*)beat;
     }
 }
 
@@ -1019,6 +1147,7 @@ void MetalSwapchain::resize(u32 width, u32 height) {
 }
 
 void MetalSwapchain::set_color_space(u32 space) {
+    m_standard_colors = space == 0;
     run_on_main_sync(^{
       @autoreleasepool {
         CAMetalLayer* layer = (__bridge CAMetalLayer*)m_layer;
@@ -1139,7 +1268,7 @@ void MetalSwapchain::set_vsync(bool enabled) {
     run_on_main_sync(^{
       @autoreleasepool {
         CAMetalLayer* layer = (__bridge CAMetalLayer*)m_layer;
-        if (layer) layer.displaySyncEnabled = resolve_vsync(enabled) ? YES : NO;
+        if (layer) layer.displaySyncEnabled = !m_paced && resolve_vsync(enabled) ? YES : NO;
       }
     });
 }

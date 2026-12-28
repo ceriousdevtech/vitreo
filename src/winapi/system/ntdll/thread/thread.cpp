@@ -101,6 +101,8 @@ bool thread_diag_enabled() {
 namespace {
 
 ThreadManager* g_thread_manager = nullptr;
+/// Held to change g_thread_manager and by threads that may outlive it.
+constinit std::mutex g_thread_manager_mutex;
 
 void snapshot_threads_for_perf() {
     if (g_thread_manager != nullptr) {
@@ -158,7 +160,10 @@ ThreadManager::ThreadManager(HandleTable& handles, u32 primary_thread_id)
         return;
     }
     set_current_thread_id(primary_thread_id);
-    g_thread_manager = this;
+    {
+        std::lock_guard lock(g_thread_manager_mutex);
+        g_thread_manager = this;
+    }
     diagnostics::set_perf_thread_snapshot(&snapshot_threads_for_perf);
     // Create main thread entry
     auto main_thread = std::make_unique<GuestThread>();
@@ -202,7 +207,10 @@ ThreadManager::~ThreadManager() {
         t_thread_epoch_owner.reset();
     }
     diagnostics::set_perf_thread_snapshot(nullptr);
-    g_thread_manager = nullptr;
+    {
+        std::lock_guard lock(g_thread_manager_mutex);
+        g_thread_manager = nullptr;
+    }
     // Teardown normally joins every tracked worker first
     // (join_host_threads). A joinable std::thread left here would call
     // std::terminate; finished ones are joined, anything else is let go.
@@ -593,7 +601,27 @@ bool ThreadManager::is_thread_of_this_process(u32 thread_id) const {
            m_service_threads.find(thread_id) != m_service_threads.end();
 }
 
+namespace {
+thread_local std::function<void()> t_procedure_end;
+}  // namespace
+
+void ThreadManager::set_procedure_end(u32 thread_id, std::function<void()> action) {
+    const std::lock_guard lock(m_mutex);
+    const auto it = m_threads.find(thread_id);
+    if (it != m_threads.end() && it->second) it->second->procedure_end = std::move(action);
+}
+
+void ThreadManager::adopt_procedure_end(std::function<void()> action) {
+    t_procedure_end = std::move(action);
+}
+
+void ThreadManager::run_procedure_end() {
+    if (!t_procedure_end) return;
+    std::exchange(t_procedure_end, nullptr)();
+}
+
 void ThreadManager::exit_current_thread_noreturn(Marshaler& m, u32 exit_code) {
+    t_procedure_end = nullptr;
     // ExitThread / FreeLibraryAndExitThread never return. Redirect guest RIP
     // to the callback or process return sentinel so MSVC noreturn `int3`
     // padding after the call is never executed.
@@ -712,12 +740,14 @@ void ThreadManager::terminate_resolved_thread(GuestThread& thread, u32 exit_code
         ntsync::global().interrupt_thread(tid);
     }
     m_last_exit_code.store(exit_code, std::memory_order_release);
+    // As in exit_thread: what the thread owned is gone when its handle
+    // becomes signaled.
+    if (m_thread_exit_callback) m_thread_exit_callback(tid, exit_code);
     if (nt_id != 0) {
         // VITREO_WAIT_ATTRIB: a wait on a thread handle is a "thread" wait.
         const ntsync::wait_attrib::RoleScope role(ntsync::wait_attrib::Role::Thread);
         ntsync::global().set_event(nt_id);
     }
-    if (m_thread_exit_callback) m_thread_exit_callback(tid, exit_code);
     ntsync::global().abandon_for_thread(tid);
 }
 
@@ -1390,6 +1420,21 @@ std::vector<u32> ThreadManager::list_thread_ids() const {
         }
     }
     return ids;
+}
+
+std::vector<ThreadManager::ThreadCpuTime> ThreadManager::process_thread_cpu_times() {
+    std::vector<ThreadCpuTime> times;
+    std::lock_guard alive(g_thread_manager_mutex);
+    if (g_thread_manager == nullptr) return times;
+    std::lock_guard lock(g_thread_manager->m_mutex);
+    for (const auto& [tid, thread] : g_thread_manager->m_threads) {
+        u64 kernel = 0, user = 0;
+        if (thread && !thread->terminated && thread->cpu_accounting &&
+            thread->cpu_accounting->snapshot(kernel, user)) {
+            times.push_back({tid, std::chrono::nanoseconds((kernel + user) * 100)});
+        }
+    }
+    return times;
 }
 
 std::vector<ThreadManager::SystemThreadFacts> ThreadManager::list_system_threads() const {

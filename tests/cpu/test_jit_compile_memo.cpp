@@ -36,13 +36,9 @@ TEST_F(JitExecTest, CompileMemoDistinguishesCodeAtSameAddress) {
     EXPECT_EQ(m_cpu->gpr.get32(EAX), 2u);
 }
 
-// A block whose stencils delegate to the interpreter embeds
-// `&instructions[i]` -- the only thread-owned pointer in generated code. The
-// compile memo shares such a block by owning that decoded array itself, so the
-// shared arena bytes stay correct after every other holder is gone. This is
-// the whole point of sharing them: on a CEF-style startup, delegate-bearing
-// blocks are a large fraction of all compiles, and excluding them means every
-// thread re-emits them.
+// A block that hands an instruction to the interpreter carries the decoded
+// record behind its own code, so another thread can run the shared code after
+// the thread that decoded and compiled it is gone.
 TEST_F(JitExecTest, CompileMemoSharesDelegateBlocksAndOutlivesTheirDecoder) {
     struct MemoGuard {
         ~MemoGuard() {
@@ -76,9 +72,7 @@ TEST_F(JitExecTest, CompileMemoSharesDelegateBlocksAndOutlivesTheirDecoder) {
         expected_ecx = m_cpu->gpr.get32(ECX);
         expected_edx = m_cpu->gpr.get32(EDX);
         expected_rip = m_cpu->rip;
-        // Drop every reference this thread holds to the decoded array: the
-        // block's own handle, the compiler, and its compiled records. Only the
-        // memo can still be keeping the delegate's target alive.
+        // The decoded array goes with the thread that made it.
         first_block.instructions.reset();
     }
 
@@ -88,8 +82,7 @@ TEST_F(JitExecTest, CompileMemoSharesDelegateBlocksAndOutlivesTheirDecoder) {
     ASSERT_NE(second_compiled, nullptr);
     EXPECT_EQ(second_compiled->code, first_code)
         << "delegate-bearing block was re-emitted instead of shared";
-    ASSERT_NE(second_compiled->delegate_insns, nullptr)
-        << "shared delegate code must carry the array it dereferences";
+    EXPECT_TRUE(second_compiled->has_delegate);
 
     m_cpu->gpr.set32(EAX, 0);
     m_cpu->rip = 0x1000;
@@ -100,34 +93,60 @@ TEST_F(JitExecTest, CompileMemoSharesDelegateBlocksAndOutlivesTheirDecoder) {
     EXPECT_EQ(m_cpu->gpr.get32(ECX), expected_ecx);
     EXPECT_EQ(m_cpu->gpr.get32(EDX), expected_edx);
     EXPECT_EQ(m_cpu->rip, expected_rip);
-
-    // publish_compiled must hand the shared array to the reusing thread's
-    // cache entry, or that entry's own decode (a distinct allocation) would
-    // be the only thing keeping a now-unrelated array alive.
-    publish_compiled(second_block, *second_compiled);
-    EXPECT_EQ(second_block.instructions.share(),
-              second_compiled->delegate_insns);
 }
 
-TEST_F(JitExecTest, CompileMemoClearReleasesDelegateIrAccounting) {
-    struct MemoGuard {
-        ~MemoGuard() {
-            JitCompileMemo::disable_compile_memo();
-            JitCompileMemo::clear_compile_memo();
-        }
-    } memo_guard;
+// A block with a few delegates among many native instructions keeps nothing of
+// its decoded array: each delegate reads its own record, wherever the records
+// fall in the placed block (the leading instructions move them by one word at
+// a time) and beside the cold stub of a load.
+TEST_F(JitExecTest, DelegatesRunWithoutTheirDecodedArray) {
+    if (!release_decoded_enabled()) GTEST_SKIP() << "arrays are kept";
+    constexpr u32 kFiller = 28;
+    for (u32 lead = 0; lead < 6; ++lead) {
+        SCOPED_TRACE(lead);
+        std::vector<u8> code;
+        for (u32 i = 0; i < lead; ++i) code.insert(code.end(), {0x83, 0xC7, 0x01});
+        code.insert(code.end(), {
+            0x31, 0xC0,                    // xor eax, eax
+            0x0F, 0xA2,                    // cpuid
+            0xB8, 0x7B, 0x00, 0x00, 0x00,  // mov eax, 123
+            0xD4, 0x0A,                    // aam 10
+            0x89, 0xC1,                    // mov ecx, eax
+            0x8B, 0x55, 0x00,              // mov edx, [ebp]
+        });
+        for (u32 i = 0; i < kFiller; ++i) code.insert(code.end(), {0x83, 0xC6, 0x01});
+        code.insert(code.end(), {
+            0xB8, 0x39, 0x00, 0x00, 0x00,  // mov eax, 57
+            0xD4, 0x10,                    // aam 16
+        });
+        BasicBlock block = build_block(code.data(), code.size());
+        ASSERT_EQ(block.instruction_count, lead + kFiller + 8);
+        const std::weak_ptr<const DecodedInsns::Storage> decoded =
+            block.instructions.share();
+        JitCompiler jit(*m_memory);
+        CompiledBlock* compiled = jit.compile(block);
+        ASSERT_NE(compiled, nullptr);
+        EXPECT_TRUE(compiled->has_delegate);
+        EXPECT_LT(compiled->native_insns, block.instruction_count);
+        publish_compiled(block, *compiled);
+        EXPECT_TRUE(decoded.expired());
 
-    JitCompileMemo::clear_compile_memo();
-    JitCompileMemo::enable_compile_memo();
-    ASSERT_EQ(memo_ir_bytes(), 0u);
-
-    const u8 code[] = {0x0F, 0xA2};  // CPUID -- delegate-bearing
-    BasicBlock block = build_block(code, sizeof(code));
-    ASSERT_NE(m_jit->compile(block), nullptr);
-    EXPECT_GT(memo_ir_bytes(), 0u);
-
-    JitCompileMemo::clear_compile_memo();
-    EXPECT_EQ(memo_ir_bytes(), 0u);
+        const u32 value = 0xC0DE0000u + lead;
+        ASSERT_TRUE(m_memory->write_bytes(0x2000, reinterpret_cast<const u8*>(&value),
+                                          sizeof(value)));
+        m_cpu->gpr.set32(ESI, 5);
+        m_cpu->gpr.set32(EDI, 0);
+        m_cpu->gpr.set32(EBP, 0x2000);
+        m_cpu->rip = 0x1000;
+        ASSERT_EQ(test::execute_like_dispatcher(jit, *compiled, *m_cpu),
+                  JitExecResult::Continue);
+        EXPECT_EQ(m_cpu->gpr.get32(ECX), 0x0C03u);
+        EXPECT_EQ(m_cpu->gpr.get32(EAX), 0x0309u);
+        EXPECT_EQ(m_cpu->gpr.get32(EDX), value);
+        EXPECT_EQ(m_cpu->gpr.get32(ESI), 5 + kFiller);
+        EXPECT_EQ(m_cpu->gpr.get32(EDI), lead);
+        EXPECT_EQ(m_cpu->rip, 0x1000 + code.size());
+    }
 }
 
 // Real threads, not two compilers on one thread: the memo is read under a
@@ -336,7 +355,7 @@ TEST_F(JitExecTest, CompileMemoCoalescesColdNativeAndDelegateMissesInBothModes) 
             std::array<void*, workers> pointers{};
             std::array<bool, workers> executed{};
             std::array<u32, workers> results{};
-            std::array<bool, workers> owns_decode{};
+            std::array<bool, workers> has_delegate{};
             std::vector<std::thread> threads;
             for (usize t = 0; t < workers; ++t) {
                 threads.emplace_back([&, t] {
@@ -351,7 +370,7 @@ TEST_F(JitExecTest, CompileMemoCoalescesColdNativeAndDelegateMissesInBothModes) 
                     auto* compiled = compiler.compile(block);
                     if (!compiled) return;
                     pointers[t] = compiled->code;
-                    owns_decode[t] = compiled->delegate_insns != nullptr;
+                    has_delegate[t] = compiled->has_delegate;
                     CpuState cpu;
                     if (wide) cpu.init_long_mode(); else cpu.init_protected_mode();
                     cpu.gpr.set64(ESP, 0x10000);
@@ -374,7 +393,7 @@ TEST_F(JitExecTest, CompileMemoCoalescesColdNativeAndDelegateMissesInBothModes) 
                 EXPECT_EQ(pointers[t], pointers[0]) << t;
                 EXPECT_TRUE(executed[t]) << t;
                 EXPECT_EQ(results[t], results[0]) << t;
-                EXPECT_EQ(owns_decode[t], delegate) << t;
+                EXPECT_EQ(has_delegate[t], delegate) << t;
             }
             if (!delegate) EXPECT_EQ(results[0], 64u);
             EXPECT_EQ(JitCompileMemo::compile_memo_stats().fresh_emits, 1u);
@@ -398,9 +417,9 @@ TEST_F(JitExecTest, CompileClaimReleasesAbandonedWorkAndRejectsWaitedSourceChang
         {
             auto& shard = JitCompileMemo::shard_for(source.start_addr);
             std::shared_lock lock(shard.lock);
-            const auto found = shard.compiled.find(source.start_addr);
-            ASSERT_NE(found, shard.compiled.end());
-            found->second.for_each([&](const auto& entry) { key = entry.key; });
+            ASSERT_TRUE(shard.compiled.contains(source.start_addr));
+            shard.compiled.for_each_at(source.start_addr,
+                                       [&](const auto& entry) { key = entry.key; });
         }
         JitCompileMemo::clear_compile_memo();
         JitCompileMemo::reset_compile_memo_stats();
@@ -502,115 +521,77 @@ TEST_F(JitExecTest, CompileClaimsIsolateIdentityAndNeverWaitDuringNestedCompilat
     }
 }
 
-TEST_F(JitExecTest, CompileClaimFansOutUnshareableAndFailedBackendsWithoutLeakingClaims) {
+TEST_F(JitExecTest, CompileClaimFansOutFailedBackendsWithoutLeakingClaims) {
     if (coalescing_disabled()) GTEST_SKIP() << "coalescing diagnostic control disabled";
     ColdCompileMemoGuard memo;
     constexpr usize workers = 8;
-    for (const bool exhausted_budget : {true, false}) {
-        SCOPED_TRACE(exhausted_budget);
-        const std::vector<u8> code = exhausted_budget
-            ? std::vector<u8>{0x0F, 0xA2}
-            : std::vector<u8>{0x8B, 0x03, 0x90};
-        auto source = build_block(code.data(), code.size());
-        JitCompileMemo::clear_compile_memo();
-        JitCompiler seed(*m_memory);
-        ASSERT_NE(seed.compile(source), nullptr);
-        JitCompileMemo::CompiledKey key{};
-        {
-            auto& shard = JitCompileMemo::shard_for(source.start_addr);
-            std::shared_lock lock(shard.lock);
-            const auto found = shard.compiled.find(source.start_addr);
-            ASSERT_NE(found, shard.compiled.end());
-            found->second.for_each([&](const auto& entry) { key = entry.key; });
-        }
-        JitCompileMemo::clear_compile_memo();
-        struct BudgetReservation {
-            usize bytes{0};
-            void release() {
-                if (bytes) memo_ir_release(bytes);
-                bytes = 0;
-            }
-            ~BudgetReservation() { release(); }
-        } reservation;
-        if (exhausted_budget) {
-            ASSERT_EQ(memo_ir_bytes(), 0u);
-            // Reserve the exact configured capacity using its admission API.
-            // No guessed cap and no actual decoded-array allocation.
-            for (usize chunk = usize{1} << (std::numeric_limits<usize>::digits - 1);
-                 chunk != 0; chunk >>= 1) {
-                if (memo_ir_admit(chunk)) reservation.bytes += chunk;
-            }
-            ASSERT_FALSE(memo_ir_admit(1));
-        }
-        struct ReachLimit {
-            std::string fatal, words;
-            bool had_fatal, had_words;
-            explicit ReachLimit(bool enable) :
-                had_fatal(std::getenv("VITREO_JIT_TEST_BRANCH_REACH_FATAL") != nullptr),
-                had_words(std::getenv("VITREO_JIT_TEST_BRANCH_REACH_WORDS") != nullptr) {
-                if (had_fatal) fatal = std::getenv("VITREO_JIT_TEST_BRANCH_REACH_FATAL");
-                if (had_words) words = std::getenv("VITREO_JIT_TEST_BRANCH_REACH_WORDS");
-                if (enable) {
-                    ::setenv("VITREO_JIT_TEST_BRANCH_REACH_FATAL", "0", 1);
-                    ::setenv("VITREO_JIT_TEST_BRANCH_REACH_WORDS", "1", 1);
-                    JitCompiler::reload_branch_reach_test_knobs_for_test();
-                }
-            }
-            void restore() {
-                if (had_fatal) ::setenv("VITREO_JIT_TEST_BRANCH_REACH_FATAL", fatal.c_str(), 1);
-                else ::unsetenv("VITREO_JIT_TEST_BRANCH_REACH_FATAL");
-                if (had_words) ::setenv("VITREO_JIT_TEST_BRANCH_REACH_WORDS", words.c_str(), 1);
-                else ::unsetenv("VITREO_JIT_TEST_BRANCH_REACH_WORDS");
-                JitCompiler::reload_branch_reach_test_knobs_for_test();
-            }
-            ~ReachLimit() { restore(); }
-        } reach(!exhausted_budget);
-        JitCompileMemo::reset_compile_memo_stats();
-        auto abandoned = std::make_unique<JitCompileMemo::CompilationClaim>();
-        abandoned->acquire(*m_memory, key, source.instruction_count,
-                           m_memory->executable_generation());
-        ASSERT_TRUE(abandoned->owns_claim());
-        std::array<bool, workers> succeeded{}, owns_decode{}, deferred{};
-        std::array<void*, workers> codes{};
-        std::vector<std::thread> threads;
-        for (usize t = 0; t < workers; ++t) {
-            threads.emplace_back([&, t] {
-                JitCompiler compiler(*m_memory);
-                auto* compiled = compiler.compile(source);
-                succeeded[t] = compiled != nullptr;
-                deferred[t] = compiler.compile_deferred();
-                if (compiled) {
-                    codes[t] = compiled->code;
-                    owns_decode[t] = compiled->delegate_insns != nullptr;
-                }
-            });
-        }
-        const bool all_waiting = spin_until([&] {
-            return JitCompileMemo::compile_waiters_for_test() == workers;
-        });
-        abandoned.reset();
-        for (auto& thread : threads) thread.join();
-        ASSERT_TRUE(all_waiting);
-        for (usize t = 0; t < workers; ++t) {
-            EXPECT_EQ(succeeded[t], exhausted_budget) << t;
-            EXPECT_FALSE(deferred[t]) << t;
-            EXPECT_EQ(owns_decode[t], exhausted_budget) << t;
-            if (exhausted_budget) {
-                for (usize previous = 0; previous < t; ++previous)
-                    EXPECT_NE(codes[t], codes[previous]);
-            }
-        }
-        EXPECT_EQ(JitCompileMemo::compile_memo_size(), 0u);
-        EXPECT_EQ(JitCompileMemo::compile_waiters_for_test(), 0u);
-        EXPECT_EQ(JitCompileMemo::compile_memo_stats().fresh_emits,
-                  exhausted_budget ? workers : 0u);
-        reservation.release();
-        reach.restore();
-        EXPECT_EQ(memo_ir_bytes(), 0u);
-        JitCompiler retry(*m_memory);
-        EXPECT_NE(retry.compile(source), nullptr);
-        EXPECT_EQ(JitCompileMemo::compile_memo_size(), 1u);
+    const std::vector<u8> code{0x8B, 0x03, 0x90};
+    auto source = build_block(code.data(), code.size());
+    JitCompileMemo::clear_compile_memo();
+    JitCompiler seed(*m_memory);
+    ASSERT_NE(seed.compile(source), nullptr);
+    JitCompileMemo::CompiledKey key{};
+    {
+        auto& shard = JitCompileMemo::shard_for(source.start_addr);
+        std::shared_lock lock(shard.lock);
+        ASSERT_TRUE(shard.compiled.contains(source.start_addr));
+        shard.compiled.for_each_at(source.start_addr,
+                                   [&](const auto& entry) { key = entry.key; });
     }
+    JitCompileMemo::clear_compile_memo();
+    struct ReachLimit {
+        std::string fatal, words;
+        bool had_fatal, had_words;
+        ReachLimit() :
+            had_fatal(std::getenv("VITREO_JIT_TEST_BRANCH_REACH_FATAL") != nullptr),
+            had_words(std::getenv("VITREO_JIT_TEST_BRANCH_REACH_WORDS") != nullptr) {
+            if (had_fatal) fatal = std::getenv("VITREO_JIT_TEST_BRANCH_REACH_FATAL");
+            if (had_words) words = std::getenv("VITREO_JIT_TEST_BRANCH_REACH_WORDS");
+            ::setenv("VITREO_JIT_TEST_BRANCH_REACH_FATAL", "0", 1);
+            ::setenv("VITREO_JIT_TEST_BRANCH_REACH_WORDS", "1", 1);
+            JitCompiler::reload_branch_reach_test_knobs_for_test();
+        }
+        void restore() {
+            if (had_fatal) ::setenv("VITREO_JIT_TEST_BRANCH_REACH_FATAL", fatal.c_str(), 1);
+            else ::unsetenv("VITREO_JIT_TEST_BRANCH_REACH_FATAL");
+            if (had_words) ::setenv("VITREO_JIT_TEST_BRANCH_REACH_WORDS", words.c_str(), 1);
+            else ::unsetenv("VITREO_JIT_TEST_BRANCH_REACH_WORDS");
+            JitCompiler::reload_branch_reach_test_knobs_for_test();
+        }
+        ~ReachLimit() { restore(); }
+    } reach;
+    JitCompileMemo::reset_compile_memo_stats();
+    auto abandoned = std::make_unique<JitCompileMemo::CompilationClaim>();
+    abandoned->acquire(*m_memory, key, source.instruction_count,
+                       m_memory->executable_generation());
+    ASSERT_TRUE(abandoned->owns_claim());
+    std::array<bool, workers> succeeded{}, deferred{};
+    std::vector<std::thread> threads;
+    for (usize t = 0; t < workers; ++t) {
+        threads.emplace_back([&, t] {
+            JitCompiler compiler(*m_memory);
+            auto* compiled = compiler.compile(source);
+            succeeded[t] = compiled != nullptr;
+            deferred[t] = compiler.compile_deferred();
+        });
+    }
+    const bool all_waiting = spin_until([&] {
+        return JitCompileMemo::compile_waiters_for_test() == workers;
+    });
+    abandoned.reset();
+    for (auto& thread : threads) thread.join();
+    ASSERT_TRUE(all_waiting);
+    for (usize t = 0; t < workers; ++t) {
+        EXPECT_FALSE(succeeded[t]) << t;
+        EXPECT_FALSE(deferred[t]) << t;
+    }
+    EXPECT_EQ(JitCompileMemo::compile_memo_size(), 0u);
+    EXPECT_EQ(JitCompileMemo::compile_waiters_for_test(), 0u);
+    EXPECT_EQ(JitCompileMemo::compile_memo_stats().fresh_emits, 0u);
+    reach.restore();
+    JitCompiler retry(*m_memory);
+    EXPECT_NE(retry.compile(source), nullptr);
+    EXPECT_EQ(JitCompileMemo::compile_memo_size(), 1u);
 }
 
 TEST_F(JitExecTest, CompileClaimReusesIdentityWithoutResettingSurvivingWaiters) {
@@ -703,12 +684,12 @@ TEST_F(JitExecTest, LateMemoProbeAdoptsPublicationAfterFrontendBeforeAnyBackendE
             g_late_memo_gate = &gate;
             compile_test::set_before_backend_hook(&pause_first_late_probe);
             void* first_code = nullptr;
-            bool first_owns_decode = false;
+            bool first_has_delegate = false;
             std::thread first([&] {
                 JitCompiler compiler(*m_memory);
                 if (auto* compiled = compiler.compile(source)) {
                     first_code = compiled->code;
-                    first_owns_decode = compiled->delegate_insns != nullptr;
+                    first_has_delegate = compiled->has_delegate;
                 }
             });
             bool arrived;
@@ -729,7 +710,7 @@ TEST_F(JitExecTest, LateMemoProbeAdoptsPublicationAfterFrontendBeforeAnyBackendE
             ASSERT_TRUE(arrived);
             ASSERT_NE(published, nullptr);
             EXPECT_EQ(first_code, published->code);
-            EXPECT_EQ(first_owns_decode, delegate);
+            EXPECT_EQ(first_has_delegate, delegate);
             EXPECT_EQ(JitCompileMemo::compile_memo_stats().fresh_emits, 1u);
             EXPECT_EQ(JitCompileMemo::compile_memo_stats().compile_hits, 1u);
             // First lookup + publisher lookup + the changed-sequence retry.

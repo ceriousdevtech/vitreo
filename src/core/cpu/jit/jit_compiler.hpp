@@ -4,7 +4,7 @@
 #pragma once
 
 /// @file jit_compiler.hpp
-/// @brief Copy-and-patch JIT compiler for x86 -> ARM64 (CPU-040)
+/// @brief Copy-and-patch JIT compiler for x86 -> ARM64
 ///
 /// The compiler class only. The block vocabulary is in jit_block.hpp and the
 /// pinned-register context is in jit_context.hpp; both are included here so
@@ -105,6 +105,8 @@ void reset_emit_attribution() noexcept;
 /// attribution on (logical emit order), and the word index where its cold
 /// part begins (== size when the block was not split). Diagnostic.
 void last_block_emit_tags(std::vector<u8>& tags, usize& hot_words) noexcept;
+
+struct QueuedTier1;  // jit_tier_queue.hpp
 
 class JitCompiler {
 public:

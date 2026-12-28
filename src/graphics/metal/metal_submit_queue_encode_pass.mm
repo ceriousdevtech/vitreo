@@ -10,6 +10,7 @@
 #import <pthread.h>
 
 #include <cmath>
+#include "graphics/common/frame_profile.hpp"
 #include "graphics/metal/metal_submit_queue.hpp"
 #include "graphics/metal/metal_submit_queue_internal.hpp"
 #include "graphics/metal/metal_tiled.hpp"
@@ -19,6 +20,7 @@
 #include "graphics/metal/metal_swapchain.hpp"
 #include "graphics/metal/metal_texture.hpp"
 
+#include <vitreo/ab_cycle.hpp>
 #include <vitreo/present_cpu.hpp>
 #include "graphics/contracts/delta_record.hpp"
 #include "graphics/contracts/slim_record.hpp"
@@ -34,6 +36,81 @@
 
 namespace vitreo::graphics {
 
+MetalPassAccess MetalSubmitQueue::pass_access(const CsBeginPass& pass, bool note) const {
+    MetalPassAccess out;
+    if (!m_recorder || !m_recorder->stage_ordering()) return out;
+    const char* why = "vertex-waits:exact";
+    if (!pass.access) {
+        why = "vertex-waits:undeclared";
+    } else if (diagnostics::ab_cycle_off("vertex-waits")) {
+        why = "vertex-waits:off";
+    } else {
+        out = {.exact = true, .writes_marked = true};
+        pass.each_access([&](const GpuAccess& access) {
+            if (access.reads_anything()) {
+                out.exact = false;
+                why = "vertex-waits:anything";
+            }
+            if (access.writes_anything()) out.writes_marked = false;
+            access.each_read([&](const GpuWriteMark& mark) {
+                const u64 fragment = m_recorder->sequence_of(mark.fragment.load(std::memory_order_acquire));
+                const u64 compute = m_recorder->sequence_of(mark.compute.load(std::memory_order_acquire));
+                out.fragment = std::max(out.fragment, fragment);
+                out.compute = std::max(out.compute, compute);
+                // Read last: it is set before a position it concerns.
+                if (mark.several_queues.load(std::memory_order_acquire)) {
+                    out.exact = false;
+                    why = "vertex-waits:several-queues";
+                }
+            });
+        });
+    }
+    if (note && frame_profile::enabled()) [[unlikely]] frame_profile::note_internal(why);
+    return out;
+}
+
+void MetalSubmitQueue::mark_pass_writes(const CsBeginPass& pass) const {
+    const u64 position = m_recorder ? m_recorder->position(MetalCommandRecorder::kFragmentStage) : 0;
+    if (position == 0) return;
+    pass.each_access([&](const GpuAccess& access) {
+        access.each_write([&](GpuWriteMark& mark) { mark.wrote_fragment(position); });
+    });
+}
+
+bool MetalSubmitQueue::reads_open_pass_writes(const CsBeginPass& next) const {
+    if (!m_recorder || !m_recorder->vertex_barrier_in_pass()) return false;
+    const u64 open = m_recorder->position(MetalCommandRecorder::kFragmentStage);
+    bool reads = false;
+    next.each_access([&](const GpuAccess& access) {
+        std::vector<const GpuWriteMark*> written;
+        access.each_read([&](const GpuWriteMark& mark) {
+            if (mark.fragment.load(std::memory_order_acquire) == open) written.push_back(&mark);
+        });
+        // A target of the pass itself: attachment_barrier ends the encoder
+        // where a draw before may have written it.
+        for (const GpuWriteMark* mark : written) reads = reads || !access.attaches(*mark);
+    });
+    return reads;
+}
+
+MetalSubmitQueue::MarkedWrites::MarkedWrites(MetalSubmitQueue& queue, const std::shared_ptr<const GpuAccess>& access)
+    : m_recorder(queue.m_recorder.get()), m_access(access.get()) {
+    if (m_recorder != nullptr) m_recorder->set_writes_marked(m_access != nullptr && !m_access->writes_anything());
+}
+
+const std::shared_ptr<const GpuAccess>& MetalSubmitQueue::nothing_marked() {
+    static const std::shared_ptr<const GpuAccess> nothing = std::make_shared<GpuAccess>();
+    return nothing;
+}
+
+MetalSubmitQueue::MarkedWrites::~MarkedWrites() {
+    if (m_recorder == nullptr) return;
+    m_recorder->set_writes_marked(false);
+    const u64 position = m_recorder->position(MetalCommandRecorder::kComputeStage);
+    if (m_access == nullptr || position == 0) return;
+    m_access->each_write([&](GpuWriteMark& mark) { mark.wrote_compute(position); });
+}
+
 void MetalSubmitQueue::encode_begin_pass(const CsBeginPass& pass,
                                          u32 discard_colors,
                                          bool discard_depth) {
@@ -41,7 +118,7 @@ void MetalSubmitQueue::encode_begin_pass(const CsBeginPass& pass,
     @autoreleasepool {
         if (!m_recorder) {
             m_recorder = std::make_unique<MetalCommandRecorder>(
-                MetalDevice::instance().command_queue_ptr());
+                native_queue());
         }
         // begin_render_pass encodes onto the current command buffer. Without
         // this the buffer is nil, the clear encoder is nil, and readback
@@ -162,18 +239,21 @@ void MetalSubmitQueue::encode_begin_pass(const CsBeginPass& pass,
             // samples that pass depth and stencil into the slot at
             // visibility_offset. Accumulate adds to what earlier passes of
             // the same interval left there; the default (Reset) replaces
-            // only the offsets this pass uses, so the macOS 13 path gives
+            // only the offsets this pass uses, so the path before macOS 26 gives
             // every pass a slot of its own.
             desc.visibilityResultBuffer =
                 (__bridge id<MTLBuffer>)pass.visibility_buffer;
             if (pass.visibility_accumulate) {
-                if (@available(macOS 14.0, *)) {
+                if (@available(macOS 26.0, *)) {
                     desc.visibilityResultType =
                         MTLVisibilityResultTypeAccumulate;
                 }
             }
         }
-        m_recorder->begin_render_pass((__bridge void*)desc);
+        // What it reads before what it writes takes the new encoder's place.
+        const MetalPassAccess access = pass_access(pass, true);
+        m_recorder->begin_render_pass((__bridge void*)desc, access);
+        if (m_recorder->has_render_encoder()) mark_pass_writes(pass);
         m_open_depth_free = pass.depth != nullptr && !attach_depth &&
                             m_recorder->has_render_encoder();
         if (m_open_depth_free) {
@@ -368,7 +448,7 @@ void MetalSubmitQueue::complete_visibility_carries(std::vector<VisibilityCarry> 
         }
 }
 
-void MetalSubmitQueue::list_completed(u64 gen) {
+void MetalSubmitQueue::finish_visibility_carries(u64 gen) {
     if (m_carry_lists.load(std::memory_order_acquire) != 0) [[unlikely]] {
         std::vector<VisibilityCarry> done;
         {
@@ -387,6 +467,10 @@ void MetalSubmitQueue::list_completed(u64 gen) {
         }
         complete_visibility_carries(std::move(done));
     }
+}
+
+void MetalSubmitQueue::list_completed(u64 gen) {
+    finish_visibility_carries(gen);
     signal_gpu_gen(gen);
 }
 

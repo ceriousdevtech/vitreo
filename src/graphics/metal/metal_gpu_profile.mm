@@ -96,6 +96,18 @@ struct GapAgg {
     u64 ticks{0};
 };
 
+/// One sampled stage: a render pass's vertex or fragment stage, or a whole
+/// compute or blit encoder.
+struct StageSpan {
+    u64 start;
+    u64 end;
+    const std::string* pass;  // a key of State::table
+    const char* stage;
+};
+
+/// Most stages one report looks at; a longer window counts its first ones.
+constexpr usize kMaxStageSpans = usize{1} << 18;
+
 struct State {
     std::mutex mutex;
     bool initialized{false};
@@ -115,6 +127,7 @@ struct State {
     std::unordered_map<std::string, GapAgg> gaps;
     std::unordered_map<std::string, GapAgg> gap_kinds;
     u64 span_ticks{0};  // first encoder start to last encoder end, summed
+    std::vector<StageSpan> stages;
     double cb_gpu_seconds{0.0};
     u64 cb_count{0};
     u64 unsampled{0};
@@ -395,6 +408,48 @@ std::string key_for(const Pass& pass) {
     return "?";
 }
 
+/// How long at least one stage of any command buffer ran, and which stages
+/// ended a time in which none did. A pass's own time spans the wait between
+/// its vertex and its fragment stage, so it cannot tell whether other work
+/// filled that wait.
+template <typename Ms>
+void report_stages(State& s, double window, const Ms& ms) {
+    if (s.stages.empty()) return;
+    std::sort(s.stages.begin(), s.stages.end(),
+              [](const StageSpan& a, const StageSpan& b) { return a.start < b.start; });
+    std::unordered_map<std::string, GapAgg> before;
+    u64 end = s.stages.front().start;
+    u64 none = 0;
+    u64 sum = 0;
+    for (const StageSpan& span : s.stages) {
+        if (span.start > end) {
+            GapAgg& gap = before[std::string(span.stage) + " " + *span.pass];
+            ++gap.count;
+            gap.ticks += span.start - end;
+            none += span.start - end;
+        }
+        end = std::max(end, span.end);
+        sum += span.end - span.start;
+    }
+    const u64 whole = end - s.stages.front().start;
+    std::fprintf(stderr,
+                 "[gpu-profile] stages: at least one runs %.0f ms/s, none %.0f ms/s; "
+                 "their times add up to %.0f ms/s%s\n",
+                 ms(whole - none) / window, ms(none) / window, ms(sum) / window,
+                 s.stages.size() >= kMaxStageSpans ? " (window cut short)" : "");
+    std::vector<std::pair<const std::string*, const GapAgg*>> rows;
+    for (const auto& [key, gap] : before) rows.emplace_back(&key, &gap);
+    std::sort(rows.begin(), rows.end(), [](const auto& a, const auto& b) {
+        return a.second->ticks > b.second->ticks;
+    });
+    for (usize i = 0; i < rows.size() && i < 16; ++i) {
+        const GapAgg& gap = *rows[i].second;
+        std::fprintf(stderr, "[gpu-profile] no stage %6.1f ms/s %6.1f n/s %7.3f avg_ms  before %s\n",
+                     ms(gap.ticks) / window, static_cast<double>(gap.count) / window,
+                     ms(gap.ticks) / static_cast<double>(gap.count), rows[i].first->c_str());
+    }
+}
+
 void report_locked(State& s) {
     const Clock::time_point now = Clock::now();
     const double window =
@@ -507,7 +562,9 @@ void report_locked(State& s) {
         print(by_kinds, 9);
         print(by_pass, 20);
     }
+    if (stage) report_stages(s, window, ms);
     std::fflush(stderr);
+    s.stages.clear();  // its names are keys of the table
     s.table.clear();
     s.gaps.clear();
     s.gap_kinds.clear();
@@ -533,7 +590,13 @@ void fold(State& s, const Recording& recording,
     std::vector<Interval> intervals;
     intervals.reserve(recording.passes.size());
     for (const Pass& pass : recording.passes) {
-        Agg& agg = s.table[key_for(pass)];
+        const auto row = s.table.try_emplace(key_for(pass)).first;
+        Agg& agg = row->second;
+        const auto note_stage = [&](u64 start, u64 end, const char* stage) {
+            if (s.stages.size() < kMaxStageSpans) {
+                s.stages.push_back(StageSpan{start, end, &row->first, stage});
+            }
+        };
         agg.kind = pass.kind;
         ++agg.count;
         agg.work += pass.work;
@@ -564,9 +627,11 @@ void fold(State& s, const Recording& recording,
             intervals.push_back({start, end, &pass});
             if (valid(t[0]) && valid(t[1]) && t[1] > t[0]) {
                 agg.vertex_ticks += t[1] - t[0];
+                note_stage(t[0], t[1], "vertex");
             }
             if (valid(t[2]) && valid(t[3]) && t[3] > t[2]) {
                 agg.fragment_ticks += t[3] - t[2];
+                note_stage(t[2], t[3], "fragment");
             }
         } else {
             if (!valid(t[0]) || !valid(t[1]) || t[1] <= t[0]) {
@@ -574,7 +639,10 @@ void fold(State& s, const Recording& recording,
                 continue;
             }
             agg.ticks += t[1] - t[0];
-            if (pass.sampling == Sampling::Stage) intervals.push_back({t[0], t[1], &pass});
+            if (pass.sampling == Sampling::Stage) {
+                intervals.push_back({t[0], t[1], &pass});
+                note_stage(t[0], t[1], kind_name(pass.kind));
+            }
         }
     }
     std::sort(intervals.begin(), intervals.end(),

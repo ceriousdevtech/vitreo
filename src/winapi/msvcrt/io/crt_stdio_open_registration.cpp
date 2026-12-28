@@ -84,25 +84,22 @@ GuestAddr open_stream(const StdioContext& stdio, Marshaler& m, const std::string
     bool has_b = false;
     bool has_t = false;
     bool has_x = false;
-    // Optional modifiers after the access letter: + b t x and CRT
-    // extensions T/D/N/S (ignored for open semantics but accepted).
+    bool commit = false;
+    // Optional modifiers after the access letter: + b t x, c/n (commit on
+    // flush or not) and the CRT extensions T/D/N/S/R (ignored for open
+    // semantics but accepted).
     while (i < mode.size()) {
         const char c = mode[i];
         if (c == '+') { has_plus = true; ++i; continue; }
         if (c == 'b') { has_b = true; ++i; continue; }
         if (c == 't') { has_t = true; ++i; continue; }
         if (c == 'x') { has_x = true; ++i; continue; }
-        if (c == 'T' || c == 'D' || c == 'N' || c == 'S' ||
-            c == 'c' /* ccs= handled below */) {
-            // Temporary-file / commit / noinherit / sequential -- accepted.
-            if (c == 'c') {
-                // ", ccs=..." or "ccs=..." -- skip until end or next comma
-                // for BOGUS detection below.
-                break;
-            }
-            ++i;
-            continue;
-        }
+        // "ccs=..." -- handled below, BOGUS detection included.
+        if (c == 'c' && mode.compare(i, 4, "ccs=") == 0) break;
+        if (c == 'c') { commit = true; ++i; continue; }
+        if (c == 'n') { commit = false; ++i; continue; }
+        // Temporary-file / noinherit / sequential / random -- accepted.
+        if (c == 'T' || c == 'D' || c == 'N' || c == 'S' || c == 'R') { ++i; continue; }
         if (c == ',' || c == ' ') { ++i; continue; }
         // Unexpected character (e.g. second access letter in "rw").
         if (out_errno) *out_errno = 22;
@@ -210,6 +207,7 @@ GuestAddr open_stream(const StdioContext& stdio, Marshaler& m, const std::string
     }
     vf.append = (access_ch == 'a');
     vf.access = access;
+    vf.commit = commit;
     // ccs= write modes start with a BOM (Learn fopen / Unicode stream I/O).
     if (ccs_encoding != VfsFile::Encoding::None &&
         (access_ch == 'w' || access_ch == 'a')) {
@@ -295,20 +293,15 @@ void crt_fopen_s(Marshaler& m, StdioContext& c) {
     m.set_return(error);
 }
 
-// void _lock_file(FILE*) / void _unlock_file(FILE*)
-//
-// Vitreo's FILE* table is guarded by the thunk layer, so the guest-visible
-// contract is just that these nest and never fail.
-std::recursive_mutex s_file_lock;
-
-void crt_lock_file(Marshaler& m) {
-    (void)m.arg(0);
-    s_file_lock.lock();
+// void _lock_file(FILE*) / void _unlock_file(FILE*) (Learn): the calling
+// thread owns that one stream; the owner's own calls and _lock_file nest.
+// Which calls of other threads wait: tools/oracle_probe/crt_lock_file_probe.c.
+void crt_lock_file(Marshaler& m, StdioContext& c) {
+    own_stream(stdio_stream_key(c.crt_data, m.arg_ptr(0)));
 }
 
-void crt_unlock_file(Marshaler& m) {
-    (void)m.arg(0);
-    s_file_lock.unlock();
+void crt_unlock_file(Marshaler& m, StdioContext& c) {
+    disown_stream(stdio_stream_key(c.crt_data, m.arg_ptr(0)));
 }
 
 void crt_fopen(Marshaler& m, StdioContext& c) {
@@ -389,8 +382,12 @@ constexpr ExportRow<StdioContext> kStdioOpenExports[] = {
 /// with the stream untouched; a NULL path closes the stream and fails with
 /// EBADF; a file that cannot be opened closes the stream and reports the
 /// open error (ENOENT for a missing path). Success returns the same FILE*.
+/// The old file is closed before the new one opens, so a stream can reopen
+/// the file it has open; @p share is _SH_DENYNO, and for the _s forms, whose
+/// files are not sharable (Learn freopen_s), SH_SECURE.
 GuestAddr reopen_stream(Marshaler& m, StdioContext& c, const std::optional<std::string>& path,
-                  const std::optional<std::string>& mode_arg, GuestAddr stream, u32* err, bool* ip) {
+                  const std::optional<std::string>& mode_arg, GuestAddr stream, i32 share,
+                  u32* err, bool* ip) {
     CrtStdioManager& mgr = c.mgr;
     capsule::Vfs& vfs = c.vfs;
     CrtMemoryManager& memory_manager = c.memory_manager;
@@ -407,10 +404,21 @@ GuestAddr reopen_stream(Marshaler& m, StdioContext& c, const std::optional<std::
     const std::string& mode = *mode_arg;
     auto close_old = [&]() {
         auto old = stdio_arena().files.find(stream);
-        if (old != stdio_arena().files.end()) {
-            (void)vfs.close(old->second.raw_handle);
-            stdio_arena().files.erase(old);
+        if (old == stdio_arena().files.end()) return;
+        VfsFile& file = old->second;
+        if (const GuestAddr buffer = file.guest_buffer; buffer != 0) {
+            {
+                // The guest's own fgetc must not find the buffer again: a
+                // text stream has none.
+                GuestStreamLock quiet(file);
+                (void)m.write_u32(stream + crt_stdio_buffer::kMagic, 0);
+                clear_guest_buffer_cells(file);
+            }
+            file.guest_buffer = 0;
+            memory_manager.crt_free(buffer);
         }
+        (void)vfs.close(file.raw_handle);
+        stdio_arena().files.erase(old);
     };
     if (!path) {
         close_old();
@@ -438,11 +446,10 @@ GuestAddr reopen_stream(Marshaler& m, StdioContext& c, const std::optional<std::
         access = AccessMode::ReadWrite;
     }
 
-    auto opened = vfs.open(*path, access, ShareMode::Read, disp);
+    close_old();
+    auto opened = vfs.open(*path, access,
+                           crt_open_share(share, access).value_or(ShareMode::ReadWrite), disp);
     if (opened.is_err()) {
-        // freopen closes the original stream even when the reopen
-        // fails, so the guest must not keep using it either way.
-        close_old();
         using capsule::VfsError;
         switch (opened.error()) {
             case VfsError::FileNotFound:
@@ -462,10 +469,6 @@ GuestAddr reopen_stream(Marshaler& m, StdioContext& c, const std::optional<std::
         (void)vfs.seek(opened.value(), 0, capsule::SeekOrigin::End);
     }
 
-    auto existing = stdio_arena().files.find(stream);
-    if (existing != stdio_arena().files.end()) {
-        (void)vfs.close(existing->second.raw_handle);
-    }
     // Redirecting a standard stream is legitimate: the FILE* object
     // lives in the CRT data block, and binding it here makes later
     // fwrite/fprintf calls hit the file rather than the host console.
@@ -474,6 +477,7 @@ GuestAddr reopen_stream(Marshaler& m, StdioContext& c, const std::optional<std::
     vf.raw_handle = opened.value();
     vf.text_mode = !has_b;
     vf.append = has_a;
+    vf.access = access;
     stdio_initialize_guest_binary_buffer(memory_manager, m, stream, vf);
     // Bind the stored stream: binding records state (the guest _flag cell).
     VfsFile& stored = stdio_arena().files[stream] = vf;
@@ -502,7 +506,7 @@ void crt_freopen(Marshaler& m, StdioContext& c) {
     u32 err = 0;
     bool ip = false;
     const GuestAddr file = reopen_stream(m, c, opt_string(m, m.arg_ptr(0), Wide), opt_string(m, m.arg_ptr(1), Wide),
-                                   m.arg_ptr(2), &err, &ip);
+                                   m.arg_ptr(2), SH_DENYNO, &err, &ip);
     if (file == 0) report(m, c, err, ip);
     m.set_return(static_cast<u64>(file));
 }
@@ -521,7 +525,7 @@ void crt_freopen_s(Marshaler& m, StdioContext& c) {
     u32 err = 0;
     bool ip = false;
     const GuestAddr file = reopen_stream(m, c, opt_string(m, m.arg_ptr(1), Wide), opt_string(m, m.arg_ptr(2), Wide),
-                                   m.arg_ptr(3), &err, &ip);
+                                   m.arg_ptr(3), SH_SECURE, &err, &ip);
     (void)m.write_ptr(out, file);
     if (file == 0) {
         report(m, c, err, ip);

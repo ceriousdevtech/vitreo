@@ -6,9 +6,9 @@
 /// `vitreo_hostcall_dump` is requested from failure paths that can fire
 /// thousands of times in a single guest run (a 32-bit callback taking an
 /// access violation asks for one on every fault). When capture is off the
-/// dump has nothing to print, and the notice that names the enabling
-/// environment variable used to be emitted once per request -- 9,241 lines in
-/// one measured Battle.net run, drowning every other diagnostic in the log.
+/// dump has nothing to print. The notice that names the enabling environment
+/// variable, printed once per request, would then add thousands of lines (9,241
+/// in one run) and drown every other diagnostic in the log.
 ///
 /// The contract this pins: the notice is printed at most once per process, no
 /// matter how many dumps are requested. It is deliberately not gated behind

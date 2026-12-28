@@ -89,6 +89,25 @@ TEST(D3D12InChainClassTest, OnlyTheDescriptorCallsOfTheDeviceAndHeapAreInChain) 
     }
 }
 
+TEST(D3D12InChainClassTest, CallsThatCanWaitOrWriteGuestMemoryAreNotBrief) {
+    const std::set<std::string_view> whole{"Close", "Reset", "GetCopyableFootprints",
+                                           "GetCopyableFootprints1"};
+    usize brief = 0;
+    for (usize table = 0; table < INTERFACE_TABLE_COUNT; ++table) {
+        const InterfaceTable& row = INTERFACE_TABLES[table];
+        for (usize slot = 0; slot < row.method_count; ++slot) {
+            const bool expected = in_chain_eligible(d3d12_method_contract_class(table, slot)) &&
+                                  table != table_for(Kind::DescriptorHeap) &&
+                                  !whole.contains(row.method_names[slot]);
+            EXPECT_EQ(d3d12_method_is_brief(table, slot), expected)
+                << row.export_name << "::" << row.method_names[slot];
+            brief += expected ? 1 : 0;
+        }
+        EXPECT_FALSE(d3d12_method_is_brief(table, row.method_count));
+    }
+    EXPECT_EQ(brief, (GRAPHICS_COMMAND_LIST_METHOD_COUNT - GraphicsCommandListSlot::Close - 2u) + 11u);
+}
+
 TEST(D3D12InChainClassTest, ExportsCarryTheirClassAndADirectEntry) {
     GuestMemory memory;
     D3D12Manager manager(memory, true, ::vitreo::graphics::MetalDevice::instance());
@@ -112,6 +131,11 @@ TEST(D3D12InChainClassTest, ExportsCarryTheirClassAndADirectEntry) {
                 EXPECT_EQ(entry.direct.slot, slot) << name;
                 EXPECT_EQ(entry.stdcall_bytes, row.stdcall_bytes[slot]) << name;
             }
+            const bool fast = table != table_for(Kind::CommandList) ||
+                              ::vitreo::switches::d3d12::d3d12_cmdlist_fast_entry.enabled();
+            EXPECT_EQ(entry.direct.brief != nullptr,
+                      fast && entry.direct.fn != nullptr && d3d12_method_is_brief(table, slot))
+                << name;
         }
     }
 }

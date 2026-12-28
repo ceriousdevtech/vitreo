@@ -367,9 +367,15 @@ bool Translator::assign(const Parameter& dst, const std::string& expression) {
         return true;
     }
     if (dst.type == REG_DEPTHOUT) {
-        // oDepth is a Metal scalar; never append a .xyzw write mask.
+        // oDepth is a Metal scalar; never append a .xyzw write mask. The
+        // instruction still names a mask, all four components as fxc writes
+        // it, and the source expression has that width: the scalar register
+        // takes its first component.
+        const std::string scalar =
+            mask_component_count(dst.write_mask) == 1 ? scaled
+                                                      : "(" + scaled + ").x";
         m_body << "    out.depth = "
-               << (saturate ? "saturate(" : "") << scaled
+               << (saturate ? "saturate(" : "") << scalar
                << (saturate ? ")" : "") << ";\n";
         return true;
     }

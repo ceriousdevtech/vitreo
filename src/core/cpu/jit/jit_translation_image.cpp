@@ -23,23 +23,8 @@
 #include <cstddef>
 #include <cstring>
 #include <limits>
-#include <mutex>
-#include <unordered_set>
 
 namespace vitreo::cpu::jit {
-
-namespace {
-
-// The image code ranges whose precise-RIP map this process has published.
-// The map is per process (keyed by host address), and every thread adopting
-// the same image block shares the one mapping of its code.
-std::mutex g_image_rip_mutex;
-std::unordered_set<const void*>& image_rip_published() {
-    static auto* set = new std::unordered_set<const void*>();
-    return *set;
-}
-
-}  // namespace
 
 bool JitCompiler::image_tierup_enabled() noexcept {
     static const bool on = switches::core_jit::jit_image_tierup.enabled();
@@ -58,6 +43,27 @@ std::atomic<u64> JitCompiler::s_image_count_first_bypassed{0};
 bool JitCompiler::image_split_enabled() noexcept {
     static const bool on = switches::core_jit::jit_image_split.enabled();
     return on;
+}
+
+JitCompiler::RipSiteSource JitCompiler::rip_sites_of(StoredEmission& em, GuestAddr start_addr,
+                                                     bool is_64bit,
+                                                     std::vector<LeanVariantRange>& lean) {
+    lean.clear();
+    for (const StoredEmission::LeanRange& r : em.lean_ranges) {
+        lean.push_back({static_cast<usize>(r.begin), static_cast<usize>(r.end), r.owner});
+    }
+    RipSiteSource from;
+    from.start_addr = start_addr;
+    from.is_64bit = is_64bit;
+    from.arm_pos = em.insn_arm_pos;
+    from.arm_end = em.insn_arm_end;
+    from.rips = em.insn_rips;
+    from.flags = em.insn_flag_recovery;
+    from.rsp_undo = em.insn_rsp_undo;
+    from.plans = em.stencil_flag_recovery;
+    from.lean = lean;
+    for (u8 guest = 0; guest < 16; ++guest) from.pins.host_reg[guest] = em.pin_arm[guest];
+    return from;
 }
 
 bool JitCompiler::compile_for_image(const BasicBlock& block, StoredEmission& out) {
@@ -93,6 +99,19 @@ bool JitCompiler::compile_for_image(const BasicBlock& block, StoredEmission& out
     }
     if (!m_image_captured) m_image_decline = 8;
     if (!m_image_captured || !m_image_shareable) return false;
+    // A fault in the block must find its instruction, and the image can give
+    // the block no other table than its own.
+    std::vector<LeanVariantRange> lean;
+    std::vector<u8> map;
+    const RipSiteSource from =
+        rip_sites_of(m_image_capture, block.start_addr, block.is_64bit, lean);
+    if (const u32 sites = collect_rip_sites(from, false, 0, 0, m_rip_sites_scratch);
+        sites != 0 &&
+        !pack_jit_rip_map(static_cast<u32>(m_image_capture.words.size() * sizeof(u32)),
+                          m_rip_sites_scratch.data(), sites, from.pins, 0, 0, map)) {
+        m_image_decline = 9;
+        return false;
+    }
     out = m_image_capture;
     return true;
 }
@@ -350,8 +369,27 @@ bool JitCompiler::build_image_payload(std::vector<ImageBlockInput>& blocks,
     header.count = static_cast<u32>(blocks.size());
     const usize entries_at = sizeof header;
     std::vector<timage::BlockEntry> entries(blocks.size());
+    const usize ranges_at = entries_at + entries.size() * sizeof(timage::BlockEntry);
+    std::vector<timage::CodeRange> ranges;
+    ranges.reserve(blocks.size() * 2);
+    for (usize i = 0; i < blocks.size(); ++i) {
+        ranges.push_back({offset[i], static_cast<u32>(i)});
+        if (hot_bytes[i] != 0) {
+            ranges.push_back({offset[i] + cold_offset[i], static_cast<u32>(i)});
+        }
+    }
+    std::sort(ranges.begin(), ranges.end(),
+              [](const timage::CodeRange& a, const timage::CodeRange& b) {
+                  return a.begin < b.begin;
+              });
+    header.code_range_count = static_cast<u32>(ranges.size());
+    header.code_ranges_offset = static_cast<u32>(ranges_at);
     std::vector<u8> blob;
-    const usize blob_at = entries_at + entries.size() * sizeof(timage::BlockEntry);
+    const usize blob_at = ranges_at + ranges.size() * sizeof(timage::CodeRange);
+    static_assert(sizeof(timage::TableHeader) % 8 == 0 && sizeof(timage::BlockEntry) % 8 == 0 &&
+                  sizeof(timage::CodeRange) == 8);
+    std::vector<JitRipSite> sites;
+    std::vector<LeanVariantRange> lean;
     std::vector<u8> meta;
     for (usize i = 0; i < blocks.size(); ++i) {
         timage::BlockEntry& e = entries[i];
@@ -367,7 +405,30 @@ bool JitCompiler::build_image_payload(std::vector<ImageBlockInput>& blocks,
         e.guest_bytes_offset = static_cast<u32>(blob_at + blob.size());
         blob.insert(blob.end(), blocks[i].guest_bytes.begin(), blocks[i].guest_bytes.end());
         StoredEmission bare = blocks[i].emission;
+        const u32 split_at = hot_bytes[i];
+        const RipSiteSource from =
+            rip_sites_of(bare, blocks[i].addr, header.is_64bit != 0, lean);
+        const u32 site_count = collect_rip_sites(
+            from, split_at != 0, split_at, split_at != 0 ? cold_offset[i] - split_at : 0, sites);
+        if (site_count != 0) {
+            blob.resize((blob.size() + 7) & ~usize{7});
+            const usize at = blob.size();
+            // compile_for_image takes no block whose sites cannot be packed.
+            if (!pack_jit_rip_map(e.code_size, sites.data(), site_count, from.pins,
+                                  e.cold_offset, e.cold_size, blob)) {
+                return false;
+            }
+            e.rip_map_offset = static_cast<u32>(blob_at + at);
+        }
         bare.words.clear();
+        bare.insn_pos_count = 0;
+        bare.insn_arm_pos.clear();
+        bare.insn_arm_end.clear();
+        bare.insn_rips.clear();
+        bare.insn_flag_recovery.clear();
+        bare.insn_rsp_undo.clear();
+        bare.stencil_flag_recovery.clear();
+        bare.lean_ranges.clear();
         meta.clear();
         encode_stored_emission(bare, meta);
         e.meta_offset = static_cast<u32>(blob_at + blob.size());
@@ -382,6 +443,8 @@ bool JitCompiler::build_image_payload(std::vector<ImageBlockInput>& blocks,
     std::memcpy(tables.data(), &stamped, sizeof stamped);
     std::memcpy(tables.data() + entries_at, entries.data(),
                 entries.size() * sizeof(timage::BlockEntry));
+    std::memcpy(tables.data() + ranges_at, ranges.data(),
+                ranges.size() * sizeof(timage::CodeRange));
     std::memcpy(tables.data() + blob_at, blob.data(), blob.size());
     return true;
 }
@@ -473,23 +536,6 @@ CompiledBlock* JitCompiler::adopt_from_image(GuestAddr addr, bool is_64bit, Basi
     if (!restore_emission(block, meta)) return nullptr;
 
     void* code = const_cast<u8*>(img->map->code()) + e->code_offset;
-    {
-        std::lock_guard lock(g_image_rip_mutex);
-        if (image_rip_published().insert(code).second) {
-            u32 sites = 0;
-            bool needs = false;
-            const bool split = e->cold_size != 0;
-            if (!publish_block_rip_map(block, code, e->code_size, split,
-                                       split ? e->code_size : 0,
-                                       split ? e->cold_offset - e->code_size : 0,
-                                       e->cold_size, sites, needs) &&
-                needs) {
-                image_rip_published().erase(code);
-                return nullptr;
-            }
-        }
-    }
-
     m_compiled_blocks.push_back(CompiledBlock{code, e->code_size, addr, e->guest_size,
                                               kImageCodeGeneration, {}});
     CompiledBlock& compiled = m_compiled_blocks.back();

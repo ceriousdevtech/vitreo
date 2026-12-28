@@ -22,14 +22,29 @@ struct Hold {
     FrontendRwLock::Mode mode{FrontendRwLock::Mode::None};
 };
 constexpr usize kHolds = 8;
-thread_local std::array<Hold, kHolds> t_holds{};
 
-/// The reader counter this thread announces itself in.
+/// The reader counter a thread announces itself in.
 std::atomic<u32> g_next_slot{0};
-thread_local const u32 t_slot = g_next_slot.fetch_add(1, std::memory_order_relaxed);
+
+/// What the lock keeps of one thread, together: finding a thread_local is a
+/// call, and a recording thread takes and gives up the lock for every command.
+struct Thread {
+    std::array<Hold, kHolds> holds{};
+    u32 held{0};              ///< holds in use
+    u32 slot{~u32{0}};        ///< ~0 until the first shared hold
+    [[nodiscard]] u32 reader_slot() {
+        if (slot == ~u32{0}) [[unlikely]] {
+            slot = g_next_slot.fetch_add(1, std::memory_order_relaxed);
+        }
+        return slot;
+    }
+};
+constinit thread_local Thread t_thread{};
 
 Hold* find_hold(const FrontendRwLock* lock) {
-    for (Hold& hold : t_holds) {
+    Thread& thread = t_thread;
+    if (thread.held == 0) return nullptr;
+    for (Hold& hold : thread.holds) {
         if (hold.lock == lock) return &hold;
     }
     return nullptr;
@@ -37,9 +52,11 @@ Hold* find_hold(const FrontendRwLock* lock) {
 
 Hold& claim_hold(const FrontendRwLock* lock) {
     if (Hold* hold = find_hold(lock)) return *hold;
-    for (Hold& hold : t_holds) {
+    Thread& thread = t_thread;
+    for (Hold& hold : thread.holds) {
         if (hold.lock == nullptr) {
             hold.lock = lock;
+            ++thread.held;
             return hold;
         }
     }
@@ -74,7 +91,7 @@ void FrontendRwLock::notify_readers() {
 }
 
 bool FrontendRwLock::acquire_shared(bool recording) {
-    Slot& slot = m_slots[t_slot % kSlots];
+    Slot& slot = m_slots[t_thread.reader_slot() % kSlots];
     bool waited = false;
     for (;;) {
         slot.readers.fetch_add(1, std::memory_order_seq_cst);
@@ -95,7 +112,39 @@ bool FrontendRwLock::acquire_shared(bool recording) {
 }
 
 void FrontendRwLock::release_shared() {
-    m_slots[t_slot % kSlots].readers.fetch_sub(1, std::memory_order_seq_cst);
+    m_slots[t_thread.reader_slot() % kSlots].readers.fetch_sub(1, std::memory_order_seq_cst);
+    if (m_writer.load(std::memory_order_seq_cst)) notify_writer();
+}
+
+FrontendRwLock::Brief FrontendRwLock::try_lock_shared(Mode mode) {
+    Thread& thread = t_thread;
+    // A thread inside another frontend is rare enough for the way that waits.
+    if (thread.held != 0) return {};
+    std::atomic<u32>& readers = m_slots[thread.reader_slot() % kSlots].readers;
+    readers.fetch_add(1, std::memory_order_seq_cst);
+    if (m_writer.load(std::memory_order_seq_cst) &&
+        !(mode == Mode::Recording && m_recording_window.load(std::memory_order_seq_cst))) {
+        // As acquire_shared steps back, without its wait.
+        readers.fetch_sub(1, std::memory_order_seq_cst);
+        notify_writer();
+        return {};
+    }
+    thread.holds[0] = {this, 1, false, mode};
+    thread.held = 1;
+    return {&thread, &readers};
+}
+
+void FrontendRwLock::unlock_shared(Brief brief) {
+    Thread& thread = *static_cast<Thread*>(brief.thread);
+    Hold& hold = thread.holds[0];
+    // Anything but the hold as it was taken (another depth, an upgrade).
+    if (hold.lock != this || hold.depth != 1 || hold.mode == Mode::Exclusive) [[unlikely]] {
+        unlock();
+        return;
+    }
+    hold = {};
+    --thread.held;
+    brief.readers->fetch_sub(1, std::memory_order_seq_cst);
     if (m_writer.load(std::memory_order_seq_cst)) notify_writer();
 }
 
@@ -168,6 +217,7 @@ void FrontendRwLock::unlock() {
     const Mode mode = hold->mode;
     hold->mode = Mode::None;
     hold->lock = nullptr;
+    --t_thread.held;
     if (mode == Mode::Exclusive) {
         release_exclusive();
     } else {

@@ -6,6 +6,7 @@
 #include <vitreo/common.hpp>
 #include <winapi/kernel32/memory/virtual_query.hpp>
 #include <winapi/system/ntdll/vm/memory.hpp>
+#include <winapi/system/ntdll/vm/file_mapping.hpp>
 #include <winapi/system/ntdll/loader/module.hpp>
 #include <winapi/system/ntdll/error/error.hpp>
 #include <winapi/core/marshaler.hpp>
@@ -16,6 +17,7 @@
 #include <cstring>
 #include <memory>
 #include <tuple>
+#include <vector>
 
 using namespace vitreo;
 using namespace vitreo::winapi;
@@ -902,4 +904,152 @@ TEST_F(VirtualQueryTest, PrivateMemoryRejectsWritecopyWithNoaccessOld) {
     old = 0xBEEF;
     EXPECT_FALSE(vqm_->virtual_protect(base, 0x1000, 0x03, &old));
     EXPECT_EQ(old, 0xBEEFu);
+}
+
+// =============================================================================
+// A program that replaces its own image
+// =============================================================================
+
+// A packed DLL unmaps the image it was loaded as and maps views of a section in
+// its place. Expected values: tools/oracle_probe/unmap_loaded_image_probe
+// (the same on x86 and x64).
+class ReplacedImageTest : public VirtualQueryTest {
+protected:
+    static constexpr GuestAddr kImage = 0x5000'0000;
+    static constexpr usize kSize = 0x30000;
+
+    void SetUp() override {
+        VirtualQueryTest::SetUp();
+        views_ = std::make_unique<FileMappingManager>(handles_, memory_);
+        vqm_ = std::make_unique<VirtualQueryManager>(memory_, vmm_.get(), views_.get());
+        ASSERT_TRUE(memory_.map_region(kImage, kSize, MemoryProtection::ReadWrite).is_ok());
+        ASSERT_TRUE(memory_.write_u32(kImage + 0x1000, 0x11).is_ok());
+        ASSERT_TRUE(memory_.protect_region(kImage, 0x10000,
+                                           MemoryProtection::ReadExecute).is_ok());
+        modules_ = std::make_unique<ModuleManager>(registry_);
+        modules_->bind_guest_memory(memory_);
+        modules_->set_main_module(kImage, "C:\\packed.dll");
+        modules_->register_main_module_exports(kImage, "C:\\packed.dll", kImage + kSize, 64,
+                                               {});
+        pe::MappedSection text{};
+        text.guest_address = kImage + 0x1000;
+        text.size = 0xF000;
+        text.protection = MemoryProtection::ReadExecute;
+        text.win32_protection = PAGE_EXECUTE_READ;
+        modules_->set_mapped_image_layout(kImage, {text}, 0x1000);
+        vqm_->set_module_manager(modules_.get());
+        views_->set_module_image_unmapper(
+            [this](GuestAddr at) { return modules_->unmap_module_image(at); });
+    }
+
+    void expect_view(GuestAddr at, GuestAddr base, u32 protect, u64 size) {
+        SCOPED_TRACE(::testing::Message() << std::hex << at);
+        MemoryBasicInformation info{};
+        ASSERT_EQ(vqm_->virtual_query(at, info), sizeof(info));
+        EXPECT_EQ(info.allocation_base, base);
+        EXPECT_EQ(info.allocation_protect, protect);
+        EXPECT_EQ(info.state, MEM_COMMIT);
+        EXPECT_EQ(info.protect, protect);
+        EXPECT_EQ(info.type, MEM_MAPPED);
+        EXPECT_EQ(info.region_size, size);
+    }
+    u32 state_of(GuestAddr at) {
+        MemoryBasicInformation info{};
+        EXPECT_EQ(vqm_->virtual_query(at, info), sizeof(info));
+        return info.state;
+    }
+
+    HandleTable handles_;
+    ThunkRegistry registry_{0x72000000};
+    std::unique_ptr<FileMappingManager> views_;
+    std::unique_ptr<ModuleManager> modules_;
+};
+
+TEST_F(ReplacedImageTest, TheImageGoesAndTheViewsAnswerForThemselves) {
+    constexpr u32 kRead = 4, kWrite = 2, kExecute = 0x20;
+    const Handle section = views_->create_file_mapping(FILE_MAPPING_INVALID_FILE,
+                                                       PAGE_EXECUTE_READWRITE, kSize, "");
+    ASSERT_NE(section, NULL_HANDLE);
+    const GuestAddr scratch = views_->map_view_of_file(section, kRead | kWrite, 0, 0);
+    ASSERT_NE(scratch, 0u);
+    ASSERT_TRUE(memory_.write_u32(scratch + 0x1000, 0x22).is_ok());
+
+    // Over the image as it stands there is no room.
+    EXPECT_EQ(views_->map_view_of_file_ex(section, kRead | kExecute, 0, 0x10000, kImage), 0u);
+    EXPECT_EQ(get_last_error(), error_codes::ERROR_INVALID_ADDRESS);
+    EXPECT_EQ(memory_.read_u32(kImage + 0x1000).value(), 0x11u);
+
+    // Any address of it names the image.
+    EXPECT_TRUE(views_->unmap_view_of_file(kImage + 0x11234));
+    EXPECT_EQ(state_of(kImage), MEM_FREE);
+    EXPECT_EQ(state_of(kImage + 0x10000), MEM_FREE);
+    // The loader knows the module as before.
+    EXPECT_EQ(modules_->module_for_address(kImage + 0x1010).rva, 0x1010u);
+    EXPECT_EQ(modules_->module_image_for_address(kImage + 0x1010).info, nullptr);
+    EXPECT_FALSE(views_->unmap_view_of_file(kImage));
+    EXPECT_EQ(get_last_error(), error_codes::ERROR_INVALID_ADDRESS);
+
+    EXPECT_EQ(views_->map_view_of_file_ex(section, kRead | kExecute, 0, 0x10000, kImage),
+              kImage);
+    EXPECT_EQ(views_->map_view_of_file_ex(section, kRead | kWrite, 0x10000, 0x10000,
+                                          kImage + 0x10000), kImage + 0x10000);
+    EXPECT_EQ(views_->map_view_of_file_ex(section, kRead, 0x20000, 0, kImage + 0x20000),
+              kImage + 0x20000);
+    expect_view(kImage, kImage, PAGE_EXECUTE_READ, 0x10000);
+    expect_view(kImage + 0x1000, kImage, PAGE_EXECUTE_READ, 0xF000);
+    expect_view(kImage + 0x10000, kImage + 0x10000, PAGE_READWRITE, 0x10000);
+    expect_view(kImage + 0x12000, kImage + 0x10000, PAGE_READWRITE, 0xE000);
+    expect_view(kImage + 0x20000, kImage + 0x20000, PAGE_READONLY, 0x10000);
+
+    // The section's bytes, through whichever view.
+    EXPECT_EQ(memory_.read_u32(kImage + 0x1000).value(), 0x22u);
+    const GuestAddr late = views_->map_view_of_file(section, kRead | kWrite, 0, 0x10000);
+    ASSERT_NE(late, 0u);
+    ASSERT_TRUE(memory_.write_u32(late + 0x1000, 0x44).is_ok());
+    EXPECT_EQ(memory_.read_u32(kImage + 0x1000).value(), 0x44u);
+    EXPECT_EQ(memory_.read_u32(scratch + 0x1000).value(), 0x44u);
+
+    // VirtualProtect answers for the view, not for the image it replaced.
+    u32 old = 0;
+    EXPECT_FALSE(vqm_->virtual_protect(kImage + 0x1000, 0x1000, PAGE_EXECUTE_READWRITE, &old));
+    EXPECT_EQ(old, PAGE_NOACCESS);
+    EXPECT_TRUE(vqm_->virtual_protect(kImage + 0x10000, 0x1000, PAGE_READONLY, &old));
+    EXPECT_EQ(old, PAGE_READWRITE);
+}
+
+TEST_F(ReplacedImageTest, AStoreThroughAnyViewIsReportedForTheCodeRunFromAnother) {
+    constexpr u32 kRead = 4, kWrite = 2, kExecute = 0x20;
+    const Handle section = views_->create_file_mapping(FILE_MAPPING_INVALID_FILE,
+                                                       PAGE_EXECUTE_READWRITE, kSize, "");
+    const GuestAddr scratch = views_->map_view_of_file(section, kRead | kWrite, 0, 0);
+    ASSERT_TRUE(views_->unmap_view_of_file(kImage));
+    ASSERT_EQ(views_->map_view_of_file_ex(section, kRead | kExecute, 0, 0x10000, kImage),
+              kImage);
+    const GuestAddr late = views_->map_view_of_file(section, kRead | kWrite, 0, 0x4000);
+    ASSERT_NE(late, 0u);
+    memory_.retain_jit_code_page(kImage + 0x1000);
+
+    std::vector<GuestAddr> seen;
+    memory_.set_thread_executable_write_observer([&](GuestAddr addr, usize, u64) {
+        seen.push_back(addr);
+        return true;
+    });
+    EXPECT_TRUE(memory_.write_u32(scratch + 0x1020, 1).is_ok());
+    EXPECT_TRUE(memory_.write_u32(late + 0x1040, 1).is_ok());
+    EXPECT_EQ(seen, (std::vector<GuestAddr>{kImage + 0x1020, kImage + 0x1040}));
+    // Section bytes the code view does not show: at most the written address
+    // itself is reported, never one of the code view's.
+    seen.clear();
+    EXPECT_TRUE(memory_.write_u32(scratch + 0x10020, 1).is_ok());
+    for (const GuestAddr at : seen) EXPECT_EQ(at, scratch + 0x10020);
+
+    // A view that is gone reports nothing any more; the code view's own end is
+    // reported for whatever is mapped there next.
+    EXPECT_TRUE(views_->unmap_view_of_file(late));
+    EXPECT_FALSE(memory_.overlaps_code_alias(late, 0x4000));
+    seen.clear();
+    EXPECT_TRUE(views_->unmap_view_of_file(kImage));
+    EXPECT_EQ(seen, (std::vector<GuestAddr>{kImage}));
+    EXPECT_FALSE(memory_.overlaps_code_alias(scratch, kSize));
+    memory_.clear_thread_executable_write_observer();
 }

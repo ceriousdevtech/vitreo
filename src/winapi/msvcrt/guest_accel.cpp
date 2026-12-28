@@ -80,6 +80,8 @@ struct Asm {
     void lea_edi_edi_ecx_m1() { b({0x8D, 0x7C, 0x0F, 0xFF}); }
     /// mov ecx, [esp+4]  -- the single stdcall argument
     void mov_ecx_arg0() { b({0x8B, 0x4C, 0x24, 0x04}); }
+    /// test cl, 3  -- NZ for a pointer that is not 4-byte aligned
+    void test_cl_3() { b({0xF6, 0xC1, 0x03}); }
     /// mov eax, fs:[0x24]  -- TEB ClientId.UniqueThread, i.e. the current TID
     void mov_eax_teb_tid() { b({0x64, 0xA1, 0x24, 0x00, 0x00, 0x00}); }
     void cmp_ecx_off_eax(u8 off) { b({0x39, 0x41, off}); }
@@ -246,7 +248,8 @@ void emit_strlen(Asm& a) {
 /// An empty buffer tail-jumps to the real CRT refill export while retaining
 /// the lock; that handler fills a complete block and releases it.  Synthetic
 /// FILE objects without Vitreo's private sidecar magic stay on the ordinary
-/// host implementation.
+/// host implementation; so does one a thread owns through _lock_file, which
+/// clears the magic under the per-stream lock.
 void emit_fgetc_for(Asm& a, crt_stdio_buffer::Layout layout,
                     const char* refill_target, const char* slow_target) {
     using namespace crt_stdio_buffer;
@@ -262,6 +265,9 @@ void emit_fgetc_for(Asm& a, crt_stdio_buffer::Layout layout,
     a.xor_eax_eax();
     a.b({0xF0, 0x0F, 0xB1, 0x51, static_cast<u8>(kLock)});
     a.jne_back(acquire);                  // spin only across the tiny FILE op
+    a.b({0x81, 0x79, static_cast<u8>(kMagic)});
+    a.u32le(kMagicValue);                 // magic still set: no thread is inside _lock_file
+    const usize to_release = a.jne();
 
     a.b({0x8B, 0x41, static_cast<u8>(public_cells.count)}); // eax = _cnt
     a.b({0x83, 0xF8, 0x00});                  // cmp eax,0
@@ -280,6 +286,9 @@ void emit_fgetc_for(Asm& a, crt_stdio_buffer::Layout layout,
 
     a.patch(to_refill);
     a.mark_extern(refill_target);
+    a.patch(to_release);
+    a.xor_edx_edx();
+    a.b({0xF0, 0x87, 0x51, static_cast<u8>(kLock)});
     a.patch(to_slow);
     a.mark_extern(slow_target);
 }
@@ -314,6 +323,8 @@ void emit_ungetc_for(Asm& a, crt_stdio_buffer::Layout layout,
     a.xor_eax_eax();
     a.b({0xF0, 0x0F, 0xB1, 0x51, static_cast<u8>(kLock)});
     a.jne_back(acquire);
+    a.b({0x81, 0x79, static_cast<u8>(kMagic)}); a.u32le(kMagicValue);
+    const usize to_release = a.jne();
 
     a.b({0x83, 0x79, static_cast<u8>(kHasRead), 0x00});
     const usize fail_no_read = a.je();
@@ -346,6 +357,9 @@ void emit_ungetc_for(Asm& a, crt_stdio_buffer::Layout layout,
     a.mov_eax_imm32(0xFFFFFFFFu);
     a.ret_c3();
 
+    a.patch(to_release);
+    a.xor_edx_edx();
+    a.b({0xF0, 0x87, 0x51, static_cast<u8>(kLock)});
     a.patch(to_slow);
     a.mark_extern(slow_target);
 }
@@ -368,6 +382,13 @@ void emit_ucrt_ungetc(Asm& a) {
 // very word. Waiter bits (-2-4*n) are published only by the host slow path.
 // LockSemaphore stays NULL until first contention (then (HANDLE)-1); it is
 // never a waiter counter.
+//
+// The host contends on LockCount only when that word is 4-byte aligned
+// (CriticalSectionManager::lock_word: an ARM64 atomic needs natural
+// alignment). A misaligned section -- Windows permits one, and a packed
+// structure produces it -- is the host's private mutex instead, so each
+// function tests the section's alignment first and hands a misaligned one to
+// the host, for every caller of that section to take the same route.
 constexpr u8 kCsLockCount = 0x04;
 constexpr u8 kCsRecursion = 0x08;
 constexpr u8 kCsOwner     = 0x0C;
@@ -377,6 +398,8 @@ constexpr u32 kCsLocked   = 0xFFFFFFFEu;   // -2
 /// EnterCriticalSection(cs) -- stdcall, callee pops 4.
 void emit_enter_critical_section(Asm& a) {
     a.mov_ecx_arg0();                       // ecx = cs
+    a.test_cl_3();
+    const usize to_host = a.jne();          // misaligned: enter_slow owns it
     a.mov_eax_teb_tid();                    // eax = current tid
     a.cmp_ecx_off_eax(kCsOwner);            // already ours?
     const usize to_recursive = a.je();
@@ -398,12 +421,15 @@ void emit_enter_critical_section(Asm& a) {
     a.ret_4();
 
     a.patch(to_slow);
+    a.patch(to_host);
     a.mark_extern("kernel32.dll!__vitreo_cs_enter_slow");
 }
 
 /// LeaveCriticalSection(cs) -- stdcall, callee pops 4.
 void emit_leave_critical_section(Asm& a) {
     a.mov_ecx_arg0();
+    a.test_cl_3();
+    const usize to_host = a.jne();          // misaligned: the host's mutex
     a.mov_eax_ecx_off(kCsRecursion);
     a.cmp_eax_imm8(1);
     const usize to_nested = a.jg();
@@ -420,6 +446,9 @@ void emit_leave_critical_section(Asm& a) {
     a.patch(to_nested);
     a.dec_ecx_off(kCsRecursion);
     a.ret_4();
+
+    a.patch(to_host);
+    a.mark_extern("kernel32.dll!__vitreo_cs_leave");
 }
 
 // MSVC 32-bit jmp_buf: EBP+0 EBX+4 EDI+8 ESI+12 ESP+16 EIP+20
@@ -618,7 +647,10 @@ usize install_guest_crt_accelerators(GuestMemory& memory,
     (void)vcrt::publish_resume_record(memory, registry, /*x64=*/false);
     static const bool cs_accel =
         !switches::runtime_shared::no_cs_accel.enabled();
-    CrtAccelBlob blob = build_guest_crt_code(CRT_ACCEL_BASE_X86, cs_accel);
+    // Without the linear model the host has no lock word to share either
+    // (lock_word), so the sections stay with the host's exports.
+    CrtAccelBlob blob = build_guest_crt_code(
+        CRT_ACCEL_BASE_X86, cs_accel && memory.is_linear());
     const auto& entry = blob.entries;
     if (blob.code.size() > CRT_ACCEL_STUB_OFFSET_X86) return 0;
 

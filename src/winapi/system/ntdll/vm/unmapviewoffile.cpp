@@ -4,13 +4,17 @@
 /// @brief FileMappingManager::unmap_view_of_file: UnmapViewOfFile and UnmapViewOfFile2.
 ///
 /// Releases the region a view created, first writing shared and file-backed
-/// data back; a FILE_MAP_COPY view's private pages are dropped.
+/// data back; a FILE_MAP_COPY view's private pages are dropped. Any address of
+/// a view names it, and a loaded module's image is a view like any other: a
+/// program may unmap it and map a section in its place
+/// (tools/oracle_probe/unmap_loaded_image_probe).
 
 #include "winapi/system/ntdll/vm/file_mapping.hpp"
 #include "winapi/system/ntdll/vm/file_mapping_internal.hpp"
 #include "winapi/system/ntdll/io/file.hpp"
 #include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/system/ntdll/vm/memory.hpp"
+#include "core/memory/exec_write_source.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "winapi/core/host_gui_pump.hpp"
 #include "capsule/vfs/vfs.hpp"
@@ -34,14 +38,26 @@ namespace vitreo::winapi::inline ntdll {
 // UnmapViewOfFile
 // =============================================================================
 
-bool FileMappingManager::unmap_view_of_file(GuestAddr base_address) {
-    ipc::ipc_log("UnmapViewOfFile view=0x%llx", static_cast<unsigned long long>(base_address));
-    std::lock_guard<std::recursive_mutex> views_lock(m_views_mutex);
-    auto it = m_views.find(base_address);
+std::unordered_map<GuestAddr, MappedView>::iterator
+FileMappingManager::view_containing(GuestAddr address) {
+    if (const auto it = m_views.find(address); it != m_views.end()) return it;
+    return std::find_if(m_views.begin(), m_views.end(), [address](const auto& entry) {
+        return address > entry.first &&
+               address - entry.first < entry.second.guest_mapped_size;
+    });
+}
+
+bool FileMappingManager::unmap_view_of_file(GuestAddr address) {
+    ipc::ipc_log("UnmapViewOfFile view=0x%llx", static_cast<unsigned long long>(address));
+    std::unique_lock<std::recursive_mutex> views_lock(m_views_mutex);
+    auto it = view_containing(address);
     if (it == m_views.end()) {
+        views_lock.unlock();
+        if (m_unmap_module_image && m_unmap_module_image(address)) return true;
         set_last_error(error_codes::ERROR_INVALID_ADDRESS);
         return false;
     }
+    const GuestAddr base_address = it->first;
 
     MappedView& view = it->second;
     // A guest-granular view is a read-only or copy snapshot: it never holds
@@ -95,7 +111,13 @@ bool FileMappingManager::unmap_view_of_file(GuestAddr base_address) {
             aligned);
     }
 
+    m_memory.remove_code_aliases(base_address, aligned);
     (void)m_memory.unmap_region(base_address, aligned);
+    if (view.sec_image || (view.desired_access & FILE_MAP_EXECUTE) != 0) {
+        // Whatever is mapped here next is different code.
+        exec_write_source::Scope tag(exec_write_source::kDecommit);
+        m_memory.notify_executable_write(base_address, aligned);
+    }
 
     // For a shared view, GuestMemory held a borrowed (non-owning) region, so
     // unmap_region did not munmap the shm view -- release it here.
@@ -108,7 +130,7 @@ bool FileMappingManager::unmap_view_of_file(GuestAddr base_address) {
 }
 
 bool FileMappingManager::unmap_view_of_file2(
-    GuestAddr base_address, u32 unmap_flags,
+    GuestAddr address, u32 unmap_flags,
     VirtualMemoryManager& virtual_memory) {
     std::lock_guard<std::recursive_mutex> views_lock(m_views_mutex);
     constexpr u32 MEM_UNMAP_WITH_TRANSIENT_BOOST = 0x00000001;
@@ -118,11 +140,14 @@ bool FileMappingManager::unmap_view_of_file2(
         set_last_error(error_codes::ERROR_INVALID_PARAMETER);
         return false;
     }
-    auto it = m_views.find(base_address);
+    const auto it = view_containing(address);
     if (it == m_views.end()) {
+        // A module's image never replaced a placeholder.
+        if (unmap_flags != MEM_PRESERVE_PLACEHOLDER) return unmap_view_of_file(address);
         set_last_error(error_codes::ERROR_INVALID_ADDRESS);
         return false;
     }
+    const GuestAddr base_address = it->first;
 
     PlaceholderToken placeholder{};
     if (unmap_flags == MEM_PRESERVE_PLACEHOLDER) {

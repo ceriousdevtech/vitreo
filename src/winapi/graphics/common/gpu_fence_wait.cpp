@@ -33,14 +33,14 @@ WaitRegistry& registry() {
 void FenceWakeWord::wake() noexcept {
     m_value.fetch_add(1, std::memory_order_seq_cst);
     (void)platform::address_wake_all(&m_value, sizeof(u32),
-                                     OS_SYNC_WAKE_BY_ADDRESS_NONE);
+                                     ::vitreo::platform::kAddressWakeNone);
 }
 
 void FenceWakeWord::wait(u32 seen) noexcept {
     // Woken, interrupted (EINTR) or the word already moved: the caller
     // re-checks either way.
     (void)platform::address_wait(&m_value, seen, sizeof(u32),
-                                 OS_SYNC_WAIT_ON_ADDRESS_NONE);
+                                 ::vitreo::platform::kAddressWaitNone);
 }
 
 bool wake_at(const ::vitreo::graphics::BackendFence& fence, u64 value,

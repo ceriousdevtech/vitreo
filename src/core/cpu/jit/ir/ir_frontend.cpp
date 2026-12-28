@@ -75,6 +75,9 @@ const char* decline_reason_name(DeclineReason reason) noexcept {
 
 #include "ir_decoded_plan.inc"
 
+static thread_local u64 rejections;
+u64 verifier_rejections() noexcept { return rejections; }
+
 BuildResult build_block(const DecodedInstruction* insns, const u64* rips,
                         u32 count, u64 entry_rip, bool is_64bit,
                         bool recovery_available, IrBlock& out,
@@ -276,14 +279,13 @@ BuildResult build_block(const DecodedInstruction* insns, const u64* rips,
     // Do not admit this copy until the original passes verification.
     if (record) plan->capture(insns, count, out, live_flags);
 
-    // A long-mode trace continues past its conditional branches along the
-    // fall-through (block_decoder.cpp), so every Jcc but the last is a side
-    // exit: taken leaves the block, not-taken runs on. The frontend built
-    // each from the live flags at its position, which is the operand a
-    // CondExit requires. A 32-bit block keeps its rule that a Jcc ends it.
+    // A trace continues past its conditional branches along the fall-through
+    // (block_decoder.cpp), so every Jcc but the last is a side exit: taken
+    // leaves the block, not-taken runs on. The frontend built each from the
+    // live flags at its position, which is the operand a CondExit requires.
     //
-    // A branch to a LATER instruction of this block stays in it: that
-    // instruction starts with a `Join`. Leaving to the target instead is
+    // In long mode a branch to a LATER instruction of this block stays in it:
+    // that instruction starts with a `Join`. Leaving to the target instead is
     // correct too, but puts a block exit on every taken edge; on always-taken
     // skips (jit_bench many_blocks, submem_jcc) that measured 1.3-1.65x slower
     // than the in-place join.
@@ -291,17 +293,15 @@ BuildResult build_block(const DecodedInstruction* insns, const u64* rips,
     // A branch BACK is a loop. To this block's own start, the exit stub loops
     // in place (ir_snap_flush_cold_exits). To any other instruction it leaves,
     // and the block that starts there is the one that loops.
-    if (is_64bit) {
-        for (usize j = 0; j + (out.open_end ? 0 : 1) < out.insts.size(); ++j) {
-            Inst& branch = out.insts[j];
-            if (branch.op != Op::Jcc) continue;
-            branch.op = Op::CondExit;
-            for (usize k = j + 1; k < out.insts.size() && joins; ++k) {
-                if (out.insts[k].op == Op::Join &&
-                    out.insts[k].guest_rip == branch.branch.target) {
-                    branch.branch.internal = true;
-                    break;
-                }
+    for (usize j = 0; j + (out.open_end ? 0 : 1) < out.insts.size(); ++j) {
+        Inst& branch = out.insts[j];
+        if (branch.op != Op::Jcc) continue;
+        branch.op = Op::CondExit;
+        for (usize k = j + 1; k < out.insts.size() && joins; ++k) {
+            if (out.insts[k].op == Op::Join &&
+                out.insts[k].guest_rip == branch.branch.target) {
+                branch.branch.internal = true;
+                break;
             }
         }
     }
@@ -320,11 +320,20 @@ BuildResult build_block(const DecodedInstruction* insns, const u64* rips,
         stats::note_pass_stats(pass_stats);
     }
 
+    // What followed the last branch did nothing (`sar rax, 0` writes back what
+    // it read), and the passes removed it: the branch ends the block after all.
+    if (!out.open_end && !out.insts.empty() && out.insts.back().op == Op::CondExit) {
+        out.insts.back().op = Op::Jcc;
+        out.insts.back().branch.fallthrough = rips[count - 1] + insns[count - 1].length;
+    }
+
     // The verifier is a correctness boundary, not a debug convenience: a block
     // that fails it is never emitted, and the failure is counted apart from
     // the coverage gaps so a frontend bug cannot hide as "not supported yet".
-    if (!verify(out, verifier_why))
+    if (!verify(out, verifier_why)) {
+        ++rejections;
         return give_up(DeclineReason::VerifierRejected, kNoInsnIndex, "verifier");
+    }
 
     if (copy) copy->capture(insns, rips, count, recovery_available, out);
     if (record) plan->valid = true;

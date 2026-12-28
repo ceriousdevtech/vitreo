@@ -11,11 +11,13 @@
 /// `graphics::GraphicsBackendDevice` types only.
 
 #include "winapi/graphics/d3d9/d3d9.hpp"
+#include "winapi/graphics/d3d9/d3d9_render_pass.hpp"
 
 #include "graphics/contracts/backend_device.hpp"
 #include "graphics/shaders/ff_emulation.hpp"
 #include "graphics/shaders/sm3_to_msl.hpp"
 
+#include <bitset>
 #include <cstring>
 #include <map>
 #include <memory>
@@ -23,6 +25,7 @@
 #include <unordered_map>
 #include <vector>
 #include "winapi/fwd.hpp"
+#include "winapi/graphics/d3d9/d3d9_state_table.hpp"
 
 namespace vitreo::winapi::inline d3d9 {
 
@@ -177,6 +180,14 @@ struct D3D9CullState {
         break;
     }
     return result;
+}
+
+/// Whether a depth format has stencil bits (d3d9types.h D3DFORMAT). Without
+/// them the stencil test always passes and nothing is written.
+[[nodiscard]] constexpr bool d3d9_format_has_stencil(u32 format) noexcept {
+    return format == 73 /* D15S1 */ || format == 75 /* D24S8 */ ||
+           format == 79 /* D24X4S4 */ || format == 83 /* D24FS8 */ ||
+           format == 85 /* S8_LOCKABLE */;
 }
 
 /// D3DMATERIAL9: four D3DCOLORVALUEs plus Power.
@@ -348,16 +359,14 @@ struct D3D9Manager::SurfaceState {
     /// texture's backend instead.
     std::unique_ptr<::vitreo::graphics::BackendTexture2D> backend;
 
-    /// A depth stencil surface that has been the depth of a render target
-    /// other than the back buffer: its own storage holds depth the back
-    /// buffer must be tested against. Until then the swap chain's depth is an
-    /// equivalent stand-in for back-buffer draws.
-    bool depth_used_off_back_buffer{false};
-
     /// Non-owning view of the swap-chain colour attachment when this is
     /// the implicit / additional back buffer. StretchRect and ColorFill
     /// need a GPU dest; the swap chain owns the texture.
     ::vitreo::graphics::BackendTexture2D* swap_chain_color{nullptr};
+    /// The same for the device's automatic depth stencil: the swap chain's
+    /// depth texture IS this surface's, whatever render target it is bound
+    /// with.
+    ::vitreo::graphics::BackendTexture2D* swap_chain_depth{nullptr};
 
     /// Opened from a shared handle another resource created: not lockable
     /// (only the creator may lock a shared resource).
@@ -444,48 +453,96 @@ struct D3D9Manager::ShaderState {
     /// The token stream exactly as the guest supplied it, so GetFunction can
     /// return what the application handed in.
     std::vector<u32> bytecode;
+    /// What `bytecode` says, as a number: the shader's part of a pipeline key.
+    /// The object's address is not one, since a released object's address goes
+    /// to the next one created.
+    u64 code_hash{0};
     ::vitreo::graphics::Sm3Shader translated;
 };
 
-/// Captured device state for IDirect3DStateBlock9. Begin/End records only the
-/// changes made while recording; CreateStateBlock(D3DSBT_ALL) snapshots the
-/// whole device. Apply writes the captured fields back.
+/// The value of a transform that was never set.
+inline constexpr std::array<float, 16> kD3d9IdentityMatrix{
+    1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f, 0.0f, 0.0f,
+    0.0f, 0.0f, 1.0f, 0.0f, 0.0f, 0.0f, 0.0f, 1.0f};
+
+/// One vertex stream: SetStreamSource and SetStreamSourceFreq.
+struct D3d9StreamSource {
+    u32 buffer{0};
+    u32 offset{0};
+    u32 stride{0};
+    u32 frequency{1};
+};
+
+/// Shader constant registers in a state block: which ones, and their values.
+template <typename T, usize Registers, usize Components>
+struct D3d9BlockConstants {
+    std::bitset<Registers> included;
+    std::array<T, Registers * Components> values{};
+};
+
+/// The states an IDirect3DStateBlock9 holds. BeginStateBlock starts an empty
+/// one that the setters fill in place of the device; CreateStateBlock copies
+/// the states of its type. The block owns a reference to every object in it.
 struct D3D9Manager::StateBlockState {
-    u32 type{0}; // D3DSBT_* 
-    bool has_render_states{false};
-    std::map<u32, u32> render_states;
-    bool has_textures{false};
-    std::array<u32, D3D9_MAX_SAMPLERS> textures{};
-    std::array<bool, D3D9_MAX_SAMPLERS> texture_included{};
-    std::array<u32, D3D9_VERTEX_TEXTURE_SAMPLER_COUNT> vertex_textures{};
-    std::array<bool, D3D9_VERTEX_TEXTURE_SAMPLER_COUNT>
-        vertex_texture_included{};
-    bool has_stage_states{false};
-    std::array<std::map<u32, u32>, D3D9_MAX_TEXTURE_STAGES> stage_states;
-    bool has_sampler_states{false};
-    std::array<std::map<u32, u32>, D3D9_MAX_SAMPLERS> sampler_states;
-    std::array<std::map<u32, u32>, D3D9_VERTEX_TEXTURE_SAMPLER_COUNT>
+    /// D3DSBT_ALL: the render, texture stage and sampler states and the
+    /// transforms are the device's whole tables, where an absent state has its
+    /// default. Otherwise the block holds the states present in its tables.
+    bool whole_tables{false};
+    D3d9RenderStates render_states;
+    std::array<D3d9TextureStageStates, D3D9_MAX_TEXTURE_STAGES> stage_states;
+    std::array<D3d9SamplerStates, D3D9_MAX_SAMPLERS> sampler_states;
+    std::array<D3d9SamplerStates, D3D9_VERTEX_TEXTURE_SAMPLER_COUNT>
         vertex_sampler_states;
-    bool has_transforms{false};
     std::map<u32, std::array<float, 16>> transforms;
-    bool has_fvf{false};
-    u32 fvf{0};
-    bool has_vertex_declaration{false};
-    u32 vertex_declaration{0};
-    bool has_vertex_shader{false};
-    u32 vertex_shader{0};
-    bool has_pixel_shader{false};
-    u32 pixel_shader{0};
-    bool has_vs_const_f{false};
-    std::array<float, D3D9_MAX_SHADER_CONST_F * 4> vs_const_f{};
-    std::array<bool, D3D9_MAX_SHADER_CONST_F> vs_const_f_included{};
-    bool has_ps_const_f{false};
-    std::array<float, D3D9_MAX_SHADER_CONST_F * 4> ps_const_f{};
-    std::array<bool, D3D9_MAX_SHADER_CONST_F> ps_const_f_included{};
-    bool has_viewport{false};
-    std::array<u32, 6> viewport{};
-    bool has_scissor{false};
-    std::array<i32, 4> scissor{};
+
+    std::bitset<D3D9_MAX_SAMPLERS> texture_included;
+    std::array<u32, D3D9_MAX_SAMPLERS> textures{};
+    std::bitset<D3D9_VERTEX_TEXTURE_SAMPLER_COUNT> vertex_texture_included;
+    std::array<u32, D3D9_VERTEX_TEXTURE_SAMPLER_COUNT> vertex_textures{};
+    std::bitset<D3D9_MAX_STREAMS> stream_included;
+    std::bitset<D3D9_MAX_STREAMS> frequency_included;
+    std::array<D3d9StreamSource, D3D9_MAX_STREAMS> streams{};
+    std::optional<u32> indices;
+
+    /// SetFVF and SetVertexDeclaration set one state: the later call counts.
+    struct VertexFormat {
+        u32 fvf{0};
+        u32 declaration{0};
+    };
+    std::optional<VertexFormat> vertex_format;
+    std::optional<u32> vertex_shader;
+    std::optional<u32> pixel_shader;
+    D3d9BlockConstants<float, D3D9_MAX_SHADER_CONST_F, 4> vs_const_f;
+    D3d9BlockConstants<float, D3D9_MAX_SHADER_CONST_F, 4> ps_const_f;
+    D3d9BlockConstants<i32, D3D9_MAX_SHADER_CONST_I, 4> vs_const_i;
+    D3d9BlockConstants<i32, D3D9_MAX_SHADER_CONST_I, 4> ps_const_i;
+    D3d9BlockConstants<u32, D3D9_MAX_SHADER_CONST_B, 1> vs_const_b;
+    D3d9BlockConstants<u32, D3D9_MAX_SHADER_CONST_B, 1> ps_const_b;
+
+    std::optional<std::array<u8, D3DMATERIAL9_SIZE>> material;
+    struct Light {
+        std::optional<std::array<u8, D3DLIGHT9_SIZE>> properties;
+        std::optional<bool> enabled;
+    };
+    std::map<u32, Light> lights;
+    std::bitset<D3D9_MAX_CLIP_PLANES> clip_plane_included;
+    std::array<std::array<float, 4>, D3D9_MAX_CLIP_PLANES> clip_planes{};
+    std::optional<u32> npatch_mode;
+    std::optional<std::array<u32, 6>> viewport;
+    std::optional<std::array<i32, 4>> scissor;
+    std::optional<u32> texture_palette;
+
+    /// Every member that names an object, 0 or not: @p visit(u32&).
+    template <typename Visit>
+    void for_each_object(Visit&& visit) {
+        for (u32& texture : textures) visit(texture);
+        for (u32& texture : vertex_textures) visit(texture);
+        for (D3d9StreamSource& stream : streams) visit(stream.buffer);
+        if (indices) visit(*indices);
+        if (vertex_format) visit(vertex_format->declaration);
+        if (vertex_shader) visit(*vertex_shader);
+        if (pixel_shader) visit(*pixel_shader);
+    }
 };
 
 /// One D3DVERTEXELEMENT9 (8 bytes) as stored for GetDeclaration.
@@ -518,10 +575,13 @@ struct D3D9Manager::QueryState {
     /// at each Begin/End of any occlusion query on the device); the result
     /// is their sum.
     std::vector<std::shared_ptr<::vitreo::graphics::GpuOcclusionCounter>> intervals;
+    /// OCCLUSION: the command stream's position at Issue(END). Its counters
+    /// say which GPU work they wait for once the worker has got there.
+    u64 stream_position{0};
     /// EVENT, TIMESTAMP, TIMESTAMPDISJOINT: the command-stream point recorded
     /// at Issue(END). Ready once the GPU has finished every command before it.
     std::shared_ptr<::vitreo::graphics::GpuTimestamp> end_point;
-    /// The command stream was already submitted for this Issue(END).
+    /// Everything up to this Issue(END) was already submitted to the GPU.
     bool flushed{false};
     /// The last completed result, returned again by later GetData calls.
     u64 value{0};
@@ -549,15 +609,15 @@ struct D3D9Manager::SwapChainState {
     }
 };
 
-/// Immutable copy of the map-backed device tables a draw needs. T1 freezes
-/// this on the first draw after a state change; later draws share the same
-/// allocation instead of copying every `std::map` again.
+/// Immutable copy of the device's state tables a draw needs. The recording
+/// thread freezes this on the first draw after a state change; later draws
+/// share the same allocation instead of copying every table again.
 struct D3d9FrozenDrawTables {
-    std::map<u32, u32> render_states;
+    D3d9RenderStates render_states;
     std::map<u32, std::array<float, 16>> transforms;
-    std::array<std::map<u32, u32>, D3D9_MAX_TEXTURE_STAGES> stage_states;
-    std::array<std::map<u32, u32>, D3D9_MAX_SAMPLERS> sampler_states;
-    std::array<std::map<u32, u32>, D3D9_VERTEX_TEXTURE_SAMPLER_COUNT>
+    std::array<D3d9TextureStageStates, D3D9_MAX_TEXTURE_STAGES> stage_states;
+    std::array<D3d9SamplerStates, D3D9_MAX_SAMPLERS> sampler_states;
+    std::array<D3d9SamplerStates, D3D9_VERTEX_TEXTURE_SAMPLER_COUNT>
         vertex_sampler_states;
     std::map<u32, std::array<u8, D3DLIGHT9_SIZE>> lights;
     std::map<u32, bool> light_enabled;
@@ -583,16 +643,9 @@ struct D3D9Manager::DeviceState {
     u32 back_buffer_surface{0};
     u32 depth_stencil_surface{0};
     /// The automatic depth stencil made with the device (0 when the
-    /// presentation parameters asked for none). Its depth lives in the swap
-    /// chain; any other surface bound with SetDepthStencilSurface has its own.
+    /// presentation parameters asked for none). The device owns it, bound or
+    /// not, as it owns the back buffer.
     u32 implicit_depth_stencil_surface{0};
-    /// True when a draw to the back buffer must use the bound depth stencil
-    /// surface's own depth, not the swap chain's: Windows tests against the
-    /// surface SetDepthStencilSurface names whatever the render target is.
-    [[nodiscard]] bool back_buffer_has_foreign_depth() const noexcept {
-        return depth_stencil_surface != 0 &&
-               depth_stencil_surface != implicit_depth_stencil_surface;
-    }
     u32 render_target_surface{0};
     std::array<u32, 4> render_target_surfaces{};
     bool lost{false};
@@ -658,11 +711,11 @@ struct D3D9Manager::DeviceState {
     std::array<i32, 4> scissor{};
 
     // -- state stores ---------------------------------------------------------
-    std::map<u32, u32> render_states;
+    D3d9RenderStates render_states;
     std::map<u32, std::array<float, 16>> transforms;
-    std::array<std::map<u32, u32>, D3D9_MAX_TEXTURE_STAGES> stage_states;
-    std::array<std::map<u32, u32>, D3D9_MAX_SAMPLERS> sampler_states;
-    std::array<std::map<u32, u32>, D3D9_VERTEX_TEXTURE_SAMPLER_COUNT>
+    std::array<D3d9TextureStageStates, D3D9_MAX_TEXTURE_STAGES> stage_states;
+    std::array<D3d9SamplerStates, D3D9_MAX_SAMPLERS> sampler_states;
+    std::array<D3d9SamplerStates, D3D9_VERTEX_TEXTURE_SAMPLER_COUNT>
         vertex_sampler_states;
     std::array<u32, D3D9_MAX_SAMPLERS> textures{};
     /// SetTexture/GetTexture state for D3DVERTEXTEXTURESAMPLER0..3. Kept
@@ -677,12 +730,15 @@ struct D3D9Manager::DeviceState {
     std::map<u32, std::array<u8, D3DLIGHT9_SIZE>> lights;
     std::map<u32, bool> light_enabled;
 
-    struct StreamSource {
-        u32 buffer{0};
-        u32 offset{0};
-        u32 stride{0};
-        u32 frequency{1};
-    };
+    /// SetLight and LightEnable give an index its light, at first off and with
+    /// Learn's default properties (LightEnable), in both maps.
+    void ensure_light(u32 index) {
+        if (lights.try_emplace(index, default_d3dlight9()).second) {
+            light_enabled[index] = false;
+        }
+    }
+
+    using StreamSource = D3d9StreamSource;
     std::array<StreamSource, D3D9_MAX_STREAMS> streams{};
     u32 indices{0};
 
@@ -694,8 +750,24 @@ struct D3D9Manager::DeviceState {
         u32 index_start{0};
         u32 primitive_count{0};
         i32 base_vertex{0};
+        /// The caller's indices, for a draw that has to rewrite them.
+        const u8* indices{nullptr};
     };
     std::optional<UpDrawOverride> up_override;
+
+    /// The buffer Draw*UP and expanded triangle fans copy their data into.
+    /// Each draw appends where no earlier one reads, and a full buffer is
+    /// replaced rather than reused, so no draw waits for the ones before it.
+    /// The draws keep the buffer they were recorded with alive.
+    struct TransientBuffer {
+        u32 object{0};
+        u32 used{0};
+    };
+    TransientBuffer transient_vertices;
+    TransientBuffer transient_indices;
+    /// The caller's memory as read for the current Draw*UP.
+    std::vector<u8> up_vertex_bytes;
+    std::vector<u8> up_index_bytes;
     u32 fvf{0};
     /// Bound IDirect3DVertexDeclaration9 object, or 0. Mutually exclusive
     /// with a non-zero FVF on Windows; SetFVF / SetVertexDeclaration clear
@@ -786,8 +858,8 @@ struct D3D9Manager::DeviceState {
         if (frozen_draw_tables) {
             return frozen_draw_tables;
         }
-        // Comparing the maps allocates nothing; copying them allocates a
-        // node per entry on every draw that follows any state change.
+        // A renderer sets a state and puts it back around a draw: the tables
+        // are then those of the last freeze, and nothing is allocated.
         if (const auto& last = last_frozen_draw_tables;
             last && last->render_states == render_states &&
             last->sampler_states == sampler_states &&
@@ -813,31 +885,21 @@ struct D3D9Manager::DeviceState {
 
     /// The scene's recording scope. Draws share one pass so that a frame is
     /// one command buffer; EndScene and Present submit it.
-    std::unique_ptr<::vitreo::graphics::BackendRenderPass> render_pass;
+    std::unique_ptr<D3d9RenderPass> render_pass;
+    /// Draws recorded since the last submission to the GPU (submit_early).
+    u32 draws_since_submit{0};
     /// Occlusion queries between Issue(BEGIN) and Issue(END), and the
-    /// counter every render pass opened meanwhile counts into. Any Begin or
-    /// End ends the open pass and starts a new interval, so each query sums
-    /// exactly the intervals it brackets.
+    /// counter every draw recorded meanwhile counts into. Any Begin or End
+    /// starts a new interval, so each query sums exactly the intervals it
+    /// brackets.
     std::vector<u32> counting_queries;
     std::shared_ptr<::vitreo::graphics::GpuOcclusionCounter> occlusion_interval;
     /// Non-null when `render_pass` targets a texture render target rather than
     /// the swap-chain back buffer. Cleared by `flush_render_pass`.
     ::vitreo::graphics::BackendTexture2D* render_pass_color{nullptr};
-    bool depth_pending_clear{false};
-    /// True when `depth_pending_clear` applies to the swap-chain attachment
-    /// rather than the currently bound offscreen depth surface. A later
-    /// texture-RT pass must not consume a back-buffer Clear Z.
-    bool depth_pending_clear_back_buffer{false};
-    float depth_clear_value{1.0f};
     u64 diagnostic_frame{0};
     u32 diagnostic_draw{0};
 
-    /// Metal requires colour and depth attachments to share dimensions.
-    /// Windows allows a depth-stencil surface larger than the colour RT; when
-    /// that happens we draw with a scratch depth texture sized to the RT.
-    /// Keyed by `(width << 32) | height`.
-    std::unordered_map<u64, std::unique_ptr<::vitreo::graphics::BackendTexture2D>>
-        rt_depth_scratch;
     /// Single-sample copies of multisampled StretchRect sources, by
     /// (width, height, format). Kept for the device's life: the backend
     /// records copies now and encodes them later, so a per-call temporary
@@ -862,10 +924,9 @@ struct D3D9Manager::DeviceState {
     u64 texture_palette_serial{1};
     u32 available_texture_mem{0};
 
-    /// Set between BeginStateBlock and EndStateBlock. While true, state
-    /// setters also record into `recording_block`.
-    bool recording_state_block{false};
-    StateBlockState recording_block{};
+    /// The block being recorded, between BeginStateBlock and EndStateBlock.
+    /// The setters write to it and leave the device as it is.
+    std::unique_ptr<StateBlockState> recording;
 
     [[nodiscard]] u32 back_buffer_width() const noexcept {
         u32 value = 0;

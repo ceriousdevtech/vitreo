@@ -1010,6 +1010,9 @@ bool User32ExtManager::change_active_window(windowing::HWND next, u32 state,
     windowing::HWND prev = windowing::NULL_HWND;
     bool gaining_application = false;
     bool losing_application = false;
+    bool gaining_foreground = false;
+    const bool foreground = t_native_delivery || !m_host.lost_foreground();
+    u64 change = 0;
     {
         std::lock_guard<std::mutex> lock(m_activation_mutex);
         prev = m_active_window;
@@ -1020,35 +1023,60 @@ bool User32ExtManager::change_active_window(windowing::HWND next, u32 state,
             next != windowing::NULL_HWND && !m_application_active;
         losing_application =
             next == windowing::NULL_HWND && m_application_active;
-        if (next == prev && !gaining_application && !losing_application) {
+        gaining_foreground = next != windowing::NULL_HWND && foreground && !m_in_foreground;
+        if (next == prev && !gaining_application && !losing_application && !gaining_foreground) {
             return false;
         }
         m_active_window = next;
+        change = ++m_activation_changes;
         m_application_active = next != windowing::NULL_HWND;
-        if(m_gamepad_foreground_state) m_gamepad_foreground_state->store(m_application_active.load(),std::memory_order_release);
-        m_raw_gamepad_cv.notify_all();
+        set_in_foreground(next != windowing::NULL_HWND && foreground);
     }
+    if (windowing::diag::window_log())
+        windowing::diag::window_log_line("active 0x%x -> 0x%x%s%s", prev, next,
+                                         t_native_delivery ? " (by the host)" : "",
+                                         foreground ? "" : " without the foreground");
+
+    // Two threads may change the activation at once, each sending to its own
+    // windows directly while the other's messages for them are still queued:
+    // a window must not hear of an older change after a newer one. False when
+    // @p target already has.
+    const auto deliver = [this, change](windowing::HWND target) {
+        std::lock_guard<std::mutex> lock(m_activation_mutex);
+        u64& delivered = m_activation_delivered[target];
+        if (change < delivered) return false;
+        delivered = change;
+        return true;
+    };
 
     // Returns true when a guest procedure received the message and returned
-    // zero (for a dialog procedure: did not process it). Under a
-    // NativeDeliveryScope a window of another thread gets the message queued
-    // as a sent message instead: the result is not known here, so
+    // zero (for a dialog procedure: did not process it). Activation belongs
+    // to the thread input queue, so a window of another thread gets the
+    // message queued as a sent message and nobody waits for that thread: it
+    // may itself be waiting for this one, and this may be the host main
+    // thread (NativeDeliveryScope). The result is then not known here, so
     // @p on_unprocessed (the caller's "returned zero" handling) runs with the
     // message on the receiving thread and this returns false.
+    const u32 caller = ThreadManager::get_current_thread_id_static();
+    // The thread of @p target when that is not the calling one.
+    const auto other_thread = [&](windowing::HWND target) -> std::optional<u32> {
+        const auto owner = m_hwnd_mgr.owner_thread_id(target);
+        if (!owner || *owner == caller || (!t_native_delivery && *owner == 0)) return std::nullopt;
+        return *owner;
+    };
     const auto send = [&](windowing::HWND target, u32 message, u64 wparam,
                           u64 lparam,
                           std::function<void()> on_unprocessed = {}) {
         const windowing::WindowData* win = m_hwnd_mgr.find(target);
         if (win == nullptr) return false;
-        if (t_native_delivery && m_msgsend_mgr && win->wndproc != 0) {
-            const auto owner = m_hwnd_mgr.owner_thread_id(target);
-            const u32 caller = ThreadManager::get_current_thread_id_static();
-            if (owner && *owner != caller) {
+        if (m_msgsend_mgr && win->wndproc != 0) {
+            if (const auto owner = other_thread(target)) {
                 MessageSendManager* msm = m_msgsend_mgr;
                 (void)m_queue.notify_thread_send(
                     caller, *owner,
-                    [msm, target, message, wparam, lparam,
-                     on_unprocessed = std::move(on_unprocessed)] {
+                    [msm, target, message, wparam, lparam, deliver,
+                     on_unprocessed = std::move(on_unprocessed)]() -> u64 {
+                        if (!deliver(target)) return 0;
                         const u64 result =
                             msm->send_message(target, message, wparam, lparam);
                         if (result == 0 && on_unprocessed) on_unprocessed();
@@ -1058,6 +1086,7 @@ bool User32ExtManager::change_active_window(windowing::HWND next, u32 state,
             }
         }
         if (m_msgsend_mgr && win->wndproc != 0) {
+            (void)deliver(target);
             const u64 result =
                 m_msgsend_mgr->send_message(target, message, wparam, lparam);
             if (windowing::diag::focus_diag()) {
@@ -1093,8 +1122,8 @@ bool User32ExtManager::change_active_window(windowing::HWND next, u32 state,
         return win != nullptr && win->minimized ? 0x10000u : 0u;
     };
 
+    if (gaining_foreground) (void)m_host.exchange_app_active(true);
     if (gaining_application) {
-        (void)m_host.exchange_app_active(true);
         if (m_msgloop_mgr) {
             m_msgloop_mgr->note_synchronous_application_activation();
         }
@@ -1118,10 +1147,11 @@ bool User32ExtManager::change_active_window(windowing::HWND next, u32 state,
     }
 
     if (next != windowing::NULL_HWND) {
-        m_host.set_active_hwnd(next);
-        if (next != prev) {
+        // Unless another thread has activated a window since.
+        if (foreground && m_active_window == next) m_host.set_active_hwnd(next);
+        if (next != prev || gaining_foreground) {
             constexpr u32 HSHELL_WINDOWACTIVATED = 4;
-            notify_shell_event(HSHELL_WINDOWACTIVATED, next);
+            if (foreground) notify_shell_event(HSHELL_WINDOWACTIVATED, next);
             // Measured (winevent_sequence_probe): a window becoming the
             // foreground window is brought to the top, REORDER on the
             // desktop (OBJID_CLIENT), then EVENT_SYSTEM_FOREGROUND.
@@ -1130,9 +1160,23 @@ bool User32ExtManager::change_active_window(windowing::HWND next, u32 state,
             constexpr i32 OBJID_CLIENT = -4;
             (void)m_hwnd_mgr.set_z_order(next, windowing::HWND_TOP);
             notify_win_event(EVENT_OBJECT_REORDER, windowing::HWND_DESKTOP, OBJID_CLIENT);
-            notify_win_event(EVENT_SYSTEM_FOREGROUND, next);
+            if (foreground) notify_win_event(EVENT_SYSTEM_FOREGROUND, next);
         }
-        (void)send(next, windowing::WM::NCACTIVATE, 1u, prev);
+        // The window that was active all along only draws its caption active
+        // and is on top again.
+        if (next == prev && !gaining_application) {
+            (void)send(next, windowing::WM::NCACTIVATE, 1u, 0u);
+            if (const auto owner = other_thread(next)) {
+                (void)m_queue.notify_thread_send(caller, *owner, [this, next, deliver]() -> u64 {
+                    if (deliver(next)) place_foreground_on_top(next);
+                    return 0;
+                });
+            } else {
+                place_foreground_on_top(next);
+            }
+            return true;
+        }
+        (void)send(next, windowing::WM::NCACTIVATE, foreground ? 1u : 0u, prev);
         const bool unprocessed = send(next, windowing::WM::ACTIVATE,
                                       state | minimized_bit(next), prev,
                                       [this, next, is_dialog] {
@@ -1257,8 +1301,7 @@ void User32ExtManager::release_activation(windowing::HWND hwnd,
             std::lock_guard<std::mutex> lock(m_activation_mutex);
             m_active_window = windowing::NULL_HWND;
             m_application_active = false;
-            if(m_gamepad_foreground_state) m_gamepad_foreground_state->store(false,std::memory_order_release);
-            m_raw_gamepad_cv.notify_all();
+            set_in_foreground(false);
         }
         if (contains(hwnd, m_focus_hwnd)) {
             m_focus_hwnd = windowing::NULL_HWND;
@@ -1274,6 +1317,66 @@ void User32ExtManager::release_activation(windowing::HWND hwnd,
     }
 }
 
+void User32ExtManager::release_thread_activation(
+    const std::vector<windowing::HWND>& windows) {
+    const auto ending = [&](windowing::HWND hwnd) {
+        return std::find(windows.begin(), windows.end(), hwnd) != windows.end();
+    };
+    for (windowing::HWND h = m_focus_hwnd; h != windowing::NULL_HWND;) {
+        if (ending(h)) {
+            m_focus_hwnd = windowing::NULL_HWND;
+            m_host.set_keyboard_focus_hwnd(windowing::NULL_HWND);
+            break;
+        }
+        const windowing::WindowData* w = m_hwnd_mgr.find(h);
+        if (w == nullptr || (w->style & windowing::WS::CHILD) == 0) break;
+        h = w->parent;
+    }
+
+    const windowing::HWND active = m_active_window;
+    if (active == windowing::NULL_HWND || !ending(active)) return;
+    const auto eligible = [&](windowing::HWND candidate) {
+        const windowing::WindowData* c = m_hwnd_mgr.find(candidate);
+        return c != nullptr && !ending(candidate) && is_top_level_window(*c) &&
+               c->visible && c->enabled && !c->minimized;
+    };
+    const windowing::WindowData* win = m_hwnd_mgr.find(active);
+    windowing::HWND next = win != nullptr ? win->owner : windowing::NULL_HWND;
+    if (next == windowing::NULL_HWND || next == windowing::HWND_DESKTOP ||
+        !eligible(next)) {
+        next = windowing::NULL_HWND;
+        for (windowing::HWND candidate :
+             m_hwnd_mgr.enum_children(windowing::HWND_DESKTOP)) {
+            if (eligible(candidate)) {
+                next = candidate;
+                break;
+            }
+        }
+    }
+    {
+        // The ending window hears nothing. With no window to follow it the
+        // application is no longer active, as after its last DestroyWindow.
+        std::lock_guard<std::mutex> lock(m_activation_mutex);
+        if (m_active_window != active) return;
+        m_active_window = windowing::NULL_HWND;
+        if (next == windowing::NULL_HWND) {
+            m_application_active = false;
+            set_in_foreground(false);
+        }
+    }
+    if (next != windowing::NULL_HWND) {
+        (void)change_active_window(next, windowing::WA::ACTIVE);
+    }
+}
+
+void User32ExtManager::set_in_foreground(bool foreground) {
+    m_in_foreground = foreground;
+    if (m_gamepad_foreground_state) {
+        m_gamepad_foreground_state->store(foreground, std::memory_order_release);
+    }
+    m_raw_gamepad_cv.notify_all();
+}
+
 bool User32ExtManager::activate_application(windowing::HWND hwnd,
                                             u32 other_thread_id) {
     return change_active_window(hwnd, windowing::WA::ACTIVE, other_thread_id);
@@ -1283,12 +1386,15 @@ bool User32ExtManager::set_application_active(windowing::HWND hwnd,
                                               bool active,
                                               u32 other_thread_id,
                                               bool by_mouse) {
+    if (active && !by_mouse && hwnd == m_placement_activates.load(std::memory_order_acquire)) {
+        return false;
+    }
     if (active) {
         return change_active_window(
             hwnd, by_mouse ? windowing::WA::CLICKACTIVE : windowing::WA::ACTIVE,
             other_thread_id);
     }
-    if (!m_application_active) {
+    if (!m_in_foreground) {
         return false;
     }
     return change_active_window(windowing::NULL_HWND, windowing::WA::INACTIVE,
@@ -1384,16 +1490,24 @@ bool User32ExtManager::set_keyboard_focus(windowing::HWND hwnd,
             const auto owner = m_hwnd_mgr.owner_thread_id(target);
             const u32 caller = ThreadManager::get_current_thread_id_static();
             if (owner && *owner != 0 && *owner != caller) {
-                MessageSendManager* msm = m_msgsend_mgr;
                 (void)m_queue.notify_thread_send(
-                    caller, *owner, [msm, target, message, other] {
-                        return msm->send_message(target, message, other, 0);
+                    caller, *owner, [this, target, message, other] {
+                        const u64 result = m_msgsend_mgr->send_message(target, message, other, 0);
+                        if (m_focus_observer) {
+                            m_focus_observer(target, message == windowing::WM::SETFOCUS,
+                                             static_cast<windowing::HWND>(other));
+                        }
+                        return result;
                     });
                 return;
             }
         }
         if (m_msgsend_mgr && target_window) {
             (void)m_msgsend_mgr->send_message(target, message, other, 0);
+            if (m_focus_observer) {
+                m_focus_observer(target, message == windowing::WM::SETFOCUS,
+                                 static_cast<windowing::HWND>(other));
+            }
         } else {
             m_queue.post(windowing::MSG{
                 target, message, other, 0, 0, {}});

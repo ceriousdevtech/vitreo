@@ -7,7 +7,7 @@
 /// comes from the Windows 11 recordings in tests/oracle_data:
 /// wmi_contract_probe{,.x86}.expected, wmi_text_probe.expected,
 /// smbios_dump_probe.vm.expected with wmi_values_probe.vm.expected (the same
-/// QEMU machine), never from Vitreo.
+/// QEMU machine), wmi_process_probe{,.x86}.expected, never from Vitreo.
 
 #include "com_test_common.hpp"
 #include "vitreo/com_iids.hpp"
@@ -68,6 +68,14 @@ WmiHostFacts test_facts() {
     f.registered_owner = u"Owner";
     f.product_name = u"Windows 10 Pro";
     f.build = 19041;
+    for (const u32 id : {0u, 4u, 1200u, 1312u}) {
+        vitreo::winapi::WmiProcessFacts p;
+        p.process_id = id;
+        p.name = id == 0 ? u"" : id == 4 ? u"System" : id == 1200 ? u"parent.exe" : u"child.exe";
+        if (id > 4) p.executable_path = u"C:\\Dir\\" + p.name;
+        if (id == 1312) p.parent_process_id = 1200;
+        f.processes.push_back(p);
+    }
     return f;
 }
 
@@ -243,6 +251,33 @@ TEST_P(WmiComTest, ConnectServerMatchesWindows) {
     write_guid(DATA + 0x200, kIidClientSecurity);
     EXPECT_EQ(method(WmiInterface::WbemServices, 0, {svc, DATA + 0x200, DATA + 0x210}),
               hex_field(find_line(contract_, "services-qi-clientsecurity"), "hr"));
+}
+
+// wmi_locator_classes_probe: the administrative, authenticated and
+// unauthenticated locators are the same object under other class IDs.
+TEST_P(WmiComTest, EveryLocatorClassConnects) {
+    constexpr Guid kClasses[] = {
+        {0x4590F811u, 0x1D3Au, 0x11D0u, {0x89, 0x1F, 0x00, 0xAA, 0x00, 0x4B, 0x2E, 0x24}},
+        {0xCB8555CCu, 0x9128u, 0x11D1u, {0xAD, 0x9B, 0x00, 0xC0, 0x4F, 0xD8, 0xFD, 0xFF}},
+        {0xCD184336u, 0x9128u, 0x11D1u, {0xAD, 0x9B, 0x00, 0xC0, 0x4F, 0xD8, 0xFD, 0xFF}},
+        {0x443E7B79u, 0xDE31u, 0x11D2u, {0xB3, 0x40, 0x00, 0x10, 0x4B, 0xCC, 0x4B, 0x4A}},
+    };
+    constexpr Guid kIidLocator{0xDC12A687u, 0x737Fu, 0x11CFu, {0x88, 0x4D, 0x00, 0xAA, 0x00, 0x4B, 0x2E, 0x24}};
+    for (const Guid& clsid : kClasses) {
+        SCOPED_TRACE(clsid.data1);
+        for (const Guid& iid : {kIID_IUnknown, kIidLocator}) {
+            write_guid(DATA, clsid);
+            write_guid(DATA + 0x20, iid);
+            write_ptr(DATA + 0x40, 0);
+            auto m = call({DATA, 0, 1, DATA + 0x20, DATA + 0x40});
+            EXPECT_EQ(mgr_.co_create_instance(m), 0u);
+            const GuestAddr loc = read_ptr(DATA + 0x40);
+            ASSERT_NE(loc, 0u);
+            GuestAddr s = 0;
+            EXPECT_EQ(connect(loc, "ROOT\\CIMV2", s), 0u);
+            EXPECT_NE(s, 0u);
+        }
+    }
 }
 
 TEST_P(WmiComTest, ExecQueryStatusesMatchWindows) {
@@ -466,6 +501,46 @@ TEST_P(WmiComTest, GetObjectMatchesWindows) {
               hex_field(find_line(contract_, "instenum-badclass"), "hr"));
     EXPECT_EQ(method(WmiInterface::WbemServices, 18, {svc, wide(DATA + 0xD00, "Win32_ComputerSystem"), 1, 0, DATA + 0x88}),
               hex_field(find_line(contract_, "instenum hr"), "hr"));
+}
+
+// The query forms wmi_process_probe names one process with: how many rows
+// each returns, and GetObject by path.
+TEST_P(WmiComTest, ProcessQueriesMatchWindows) {
+    const auto lines = probe_lines(is64() ? "wmi_process_probe.expected" : "wmi_process_probe.x86.expected");
+    ASSERT_FALSE(lines.empty());
+    const GuestAddr svc = services();
+    const auto rows = [&](std::string_view query) {
+        GuestAddr e = 0;
+        EXPECT_EQ(exec(svc, "WQL", query, 0x30, e), 0u) << query;
+        u32 count = 0, returned = 0;
+        while (e != 0 && next(e, 1, returned) == 0 && returned == 1) ++count;
+        return std::to_string(count);
+    };
+    const auto windows = [&](const std::string& label) {
+        const std::string line = find_line(lines, "  " + label + ": ");
+        EXPECT_FALSE(line.empty()) << label;
+        return line.substr(line.rfind(' ') + 1);
+    };
+    EXPECT_EQ("one process by ProcessId: rows " + rows("SELECT * FROM Win32_Process WHERE ProcessId = 1312"),
+              find_line(lines, "one process by ProcessId"));
+    EXPECT_EQ(rows("SELECT * FROM Win32_Process WHERE Handle = 1312"), windows("Handle = number"));
+    EXPECT_EQ(rows("SELECT * FROM Win32_Process WHERE Handle = '1312'"), windows("Handle = 'text'"));
+    EXPECT_EQ(rows("SELECT * FROM Win32_Process WHERE ProcessId = '1312'"), windows("ProcessId = 'text'"));
+    EXPECT_EQ(rows("SELECT ExecutablePath, CommandLine FROM Win32_Process WHERE Name = 'child.exe' "
+                   "AND ParentProcessId = 1200"),
+              windows("Name and ParentProcessId"));
+    // 3 is no process in the probe either.
+    EXPECT_EQ(rows("SELECT * FROM Win32_Process WHERE ProcessId = 3"),
+              std::string(1, find_line(lines, "  no such process: 0").back()));
+    const auto by_path = [&](std::string_view path) {
+        write_ptr(DATA + 0x80, 0);
+        char text[40];
+        const u32 hr = method(WmiInterface::WbemServices, 6, {svc, wide(DATA + 0xC00, path), 0, 0, DATA + 0x80, 0});
+        std::snprintf(text, sizeof(text), "%08x %s", hr, read_ptr(DATA + 0x80) ? "set" : "null");
+        return std::string(text);
+    };
+    EXPECT_EQ("  the process: " + by_path("Win32_Process.Handle=\"1312\""), find_line(lines, "  the process: "));
+    EXPECT_EQ("  no such process: " + by_path("Win32_Process.Handle=\"3\""), find_line(lines, "  no such process: 8"));
 }
 
 INSTANTIATE_TEST_SUITE_P(Bitness, WmiComTest, ::testing::Values(false, true),
@@ -756,6 +831,126 @@ TEST(WmiInstances, VideoControllerFillsWhatWindowsFills) {
     const int compat = wmi::find_property(*inst->cls, u"AdapterCompatibility");
     EXPECT_EQ(wmi::narrow(std::get<std::u16string>(inst->values[static_cast<usize>(compat)]->v)),
               "Red Hat, Inc.");
+}
+
+// wmi_process_probe prints, for every property, the Win32 fact it repeats
+// ("  PageFileUsage: PagefileUsage, KB"). One process is described by those
+// facts here, and each property must hold the fact the recording names.
+TEST(WmiInstances, ProcessMatchesWindows) {
+    WmiHostFacts f;
+    f.computer_name = u"HOST";
+    f.product_name = u"Windows 10 Pro";
+    f.build = 26200;
+    vitreo::winapi::WmiProcessFacts p;
+    p.process_id = 4711;
+    p.parent_process_id = 815;
+    p.session_id = 2;
+    p.name = u"a.exe";
+    p.executable_path = u"C:\\d\\a.exe";
+    p.command_line = u"\"C:\\d\\a.exe\"  wait";
+    // 2020-11-20 00:00:00.123456 local, two hours east of UTC.
+    p.creation_local_100ns = (1605830400ull + 11644473600ull) * 10'000'000ull + 1'234'567ull;
+    p.creation_offset_minutes = 120;
+    p.kernel_time = 156250;
+    p.user_time = 312500;
+    p.thread_count = 3;
+    p.handle_count = 44;
+    p.base_priority = 8;
+    p.page_faults = 1234;
+    p.working_set = 5 << 20;
+    p.page_file_usage = 3 << 20;
+    p.peak_page_file_usage = 4 << 20;
+    p.minimum_working_set = 204800;
+    p.maximum_working_set = 1413120;
+    p.io = vitreo::winapi::WmiProcessFacts::Io{8, 1, 9, 7000, 10, 90};
+    f.processes.push_back(p);
+    const auto instances = vitreo::winapi::build_wmi_instances(f, u"ROOT\\CIMV2");
+    const auto value = [&](std::u16string_view cls, const std::string& prop) {
+        for (const auto& i : instances) {
+            if (!vitreo::ascii_iequals(i.cls->name, cls)) continue;
+            const int idx = wmi::find_property(*i.cls, wmi::widen(prop));
+            EXPECT_GE(idx, 0) << prop;
+            if (idx < 0) return std::string("no property");
+            const auto& v = i.values[static_cast<usize>(idx)];
+            if (!v) return std::string("NULL");
+            if (const auto* s = std::get_if<std::u16string>(&v->v)) return wmi::narrow(*s);
+            if (const auto* n = std::get_if<i64>(&v->v)) return std::to_string(*n);
+            if (const auto* n = std::get_if<u64>(&v->v)) return std::to_string(*n);
+            return std::string("other type");
+        }
+        return std::string("no instance");
+    };
+    const std::map<std::string, std::string> facts = {
+        {"NULL", "NULL"},
+        {"the image's file name", "a.exe"},
+        {"the command line, as given", "\"C:\\d\\a.exe\"  wait"},
+        {"the image's path", "C:\\d\\a.exe"},
+        {"the class's name", "Win32_Process"},
+        {"Win32_ComputerSystem", "Win32_ComputerSystem"},
+        {"Win32_OperatingSystem", "Win32_OperatingSystem"},
+        {"the computer's name", "HOST"},
+        {"Win32_OperatingSystem.Name", value(u"Win32_OperatingSystem", "Name")},
+        {"Win32_OperatingSystem.Version", value(u"Win32_OperatingSystem", "Version")},
+        {"the process ID in decimal", "4711"},
+        {"the process ID", "4711"},
+        {"the creator's ID", "815"},
+        {"GetProcessTimes' creation time, local, microseconds", "20201120000000.123456+120"},
+        {"GetProcessTimes' kernel time", "156250"},
+        {"GetProcessTimes' user time", "312500"},
+        {"GetProcessHandleCount", "44"},
+        {"its threads", "3"},
+        {"ProcessIdToSessionId", "2"},
+        {"the base priority", "8"},
+        {"GetProcessWorkingSetSize's minimum, KB", "200"},
+        {"GetProcessWorkingSetSize's maximum, KB", "1380"},
+        {"PageFaultCount", "1234"},
+        {"WorkingSetSize, as is", "5242880"},
+        {"PeakWorkingSetSize, KB", "5120"},
+        {"PagefileUsage, KB", "3072"},
+        {"PeakPagefileUsage, KB", "4096"},
+        {"PrivateUsage, as is", "3145728"},
+        {"ReadOperationCount", "8"},
+        {"ReadTransferCount", "7000"},
+        {"WriteOperationCount", "1"},
+        {"WriteTransferCount", "10"},
+        {"OtherOperationCount", "9"},
+        {"OtherTransferCount", "90"},
+    };
+    // No source in Vitreo: NULL, named in the log.
+    const std::string quotas = "Quota";
+    for (const char* recording : {"wmi_process_probe.expected", "wmi_process_probe.x86.expected"}) {
+        const auto lines = probe_lines(recording);
+        usize checked = 0;
+        bool in = false;
+        for (const auto& l : lines) {
+            if (l.rfind("one process", 0) == 0) { in = true; continue; }
+            if (l.rfind("by path", 0) == 0) break;
+            const auto colon = l.find(": ");
+            if (!in || colon == std::string::npos || l.find(' ', 2) < colon) continue;
+            const std::string prop = l.substr(2, colon - 2), fact = l.substr(colon + 2);
+            if (prop.rfind(quotas, 0) == 0) {
+                EXPECT_EQ(value(u"Win32_Process", prop), "NULL") << prop;
+                continue;
+            }
+            const auto known = facts.find(fact);
+            ASSERT_NE(known, facts.end()) << l;
+            EXPECT_EQ(value(u"Win32_Process", prop), known->second) << l;
+            ++checked;
+        }
+        EXPECT_EQ(checked, 39u) << recording;
+    }
+    // The Idle process has a name and no image; a process that cannot be read
+    // has no command line.
+    f.processes = {{}};
+    const auto idle = vitreo::winapi::build_wmi_instances(f, u"ROOT\\CIMV2");
+    const auto& row = idle.back();
+    ASSERT_TRUE(vitreo::ascii_iequals(row.cls->name, u"Win32_Process"));
+    const auto& name = row.values[static_cast<usize>(wmi::find_property(*row.cls, u"Name"))];
+    ASSERT_TRUE(name.has_value());
+    EXPECT_EQ(wmi::narrow(std::get<std::u16string>(name->v)), "System Idle Process");
+    for (const auto* prop : {u"ExecutablePath", u"CommandLine", u"MaximumWorkingSetSize", u"CreationDate"}) {
+        EXPECT_FALSE(row.values[static_cast<usize>(wmi::find_property(*row.cls, prop))].has_value());
+    }
 }
 
 // --- volumes, partitions, network adapters ---------------------------------------

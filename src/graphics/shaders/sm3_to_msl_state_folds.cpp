@@ -6,10 +6,10 @@
 
 #include <array>
 #include <cstring>
-#include <iomanip>
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <utility>
 
 namespace vitreo::graphics {
 
@@ -275,58 +275,83 @@ std::string apply_sm3_clip_planes(std::string msl) {
     return msl;
 }
 
-std::string apply_sm3_sampler_lod_bias(
-    std::string msl,
-    const std::array<float, SM3_MAX_SAMPLERS>& lod_biases) {
-    const auto literal = [](float value) {
-        std::ostringstream out;
-        out << std::setprecision(9) << value;
-        std::string result = out.str();
-        if (result.find_first_of(".eE") == std::string::npos) result += ".0";
-        return result;
-    };
-    const auto matching_paren = [&](usize open) {
-        unsigned depth = 0;
-        for (usize i = open; i < msl.size(); ++i) {
-            if (msl[i] == '(') {
-                ++depth;
-            } else if (msl[i] == ')' && --depth == 0) {
-                return i;
-            }
-        }
-        return std::string::npos;
-    };
+std::string apply_vertex_depth_bias(std::string msl) {
+    usize constants = msl.find("struct Sm3Constants");
+    if (constants == std::string::npos) constants = msl.find("struct FFUniforms");
+    if (constants == std::string::npos) return msl;
+    const usize constants_close = msl.find("};", constants);
+    if (constants_close == std::string::npos) return msl;
+    msl.insert(constants_close, "    float4 depth_bias;\n");
 
-    for (u32 sampler = 0; sampler < lod_biases.size(); ++sampler) {
-        if (lod_biases[sampler] == 0.0f) continue;
-        const std::string value = literal(lod_biases[sampler]);
-        const std::string marker =
-            ".sample(samp" + std::to_string(sampler) + ",";
+    const usize ret = msl.rfind("    return out;");
+    if (ret == std::string::npos) return msl;
+    msl.insert(ret,
+               "    {\n"
+               "        const float biased = out.position.z + cb.depth_bias.x * out.position.w;\n"
+               "        const bool inside = out.position.z >= 0.0 && "
+               "out.position.z <= out.position.w;\n"
+               "        out.position.z = inside ? clamp(biased, 0.0, out.position.w) : biased;\n"
+               "    }\n");
+    return msl;
+}
+
+std::string apply_sm3_sampler_lod_bias(std::string msl) {
+    const usize constants = msl.find("struct Sm3Constants");
+    if (constants == std::string::npos) return msl;
+    const usize constants_close = msl.find("};", constants);
+    if (constants_close == std::string::npos) return msl;
+    msl.insert(constants_close, "    float4 sampler_lod_biases[4];\n");
+
+    // The argument list of `name(` inside the sample call [open, close].
+    const auto argument = [&msl](std::string_view name, usize open,
+                                 usize close) -> std::pair<usize, usize> {
+        const usize at = msl.find(name, open);
+        if (at == std::string::npos || at > close) return {0, 0};
+        const usize inner = at + name.size() - 1;
+        const usize end = matching_paren(msl, inner);
+        if (end == std::string::npos || end > close) return {0, 0};
+        return {inner, end};
+    };
+    for (u32 sampler = 0; sampler < SM3_MAX_SAMPLERS; ++sampler) {
+        const std::string bias = "cb.sampler_lod_biases[" +
+                                 std::to_string(sampler / 4) + "]." +
+                                 "xyzw"[sampler % 4];
+        const std::string marker = "(samp" + std::to_string(sampler) + ",";
         usize search = 0;
         while ((search = msl.find(marker, search)) != std::string::npos) {
-            const usize sample_open = msl.find('(', search);
-            usize sample_close = matching_paren(sample_open);
-            if (sample_close == std::string::npos) break;
-            const auto add_to_argument = [&](std::string_view name) {
-                const usize argument = msl.find(name, sample_open);
-                if (argument == std::string::npos || argument > sample_close) {
-                    return false;
-                }
-                const usize open = argument + name.size() - 1;
-                const usize close = matching_paren(open);
-                if (close == std::string::npos || close > sample_close) {
-                    return false;
-                }
-                msl.insert(close, " + " + value);
-                sample_close += value.size() + 3;
-                return true;
-            };
-            if (!add_to_argument("bias(") && !add_to_argument("level(")) {
-                const std::string addition = ", bias(" + value + ")";
-                msl.insert(sample_close, addition);
-                sample_close += addition.size();
+            // The argument list of a sample or a sample_compare.
+            const usize open = search;
+            const usize close = matching_paren(msl, open);
+            if (close == std::string::npos) break;
+            search = open + 1;
+            auto found = argument("bias(", open, close);
+            if (found.second == 0) found = argument("level(", open, close);
+            if (found.second != 0) {
+                msl.insert(found.second, " + " + bias);
+                continue;
             }
-            search = sample_close + 1;
+            found = argument("gradient2d(", open, close);
+            if (found.second == 0) found = argument("gradientcube(", open, close);
+            if (found.second == 0) found = argument("gradient3d(", open, close);
+            if (found.second == 0) {
+                msl.insert(close, ", bias(" + bias + ")");
+                continue;
+            }
+            // A sample takes gradients or a bias, not both. The level is the
+            // logarithm of the gradients' length, so a bias scales them.
+            unsigned depth = 0;
+            usize comma = found.first;
+            for (; comma < found.second; ++comma) {
+                if (msl[comma] == '(') ++depth;
+                else if (msl[comma] == ')') --depth;
+                else if (msl[comma] == ',' && depth == 1) break;
+            }
+            if (comma >= found.second) continue;
+            const std::string scale = ") * exp2(" + bias + ")";
+            msl.insert(found.second, scale);
+            msl.insert(comma + 1, "(");
+            msl.insert(comma, scale);
+            msl.insert(found.first + 1, "(");
         }
     }
     return msl;

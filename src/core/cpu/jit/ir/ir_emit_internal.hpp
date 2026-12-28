@@ -371,6 +371,23 @@ constexpr u32 kIrScratchCount =
     }
 }
 
+/// A link-miss-only record whose operand sits in X0 (emit_update_rip's
+/// register) is moved to a register no exit path writes before the miss
+/// store: X5, X9 or X8 (the direct-link slot owns X17/W3/W4, the kind store
+/// W4). One MOV on the hot path instead of the whole record store.
+/// VITREO_JIT_IR_JCC_LINK_MISS_FLAGS only.
+/// Returns the MOV to emit, or 0 for none.
+[[nodiscard]] inline u32 relocate_x0_operand(u8& src, u8& dst) {
+    if (src == 17 || dst == 17) return 0;
+    if (src != 0 && dst != 0) return 0;
+    const u8 other = src == 0 ? dst : src;
+    u8 spare = 5;
+    if (other == spare) spare = 9;
+    if (src == 0) src = spare;
+    if (dst == 0) dst = spare;
+    return arm64::mov_x(spare, 0);
+}
+
 }  // namespace
 
 // Host helpers the snapshot emitter calls by BLR; defined in

@@ -5,6 +5,7 @@
 /// @brief Indirect arguments, dispatch calls, prebuilt native states, and draw calls.
 
 #include "graphics/contracts/backend_bindings.hpp"
+#include "graphics/contracts/gpu_access.hpp"
 #include <array>
 #include <cstdio>
 #include <cstring>
@@ -97,14 +98,23 @@ struct BackendDispatchCall {
     bool explicit_ordering{false};
     /// With explicit_ordering: an indirect dispatch as well, whose arguments
     /// an earlier dispatch makes visible only through a barrier (Vulkan:
-    /// VK_ACCESS_INDIRECT_COMMAND_READ_BIT). False: an indirect dispatch is
-    /// ordered after every earlier one.
+    /// VK_ACCESS_INDIRECT_COMMAND_READ_BIT; D3D12: the transition to
+    /// INDIRECT_ARGUMENT). False: an indirect dispatch is ordered after every
+    /// earlier one.
     bool indirect_ordered_by_barriers{false};
+    /// Nonzero: the dispatches recorded in a row with the same value read and
+    /// write nothing of one another's (one step of several draws a frontend
+    /// lowers), so they may overlap. Against every other dispatch each is
+    /// ordered as the fields above say.
+    u32 independent_group{0};
 
     /// Descriptor tables, indexed by descriptor set. D3D12 also uses the flat
     /// buffer slots reserved for standalone UAV counters.
     std::array<const BackendDescriptorTable*, BACKEND_MAX_DESCRIPTOR_SETS>
         descriptor_tables{};
+
+    /// What the dispatch writes; null when that is not known.
+    std::shared_ptr<const GpuAccess> access;
 
     /// When active, the threadgroup counts come from this buffer and
     /// group_count_x/y/z are ignored. threads_per_group_* stay CPU-side in both
@@ -199,6 +209,14 @@ struct BackendMeshDraw {
 /// BackendDrawCall::stencil_reference: bits 0-7 front, 8-15 back.
 inline constexpr u32 kSeparateStencilReference = 0x80000000u;
 
+/// What s8..s15 of a Direct3D 9 pixel shader read; entry i is register
+/// BACKEND_MAX_TEXTURE_SLOTS + i.
+struct BackendUpperFragmentTextures {
+    std::array<const BackendTexture2D*, BACKEND_UPPER_TEXTURE_SLOTS> textures{};
+    std::array<const BackendTexture3D*, BACKEND_UPPER_TEXTURE_SLOTS> textures_3d{};
+    std::array<BackendSamplerDesc, BACKEND_UPPER_TEXTURE_SLOTS> samplers{};
+};
+
 struct BackendDrawCall {
     /// Explicit frontend certificate: every indirectly reachable resource is
     /// read-only in the FINAL executable stages. Unknown/native MSL is false.
@@ -271,6 +289,11 @@ struct BackendDrawCall {
     /// tables only, and the backend need not resolve `samplers` and
     /// `vertex_samplers`.
     bool binds_samplers{true};
+    /// False: no texture, volume, typed buffer or u# buffer is in a slot of
+    /// its own (`textures` to `vertex_srv_texture_buffers`, and the u# slots
+    /// but the counters): the shaders take them from descriptor tables, and
+    /// the backend need not look at the slots.
+    bool binds_textures{true};
     /// True: what the shaders reach is in the descriptor tables (both stages
     /// have the same ones), behind the vertex-pull table, in the push
     /// constants and in SRV-buffer slot BACKEND_VULKAN_DYNAMIC_OFFSETS_SRV_SLOT
@@ -384,6 +407,10 @@ struct BackendDrawCall {
     /// Per-slot 3D/volume sample source (D3D9 IDirect3DVolumeTexture9).
     std::array<const BackendTexture3D*, BACKEND_MAX_TEXTURE_SLOTS> textures_3d{};
     std::array<BackendSamplerDesc, BACKEND_MAX_TEXTURE_SLOTS> samplers{};
+    /// The fragment samplers above those, or null; owned by the caller for
+    /// the call's duration. A draw with them binds no u# register and no
+    /// border twin (BACKEND_UPPER_TEXTURE_SLOTS); one that does is refused.
+    const BackendUpperFragmentTextures* upper_fragment_textures{nullptr};
     /// Vertex-stage texture namespace. D3D9 vs_3_0 exposes four independent
     /// samplers; the shared backend keeps the full slot count symmetric.
     std::array<const BackendTexture2D*, BACKEND_MAX_TEXTURE_SLOTS>

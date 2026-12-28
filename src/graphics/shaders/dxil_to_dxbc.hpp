@@ -57,6 +57,9 @@ struct DxilToDxbcResult {
     u32 wave_size_max{0};
     /// The SM5.1 DXBC container.
     std::vector<u8> container;
+    /// Where the translation cache has the container compressed, when it
+    /// came from there.
+    StoredSlice stored_container;
 };
 
 /// Lowers the DXIL container at @p data. Mesh, amplification and library

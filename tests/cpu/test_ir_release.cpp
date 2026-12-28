@@ -1,19 +1,15 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
 /// @file test_ir_release.cpp
-/// @brief Decoded-IR retention policy: what may be released, what must be
-///        retained, and that a released block re-decodes transparently.
+/// @brief Decoded-IR retention policy: a block gives its decoded array back,
+///        and a released block re-decodes transparently.
 ///
-/// `DecodedInstruction` is 144 bytes and the block cache used to keep the full
-/// decoded array for every cached block forever. Measured on a logged-in
-/// Battle.net guest: 136,178 live blocks / 957,731 compiled x86 instructions,
-/// ~400 MB of dirty MALLOC_SMALL per process attributed to Vitreo's own heap.
+/// `DecodedInstruction` is 104 bytes. A large program has more than a hundred
+/// thousand live blocks with about a million x86 instructions, so a block cache
+/// that kept every decoded array would hold about 100 MB per process.
 ///
-/// The array may only be dropped when generated code did not bake
-/// `&instructions[i]` into the arena. These tests pin both arms: the release
-/// arm (so the win cannot silently regress) and -- much more importantly -- the
-/// FAIL-CLOSED arm, because freeing an array a delegate stencil still points
-/// into is a use-after-free that surfaces as guest corruption far from here.
+/// No compiled block needs the array: an interpreter delegate reads a copy of
+/// its one instruction that lies behind the block's own code.
 
 #include <gtest/gtest.h>
 
@@ -55,7 +51,7 @@ protected:
 
 }  // namespace
 
-// The release arm. A block with no baked pointers gives its array back while
+// A block gives its array back while
 // keeping every cheap scalar the cache and the linked fast path read.
 TEST_F(IrReleaseTest, ReleasesArrayButKeepsScalars) {
     if (!jit::release_decoded_enabled()) GTEST_SKIP();
@@ -66,7 +62,7 @@ TEST_F(IrReleaseTest, ReleasesArrayButKeepsScalars) {
     const u32 byte_length = block.byte_length;
     const bool ends_with_branch = block.ends_with_branch;
 
-    EXPECT_TRUE(jit::release_block_decoded(block, /*has_baked_pointers=*/false));
+    EXPECT_TRUE(jit::release_block_decoded(block));
 
     EXPECT_EQ(block.instructions.size(), 0u);
     EXPECT_EQ(block.instructions.capacity(), 0u);
@@ -81,22 +77,6 @@ TEST_F(IrReleaseTest, ReleasesArrayButKeepsScalars) {
     EXPECT_EQ(stats.released_bytes, 2u * sizeof(DecodedInstruction));
 }
 
-// The fail-closed arm. This is the one that matters: a delegate-bearing block
-// must never lose its array, whatever the gate says.
-TEST_F(IrReleaseTest, RetainsWhenGeneratedCodeBakedPointers) {
-    auto block = decode_basic_block(m_memory, kBase, true);
-    ASSERT_EQ(block.instructions.size(), 2u);
-    const DecodedInstruction* before = block.instructions.data();
-
-    EXPECT_FALSE(jit::release_block_decoded(block, /*has_baked_pointers=*/true));
-
-    EXPECT_EQ(block.instructions.size(), 2u);
-    EXPECT_EQ(block.instructions.data(), before);
-    EXPECT_FALSE(block.instructions_released);
-    EXPECT_EQ(jit::decoded_release_stats().retained_delegate, 1u);
-    EXPECT_EQ(jit::decoded_release_stats().releases, 0u);
-}
-
 // A released block re-decodes transparently and reproduces the same IR.
 TEST_F(IrReleaseTest, RematerializeRebuildsIdenticalInstructions) {
     if (!jit::release_decoded_enabled()) GTEST_SKIP();
@@ -106,7 +86,7 @@ TEST_F(IrReleaseTest, RematerializeRebuildsIdenticalInstructions) {
     const Opcode op0 = block.instructions[0].opcode;
     const Opcode op1 = block.instructions[1].opcode;
 
-    ASSERT_TRUE(jit::release_block_decoded(block, false));
+    ASSERT_TRUE(jit::release_block_decoded(block));
     ASSERT_TRUE(block.instructions.empty());
 
     ASSERT_TRUE(rematerialize_block_instructions(m_memory, block));
@@ -137,7 +117,7 @@ TEST_F(IrReleaseTest, RematerializeFailsWhenGuestBytesChanged) {
 
     auto block = decode_basic_block(m_memory, kBase, true);
     ASSERT_EQ(block.instruction_count, 2u);
-    ASSERT_TRUE(jit::release_block_decoded(block, false));
+    ASSERT_TRUE(jit::release_block_decoded(block));
 
     // `nop ; nop ; nop` -- same span, different shape (three instructions).
     const std::vector<u8> rewritten = {0x90, 0x90, 0x90};
@@ -157,7 +137,7 @@ TEST_F(IrReleaseTest, EmptyBlockIsNeitherReleasedNorRematerialized) {
     empty.start_addr = kBase;
     empty.is_64bit = true;
 
-    EXPECT_FALSE(jit::release_block_decoded(empty, false));
+    EXPECT_FALSE(jit::release_block_decoded(empty));
     EXPECT_FALSE(empty.instructions_released);
     EXPECT_FALSE(rematerialize_block_instructions(m_memory, empty));
     EXPECT_EQ(jit::decoded_release_stats().redecodes, 0u);

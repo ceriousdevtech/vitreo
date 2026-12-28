@@ -57,7 +57,7 @@ TEST_F(JitExecTest, DirectPatchedTakenJccBypassesL1AndInvalidatesByGeneration) {
         REG_SCRATCH0, REG_CPU_STATE, rip_offset() >> 3);
     const u32 load_l1 = arm64::ldr_x_uoff(
         16, REG_JIT_CTX, JIT_CTX_OFF_L1_BASE >> 3);
-    // A block now carries one patch slot PER constant forward edge (the
+    // A block carries one patch slot PER constant forward edge (the
     // taken edge AND the fall-through), so collect every slot instead of
     // assuming the first generation load belongs to the taken edge. Each
     // slot's fall-through lies in the same part of the block as the slot.
@@ -326,11 +326,11 @@ TEST_F(JitExecTest, EvictedDirectTargetWriteInvalidatesIncomingPatch) {
 // ---- Precise unlinking ------------------------------------------------------
 //
 // A guest code write fails closed only the patched edges whose TARGET
-// translated the written bytes. It used to bump the process-wide link
-// generation, which failed every patched edge in the process closed -- and
-// those stayed on the L1 probe until their source or target was republished.
-// A JS engine writes code all the time, so a renderer's never-rewritten
-// browser-engine code ran nearly every hop through the probe.
+// translated the written bytes. Bumping the process-wide link generation
+// instead would fail every patched edge in the process closed, and those would
+// stay on the L1 probe until their source or target is republished. A script
+// engine writes code all the time, so code that is never rewritten would run
+// nearly every hop through the probe.
 
 namespace {
 
@@ -431,7 +431,7 @@ TEST_F(JitExecTest, UnrelatedCodeWriteKeepsDirectLinkPatched) {
     m_jit->publish_compiled_block(*cached_target, *target_compiled);
 
     // Unrelated code at 0x4000 (INC EDX ; JMP 0x3000), compiled and cached,
-    // then rewritten: a JS engine replacing code next to the linked pair.
+    // then rewritten: a script engine replacing code next to the linked pair.
     const u8 other_code[] = {0x42, 0xE9, 0xFA, 0xEF, 0xFF, 0xFF};
     auto other = decode_block32(*m_memory, 0x4000, other_code,
                                 sizeof(other_code));
@@ -592,9 +592,10 @@ TEST_F(JitExecTest, ReAdoptedSourceRecordsItsSitesOnce) {
     m_jit->set_block_cache(nullptr);
 }
 
-// Many sources published after one shared target (V8 baseline code calling
-// the same builtin): each source's own slot is linked even though the
-// target's site list holds every other caller, and each is recorded once.
+// Many sources published after one shared target (as when a script engine's
+// compiled functions call the same builtin): each source's own slot is linked
+// even though the target's site list holds every other caller, and each is
+// recorded once.
 TEST_F(JitExecTest, ManySourcesPublishedAfterTheirTargetEachLinkTheirOwnSlot) {
     struct MemoScope {
         MemoScope() {
@@ -795,8 +796,8 @@ TEST_F(JitExecTest, LostPurgedHistoryUnlinksOnlyTargetsPatchedSinceSync) {
 
 // The same loss after a sync that found nothing new: no write was on its way
 // when the edge was filed, so no lost write can have missed it, and the edge
-// stays. Unlinking it as well meant that one thread losing the history cut
-// every edge it had linked since the last write, however long ago.
+// stays. If it were unlinked as well, one thread losing the history would cut
+// every edge it has linked since the last write, however long ago.
 TEST_F(JitExecTest, LostPurgedHistoryKeepsTargetsPatchedBeforeAnIdleSync) {
     LinkScope link_scope;
     BlockCache cache;

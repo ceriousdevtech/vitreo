@@ -2,6 +2,7 @@
 #import <Metal/Metal.h>
 #import <CoreFoundation/CoreFoundation.h>
 #include "graphics/metal/graphics_metal_switches.hpp"
+#include "graphics/metal/metal_backend_pipeline.hpp"
 #include "graphics/metal/metal_residency.hpp"
 #include "core/base/graphics_shared_switches.hpp"
 #include "graphics/metal/metal_gpu_profile.hpp"
@@ -31,7 +32,9 @@ MetalCommandRecorder::~MetalCommandRecorder() {
         m_stage_open[s].reset();
         m_stage_done[s].clear();
         m_stage_wait[s].clear();
+        m_stage_recent[s].clear();
     }
+    m_vertex_compute.reset();
     if (m_disabled_depth_stencil) {
         CFRelease(m_disabled_depth_stencil);
         m_disabled_depth_stencil = nullptr;
@@ -92,7 +95,7 @@ void MetalCommandRecorder::ensure_begun() { begin(); }
 // Render pass
 // =============================================================================
 
-void MetalCommandRecorder::begin_render_pass(void* descriptor) {
+void MetalCommandRecorder::begin_render_pass(void* descriptor, const MetalPassAccess& access) {
     end_active_encoder();
     id<MTLCommandBuffer> buf = (__bridge id<MTLCommandBuffer>)m_command_buffer;
     MTLRenderPassDescriptor* desc = (__bridge MTLRenderPassDescriptor*)descriptor;
@@ -128,7 +131,7 @@ void MetalCommandRecorder::begin_render_pass(void* descriptor) {
     }
     m_render_encoder = (__bridge_retained void*)enc;
     open_debug_groups(m_render_encoder);
-    ordering_encoder_began(m_render_encoder, 0);
+    ordering_encoder_began(m_render_encoder, 0, &access);
     reset_render_state_cache();
     static u32 pass_trace = 0;
     ++pass_trace;
@@ -168,20 +171,26 @@ void MetalCommandRecorder::end_render_pass() {
 // Render state
 // =============================================================================
 
-void MetalCommandRecorder::set_render_pipeline(void* pso) {
-    if (m_render_encoder == nullptr) return;
-    if (m_render_pipeline_bound && m_render_pipeline == pso) return;
+bool MetalCommandRecorder::set_render_pipeline(void* pso) {
+    if (m_render_encoder == nullptr) return false;
+    if (m_render_pipeline_bound && m_render_pipeline == pso) return true;
+    void* const native = metal_pipeline_state_of(pso);
+    if (native == nullptr) {
+        m_render_pipeline_bound = false;
+        return false;
+    }
     __unsafe_unretained id<MTLRenderCommandEncoder> const enc =
         (__bridge id<MTLRenderCommandEncoder>)m_render_encoder;
     __unsafe_unretained id<MTLRenderPipelineState> const state =
-        (__bridge id<MTLRenderPipelineState>)pso;
+        (__bridge id<MTLRenderPipelineState>)native;
     [enc setRenderPipelineState:state];
     m_render_pipeline = pso;
     if (m_profile) gpu_profile::note_pipeline(m_profile.get(), state.label.UTF8String, true);
     if (gpu_watch::enabled()) {
-        m_cb_summary.pipeline(pso);
+        m_cb_summary.pipeline(native);
     }
     m_render_pipeline_bound = true;
+    return true;
 }
 
 void MetalCommandRecorder::set_depth_stencil(void* state) {
@@ -1289,7 +1298,13 @@ void MetalCommandRecorder::use_compute_resources(
 // Compute
 // =============================================================================
 
-void MetalCommandRecorder::begin_compute(bool concurrent) {
+void MetalCommandRecorder::begin_compute(bool concurrent) { open_compute_encoder(concurrent, nullptr); }
+
+void MetalCommandRecorder::begin_vertex_compute(const MetalPassAccess& access) {
+    open_compute_encoder(false, &access);
+}
+
+void MetalCommandRecorder::open_compute_encoder(bool concurrent, const MetalPassAccess* vertex) {
     end_active_encoder();
     id<MTLCommandBuffer> buf = (__bridge id<MTLCommandBuffer>)m_command_buffer;
     id<MTLComputeCommandEncoder> enc = nil;
@@ -1313,7 +1328,7 @@ void MetalCommandRecorder::begin_compute(bool concurrent) {
     m_compute_encoder = (__bridge_retained void*)enc;
     ++m_compute_encoder_serial;
     open_debug_groups(m_compute_encoder);
-    ordering_encoder_began(m_compute_encoder, 1);
+    ordering_encoder_began(m_compute_encoder, 1, vertex);
     VITREO_TRACE("[command] begin_compute enc=%p\n", m_compute_encoder);
 }
 
@@ -1395,6 +1410,7 @@ void MetalCommandRecorder::set_compute_sampler(void* sampler, u32 index) {
 
 void MetalCommandRecorder::dispatch(u32 gx, u32 gy, u32 gz,
                                     u32 tx, u32 ty, u32 tz) {
+    note_compute_writes();
     if (m_profile) gpu_profile::note_work(m_profile.get());
     __unsafe_unretained id<MTLComputeCommandEncoder> const enc =
         (__bridge id<MTLComputeCommandEncoder>)m_compute_encoder;
@@ -1406,6 +1422,7 @@ void MetalCommandRecorder::dispatch(u32 gx, u32 gy, u32 gz,
 void MetalCommandRecorder::dispatch_indirect(void* args_buffer,
                                              usize args_offset,
                                              u32 tx, u32 ty, u32 tz) {
+    note_compute_writes();
     if (m_profile) gpu_profile::note_work(m_profile.get());
     __unsafe_unretained id<MTLComputeCommandEncoder> const enc =
         (__bridge id<MTLComputeCommandEncoder>)m_compute_encoder;
@@ -1483,6 +1500,18 @@ void MetalCommandRecorder::ensure_blit_encoder() {
         ordering_encoder_began(m_blit_encoder, 2);
         VITREO_TRACE("[command] blit encoder created enc=%p\n", m_blit_encoder);
     }
+    note_compute_writes();  // whichever operation asked for it
+}
+
+/// A large texture copy's name in the GPU profile: its extent, and both
+/// textures' format and usage. ShaderWrite (0x2) or PixelFormatView (0x10)
+/// turns a texture's lossless compression off, so its every byte moves.
+static void large_copy_label(char* out, usize size, id<MTLTexture> from, id<MTLTexture> to,
+                             u32 width, u32 height) {
+    std::snprintf(out, size, "copy-texture %ux%u f%lu/0x%lx > f%lu/0x%lx%s", width, height,
+                  static_cast<unsigned long>(from.pixelFormat), static_cast<unsigned long>(from.usage),
+                  static_cast<unsigned long>(to.pixelFormat), static_cast<unsigned long>(to.usage),
+                  to.iosurface != nil ? " surface" : "");
 }
 
 /// Name one blit operation for the GPU profile: what it does and its size
@@ -1583,11 +1612,20 @@ void MetalCommandRecorder::blit_copy_texture_region(void* src, u32 src_x,
                                                     u32 dst_slice, u32 depth,
                                                     u32 src_z, u32 dst_z) {
     ensure_blit_encoder();
-    note_blit("copy-texture", usize{width} * height * 4);
     __unsafe_unretained id<MTLBlitCommandEncoder> const enc =
         (__bridge id<MTLBlitCommandEncoder>)m_blit_encoder;
     __unsafe_unretained id<MTLTexture> const src_texture = (__bridge id<MTLTexture>)src;
     __unsafe_unretained id<MTLTexture> const dst_texture = (__bridge id<MTLTexture>)dst;
+    if (m_profile) {
+        if (usize{width} * height * 4 <= 1u << 20) {
+            note_blit("copy-texture", usize{width} * height * 4);
+        } else {
+            char label[96];
+            large_copy_label(label, sizeof(label), src_texture, dst_texture, width, height);
+            gpu_profile::note_pipeline(m_profile.get(), label);
+            gpu_profile::note_work(m_profile.get());
+        }
+    }
     [enc copyFromTexture:src_texture
              sourceSlice:src_slice
              sourceLevel:src_level
@@ -1819,6 +1857,8 @@ constexpr MTLRenderStages kAllRenderStages =
     MTLRenderStageMesh;
 constexpr MTLRenderStages kVertexStages =
     MTLRenderStageVertex | MTLRenderStageObject | MTLRenderStageMesh;
+/// Lists stay short: past this many a stage's encoders chain.
+constexpr usize kMaxUnchained = 16;
 }  // namespace
 
 void* MetalCommandRecorder::take_fence() {
@@ -1866,7 +1906,7 @@ void MetalCommandRecorder::prune_stage_fences(StageFences& fences) {
 }
 
 void MetalCommandRecorder::encode_stage_waits(void* encoder, int kind, usize stage,
-                                              const StageFences& wanted) {
+                                              const StageFences& wanted, bool whole) {
     // A list names everything up to its last position only as a whole (vertex
     // stages do not chain), so what this stage covers grows after the loop.
     const auto before = m_stage_open[stage]->covers;
@@ -1885,19 +1925,60 @@ void MetalCommandRecorder::encode_stage_waits(void* encoder, int kind, usize sta
             [(__bridge id<MTLBlitCommandEncoder>)encoder waitForFence:fence];
         }
         for (usize s = 0; s < kStageCount; ++s) covers[s] = std::max(covers[s], f->covers[s]);
-        covers[f->stage] = std::max(covers[f->stage], f->sequence);
+        if (whole || f->stage != 0) covers[f->stage] = std::max(covers[f->stage], f->sequence);
     }
+}
+
+std::shared_ptr<MetalCommandRecorder::StageFence>
+MetalCommandRecorder::recent_fence(usize stage, u64 need) const {
+    if (need <= m_stage_complete[stage]) return nullptr;
+    const StageFences& recent = m_stage_recent[stage];
+    const auto at = std::lower_bound(recent.begin(), recent.end(), need,
+                                     [](const auto& f, u64 sequence) { return f->sequence < sequence; });
+    if (at != recent.end()) return *at;
+    // The open encoder's own position hides the write before it: wait for
+    // every encoder before this one.
+    return recent.empty() ? nullptr : recent.back();
+}
+
+void MetalCommandRecorder::encode_vertex_waits(void* encoder, int kind, const MetalPassAccess& access) {
+    StageFences single;
+    if (m_vertex_compute) single.push_back(m_vertex_compute);
+    if (access.exact) {
+        if (auto f = recent_fence(kFragmentStage, std::max(access.fragment, m_stage_unknown[kFragmentStage]))) {
+            single.push_back(std::move(f));
+        }
+        if (auto f = recent_fence(kComputeStage, std::max(access.compute, m_stage_unknown[kComputeStage]))) {
+            single.push_back(std::move(f));
+        }
+    }
+    encode_stage_waits(encoder, kind, 0, single, false);
+    if (!access.exact) encode_stage_waits(encoder, kind, 0, m_stage_wait[0]);
+}
+
+void MetalCommandRecorder::add_vertex_access(const MetalPassAccess& access) {
+    if (!m_stage_open[0]) return;
+    const bool render = m_render_encoder != nullptr;
+    encode_vertex_waits(render ? m_render_encoder : m_compute_encoder, render ? 0 : 1, access);
+    m_open_exact = m_open_exact && access.exact;
+    m_last_vertex_covers = m_stage_open[0]->covers;
+    if (render) note_pass_writes(access);
 }
 
 void MetalCommandRecorder::stage_barrier(u32 before, u32 after) {
     if (!m_stage_ordering) {
         m_stage_ordering = true;
+        static std::atomic<u64> queues{0};
+        m_position_base = (queues.fetch_add(1, std::memory_order_relaxed) + 1) << GpuWriteMark::kQueueShift;
         // An encoder open now starts its fences late, with nothing to wait for.
         if (m_render_encoder != nullptr) {
             m_stage_open[0] = take_stage_fence(0);
             m_stage_open[1] = take_stage_fence(1);
+            m_open_exact = false;
+            note_pass_writes({});
         } else if (m_compute_encoder != nullptr || m_blit_encoder != nullptr) {
             m_stage_open[2] = take_stage_fence(2);
+            m_stage_unknown[2] = m_stage_open[2]->sequence;
         }
     }
     // Work before the barrier in a stage it names, and what that stage was
@@ -1922,9 +2003,13 @@ void MetalCommandRecorder::stage_barrier(u32 before, u32 after) {
     // Every fence but the open encoder's own was updated by an encoder that
     // ended before it began, so a wait in it cannot deadlock.
     if (m_render_encoder != nullptr) {
+        if ((before >> kFragmentStage & 1u) != 0 && (after & 1u) != 0) m_vertex_barrier_in_pass = true;
         for (usize s = 0; s < 2; ++s) {
-            if ((after >> s & 1u) != 0) encode_stage_waits(m_render_encoder, 0, s, m_stage_wait[s]);
+            // What an exact vertex side reads it has waited for by itself.
+            if ((after >> s & 1u) == 0 || (s == 0 && m_open_exact)) continue;
+            encode_stage_waits(m_render_encoder, 0, s, m_stage_wait[s]);
         }
+        m_last_vertex_covers = m_stage_open[0]->covers;
     } else if (m_stage_open[2] && (after >> 2 & 1u) != 0) {
         const auto& open = m_stage_open[2];
         for (const auto& f : m_stage_wait[2]) {
@@ -1935,25 +2020,34 @@ void MetalCommandRecorder::stage_barrier(u32 before, u32 after) {
     }
 }
 
-void MetalCommandRecorder::ordering_encoder_began(void* encoder, int kind) {
+void MetalCommandRecorder::ordering_encoder_began(void* encoder, int kind, const MetalPassAccess* vertex) {
     if (m_stage_ordering && encoder != nullptr) {
-        const usize first = kind == 0 ? 0 : 2, last = kind == 0 ? 1 : 2;
-        // Lists stay short: past this many a stage's encoders chain.
-        constexpr usize kMaxUnchained = 16;
+        // A render encoder has stages 0 and 1, begin_vertex_compute's only 0.
+        const usize first = vertex != nullptr ? 0 : 2;
+        const usize last = vertex == nullptr ? 2 : kind == 0 ? 1 : 0;
         for (usize s = first; s <= last; ++s) m_stage_open[s] = take_stage_fence(s);
-        for (usize s = first; s <= last; ++s) {
-            if (s == 1) {
-                // A fragment stage runs after its own encoder's vertex stage.
-                m_stage_open[1]->covers = m_stage_open[0]->covers;
-            }
-            encode_stage_waits(encoder, kind, s, m_stage_wait[s]);
-            if (s != 0 || m_stage_done[0].size() > kMaxUnchained) {
-                encode_stage_waits(encoder, kind, s, m_stage_done[s]);
-            }
+        if (vertex != nullptr) {
+            m_open_exact = vertex->exact;
+            m_vertex_barrier_in_pass = false;
+            encode_vertex_waits(encoder, kind, *vertex);
+            if (m_stage_done[0].size() > kMaxUnchained) encode_stage_waits(encoder, kind, 0, m_stage_done[0]);
+            m_last_vertex_covers = m_stage_open[0]->covers;
         }
-        // Its fragment stage follows its vertex stage, and the fragment
-        // stages before it (chained above), each after its own.
-        if (kind == 0) m_stage_open[1]->covers[0] = m_stage_open[0]->sequence;
+        if (last != 0) {
+            // A fragment stage runs after its own encoder's vertex stage.
+            if (kind == 0) m_stage_open[1]->covers = m_stage_open[0]->covers;
+            // The stage before it first: it covers most of what barriers name.
+            encode_stage_waits(encoder, kind, last, m_stage_done[last]);
+            encode_stage_waits(encoder, kind, last, m_stage_wait[last]);
+        }
+        if (kind == 0) {
+            // Its fragment stage follows its vertex stage, and the fragment
+            // stages before it (chained above), each after its own.
+            m_stage_open[1]->covers[0] = m_stage_open[0]->sequence;
+            note_pass_writes(*vertex);
+        } else if (vertex != nullptr) {
+            m_vertex_compute = m_stage_open[0];
+        }
     }
     if (!m_ordering || encoder == nullptr) return;
     if (kind == 0 && m_wait_fragment_only) {
@@ -2006,6 +2100,11 @@ void MetalCommandRecorder::ordering_encoder_ending(void* encoder, int kind) {
             }
             m_stage_done[s].push_back(m_stage_open[s]);
             prune_stage_fences(m_stage_done[s]);
+            if (s != 0) {
+                StageFences& recent = m_stage_recent[s];
+                if (recent.size() == kRecentFences) recent.erase(recent.begin());
+                recent.push_back(m_stage_open[s]);
+            }
         }
         m_stage_open[s].reset();
     }
@@ -2148,7 +2247,10 @@ void MetalCommandRecorder::ordering_full_barrier() {
     for (usize s = 0; s < kStageCount; ++s) {
         m_stage_done[s].clear();
         m_stage_wait[s].clear();
+        m_stage_recent[s].clear();
+        m_stage_complete[s] = m_stage_sequence[s];
     }
+    m_vertex_compute.reset();
     std::vector<void*> released;
     released.swap(m_wait_fences);
     released.insert(released.end(), m_group_fences.begin(),

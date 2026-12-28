@@ -1248,9 +1248,6 @@ void JitCompiler::patch_direct_sites(const CompiledBlock& block, bool all,
             entry.retained_bytes = block.guest_size;
             m_memory.add_jit_code_lines(block.guest_addr, target_end);
         }
-        if (block.delegate_insns) {
-            m_retained_target_insns[block.guest_addr] = block.delegate_insns;
-        }
         // Publish the single-instruction direct branch first and the matching
         // generation last. The old generation cannot reach a partly-published
         // edge, and a future generation bump fails closed to the generic tail.
@@ -1481,7 +1478,6 @@ void JitCompiler::release_patch_target_retains(GuestAddr target,
         }
         entry.retained_bytes = 0;
     }
-    if (!m_retained_target_insns.empty()) m_retained_target_insns.erase(target);
 }
 
 void JitCompiler::release_direct_link_targets() noexcept {

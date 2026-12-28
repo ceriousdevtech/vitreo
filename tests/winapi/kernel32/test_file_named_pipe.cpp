@@ -1,11 +1,11 @@
 /// @file test_file_named_pipe.cpp
-/// @brief Unit tests for Windows named-pipe state (Chromium Mojo channel semantics): WaitNamedPipe, pipe modes, peer process ids
+/// @brief Unit tests for Windows named-pipe state: WaitNamedPipe, pipe modes, peer process ids
 
 #include "kernel32_file_fixture.hpp"
 #include "ipc/hwnd_registry.hpp"
 
 // ---------------------------------------------------------------------------
-// Windows named-pipe state (Chromium Mojo channel semantics)
+// Windows named-pipe state (a pipe as the channel between two processes)
 // ---------------------------------------------------------------------------
 
 namespace {
@@ -37,7 +37,7 @@ TEST_F(FileConsoleBridgeTest, WaitNamedPipeSeesExistingServerImmediately) {
     EXPECT_EQ(get_last_error(), 0xDEADu);
 
     EXPECT_FALSE(fm.wait_named_pipe("not-a-pipe", 1));
-    EXPECT_EQ(get_last_error(), error_codes::ERROR_INVALID_NAME);
+    EXPECT_EQ(get_last_error(), error_codes::ERROR_BAD_PATHNAME);   // "reach bare"
 
     ASSERT_TRUE(handles.close(server));
 }
@@ -178,9 +178,9 @@ TEST_F(FileConsoleBridgeTest, SetNamedPipeHandleStateRejectsNonPipeHandle) {
     EXPECT_EQ(err, error_codes::ERROR_INVALID_HANDLE);
 }
 
-// Test 4: the Mojo shape -- a configured named-pipe client survives inheritance
-// at the same handle value, keeps its Windows-visible state, and still carries
-// data both ways.
+// Test 4: a configured named-pipe client survives inheritance at the same
+// handle value, keeps its Windows-visible state, and still carries data both
+// ways.
 TEST_F(FileConsoleBridgeTest, InheritedMojoShapedPipeKeepsStateAndHandle) {
     FileManager parent(vfs, handles, guest_mem);
     const std::string pipe =
@@ -211,7 +211,7 @@ TEST_F(FileConsoleBridgeTest, InheritedMojoShapedPipeKeepsStateAndHandle) {
         HandleTable child_handles;
         FileManager child(vfs, child_handles, guest_mem);
         if (!child.import_inherited_named_pipes(descriptors)) _exit(10);
-        // Chromium indexes the channel by the numeric handle it was told.
+        // A child finds the pipe by the numeric handle value its parent told it.
         if (child_handles.get_type(client) != HandleType::Pipe) _exit(11);
 
         u32 cerr = 0, cflags = 0;
@@ -266,7 +266,7 @@ TEST_F(FileConsoleBridgeTest, InheritedMojoShapedPipeKeepsStateAndHandle) {
 }
 
 // Test 5: GetFileType must not claim an unrecognized handle is a console
-// device. Chromium validates a channel handle's type before using it.
+// device: a program may check the type of a handle before it uses the handle.
 TEST_F(FileConsoleBridgeTest, GetFileTypeRejectsUnknownHandle) {
     FileManager fm(vfs, handles, guest_mem);
     DllExports exports = make_file_exports(fm);

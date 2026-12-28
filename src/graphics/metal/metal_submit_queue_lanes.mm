@@ -139,6 +139,7 @@ void MetalSubmitQueue::encode_block(LaneJob& job) {
         // references (a captured BeginPass retained its attachments) and own
         // their push bytes.
         std::lock_guard<std::mutex> lock(m_mu);
+        const u64 folded = m_passes_folded;
         std::vector<std::pair<u64, u64>> ids;  // captured pass id -> lane id
         const auto lane_id = [&](u64 captured) {
             for (auto it = ids.rbegin(); it != ids.rend(); ++it) {
@@ -179,6 +180,7 @@ void MetalSubmitQueue::encode_block(LaneJob& job) {
             }
         }
         fold_settle_locked();
+        instance().m_lane_passes_folded.fetch_add(m_passes_folded - folded, std::memory_order_relaxed);
         ops = std::move(m_recording);
         m_recording.clear();
         arena = std::move(m_recording_arena);

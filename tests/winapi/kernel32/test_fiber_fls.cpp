@@ -169,11 +169,11 @@ TEST_F(FlsTest, FlsConcurrentGetSetKeepsPerThreadValues) {
 // FLS Contention Benchmark
 // =============================================================================
 
-// Replica of the shape FlsManager used before the per-thread block: one
-// process-global mutex plus a map lookup per leaf call. Kept here so the cost
-// of that shape can be measured against the current one in a single build,
-// instead of inferring it from a CEF launch (which is not a deterministic
-// workload and moves several times more than this change does).
+// The simple alternative to FlsManager's per-thread block: one process-global
+// mutex plus a map lookup per leaf call. It is here so that its cost can be
+// measured against the per-thread block in a single build, instead of inferring
+// it from the launch of a large program (which is not a deterministic workload
+// and varies by several times more than the two designs differ).
 class LegacyFlsStore {
 public:
     u64 get(u32 index) {

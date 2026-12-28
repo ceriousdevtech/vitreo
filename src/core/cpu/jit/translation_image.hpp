@@ -102,7 +102,11 @@ inline constexpr u32 kTableMagic = 0x54495456u;  // "VTIT"
 /// 4: TableHeader carries host_helper_list_hash(): image code calls host
 /// helpers by stable ID through JitContext::host_helpers
 /// (emit_host_addr_imm64), valid while the ID list and its ABI are unchanged.
-inline constexpr u32 kTableVersion = 4;
+/// 5: each block's precise-RIP map is in the tables (BlockEntry::
+/// rip_map_offset), ready for a fault handler, and code_ranges finds the block
+/// of a PC. The emission kept for adoption no longer carries what the map was
+/// made from.
+inline constexpr u32 kTableVersion = 5;
 // TableHeader::flags otherwise carries StoredKey's emitter flags.
 inline constexpr u32 kInlineTsoCrossings = 1u << 31;
 
@@ -124,9 +128,18 @@ struct TableHeader {
     u64 thunk_hi{0};
     /// host_helper_list_hash() the code's helper IDs were emitted against.
     u32 helper_list_hash{0};
+    u32 code_range_count{0};   ///< CodeRange records, by begin
+    u32 code_ranges_offset{0};
     u32 reserved{0};
 };
-static_assert(sizeof(TableHeader) == 88);
+static_assert(sizeof(TableHeader) == 96);
+
+/// One stretch of code (a whole block, or the hot or cold part of a split one)
+/// and the BlockEntry it belongs to. Its end is that entry's.
+struct CodeRange {
+    u32 begin{0};  ///< from the start of the code section
+    u32 block{0};
+};
 
 /// One block, sorted by guest_addr. Offsets into the tables are from the
 /// start of the tables; code_offset is from the start of the code section.
@@ -136,14 +149,16 @@ struct BlockEntry {
     u32 code_offset{0};
     u32 code_size{0};        ///< bytes; the hot part of a split block
     u32 guest_bytes_offset{0};
-    u32 meta_offset{0};      ///< format-10 StoredEmission without its words
+    u32 meta_offset{0};      ///< format-10 StoredEmission without its words and sites
     u32 meta_len{0};
     /// Split placement (jit_split_layout.hpp), as in the arena: the cold part
     /// sits at code_offset + cold_offset, inside the same 32 KiB window, so
     /// both fit 16 bits. cold_size 0: the block is one range.
     u16 cold_offset{0};
     u16 cold_size{0};
-    u32 reserved{0};
+    /// Its precise-RIP map (pack_jit_rip_map), 8-byte aligned; 0: nothing in
+    /// the block can fault at a guest instruction.
+    u32 rip_map_offset{0};
 };
 static_assert(sizeof(BlockEntry) == 40);
 
@@ -161,6 +176,7 @@ struct LoadedImage {
     TableHeader header{};
     const BlockEntry* entries{nullptr};
     std::span<const u8> tables;
+    std::span<const CodeRange> code_ranges;
     /// The entry for the block starting at @p addr, or nullptr.
     [[nodiscard]] const BlockEntry* find(u64 addr) const noexcept;
 };
@@ -221,5 +237,10 @@ void reset_for_test() noexcept;
 /// Internals of image_code_live (jit_code_arena.hpp), signal safe.
 [[nodiscard]] bool g_withdrawn_for_liveness() noexcept;
 [[nodiscard]] bool code_in_any_image(const void* code) noexcept;
+/// The packed precise-RIP map of the image block whose code holds @p pc, with
+/// @p offset the PC's distance from the block's start; nullptr outside the
+/// blocks of every image. A block is entered through the links of others as
+/// well as by the dispatcher, so this needs no adoption. Signal safe.
+[[nodiscard]] const void* rip_map_for(uintptr_t pc, u32& offset) noexcept;
 
 }  // namespace vitreo::cpu::jit::timage

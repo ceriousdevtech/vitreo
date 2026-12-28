@@ -118,7 +118,8 @@ void JitCompiler::emit_region_inline_store(u8 src, u8 base_x, u8 off_w,
 }
 
 // Check-byte form of the 32-bit guest-base store. One LDR of the map base, one
-// UBFX + LDRB per touched host page, one CBNZ, one store.
+// UBFX + LDRB for the first byte's host page, one CBNZ, one store. (A site that
+// cannot learn of a crossing from a fault probes the last byte's page too.)
 //
 // It replaces, in one byte:
 //
@@ -136,8 +137,8 @@ void JitCompiler::emit_region_inline_store(u8 src, u8 base_x, u8 off_w,
 // Precision moves in the safe direction on both counts: HoldsCode is published
 // before a translation is reachable and cleared only after every record of the
 // page holding code is gone, and Watched covers whole host pages even where a
-// watched allocation only partly fills them (over-report, never under-report --
-// docs: getwritewatch_gc_landmine).
+// watched allocation only partly fills them (over-report, never under-report: a
+// garbage collector that misses a written page frees live objects).
 //
 // Guest page protection is deliberately not part of this: the 32-bit
 // reservation keeps every committed host page RW and records the guest flag for
@@ -179,29 +180,52 @@ void JitCompiler::emit_linear_store_checked(u8 src_arm_reg, u8 addr_arm_reg,
     if (width == 8) emit(arm64::mov_x(10, src_arm_reg));
     else            emit(arm64::mov_w(10, src_arm_reg));
 
-    // X3 = check map base. Not pinned for 32-bit blocks: x15 already holds the
-    // ESP frame there, which the x64 path (where x15 pins this map) has no use
-    // for.
-    emit(arm64::ldr_x_uoff(3, REG_JIT_CTX, JIT_CTX_OFF_LINEAR_CHECK_MAP >> 3));
+    // A crossing-by-fault site (linear_fault.hpp, kTsoCrossingVariantWords)
+    // asks about its FIRST byte only: a store whose last byte is in the next
+    // host page crosses a 16-byte granule, so its release store
+    // alignment-faults before writing anything and the site is redirected to
+    // the variant in its cold stub, which asks the page question. A single
+    // byte never crosses.
+    const bool crossing_by_fault = linear32_store_crosses_by_fault(width);
+    const bool first_byte_only = width == 1 || crossing_by_fault;
     const u8 index_bits = m_cfg.linear32_check_index_bits;
-    emit(arm64::ubfx_x(4, 9, static_cast<u8>(kLinearHostPageShift),
-                       index_bits));
-    // Read only the checked endpoints: an adjacent halfword can extend past
-    // the last map byte when the map ends at the host VA limit. Both indices
-    // are bounded, including when the 32-bit endpoint wraps, and this probe
-    // leaves NZCV untouched.
-    emit(arm64::ldrb_reg(5, 3, 4));
-    if (width > 1) {
+    u32 check_cbnz = 0;
+    u8 check_reg = 3;
+    if (first_byte_only) {
+        // The map base is not pinned for 32-bit blocks: x15 already holds the
+        // ESP frame there, which the x64 path (where x15 pins this map) has no
+        // use for.
+        emit(arm64::ldr_x_uoff(4, REG_JIT_CTX, JIT_CTX_OFF_LINEAR_CHECK_MAP >> 3));
+        emit(arm64::ubfx_x(3, 9, static_cast<u8>(kLinearHostPageShift),
+                           index_bits));
+        emit(arm64::ldrb_reg(3, 4, 3));
+        check_cbnz = static_cast<u32>(m_code_buf.size());
+        emit(0);  // CBNZ W3, .cold  (patched by the stub flush)
+    } else {
+        check_reg = 5;
+        emit(arm64::ldr_x_uoff(3, REG_JIT_CTX, JIT_CTX_OFF_LINEAR_CHECK_MAP >> 3));
+        emit(arm64::ubfx_x(4, 9, static_cast<u8>(kLinearHostPageShift),
+                           index_bits));
+        // Read only the checked endpoints: an adjacent halfword can extend past
+        // the last map byte when the map ends at the host VA limit. Both indices
+        // are bounded, including when the 32-bit endpoint wraps, and this probe
+        // leaves NZCV untouched.
+        emit(arm64::ldrb_reg(5, 3, 4));
         emit(arm64::add_w_imm(6, 9, static_cast<u32>(width - 1)));
         emit(arm64::ubfx_x(6, 6, static_cast<u8>(kLinearHostPageShift),
                            index_bits));
         emit(arm64::ldrb_reg(7, 3, 6));
         emit(arm64::orr_x(5, 5, 7));
+        check_cbnz = static_cast<u32>(m_code_buf.size());
+        emit(0);  // CBNZ W5, .cold
     }
-    const u32 check_cbnz = static_cast<u32>(m_code_buf.size());
-    emit(0);  // CBNZ W5, .cold  (patched by the stub flush)
 
-    if (esp_frame_disp >= 0 && width == 4 && m_esp_frame_live) {
+    if (crossing_by_fault) {
+        // Exactly [check-byte branch, ADD, release store], which is how the
+        // fault handler recognizes the site.
+        emit(arm64::add_x(4, REG_LINEAR_BASE, 9));
+        emit_release_store(10, 4, width);
+    } else if (esp_frame_disp >= 0 && width == 4 && m_esp_frame_live) {
         if (tso_ordered()) {
             // Stack stores are ordered too. A guest that hands another thread
             // a pointer to a local has published stack memory, and nothing
@@ -217,14 +241,10 @@ void JitCompiler::emit_linear_store_checked(u8 src_arm_reg, u8 addr_arm_reg,
     } else {
         emit_linear_store_body(width);
     }
-    // Mark dirty when any MEM_WRITE_WATCH region is live. The check-map cold
-    // path already marks on the Watched warm arm; doing the same on the fast
-    // path (map byte == 0) restores the legacy over-report safety net. A
-    // false-negative Watched bit would otherwise under-report and free live
-    // GC objects (exact dual-index made that reachable: halfword neighbour
-    // false positives had been routing those stores through record_store).
-    // CBZ on a null published map keeps the unwatched case to one load.
-    emit_mark_write_watch(9, width > 1 ? static_cast<u32>(width - 1) : 0);
+    // No write-watch mark here. kLinearCheckWatched is published by
+    // write_watch::register_region itself, before the region exists, so a clear
+    // check byte says that no byte of the host page is watched. The watched
+    // page's store marks in the cold stub.
 
     ColdLinearStoreStub stub;
     stub.page_branch_pos = check_cbnz;
@@ -233,11 +253,49 @@ void JitCompiler::emit_linear_store_checked(u8 src_arm_reg, u8 addr_arm_reg,
     stub.width = width;
     stub.spill_nzcv = m_flags.stub_spill_nzcv;
     stub.checked = true;
+    stub.check_reg = check_reg;
+    stub.crossing_variant = crossing_by_fault;
     stub.replay = m_ir_stub_replay;
     stub.esp_frame_live = m_esp_frame_live;
     stub.guest_rip = static_cast<GuestAddr>(m_diagnostic_instruction_rip);
     m_cold_linear_store_stubs.push_back(stub);
 }
+
+// The crossing variant of a crossing-by-fault 32-bit store: the twin of
+// cold_mem_emit_crossing_variant, whose layout rules it follows. Entered with
+// the host address in X4, the guest address in W9, the value in X10 and live
+// NZCV in PSTATE. The stub's own entry must be emitted next.
+void JitCompiler::cold_linear_emit_crossing_variant(const ColdLinearStoreStub& s) {
+    const usize start = m_code_buf.size();
+    // A host-page crossing takes the stub's entry with bit 14 of W3 set, which
+    // is no check byte's value: the helper decides both pages.
+    emit(arm64::add_w_imm(3, 9, static_cast<u32>(s.width - 1)));
+    emit(arm64::eor_w(3, 3, 9));
+    const usize crossing = m_code_buf.size();
+    emit(0);  // TBNZ W3, #14 -> stub entry
+    emit(0xD5033BBFu);  // DMB ISH
+    switch (s.width) {
+        case 2: emit(arm64::strh_uoff(10, 4, 0)); break;
+        case 8: emit(arm64::str_x_uoff(10, 4, 0)); break;
+        default: emit(arm64::str_w_uoff(10, 4, 0)); break;
+    }
+    const usize back = m_code_buf.size();
+    emit(arm64::b_imm(cold_branch_disp(back, s.return_pos, 26,
+                                       "linear store crossing variant return")));
+    const usize entry = m_code_buf.size();
+    assert(entry - start == tso_crossing_variant_words() &&
+           "the fault handler locates the variant by its fixed length");
+    m_code_buf[crossing] = arm64::tbnz(
+        3, static_cast<u8>(kLinearHostPageShift),
+        cold_branch_disp(crossing, entry, 14, "linear store crossing variant"));
+    // The plain store can still fault: it is its instruction's second host
+    // interval for precise RIP.
+    u32 owner = 0;
+    if (owning_insn(s.page_branch_pos, owner)) {
+        m_lean_variant_ranges.push_back({start, entry, owner});
+    }
+}
+
 void JitCompiler::emit_linear_store(u8 src_arm_reg, u8 addr_arm_reg, int width,
                                     i32 esp_frame_disp) {
     AttrScope attr_scope(*this, EmitAttribution::MemFast);
@@ -400,6 +458,8 @@ void JitCompiler::emit_flush_cold_linear_store_stubs() {
     // runs.
     for (usize i = 0; i < m_cold_linear_store_stubs.size(); ++i) {
         const ColdLinearStoreStub s = m_cold_linear_store_stubs[i];
+        // Immediately before the entry the check-byte branch names.
+        if (s.crossing_variant) cold_linear_emit_crossing_variant(s);
         const usize dest = m_code_buf.size();
         // Capture the live guest flags at stub ENTRY: the only way in is a
         // CBNZ on a register, so PSTATE still holds what the fast path was
@@ -410,8 +470,8 @@ void JitCompiler::emit_flush_cold_linear_store_stubs() {
             emit(arm64::str_x_uoff(11, 31, 1));
         }
         m_code_buf[s.page_branch_pos] = arm64::cbnz_w(
-            5, cold_branch_disp(s.page_branch_pos, dest, 19,
-                                "linear store stub entry"));
+            s.check_reg, cold_branch_disp(s.page_branch_pos, dest, 19,
+                                          "linear store stub entry"));
         if (s.last_page_branch_pos != static_cast<usize>(-1)) {
             m_code_buf[s.last_page_branch_pos] = arm64::cbnz_w(
                 5, cold_branch_disp(s.last_page_branch_pos, dest, 19,
@@ -429,13 +489,22 @@ void JitCompiler::emit_flush_cold_linear_store_stubs() {
         // OTHER reason a page is marked (kLinearCheckHoldsCode today, anything
         // published later) must reach the helper. Fail closed.
         //
-        // W5 is the OR of touched check bytes. Equality to Watched means
-        // every touched page is clear or watch-only, with no code to invalidate.
+        // The check register is the OR of the check bytes the site read.
+        // Equality to Watched means each of those pages is clear or watch-only,
+        // with no code to invalidate. A crossing-by-fault site read its first
+        // page only, so a store into the next page goes to the helper here.
         usize warm_ne_pos = static_cast<usize>(-1);
+        usize warm_cross_pos = static_cast<usize>(-1);
         if (s.checked) {
-            emit(arm64::subs_w_imm(31, 5, kLinearCheckWatched));
+            emit(arm64::subs_w_imm(31, s.check_reg, kLinearCheckWatched));
             warm_ne_pos = m_code_buf.size();
             emit(0);  // B.NE .helper
+            if (s.crossing_variant) {
+                emit(arm64::add_w_imm(6, 9, static_cast<u32>(s.width - 1)));
+                emit(arm64::eor_w(6, 6, 9));
+                warm_cross_pos = m_code_buf.size();
+                emit(0);  // TBNZ W6, #14, .helper
+            }
             emit_linear_store_body(s.width);
             emit_mark_write_watch(9, s.width > 1
                                          ? static_cast<u32>(s.width - 1)
@@ -451,6 +520,12 @@ void JitCompiler::emit_flush_cold_linear_store_stubs() {
                 arm64::NE,
                 cold_branch_disp(warm_ne_pos, m_code_buf.size(), 19,
                                  "linear store helper entry"));
+            if (warm_cross_pos != static_cast<usize>(-1)) {
+                m_code_buf[warm_cross_pos] = arm64::tbnz(
+                    6, static_cast<u8>(kLinearHostPageShift),
+                    cold_branch_disp(warm_cross_pos, m_code_buf.size(), 14,
+                                     "linear store helper entry"));
+            }
         }
         // Republish a flag record the Tier 1 recovery pass elided, before the
         // helper can raise.

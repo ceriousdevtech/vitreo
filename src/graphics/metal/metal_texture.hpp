@@ -100,6 +100,13 @@ struct TextureDesc {
     u64 heap_offset = 0;
 };
 
+/// Whether Metal keeps @p texture (an id<MTLTexture>, a render target or depth
+/// texture) losslessly compressed: Private storage with GPU-optimized
+/// contents, from 16x16 texels on, and for a colour format neither
+/// PixelFormatView nor ShaderWrite. A depth or stencil format stays compressed
+/// with PixelFormatView. The driver's own answer on an M4 Pro, macOS 26.
+[[nodiscard]] bool texture_is_lossless(void* texture);
+
 class MetalTexture {
 public:
     MetalTexture(void* device, const TextureDesc& desc,

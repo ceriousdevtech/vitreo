@@ -35,6 +35,7 @@
 #include <cstring>
 #include <memory>
 #include <string>
+#include <string_view>
 #include <vector>
 
 extern char** environ;
@@ -268,6 +269,10 @@ void finish(GraphicsBackendDevice& device) {
     (void)device.wait_idle();
 }
 
+/// The child's exit status once it has run and found nothing wrong: a test
+/// binary whose filter selects no test exits 0.
+constexpr int kChildDone = 93;
+
 std::string self_path() {
     char buffer[4096];
     uint32_t size = sizeof(buffer);
@@ -416,7 +421,7 @@ TEST(MetalSharedResourceChild, OpensChecksAndWritesBack) {
                 kMemoryBytes);
     memory.memory->note_written();
     finish(device);
-    std::_Exit(code);
+    std::_Exit(code == 0 ? kChildDone : code);
 }
 
 TEST(MetalSharedResource, TwoProcessesExchangeEveryShapeBothWays) {
@@ -469,7 +474,13 @@ TEST(MetalSharedResource, TwoProcessesExchangeEveryShapeBothWays) {
                   static_cast<unsigned long long>(ids[5]),
                   static_cast<unsigned long long>(ids[6]));
     std::vector<std::string> env_strings;
-    for (char** e = environ; *e != nullptr; ++e) env_strings.emplace_back(*e);
+    for (char** e = environ; *e != nullptr; ++e) {
+        // The child runs one named test: under this process's shard it may
+        // select none.
+        const std::string_view v(*e);
+        if (v.starts_with("GTEST_TOTAL_SHARDS=") || v.starts_with("GTEST_SHARD_")) continue;
+        env_strings.emplace_back(v);
+    }
     env_strings.emplace_back(env_ids);
     std::vector<char*> envp;
     for (auto& e : env_strings) envp.push_back(e.data());
@@ -488,7 +499,8 @@ TEST(MetalSharedResource, TwoProcessesExchangeEveryShapeBothWays) {
     ASSERT_TRUE(WIFEXITED(status));
     // Bits: 1 mips, 2 buffer, 4 msaa, 8 depth, 16 nv12, 32 volume,
     // 64 memory -- the child read the parent's contents; 128 its writes.
-    EXPECT_EQ(WEXITSTATUS(status), 0);
+    ASSERT_NE(WEXITSTATUS(status), 0) << "the second process ran no test";
+    EXPECT_EQ(WEXITSTATUS(status), kChildDone);
 
     // The child's writes, published before it exited.
     device.acquire_shared_writes();

@@ -14,6 +14,13 @@
 #include <winapi/core/marshaler.hpp>
 #include <winapi/msvcrt/memory/crt_memory.hpp>
 
+#include <malloc/malloc.h>
+
+#include <cstdio>
+#include <map>
+#include <random>
+#include <set>
+
 
 using namespace vitreo;
 using namespace vitreo::winapi;
@@ -454,6 +461,77 @@ TEST_F(HeapTest, VaryingSizesWithBoundedLiveSetDoNotGrowSlabsWithoutBound) {
 
 
 #include <winapi/system/ntdll/heap/heap_projection.hpp>
+// Every block of a heap is known by its address alone, whatever was allocated,
+// resized and freed around it, and no other address is a block.
+TEST_F(HeapTest, BlocksKeepTheirSizesThroughRandomUse) {
+    const Handle h = hm.heap_create(0, 0, 0);
+    std::mt19937 random(7);
+    std::map<u64, u64> live;
+    std::set<u64> freed;
+    const auto size = [&]() -> u64 {
+        const u32 kind = random() % 100;
+        if (kind < 90) return random() % 600;
+        return kind < 99 ? random() % 60000 : 0x7F000 + random() % 0x100000;
+    };
+    for (int step = 0; step < 60000; ++step) {
+        auto it = live.empty() ? live.end() : live.lower_bound(random() * u64{0x100000});
+        if (it == live.end()) it = live.begin();
+        const u32 what = random() % 8;
+        if (live.empty() || what < 4) {
+            const u64 n = size();
+            const u64 at = hm.heap_alloc(h, 0, n);
+            ASSERT_NE(at, 0u);
+            ASSERT_TRUE(live.emplace(at, n).second) << "given out twice";
+            freed.erase(at);
+        } else if (what < 7) {
+            ASSERT_TRUE(hm.heap_free(h, 0, it->first));
+            freed.insert(it->first);
+            live.erase(it);
+        } else {
+            const u64 old = it->first;
+            const u64 n = size();
+            const u64 at = hm.heap_realloc(h, 0, old, n);
+            ASSERT_NE(at, 0u);
+            live.erase(it);
+            if (at != old) freed.insert(old);
+            ASSERT_TRUE(live.emplace(at, n).second);
+            freed.erase(at);
+        }
+    }
+    ASSERT_GT(live.size(), 1000u);
+    for (const auto& [at, n] : live) {
+        ASSERT_EQ(hm.heap_size(h, 0, at), n);
+        for (const u64 inside : {at + 1, at + 8}) {
+            ASSERT_EQ(hm.heap_size(h, 0, inside), ~0ULL);
+        }
+        if (n > 16 && !freed.contains(at + 16)) {
+            ASSERT_EQ(hm.heap_size(h, 0, at + 16), ~0ULL);
+        }
+    }
+    for (const u64 at : freed) {
+        ASSERT_EQ(hm.heap_size(h, 0, at), ~0ULL);
+        ASSERT_FALSE(hm.heap_free(h, 0, at));
+    }
+}
+
+// Programs hold up to a million small blocks: a table node for each was 70
+// bytes and an allocation of its own.
+TEST_F(HeapTest, ABlockCostsLittleHostMemory) {
+    const Handle h = hm.heap_create(0, 0, 0);
+    ASSERT_NE(hm.heap_alloc(h, 0, 64), 0u);
+    malloc_statistics_t before{}, after{};
+    malloc_zone_statistics(malloc_default_zone(), &before);
+    constexpr usize kBlocks = 200000;
+    for (usize i = 0; i < kBlocks; ++i) ASSERT_NE(hm.heap_alloc(h, 0, 64), 0u);
+    malloc_zone_statistics(malloc_default_zone(), &after);
+    const auto bytes = static_cast<double>(after.size_in_use) - static_cast<double>(before.size_in_use);
+    const auto blocks = static_cast<double>(after.blocks_in_use) - static_cast<double>(before.blocks_in_use);
+    std::printf("[heap] host memory per block of 64 bytes: %.1f bytes in %.4f allocations\n",
+                bytes / kBlocks, blocks / kBlocks);
+    EXPECT_LT(bytes / kBlocks, 16.0);
+    EXPECT_LT(blocks / kBlocks, 0.01);
+}
+
 TEST_F(HeapTest, HeapIdentityIsMappedAndEqualsPebAcrossArchitectures) {
     constexpr GuestAddr peb=0x7ffd2000;
     ASSERT_TRUE(mem.map_region(peb,0x1000,MemoryProtection::ReadWrite).is_ok());

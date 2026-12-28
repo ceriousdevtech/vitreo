@@ -4,7 +4,7 @@
 #pragma once
 
 /// @file stencils.hpp
-/// @brief Pre-compiled ARM64 code stencils for copy-and-patch JIT (CPU-040)
+/// @brief Pre-compiled ARM64 code stencils for copy-and-patch JIT
 
 #include <vitreo/common.hpp>
 #include <core/cpu/decode/opcodes.hpp>

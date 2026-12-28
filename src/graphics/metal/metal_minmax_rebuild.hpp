@@ -6,6 +6,7 @@
 // required rebuild disables new uses; using the old state would render the
 // wrong sampler behavior.
 #include <vitreo/common.hpp>
+#include "graphics/common/packed_bytes.hpp"
 #include "graphics/shaders/sampler_features.hpp"
 #include <atomic>
 #include <cstdio>
@@ -16,23 +17,6 @@
 #include <vector>
 
 namespace vitreo::graphics {
-/// Translated MSL a pipeline keeps only to rebuild itself later (a sampler
-/// feature turned on after it was compiled). Interned by content and held
-/// LZ4-compressed: a game precompiling thousands of pipelines kept ~1 GB of
-/// these texts uncompressed, and most are never rebuilt.
-class PackedMslSource {
-public:
-    explicit PackedMslSource(const std::string& text);
-    /// The text (decompressed now).
-    [[nodiscard]] std::string str() const;
-    [[nodiscard]] bool same_text(const std::string& text) const;
-
-private:
-    std::vector<u8> m_packed;
-    usize m_size{0};
-    bool m_raw{false};  ///< m_packed holds the text itself
-};
-std::shared_ptr<const PackedMslSource> intern_msl_source(const std::string& text);
 void release_retained_metal_object(void* object);
 
 class SamplerFeatureRebuild {

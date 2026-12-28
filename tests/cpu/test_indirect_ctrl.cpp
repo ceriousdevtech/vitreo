@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// Indirect control flow instruction tests -- CPU-022
+// Indirect control flow instruction tests.
 
 #include <gtest/gtest.h>
 #include "core/cpu/decode/decoder.hpp"

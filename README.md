@@ -161,7 +161,16 @@ manager/package-dmg.sh
 
 That configures a Release engine in `build/package` with tests off, builds `Vitreo.app`, and writes `dist/Vitreo-<version>-arm64.dmg` plus a `.sha256` file. The disk window shows Vitreo beside an Applications shortcut, with an arrow between them. The app is ad-hoc signed and not notarized.
 
-On GitHub, run Actions → Release. Leave **publish** off to only produce the DMG artifact. Turn it on, with a version such as `1.0.0`, to open a draft GitHub Release. Publishing that draft is a separate step.
+On GitHub, pushing a tag builds the disk image and publishes it as a release:
+
+```bash
+git tag v0.1.0-beta.4
+git push origin v0.1.0-beta.4
+```
+
+The tag's message (or the commit's, for a tag without one) becomes the release notes. A release written on GitHub's Releases page, with a new tag, works too: it keeps its text and gets the files when the build is done. A version with a suffix such as `-beta.4` is marked as a pre-release.
+
+To build a disk image without a tag, run Actions → Release. Leave **publish** off to only produce the DMG artifact. Turn it on, with a version such as `1.0.0`, to open a draft release.
 
 ---
 

@@ -44,23 +44,19 @@ constinit thread_local winapi::ModuleManager* t_module_manager = nullptr;
 //
 // The cost of an entry: an LRU list node holding a BasicBlock (128 bytes), an
 // addr->iterator hash node, a page refcount node and a page->blocks set node.
-// The decoded-instruction array (144 bytes per instruction) is not a per-entry
-// cost any more: a compiled block releases it
-// (release_block_decoded) and rebuilds it only when something walks it.
+// The decoded-instruction array (104 bytes per instruction) is not a per-entry
+// cost: a compiled block releases it (release_block_decoded) and rebuilds it
+// only when something walks it.
 //
-// History: 262,144, then cut to 65,536 because cached entries then retained
-// their decoded arrays (measured at 65,536: ~2.0M live mallocs, 435 MB, in a
-// 1.9 GB launcher process); 16,384 cost a 22% startup regression (~12 s of ~43
-// s splash-to-window) and was reverted to 65,536. After
-// decoded-array release, 262,144 vs 65,536 on the same launcher binary,
-// interleaved, per navigation: a view switch
-// -29%, a content page -41%, the first visit of that view -30..-41%, renderer
-// CPU -34..-47%; whole-tree RSS unchanged within the run-to-run spread (8.3 GB
-// both). Override with VITREO_JIT_BLOCK_CACHE to re-measure. Now
-// 1,048,576. A JavaScript main thread running 60,000 baseline functions once
-// needs more than 262,144 blocks: 8.7 s at 262,144, 3.8 s here, for 5% more
-// memory. No difference at 24,000 functions. It is a bound, not an allocation:
-// a thread pays only for the blocks it runs.
+// The bound is large because a thread whose working set exceeds it decodes and
+// adopts again on the critical path. Measured in a program with a browser-based
+// UI, 262,144 blocks against 65,536: 29 to 41% less time per navigation, 34 to
+// 47% less renderer CPU, no change in RSS; 16,384 blocks make its startup 22%
+// slower than 65,536. A JavaScript main thread that runs 60,000 baseline
+// functions once takes 8.7 s at 262,144 and 3.8 s at 1,048,576, for 5% more
+// memory; there is no difference at 24,000 functions. It is a bound, not an
+// allocation: a thread pays only for the blocks it runs. Override with
+// VITREO_JIT_BLOCK_CACHE to measure.
 static constexpr usize kDefaultBlockCacheCapacity = 1048576;
 
 /// Per-thread decoded-block cache capacity, overridable for measurement.
@@ -90,7 +86,7 @@ bool ensure_block_decoded(GuestMemory& memory,
     return false;
 }
 
-/// Publish a selected compilation, retaining decoded operands when required.
+/// Publish a selected compilation and give the decoded operands back.
 DispatchCompileResult compile_and_publish_dispatch_block(
     cpu::jit::BasicBlock& block, cpu::jit::JitCompiler& compiler,
     std::span<GuestAddr> direct_targets) {
@@ -100,12 +96,10 @@ DispatchCompileResult compile_and_publish_dispatch_block(
         // Publication may retire the compiler's transient CompiledBlock record.
         // Capture every property needed below before transferring it to cache.
         const u32 code_size = compiled->code_size;
-        const bool baked = compiled->decoded_owner != nullptr ||
-                           compiled->delegate_insns != nullptr;
         compiler.copy_pending_direct_targets(block.start_addr, direct_targets);
         compiler.publish_compiled_block(block, *compiled);
         if (block.compiled_code != nullptr) {
-            (void)cpu::jit::release_block_decoded(block, baked);
+            (void)cpu::jit::release_block_decoded(block);
         }
         return {DispatchCompileStatus::Published, code_size};
     }
@@ -210,8 +204,8 @@ cpu::jit::BasicBlock* prepare_dispatch_block(
         cpu::jit::CompiledBlock* stored = nullptr;
         // Memo first: a warm hit is cheap. Image next so a cold miss still
         // maps shared .tci code instead of copying from the store into the
-        // private arena. (A brief image-before-memo ordering paid adopt cost
-        // on every miss and felt slower on Steam.)
+        // private arena. (With the image before the memo, every miss would pay
+        // the cost of adopting from the image.)
         if (jit_compiler && jit_compiler->try_adopt_shared_block(
                 cpu.rip, cpu.is_64bit(), shared_block)) {
             block = block_cache.insert(std::move(shared_block));

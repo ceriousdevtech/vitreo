@@ -13,8 +13,8 @@ bool DxbcTranslator::translate_half_float_conversion(Sm4Opcode opcode) {
     // a uint; the upper 16 bits of an f32tof16 result are zero, and
     // f16tof32 reads only the low half of its source.
     //
-    // f32tof16 follows D3D11.3 3.2.2's conversion rules on the bits
-    // (f32_to_f16_bits: round toward zero, overflow to the largest half).
+    // f32tof16 follows D3D11.3 3.2.2's conversion rules (f32_to_f16_bits:
+    // round toward zero, overflow to the largest half).
     // f16tof32 widens exactly, so GLSL UnpackHalf2x16 (low half first)
     // is the primitive; it is scalar, hence the per-component loop.
     Sm4Operand dst, src;
@@ -80,7 +80,7 @@ bool DxbcTranslator::translate_float_not_equal(Sm4Opcode opcode) {
     if (!load_vec4_modified(a, va) || !load_vec4_modified(b, vb)) {
         return false;
     }
-    const u32 bits = float_compare_result(opcode, a, va, b, vb);
+    const u32 bits = float_compare_result(opcode, va, vb);
     const u32 as_float = m_builder.emit_bitcast(m_type_vec4, bits);
     if (!store_vec4(dst, as_float)) return false;
     return true;
@@ -141,7 +141,7 @@ bool DxbcTranslator::translate_ordered_float_compare(Sm4Opcode opcode) {
     if (!load_vec4_modified(a, va) || !load_vec4_modified(b, vb)) {
         return false;
     }
-    const u32 bits = float_compare_result(opcode, a, va, b, vb);
+    const u32 bits = float_compare_result(opcode, va, vb);
     const u32 as_float = m_builder.emit_bitcast(m_type_vec4, bits);
     if (!store_vec4(dst, as_float)) return false;
     return true;

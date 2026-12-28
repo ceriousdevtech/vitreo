@@ -112,13 +112,13 @@ void D3D8Manager::apply_creation_defaults(Object& dev) {
                                    {dev.d3d9, static_cast<u32>(caps9)}))) {
         return;
     }
-    (void)call9(kDev, D3D8_SLOT9(Device, SetRenderState), {dev.d3d9, RS_POINTSIZE_MIN, 0u});
-    (void)call9(kDev, D3D8_SLOT9(Device, SetRenderState),
-                {dev.d3d9, RS_POINTSIZE_MAX,
-                 rd(at(caps9, layout_CAPS8::MaxPointSize.d3d9))});
+    m_d3d9->set_device_render_state(dev.d3d9, RS_POINTSIZE_MIN, 0u);
+    m_d3d9->set_device_render_state(
+        dev.d3d9, RS_POINTSIZE_MAX,
+        rd(at(caps9, layout_CAPS8::MaxPointSize.d3d9)));
 }
 
-u32 D3D8Manager::apply_zbias(Object& dev) {
+void D3D8Manager::apply_zbias(Object& dev) {
     // D3DRS_ZBIAS k draws a primitive k units of the depth buffer's
     // resolution nearer: measured on D24S8 (k * 2^-24) and D16 (k * 2^-16),
     // tools/oracle_probe/d3d8_contract_probe "zbias2". D3D9 replaced it with
@@ -146,8 +146,7 @@ u32 D3D8Manager::apply_zbias(Object& dev) {
     const float bias = -static_cast<float>(zbias) * std::ldexp(1.0f, -static_cast<int>(depth_bits));
     u32 bits = 0;
     std::memcpy(&bits, &bias, sizeof bits);
-    return call9(kDev, D3D8_SLOT9(Device, SetRenderState),
-                 {dev.d3d9, d3d9h::D3DRS_DEPTHBIAS, bits});
+    m_d3d9->set_device_render_state(dev.d3d9, d3d9h::D3DRS_DEPTHBIAS, bits);
 }
 
 bool D3D8Manager::npatch_draw(Object& dev) {
@@ -191,6 +190,11 @@ u32 D3D8Manager::device_set_render_state(Object& dev, u32 state, u32 value) {
         }
         return D3D_OK;
     }
+    if (ds.recording && ds.render_states8.contains(state)) {
+        // The D3D9 block cannot hold it, and the device is not to change.
+        ds.recorded.render_states8[state] = value;
+        return D3D_OK;
+    }
     u32 hr = D3D_OK;
     switch (state) {
     case RS_LINEPATTERN:
@@ -205,7 +209,7 @@ u32 D3D8Manager::device_set_render_state(Object& dev, u32 state, u32 value) {
         break;
     case RS_ZBIAS:
         ds.render_states8[state] = value;
-        hr = apply_zbias(dev);
+        apply_zbias(dev);
         break;
     case RS_SOFTWAREVERTEXPROCESSING:
         hr = call9(kDev, D3D8_SLOT9(Device, SetSoftwareVertexProcessing),
@@ -231,7 +235,6 @@ u32 D3D8Manager::device_set_render_state(Object& dev, u32 state, u32 value) {
     }
     if (failed(hr)) return hr;
     ds.render_states8[state] = value;
-    if (ds.recording) ds.recorded.render_states8[state] = value;
     return D3D_OK;
 }
 
@@ -928,7 +931,7 @@ void D3D8Manager::device_slots_resources(Marshaler& m, usize slot, Object& obj) 
         }
         const u32 hr = call9(kDev, D3D8_SLOT9(Device, SetDepthStencilSurface), {d9, zs9});
         // The depth bias ZBIAS stands for depends on the depth format.
-        if (!failed(hr) && ds.render_states8[RS_ZBIAS] != 0) (void)apply_zbias(obj);
+        if (!failed(hr) && ds.render_states8[RS_ZBIAS] != 0) apply_zbias(obj);
         return ret(hr);
     }
     case S::GetRenderTarget:
@@ -1117,10 +1120,11 @@ void D3D8Manager::device_slots_draw(Marshaler& m, usize slot, Object& obj) {
         if (a(1) != 0 && buffer == 0) return ret(D3DERR_INVALIDCALL);
         const u32 hr = call9(kDev, D3D8_SLOT9(Device, SetIndices), {d9, buffer});
         if (failed(hr)) return ret(hr);
-        ds.base_vertex_index = a(2);
         if (ds.recording) {
             ds.recorded.has_base_vertex_index = true;
             ds.recorded.base_vertex_index = a(2);
+        } else {
+            ds.base_vertex_index = a(2);
         }
         return ret(hr);
     }

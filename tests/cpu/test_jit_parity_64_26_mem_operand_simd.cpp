@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT vs Interpreter parity tests -- 64-bit long mode (CPU-048): IMUL, CVT, VEX
+// JIT vs Interpreter parity tests -- 64-bit long mode: IMUL, CVT, VEX
 // shift and VPERM memory operands.
 
 #include "jit_parity_64_fixture.hpp"
@@ -9,11 +9,11 @@
 // IMUL with a MEMORY r/m operand (Intel SDM Vol. 2, IMUL: 0F AF /r, 6B /r ib,
 // 69 /r id all take r/m32).
 //
-// These arms used to decline memory and fall to the interpreter.
-// `imul r32, [mem], imm` was the most-delegated instruction in the Steam
-// client renderer: 37,458,519 interpreter round trips, 12.2% of all
-// delegation. check_native_parity requires the JIT to lower the block, so a
-// regression back to declining fails here rather than silently costing 30x.
+// `imul r32, [mem], imm` is frequent: left to the interpreter, it is the
+// most-delegated instruction of a browser engine's renderer (37,458,519 round
+// trips, 12.2% of all delegation). check_native_parity requires the JIT to lower
+// the block, so a regression to declining memory fails here rather than silently
+// costing 30x.
 // ============================================================================
 
 namespace {
@@ -72,11 +72,11 @@ TEST_F(JitParity64Test, ImulR32Mem2OperandOverflows) {
 
 // ============================================================================
 // Packed int<->float conversions with a MEMORY operand in a 64-bit block.
-// These arms used to `return false` when m_block_is_64bit, so every
-// `cvtdq2ps/cvtps2dq/cvttps2dq xmm, [mem]` in an x64 guest was interpreted:
-// 24.5M + 17.6M + 2.4M delegated instructions in the Steam renderer (14.5% of
-// all delegation). MXCSR is compared too -- CVTDQ2PS raises PE on an inexact
-// result, and CVT(T)PS2DQ has its own indefinite-value behaviour.
+// The JIT must lower them: left to the interpreter,
+// `cvtdq2ps/cvtps2dq/cvttps2dq xmm, [mem]` are 24.5M + 17.6M + 2.4M delegated
+// instructions in a browser engine's x64 renderer (14.5% of all delegation).
+// MXCSR is compared too -- CVTDQ2PS raises PE on an inexact result, and
+// CVT(T)PS2DQ has its own indefinite-value behaviour.
 // ============================================================================
 
 namespace {
@@ -174,11 +174,11 @@ TEST_F(JitParity64Test, PmaddubswMemoryInLongMode) {
 // VEX shift-by-imm8 (Intel SDM Vol. 2, VPSLLW/VPSRLW/... 71-73 /x ib).
 //
 // These are NDD: ModRM.reg is the opcode extension, so the SOURCE is the r/m
-// register and VEX.vvvv is the DESTINATION. The JIT used to decline them
-// outright, sending every one to the interpreter -- 23.3% of all delegated
-// instructions in the Steam client renderer. The source must survive (it is a
-// different register from the destination), the 128-bit form must zero
-// YMM[255:128], and the 256-bit form must shift both lanes by the same imm8.
+// register and VEX.vvvv is the DESTINATION. The JIT must lower them: left to
+// the interpreter, they are 23.3% of all delegated instructions in a browser
+// engine's renderer. The source must survive (it is a different register from
+// the destination), the 128-bit form must zero YMM[255:128], and the 256-bit
+// form must shift both lanes by the same imm8.
 // ============================================================================
 
 namespace {

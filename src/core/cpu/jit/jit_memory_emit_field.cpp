@@ -146,8 +146,12 @@ bool JitCompiler::field_access_possible() const noexcept {
 void JitCompiler::field_begin_instruction(const DecodedInstruction* insns, u32 index, u32 count) {
     FieldAccessPlan& f = m_field;
     const DecodedInstruction& insn = insns[index];
-    f.straight = f.only_use = m_block_is_64bit && straight_accesses(insn);
     f.more = false;
+    if (!m_block_is_64bit) {
+        f.straight = f.only_use = direct32_possible() && view_straight(insn);
+        return;
+    }
+    f.straight = f.only_use = straight_accesses(insn);
     if (!f.straight) return;
     const auto field = [](const DecodedInstruction& at) -> const MemoryOperand* {
         for (u8 n = 0; n < at.operand_count; ++n) {

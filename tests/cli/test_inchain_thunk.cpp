@@ -1086,6 +1086,10 @@ struct ServeProbe {
     bool raise{false};
     bool unwind{false};
     bool transfer{false};
+    /// Whether the entry's brief form takes the call, and how often it was asked.
+    bool brief{false};
+    u32 brief_tries{0};
+    u32 arguments[3]{};  ///< serve_briefly's, as 32-bit code passed them
 };
 ServeProbe g_serve{};
 
@@ -1104,6 +1108,12 @@ protected:
             InChainClass::None));
         exports.entries.push_back(winapi::ExportEntry{
             "Plain", 1, [](winapi::Marshaler& m) { m.set_return(1); }});
+        exports.entries.push_back(winapi::make_direct_export(
+            "Brief", winapi::DirectHandler{&serve_probe, nullptr, 1, &serve_briefly},
+            12, InChainClass::A));
+        exports.entries.push_back(winapi::make_direct_export(
+            "Leaf", winapi::DirectHandler{&serve_probe, nullptr, 1, &serve_briefly, true},
+            12, InChainClass::A));
         ASSERT_TRUE(registry.register_dll("serve.dll", std::move(exports))
                         .is_ok());
         map_thunk_slab(memory, registry);
@@ -1130,6 +1140,14 @@ protected:
             cpu.thunk_control_transfer = true;
         }
         cpu.gpr.rax = 0x99;
+    }
+
+    static bool serve_briefly(void*, winapi::Marshaler& m, u32) {
+        ++g_serve.brief_tries;
+        if (!g_serve.brief) return false;
+        for (usize i = 0; i < 3; ++i) g_serve.arguments[i] = m.arg32(i);
+        m.set_return(0x77);
+        return true;
     }
 
     GuestAddr stub(const char* name) {
@@ -1170,6 +1188,126 @@ TEST_F(ServeInChainTest, ClassAThroughAnIntactStubReturnsToTheCaller) {
     EXPECT_EQ(cpu.gpr.rax, 0x99u);
 }
 
+TEST_F(ServeInChainTest, AHooksRelayIntoTheStubReachesTheExport) {
+    // A hook engine writes a five-byte jump over the entry and lets its relay
+    // continue behind it: the bytes from there to the gateway are the sled's.
+    const GuestAddr entry = stub("A");
+    const u8 jmp[] = {0xE9, 0x00, 0x10, 0x00, 0x00};
+    ASSERT_TRUE(memory.write_bytes(entry, jmp, sizeof jmp).is_ok());
+    for (GuestAddr offset = 5; offset < winapi::ThunkRegistry::STUB_SIZE; ++offset) {
+        SCOPED_TRACE(offset);
+        g_serve = ServeProbe{};
+        cpu::CpuState cpu = x64_at(entry + offset);
+        EXPECT_EQ(serve(cpu), cpu::jit::InChainThunkResult::Returned);
+        EXPECT_EQ(g_serve.calls, 1u);
+        EXPECT_EQ(cpu.rip, 0x21234u);
+        EXPECT_EQ(cpu.gpr.rax, 0x99u);
+    }
+    // Inside the jump, and where a later byte is patched too, it is code.
+    g_serve = ServeProbe{};
+    const GuestAddr inside[] = {entry + 1, entry + 4};
+    for (const GuestAddr rip : inside) {
+        cpu::CpuState cpu = x64_at(rip);
+        EXPECT_EQ(serve(cpu), cpu::jit::InChainThunkResult::NotServed);
+        EXPECT_EQ(cpu.rip, rip);
+    }
+    ASSERT_TRUE(memory.write_u8(entry + 7, 0xCC).is_ok());
+    cpu::CpuState cpu = x64_at(entry + 5);
+    EXPECT_EQ(serve(cpu), cpu::jit::InChainThunkResult::NotServed);
+    // Past the gateway's first byte nothing is an entry.
+    cpu::CpuState past =
+        x64_at(entry + winapi::ThunkRegistry::STUB_SIZE + 1);
+    EXPECT_EQ(serve(past), cpu::jit::InChainThunkResult::NotServed);
+    EXPECT_EQ(g_serve.calls, 0u);
+}
+
+TEST_F(ServeInChainTest, AHooksJumpAtTheEntryIsFollowed) {
+    const GuestAddr entry = stub("A");
+    struct { std::vector<u8> bytes; i64 to; } const jumps[] = {
+        {{0xE9, 0x00, 0x10, 0x00, 0x00}, 5 + 0x1000},
+        {{0xE9, 0xFB, 0xEF, 0xFF, 0xFF}, -0x1000},
+        {{0xEB, 0x7F}, 2 + 0x7F},
+        {{0xEB, 0x80}, 2 - 0x80},
+    };
+    for (const auto& jump : jumps) {
+        SCOPED_TRACE(jump.to);
+        ASSERT_TRUE(memory.write_bytes(entry, jump.bytes.data(), jump.bytes.size()).is_ok());
+        cpu::CpuState cpu = x64_at(entry);
+        const auto before = cpu.gpr;
+        EXPECT_EQ(serve(cpu), cpu::jit::InChainThunkResult::Jumped);
+        EXPECT_EQ(cpu.rip, entry + static_cast<u64>(jump.to));
+        EXPECT_EQ(std::memcmp(&cpu.gpr, &before, sizeof before), 0);
+        // The trap after a stepped instruction is the interpreter's.
+        cpu = x64_at(entry);
+        cpu.flags.set_tf(true);
+        EXPECT_EQ(serve(cpu), cpu::jit::InChainThunkResult::NotServed);
+        EXPECT_EQ(cpu.rip, entry);
+    }
+    // Any other instruction is guest code to run.
+    const u8 push[] = {0x68, 0x00, 0x10, 0x00, 0x00, 0xC3};
+    ASSERT_TRUE(memory.write_bytes(entry, push, sizeof push).is_ok());
+    cpu::CpuState cpu = x64_at(entry);
+    EXPECT_EQ(serve(cpu), cpu::jit::InChainThunkResult::NotServed);
+    EXPECT_EQ(cpu.rip, entry);
+    EXPECT_EQ(g_serve.calls, 0u);
+}
+
+TEST_F(ServeInChainTest, ABriefFormThatDeclinesLeavesTheCallToTheEntry) {
+    const u64 before = direct_thunk_crossings_this_thread();
+    set_direct_thunk_counting(true);
+    for (const bool brief : {false, true, false}) {
+        SCOPED_TRACE(brief);
+        g_serve = ServeProbe{};
+        g_serve.brief = brief;
+        cpu::CpuState cpu = x64_at(stub("Brief"));
+        EXPECT_EQ(serve(cpu), cpu::jit::InChainThunkResult::Returned);
+        EXPECT_EQ(g_serve.brief_tries, 1u);
+        EXPECT_EQ(g_serve.calls, brief ? 0u : 1u);
+        EXPECT_EQ(cpu.rip, 0x21234u);
+        EXPECT_EQ(cpu.sp(), 0x2F008u);
+        EXPECT_EQ(cpu.gpr.rax, brief ? 0x77u : 0x99u);
+    }
+    // Each of the three calls was one crossing.
+    set_direct_thunk_counting(false);
+    EXPECT_EQ(direct_thunk_crossings_this_thread() - before, 3u);
+}
+
+TEST_F(ServeInChainTest, ALeafCallIsTheCallAndItsReturn) {
+    // What a real callee frame would overwrite is below ESP; a leaf leaves it.
+    ASSERT_TRUE(memory.write_u32(0x2EFFC, 0x5A5A5A5A).is_ok());
+    for (const bool made : {true, false}) {
+        SCOPED_TRACE(made);
+        g_serve = ServeProbe{};
+        g_serve.brief = made;
+        cpu::CpuState cpu;
+        cpu.init_protected_mode();
+        cpu.set_sp(0x2F000);
+        const u32 stack[] = {0x21234, 11, 22, 33};
+        ASSERT_TRUE(memory.write_bytes(0x2F000, reinterpret_cast<const Byte*>(stack),
+                                       sizeof stack).is_ok());
+        cpu.rip = stub("Leaf");
+        cpu.gpr.rbx = 0x1111;
+        EXPECT_EQ(serve(cpu), made ? cpu::jit::InChainThunkResult::ReturnedLeaf
+                                   : cpu::jit::InChainThunkResult::Returned);
+        EXPECT_EQ(g_serve.calls, made ? 0u : 1u);
+        EXPECT_EQ(cpu.rip, 0x21234u);
+        EXPECT_EQ(cpu.sp(), 0x2F010u);
+        EXPECT_EQ(cpu.gpr.rax, made ? 0x77u : 0x99u);
+        EXPECT_EQ(cpu.gpr.rbx, 0x1111u);
+        if (made) {
+            EXPECT_EQ(g_serve.arguments[0], 11u);
+            EXPECT_EQ(g_serve.arguments[2], 33u);
+            EXPECT_EQ(memory.read_u32(0x2EFFC).value(), 0x5A5A5A5Au);
+        }
+    }
+    // A 64-bit caller's goes the brief way.
+    g_serve = ServeProbe{};
+    g_serve.brief = true;
+    cpu::CpuState cpu = x64_at(stub("Leaf"));
+    EXPECT_EQ(serve(cpu), cpu::jit::InChainThunkResult::Returned);
+    EXPECT_EQ(g_serve.brief_tries, 1u);
+}
+
 TEST_F(ServeInChainTest, AnythingNotProvenClassAIsNotServedAndUntouched) {
     for (const char* name : {"B", "Plain"}) {
         cpu::CpuState cpu = x64_at(stub(name));
@@ -1179,8 +1317,8 @@ TEST_F(ServeInChainTest, AnythingNotProvenClassAIsNotServedAndUntouched) {
     }
     // A stub a guest hook patched is guest code, not the export.
     const GuestAddr patched = stub("A");
-    const u8 jmp[] = {0xE9, 0x00, 0x10, 0x00, 0x00};
-    ASSERT_TRUE(memory.write_bytes(patched, jmp, sizeof jmp).is_ok());
+    const u8 push[] = {0x68, 0x00, 0x10, 0x00, 0x00, 0xC3};
+    ASSERT_TRUE(memory.write_bytes(patched, push, sizeof push).is_ok());
     cpu::CpuState cpu = x64_at(patched);
     EXPECT_EQ(serve(cpu), cpu::jit::InChainThunkResult::NotServed);
     EXPECT_EQ(cpu.rip, patched);

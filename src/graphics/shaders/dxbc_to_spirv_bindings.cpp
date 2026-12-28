@@ -176,6 +176,13 @@ bool DxbcTranslator::resolve_bindings() {
                 declaration.opcode == static_cast<u32>(Sm4Opcode::DCL_UNORDERED_ACCESS_VIEW_TYPED) &&
                 uses_uint_uav_view(declaration.range_id, declaration.return_type & 0xFu);
             m_result.heap_window_uint_alias |= range.heap_window_uint_alias;
+            range.heap_window_array_view = declaration.array_texture();
+            m_result.heap_window_array_views |= range.heap_window_array_view;
+            // dcl_resource_buffer: `ld` may take the view's texture buffer
+            // from the auxiliary region (typed_texture_begin).
+            m_heap_window_typed_srv |=
+                declaration.register_class == DxbcRegisterClass::ShaderResource &&
+                declaration.dimension == 1u;
         }
         if (!m_ranges
                  .emplace(std::pair{declaration.register_class,
@@ -342,11 +349,13 @@ u32 DxbcTranslator::heap_window_length() {
         // may read a window element's residency companion, and a counter
         // instruction may move a window element's counter.
         const bool aux = m_options.heap_window.enabled &&
-                         (m_options.tiled_status.enabled ||
+                         (m_heap_window_typed_srv || m_options.tiled_status.enabled ||
                           !scan_uav_counters().empty());
-        const u32 regions = m_result.heap_window_uint_alias
-                                ? kDescriptorHeapWindowUintAliasRegion + 1u
-                                : aux ? 2u : 1u;
+        const bool more = m_result.heap_window_array_views || m_result.heap_window_uint_alias;
+        const u32 regions = aux || more
+                                ? descriptor_heap_window_regions(m_result.heap_window_array_views,
+                                                                 m_result.heap_window_uint_alias)
+                                : 1u;
         m_heap_window_length = static_cast<i32>(regions * kDescriptorHeapWindowLength);
     }
     return static_cast<u32>(m_heap_window_length);
@@ -382,12 +391,20 @@ u32 DxbcTranslator::declare_heap_window_overlay(u32 binding, u32 element_type,
 }
 
 u32 DxbcTranslator::heap_window_aux_index(u32 slot) {
+    return heap_window_region_index(slot, 1u);
+}
+
+u32 DxbcTranslator::heap_window_region_index(u32 slot, u32 region) {
     const u32 limit = heap_window_limit();
     if (limit == 0) return 0;
-    return m_builder.emit_iadd(
-        m_type_uint, slot,
-        m_builder.emit_iadd(m_type_uint, limit,
-                            m_builder.emit_constant_int(m_type_uint, 1u)));
+    u32 offset = m_builder.emit_iadd(
+        m_type_uint, limit,
+        m_builder.emit_constant_int(m_type_uint, kDescriptorHeapWindowExtraSlots));
+    if (region != 1u) {
+        offset = m_builder.emit_imul(m_type_uint, offset,
+                                     m_builder.emit_constant_int(m_type_uint, region));
+    }
+    return m_builder.emit_iadd(m_type_uint, slot, offset);
 }
 
 u32 DxbcTranslator::rdef_cbuffer_vectors(u32 key) const {
@@ -782,8 +799,16 @@ void DxbcTranslator::finalize_table_heap_offsets() {
 
 u32 DxbcTranslator::array_element_pointer(const Sm4Operand& operand,
                                           const ResourceRange& range) {
-    const u32 index = array_element_index(operand, range);
+    u32 index = array_element_index(operand, range);
     if (index == 0) return 0;
+    if (range.heap_window_array_view) {
+        // The slot itself still selects the side records.
+        index = heap_window_region_index(index, kDescriptorHeapWindowArrayRegion);
+        if (index == 0) return 0;
+        if (operand.nonuniform && operand.register_relative) {
+            m_builder.emit_decorate(index, SpvDecoration::NonUniform);
+        }
+    }
     const u32 pointer = m_builder.emit_access_chain(
         range.element_pointer_type, range.variable, {index});
     if (operand.nonuniform && operand.register_relative) {
@@ -797,14 +822,9 @@ u32 DxbcTranslator::heap_window_uint_alias_pointer(const Sm4Operand& operand,
     // The unshifted slot still selects the metadata, raw buffer and counter.
     // Only the uint texture pointer needs the alias region's offset.
     const u32 slot = descriptor_slot_index(true, operand.index0);
-    const u32 limit = heap_window_limit();
-    if (slot == 0 || limit == 0) return 0;
-    const u32 stride = m_builder.emit_iadd(
-        m_type_uint, limit, m_builder.emit_constant_int(m_type_uint, 1u));
-    const u32 index = m_builder.emit_iadd(
-        m_type_uint, slot,
-        m_builder.emit_imul(m_type_uint, stride,
-            m_builder.emit_constant_int(m_type_uint, kDescriptorHeapWindowUintAliasRegion)));
+    if (slot == 0) return 0;
+    const u32 index = heap_window_region_index(slot, kDescriptorHeapWindowUintAliasRegion);
+    if (index == 0) return 0;
     const u32 pointer = m_builder.emit_access_chain(
         range.uint_alias_pointer_type, range.uint_alias_variable, {index});
     if (operand.nonuniform && operand.register_relative) {
@@ -1121,6 +1141,12 @@ u32 DxbcTranslator::view_size_words(bool uav, u32 range_id) {
         // element's bytes (word 4): a raw or structured declaration reads
         // a typed view's memory (as drivers do).
         auto& b = m_builder;
+        // Runtime-owned and immutable for the draw, like the per-table sizes
+        // below: a later read the first one dominates takes its value.
+        auto& cached = m_view_size_values[{0u, slot}];
+        for (auto it = cached.rbegin(); it != cached.rend(); ++it) {
+            if (b.dominates_here(it->mark)) return it->value;
+        }
         if (m_type_add_carry == 0) {
             m_type_add_carry = b.emit_type_struct({m_type_uint, m_type_uint});
         }
@@ -1147,7 +1173,10 @@ u32 DxbcTranslator::view_size_words(bool uav, u32 range_id) {
                 b.emit_shift_right_logical(m_type_uint, lo,
                                            b.emit_constant_int(m_type_uint, 2u))),
             b.emit_constant_int(m_type_uint, 0xFFFFFFFFu));
-        return b.emit_select(m_type_uint, raw, words, entry);
+        const u32 size = b.emit_select(m_type_uint, raw, words, entry);
+        b.emit_name(size, "vitreo_view_limit_snapshot");
+        cached.push_back({size, b.dominance_mark()});
+        return size;
     }
     const u32 variable = uav ? m_uav_view_size_var : m_srv_view_size_var;
     if (variable == 0) {

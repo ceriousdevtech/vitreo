@@ -76,19 +76,18 @@ namespace {
     return entry.get();
 }
 
-[[nodiscard]] static u64 aligned_upload_size(usize bytes) {
-    return (bytes + D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT - 1) /
-           D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT *
-           D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT;
+[[nodiscard]] static u64 aligned_upload_size(usize bytes, u64 alignment) {
+    return (bytes + alignment - 1) & ~(alignment - 1);
 }
 
 bool Replayer::upload(const void* data, usize bytes,
                       ::vitreo::graphics::BackendBuffer*& buffer, u64& offset,
-                      const u8** uploaded, ::vitreo::graphics::frame_profile::Counter category) {
+                      const u8** uploaded, ::vitreo::graphics::frame_profile::Counter category,
+                      u64 alignment) {
     namespace fp = ::vitreo::graphics::frame_profile;
     const u64 start = m_time_dispatch_uploads ? fp::now_ns() : 0;
     u8* host = nullptr;
-    const bool reserved = reserve(bytes, buffer, offset, host);
+    const bool reserved = reserve(bytes, buffer, offset, host, alignment);
     if (reserved) {
         std::memcpy(host, data, bytes);
         if (uploaded != nullptr) *uploaded = host;
@@ -96,7 +95,7 @@ bool Replayer::upload(const void* data, usize bytes,
     if (start != 0) [[unlikely]] {
         fp::add(fp::Time::DispatchUpload, fp::now_ns() - start);
         if (reserved && category != fp::Counter::Count) {
-            fp::add(category, aligned_upload_size(bytes));
+            fp::add(category, aligned_upload_size(bytes, alignment));
         }
     }
     return reserved;
@@ -124,7 +123,12 @@ bool Replayer::upload_heap_window_params(std::span<const u32> params,
         return true;
     }
     const u8* uploaded = nullptr;
-    if (!upload(params.data(), bytes, buffer, offset, &uploaded, category)) return false;
+    // The shader reads these words alone, through an address that needs no
+    // more than a uint's alignment.
+    constexpr u64 kParamsAlignment = 16;
+    if (!upload(params.data(), bytes, buffer, offset, &uploaded, category, kParamsAlignment)) {
+        return false;
+    }
     m_window_param_recent ^= 1u;
     m_window_param_uploads[m_window_param_recent] = {{uploaded, bytes}, buffer, offset};
     return true;
@@ -154,14 +158,16 @@ bool Replayer::upload_cbv_payload(u32 stage, std::span<const u32> words, CbvPayl
 }
 
 bool Replayer::reserve(usize bytes, ::vitreo::graphics::BackendBuffer*& buffer,
-                       u64& offset, u8*& out) {
-    const u64 size = aligned_upload_size(bytes);
+                       u64& offset, u8*& out, u64 alignment) {
+    const u64 size = aligned_upload_size(bytes, alignment);
     if (size > CONSTANT_CHUNK_BYTES) return false;
     if (::vitreo::graphics::frame_profile::enabled()) [[unlikely]] {
         ::vitreo::graphics::frame_profile::add(::vitreo::graphics::frame_profile::Counter::UploadBytes, size);
     }
     auto& current = rr.current;
-    if (!current.heap || current.used + size > CONSTANT_CHUNK_BYTES) {
+    u64 at = aligned_upload_size(current.used, alignment);
+    if (!current.heap || at + size > CONSTANT_CHUNK_BYTES) {
+        at = 0;
         m_window_param_uploads = {};
         m_cbv_payload_uploads = {};
         if (current.heap) {
@@ -176,6 +182,10 @@ bool Replayer::reserve(usize bytes, ::vitreo::graphics::BackendBuffer*& buffer,
                 rr.retired.erase(it);
                 break;
             }
+        }
+        if (!current.heap && translation_ != nullptr) {
+            auto& pool = *translation_->pool;
+            current = pool.take_chunk(f.m_backend, pool.uploads, CONSTANT_CHUNK_BYTES);
         }
         if (!current.heap) {
             ::vitreo::graphics::BackendHeapDesc desc{};
@@ -193,11 +203,13 @@ bool Replayer::reserve(usize bytes, ::vitreo::graphics::BackendBuffer*& buffer,
     }
     auto* host = static_cast<u8*>(current.heap->host_pointer());
     if (host == nullptr) return false;
-    if (size > bytes) std::memset(host + current.used + bytes, 0, size - bytes);
-    out = host + current.used;
+    if (alignment == D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT && size > bytes) {
+        std::memset(host + at + bytes, 0, size - bytes);
+    }
+    out = host + at;
     buffer = current.heap->buffer();
-    offset = current.used;
-    current.used += size;
+    offset = at;
+    current.used = at + size;
     return true;
 }
 
@@ -227,6 +239,10 @@ void trace_srv_lod_view(unsigned slot, const Descriptor& d) {
     }
 }
 }  // namespace
+
+/// Every replay thread (parallel-replay workers, and window resolves on any of
+/// them) makes and finds a resource's typed views: one at a time.
+static std::mutex typed_views_mutex;
 
 u32 Replayer::bind_view_typed_buffer(::vitreo::graphics::BackendDescriptorTable& t,
                                      unsigned slot, const Descriptor& d,
@@ -332,19 +348,12 @@ u32 Replayer::bind_view_typed_buffer(::vitreo::graphics::BackendDescriptorTable&
         t.set_buffer_extent(slot, view_bytes);
         return raw_entry();
     };
-    if (r->reserved || texel == 0) return bind_raw();
-    if (raw_typed_buffers_) {
-        const u32 entry = bind_raw();
-        if (bound) return entry;
-        // A format the raw decode does not cover keeps its texture: typed
-        // reads stay exact, raw reads of it are as before.
-    }
+    // A shader reads every typed view of a heap window as memory
+    // (DxbcTranslator::typed_view_is_memory).
+    if (raw_typed_buffers_ || r->reserved || texel == 0) return bind_raw();
     const Resource::TypedViewKey key{view_dxgi, first, d.num_elements, uav,
                                      mapping};
-    // Every replay thread (parallel-replay workers, and window resolves on
-    // any of them) makes and finds a resource's typed views: one at a time.
     // The views are node-held and live as long as the resource.
-    static std::mutex typed_views_mutex;
     std::unique_lock<std::mutex> typed_views_hold(typed_views_mutex);
     auto found = r->typed_views.find(key);
     if (found == r->typed_views.end()) {
@@ -548,36 +557,39 @@ u32 Replayer::bind_view_texture3d(::vitreo::graphics::BackendDescriptorTable& t,
 }
 
 namespace {
-[[nodiscard]] ::vitreo::graphics::BackendTextureViewDesc texture_view_desc(
-    const Descriptor& d, const ::vitreo::graphics::BackendTexture2D& texture,
-    bool uav, ::vitreo::graphics::PixelFormat view_format, u16 mapping) {
-    ::vitreo::graphics::BackendTextureViewDesc view{};
+/// The type of @p d's texture view as an array declaration (@p array_view) or
+/// another one reads it (graphics::kDescriptorHeapWindowArrayRegion): a height-1
+/// 2D texture stands for a 1D one. @p slices becomes how many of the
+/// descriptor's slices, from its first, the view has.
+[[nodiscard]] ::vitreo::graphics::BackendTextureViewDimension declared_dimension(
+    const Descriptor& d, bool array_view, u32& slices) {
     using Dim = ::vitreo::graphics::BackendTextureViewDimension;
+    slices = d.array_size;
     switch (d.dimension) {
     case D3D12_SRV_DIMENSION_TEXTURE1D:
     case D3D12_SRV_DIMENSION_TEXTURE2D:
-        view.dimension = Dim::Texture2D;
-        break;
     case D3D12_SRV_DIMENSION_TEXTURE1DARRAY:
     case D3D12_SRV_DIMENSION_TEXTURE2DARRAY:
-        view.dimension = Dim::Texture2DArray;
-        break;
+        if (!array_view) slices = 1;
+        return array_view ? Dim::Texture2DArray : Dim::Texture2D;
     case D3D12_SRV_DIMENSION_TEXTURE2DMS:
-        view.dimension = Dim::Texture2DMS;
-        break;
     case D3D12_SRV_DIMENSION_TEXTURE2DMSARRAY:
-        view.dimension = Dim::Texture2DMSArray;
-        break;
+        if (!array_view) slices = 1;
+        return array_view ? Dim::Texture2DMSArray : Dim::Texture2DMS;
     case D3D12_SRV_DIMENSION_TEXTURECUBE:
-        view.dimension = uav ? Dim::Texture2DArray : Dim::TextureCube;
-        break;
     case D3D12_SRV_DIMENSION_TEXTURECUBEARRAY:
-        view.dimension = uav ? Dim::Texture2DArray : Dim::TextureCubeArray;
-        break;
+        if (!array_view) slices = 6;
+        return array_view ? Dim::TextureCubeArray : Dim::TextureCube;
     default:
-        view.dimension = Dim::Automatic;
-        break;
+        return Dim::Automatic;
     }
+}
+
+[[nodiscard]] ::vitreo::graphics::BackendTextureViewDesc texture_view_desc(
+    const Descriptor& d, const ::vitreo::graphics::BackendTexture2D& texture,
+    bool uav, bool array_view, ::vitreo::graphics::PixelFormat view_format, u16 mapping) {
+    ::vitreo::graphics::BackendTextureViewDesc view{};
+    view.dimension = declared_dimension(d, array_view, view.array_size);
     const bool depth = texture.desc().depth_stencil;
     const bool stencil_plane = dxgi_stencil_only_view(d.format);
     if (d.format == DXGI_FORMAT_X32_TYPELESS_G8X24_UINT) {
@@ -607,30 +619,41 @@ namespace {
     view.most_detailed_mip = d.most_detailed_mip;
     view.mip_levels = uav ? 1u : d.mip_levels;
     view.first_array_slice = d.first_slice;
-    view.array_size = d.array_size;
     return view;
 }
 }  // namespace
 
+/// The SRV dimensions of a single-sample 2D texture that are resolved when the
+/// view is made. An array view is not: the shape its readers declare decides
+/// how it is bound (declared_dimension), and one prepared view would name only
+/// its first slice or cube.
+[[nodiscard]] static bool prepared_srv_dimension(u32 dimension) {
+    return dimension == D3D12_SRV_DIMENSION_TEXTURE2D ||
+           dimension == D3D12_SRV_DIMENSION_TEXTURECUBE;
+}
+
 void prepare_texture_srv(Descriptor& view, const Resource& resource) {
+    // A placed texture keeps its native texture for its life as a committed
+    // one does: what else its bytes hold is not the view's concern.
     if (!switches::d3d12::d3d12_prepared_texture_srvs.enabled() ||
-        !resource.committed || resource.swap_chain != 0 || resource.reserved ||
+        !(resource.committed || resource.placed) || resource.swap_chain != 0 ||
+        resource.reserved ||
         resource.heap_properties.type != D3D12_HEAP_TYPE_DEFAULT ||
         (resource.heap_flags & (D3D12_HEAP_FLAG_SHARED |
                                 D3D12_HEAP_FLAG_SHARED_CROSS_ADAPTER)) != 0 ||
         resource.desc.dimension != D3D12_RESOURCE_DIMENSION_TEXTURE2D ||
-        resource.desc.sample_count != 1 || resource.array_size() != 1 ||
-        view.dimension != D3D12_SRV_DIMENSION_TEXTURE2D || view.plane_slice != 0 ||
-        view.first_slice != 0 || view.array_size != 1 ||
+        resource.desc.sample_count != 1 ||
+        !prepared_srv_dimension(view.dimension) || view.plane_slice != 0 ||
+        view.first_slice >= resource.array_size() || view.array_size == 0 ||
+        view.array_size > resource.array_size() - view.first_slice ||
         view.most_detailed_mip >= resource.desc.mip_levels || view.mip_levels == 0 ||
         view.mip_levels > resource.desc.mip_levels - view.most_detailed_mip ||
-        view.min_lod != 0.0f || !resource.texture ||
-        resource.texture->desc().depth_stencil) {
+        view.min_lod != 0.0f || !resource.texture) {
         return;
     }
     const auto format = ::vitreo::graphics::pixel_format_from_dxgi(view.format);
     const auto native_view =
-        texture_view_desc(view, *resource.texture, false, format, component_mapping(view));
+        texture_view_desc(view, *resource.texture, false, false, format, component_mapping(view));
     view.prepared_texture = resource.texture->prepare_shader_view(
         native_view, native_view.mip_levels != 1,
         switches::d3d12::d3d12_cache_prepared_texture_ids.enabled());
@@ -638,7 +661,8 @@ void prepare_texture_srv(Descriptor& view, const Resource& resource) {
 
 u32 Replayer::bind_view(::vitreo::graphics::BackendDescriptorTable& t, unsigned slot,
                         const Descriptor& d, bool uav, bool& bound,
-                        bool uint_view, bool buffer_view, Resource** resolved_resource) {
+                        bool uint_view, bool buffer_view, bool array_view,
+                        Resource** resolved_resource) {
     namespace fp = ::vitreo::graphics::frame_profile;
     const bool profile = fp::WindowResolveScope::active();
     if (profile) [[unlikely]] fp::add(fp::Counter::WindowBindViewCalls);
@@ -702,7 +726,8 @@ u32 Replayer::bind_view(::vitreo::graphics::BackendDescriptorTable& t, unsigned 
         if (resolved_resource != nullptr) *resolved_resource = r;
         // A sampler feedback map's UAV is a raw view of its opaque storage.
         buffer = r != nullptr && (r->is_buffer() || r->feedback_map);
-        prepared = r != nullptr && !buffer && !uav && d.prepared_texture && r->texture;
+        prepared = r != nullptr && !buffer && !uav && !array_view && d.prepared_texture &&
+                   r->texture;
     }
     if (r == nullptr) {
         // A null descriptor, or one whose resource is gone: reads 0.
@@ -735,7 +760,7 @@ u32 Replayer::bind_view(::vitreo::graphics::BackendDescriptorTable& t, unsigned 
         t.clear_slot(slot);
         return 0;
     }
-    const auto view = texture_view_desc(d, *r->texture, uav, view_format, mapping);
+    const auto view = texture_view_desc(d, *r->texture, uav, array_view, view_format, mapping);
     bound = t.set_texture(slot, r->texture.get(), view);
     if (!bound) {
         if (mapping != 0) {
@@ -749,6 +774,81 @@ u32 Replayer::bind_view(::vitreo::graphics::BackendDescriptorTable& t, unsigned 
     return 0;
 }
 
+/// Heap slot @p slot's place in the auxiliary region
+/// (graphics::kDescriptorHeapWindowAuxBinding).
+static u32 window_aux_slot(const HeapWindowMirror& window, u32 slot) {
+    return window.count + ::vitreo::graphics::kDescriptorHeapWindowExtraSlots + slot;
+}
+
+u64 HeapWindowMirror::typed_views_offset(u64 slots) {
+    return (slots + 1u) * ::vitreo::graphics::kDescriptorHeapWindowSideWords * sizeof(u32);
+}
+
+/// What the slot's typed view is for a vertex shader that fetches through
+/// its draw's record: the elements in its texture buffer, and the entry's
+/// bias and alpha bits (graphics::VERTEX_RECORD_VIEWS_BINDING).
+static void set_window_typed_view(HeapWindowMirror& window, u32 slot, u32 elements, u32 entry) {
+    u32* const words = window.typed_views +
+                       static_cast<usize>(slot) * ::vitreo::graphics::kTypedViewWords;
+    words[0] = elements;
+    words[1] = entry;
+}
+
+/// The slot no longer holds the typed SRV whose texture buffer it had.
+static void drop_window_typed_texture(HeapWindowMirror& window, u32 slot) {
+    if (slot >= window.count || window.typed_textures[slot] == 0) return;
+    window.table->clear_slot(window_aux_slot(window, slot));
+    window.typed_textures[slot] = 0;
+}
+
+u32 Replayer::install_window_typed_texture(HeapWindowMirror& window, u32 slot,
+                                           const Descriptor& d, Resource* r) {
+    namespace gfx = ::vitreo::graphics;
+    // The shader converts what no texture stands for (typed_raw_load).
+    if (slot >= window.count || r == nullptr || !r->memory || r->buffer() == nullptr ||
+        f.m_stage_capturing || !switches::d3d12::d3d12_window_typed_textures.enabled()) {
+        return 0;
+    }
+    const u32 texture_class = typed_texture_class(d, *r);
+    if (texture_class == 0) return 0;
+    const u32 texel = dxgi_element_bytes(d.format);
+    u64 first = r->offset / texel + d.first_element;
+    u64 count = d.num_elements;
+    u32 skipped = 0;
+    if (r->memory->cpu_visible) {
+        // An engine puts a new range there every frame, and a texture of each
+        // would be used once. One from every kBlock-th element on, to the end
+        // of the buffer, holds them all: the entry's bias skips the elements
+        // in front of the view, and the shader has its NumElements.
+        constexpr u64 kBlock = 32768;
+        constexpr u64 kMaxTexels = u64{1} << 28;
+        skipped = static_cast<u32>(first % kBlock);
+        first -= skipped;
+        count = std::min((r->offset + r->desc.width) / texel - first, kMaxTexels);
+    }
+    const Resource::TypedViewKey key{d.format, first, static_cast<u32>(count), false, 0};
+    std::shared_ptr<gfx::BackendTextureBuffer> view;
+    {
+        std::lock_guard hold(typed_views_mutex);
+        auto& views = r->window_typed_views;
+        auto found = views.find(key);
+        if (found == views.end()) {
+            if (views.size() >= Resource::kMaxWindowTypedViews) views.clear();
+            found = views.emplace(key, f.m_backend.create_texture_buffer(
+                                           *r->buffer(), gfx::pixel_format_from_dxgi(d.format),
+                                           first, static_cast<u32>(count), false)).first;
+        }
+        view = found->second;
+    }
+    if (!view || view->element_bias() > gfx::kTypedBufferBiasMask - skipped ||
+        !window.table->set_texture_buffer(window_aux_slot(window, slot), view.get())) {
+        unimplemented("ExecuteCommandLists", "a typed buffer view's texture the backend cannot make");
+        return 0;
+    }
+    window.typed_textures[slot] = 1;
+    return (view->element_bias() + skipped) | texture_class;
+}
+
 /// A prepared ordinary SRV contributes no size, raw, null or residency
 /// side data. A previous occupant can still own a tiled residency ID.
 static void finish_prepared_heap_window_slots(HeapWindowMirror& window, u32 first,
@@ -760,12 +860,16 @@ static void finish_prepared_heap_window_slots(HeapWindowMirror& window, u32 firs
     constexpr usize stride = ::vitreo::graphics::kDescriptorHeapWindowSideWords;
     std::memset(window.side_words + static_cast<usize>(first) * stride, 0,
                 static_cast<usize>(count) * stride * sizeof(u32));
+    constexpr usize view_words = ::vitreo::graphics::kTypedViewWords;
+    std::memset(window.typed_views + static_cast<usize>(first) * view_words, 0,
+                static_cast<usize>(count) * view_words * sizeof(u32));
     for (u32 slot = first; slot < first + count; ++slot) {
         u32& id = window.residency_id[slot];
         if (id != 0) {
             window.residency_slot[id - 1u] = ~0u;
             id = 0;
         }
+        drop_window_typed_texture(window, slot);
     }
 }
 
@@ -780,7 +884,7 @@ static void install_null_constants(Frontend& f, ::vitreo::graphics::BackendDescr
 }
 
 void Replayer::resolve_heap_window_slot(HeapWindowMirror& window, u32 slot,
-                                        const Descriptor* d, bool compact,
+                                        const Descriptor* d, bool array_read, bool compact,
                                         Frontend::VaLookupMemo* cbv_memo) {
     u32 entry = 0;
     bool bound = false;
@@ -807,7 +911,7 @@ void Replayer::resolve_heap_window_slot(HeapWindowMirror& window, u32 slot,
         // typed UAV atomics on its element words (dxbc_to_spirv_typed_raw).
         raw_typed_buffers_ = true;
         entry = bind_view(*window.table, slot, *d, d->type == DescriptorType::Uav,
-                          bound, false, false, resolved_resource);
+                          bound, false, false, false, resolved_resource);
         raw_typed_buffers_ = false;
     } else if (d != nullptr && d->type == DescriptorType::Cbv) {
         namespace fp = ::vitreo::graphics::frame_profile;
@@ -848,14 +952,30 @@ void Replayer::resolve_heap_window_slot(HeapWindowMirror& window, u32 slot,
     } else {
         window.table->clear_slot(slot);
     }
-    finish_heap_window_slot(window, slot, d, entry, bound, resolved_resource);
+    finish_heap_window_slot(window, slot, d, array_read, entry, bound, resolved_resource);
+}
+
+void Replayer::resolve_window_array_view(HeapWindowMirror& window, u32 slot, const Descriptor& d,
+                                         bool array_read) {
+    if (!window.regions.array_views || slot >= window.count) return;
+    const u32 at = ::vitreo::graphics::kDescriptorHeapWindowArrayRegion *
+                       (window.count + ::vitreo::graphics::kDescriptorHeapWindowExtraSlots) +
+                   slot;
+    bool bound = false;
+    if (d.has_array_texture_view() || (array_read && d.has_flat_texture_view())) {
+        (void)bind_view(*window.table, at, d, d.type == DescriptorType::Uav, bound, false, false,
+                        true);
+    } else if (window.array_bound[slot] != 0) {
+        window.table->clear_slot(at);
+    }
+    window.array_bound[slot] = bound ? 1u : 0u;
 }
 
 void Replayer::finish_heap_window_slot(HeapWindowMirror& window, u32 slot,
-                                      const Descriptor* d, u32 entry, bool bound,
+                                      const Descriptor* d, bool array_read, u32 entry, bool bound,
                                       Resource* const* resolved_resource) {
     if (resolved_resource != nullptr && bound && d != nullptr && d->prepared_texture &&
-        !window.aux && !window.uint_alias && slot < window.count) {
+        !window.regions.aux && !window.regions.uint_alias && slot < window.count) {
         finish_prepared_heap_window_slots(window, slot, 1u);
         return;
     }
@@ -882,13 +1002,18 @@ void Replayer::finish_heap_window_slot(HeapWindowMirror& window, u32 slot,
         side[::vitreo::graphics::kDescriptorHeapWindowNullWord] =
             bound ? 0u : ::vitreo::graphics::kDescriptorHeapWindowNullBit;
     }
-    if (window.uint_alias && slot < window.count) {
+    // The alias and the companion of a slot are of one shape: an array
+    // declaration's for an array view and for a view such a one reads.
+    const bool array_view = array_read || (d != nullptr && d->has_array_texture_view());
+    if (window.regions.uint_alias && slot < window.count) {
         const u32 alias = ::vitreo::graphics::kDescriptorHeapWindowUintAliasRegion *
-                          (window.count + 1u) + slot;
+                          (window.count + ::vitreo::graphics::kDescriptorHeapWindowExtraSlots) +
+                          slot;
         bool alias_bound = false;
         if (bound && d->type == DescriptorType::Uav && d->format == DXGI_FORMAT_R32_FLOAT &&
             !raw) {
-            const u32 alias_entry = bind_view(*window.table, alias, *d, true, alias_bound, true);
+            const u32 alias_entry = bind_view(*window.table, alias, *d, true, alias_bound, true,
+                                              false, array_view);
             alias_bound = alias_bound &&
                           (alias_entry & ::vitreo::graphics::kTypedBufferRaw) == 0;
             if (!alias_bound) {
@@ -943,9 +1068,17 @@ void Replayer::finish_heap_window_slot(HeapWindowMirror& window, u32 slot,
             published_id = 0u;
         }
     }
-    if (!window.aux || slot >= window.count) return;
-    // The auxiliary region (graphics::kDescriptorHeapWindowAuxBinding).
-    const u32 aux = window.count + 1u + slot;
+    const u32 typed_texture = raw ? install_window_typed_texture(window, slot, *d, r) : 0u;
+    set_window_typed_view(window, slot, typed_texture != 0 ? d->num_elements : 0u,
+                          (raw ? entry & ::vitreo::graphics::kTypedBufferAlphaMissing : 0u) |
+                              (typed_texture & ::vitreo::graphics::kTypedBufferBiasMask));
+    if (typed_texture != 0) {
+        side[::vitreo::graphics::kDescriptorHeapWindowEntryWord] = entry | typed_texture;
+        return;
+    }
+    drop_window_typed_texture(window, slot);
+    if (!window.regions.aux || slot >= window.count) return;
+    const u32 aux = window_aux_slot(window, slot);
     ::vitreo::graphics::BackendDescriptorTable& t = *window.table;
     if (!view) {
         t.clear_slot(aux);
@@ -997,36 +1130,17 @@ void Replayer::finish_heap_window_slot(HeapWindowMirror& window, u32 slot,
         }
         return;
     }
-    // A texture view's residency companion in the view's own dimension
-    // (the shader declares the one the view has), 1.0 everywhere for a
-    // resource that is not tiled or a null view.
+    // A texture view's residency companion, 1.0 everywhere for a resource that
+    // is not tiled or a null view.
     using Dim = ::vitreo::graphics::BackendTextureViewDimension;
     bool companion = false;
     if (d->dimension == D3D12_SRV_DIMENSION_TEXTURE3D) {
         companion = t.set_residency_texture_3d(aux);  // volumes are never tiled
     } else {
         ::vitreo::graphics::BackendTextureViewDesc v{};
-        switch (d->dimension) {
-        case D3D12_SRV_DIMENSION_TEXTURE1DARRAY:
-        case D3D12_SRV_DIMENSION_TEXTURE2DARRAY:
-            v.dimension = Dim::Texture2DArray;
-            break;
-        case D3D12_SRV_DIMENSION_TEXTURE2DMS:
-            v.dimension = Dim::Texture2DMS;
-            break;
-        case D3D12_SRV_DIMENSION_TEXTURE2DMSARRAY:
-            v.dimension = Dim::Texture2DMSArray;
-            break;
-        case D3D12_SRV_DIMENSION_TEXTURECUBE:
-            v.dimension = uav ? Dim::Texture2DArray : Dim::TextureCube;
-            break;
-        case D3D12_SRV_DIMENSION_TEXTURECUBEARRAY:
-            v.dimension = uav ? Dim::Texture2DArray : Dim::TextureCubeArray;
-            break;
-        default:
-            v.dimension = Dim::Texture2D;
-            break;
-        }
+        u32 slices = 0;
+        v.dimension = declared_dimension(*d, array_view, slices);
+        if (v.dimension == Dim::Automatic) v.dimension = Dim::Texture2D;
         const bool ms = v.dimension == Dim::Texture2DMS ||
                         v.dimension == Dim::Texture2DMSArray;
         const ::vitreo::graphics::BackendTexture2D* texture =
@@ -1036,7 +1150,7 @@ void Replayer::finish_heap_window_slot(HeapWindowMirror& window, u32 slot,
             v.most_detailed_mip = d->most_detailed_mip;
             v.mip_levels = uav ? 1u : d->mip_levels;
             v.first_array_slice = d->first_slice;
-            v.array_size = d->array_size;
+            v.array_size = slices;
             samples = std::max(1u, texture->desc().sample_count);
         }
         companion = t.set_residency_texture(aux, texture, v, samples);
@@ -1102,45 +1216,52 @@ void Replayer::window_residency_words(DescriptorHeap* heap,
     }
 }
 
-HeapWindowMirror* Replayer::clean_heap_window(DescriptorHeap& heap, bool aux, bool uint_alias) {
+HeapWindowMirror* Replayer::clean_heap_window(DescriptorHeap& heap,
+                                             const HeapWindowRegions& regions) {
     auto* window = heap.window.get();
     if (window == nullptr || !window->clean_generation || f.m_stage_capturing ||
         window->rt_generation != f.m_rt_generation ||
-        (aux && !window->aux) || (uint_alias && !window->uint_alias) ||
+        !window->regions.hold(regions) ||
         !heap.unchanged_since(*window->clean_generation)) {
         return nullptr;
     }
     return window;
 }
 
-HeapWindowMirror* Replayer::sync_heap_window(DescriptorHeap* heap, bool aux,
-                                             bool uint_alias, bool full,
+HeapWindowMirror* Replayer::sync_heap_window(DescriptorHeap* heap,
+                                             const HeapWindowRegions& regions, bool full,
                                              u32 suffix_begin,
                                              std::span<const HeapWindowRange> ranges,
                                              const std::array<u32, 4>* residue_suffixes,
                                              ::vitreo::graphics::frame_profile::Counter profile_reason) {
     namespace fp = ::vitreo::graphics::frame_profile;
-    const auto make_table = [&](u32 count, bool with_aux, bool with_uint_alias) {
-        const u32 regions = with_uint_alias
-            ? ::vitreo::graphics::kDescriptorHeapWindowUintAliasRegion + 1u
-            : (with_aux ? 2u : 1u);
+    const auto table_regions = [](const HeapWindowRegions& has) {
+        return ::vitreo::graphics::descriptor_heap_window_regions(has.array_views, has.uint_alias);
+    };
+    const auto make_table = [&](u32 count, const HeapWindowRegions& has) {
         ::vitreo::graphics::BackendDescriptorTableDesc desc{};
-        desc.slot_count = (count + 1u) * regions;
+        desc.slot_count =
+            (count + ::vitreo::graphics::kDescriptorHeapWindowExtraSlots) * table_regions(has);
         desc.slot_class = ::vitreo::graphics::BackendDescriptorClass::Texture;
         desc.persistent = true;
         // Resident through the backend's residency set, ordered by the
         // ordering_barrier()s of every D3D12 barrier and execute.
         desc.explicit_ordering = true;
-        return f.m_backend.create_descriptor_table(desc);
+        auto table = f.m_backend.create_descriptor_table(desc);
+        // The buffer of zeros after the sentinel.
+        const ::vitreo::graphics::BackendBuffer* const zeros = f.null_constants();
+        if (table && (zeros == nullptr || !table->set_buffer(count + 1u, zeros, 0))) table.reset();
+        return table;
     };
     const auto make = [&](HeapWindowMirror& window, u32 count) -> bool {
         window.count = count;
-        window.aux = aux;
-        window.uint_alias = uint_alias;
-        window.table = make_table(count, aux, uint_alias);
+        window.regions = regions;
+        window.table = make_table(count, regions);
+        window.typed_textures.assign(count, 0u);
+        window.array_bound.assign(count, 0u);
         ::vitreo::graphics::BackendHeapDesc side{};
-        side.size = static_cast<u64>(count + 1u) *
-                    ::vitreo::graphics::kDescriptorHeapWindowSideWords * sizeof(u32);
+        side.size = HeapWindowMirror::typed_views_offset(count) +
+                    static_cast<u64>(count + 1u) * ::vitreo::graphics::kTypedViewWords * sizeof(u32);
         side.cpu_visible = true;
         side.buffers_only = true;
         window.side = f.m_backend.create_heap(side);
@@ -1152,8 +1273,11 @@ HeapWindowMirror* Replayer::sync_heap_window(DescriptorHeap* heap, bool aux,
             window.table.reset();
             window.side.reset();
             window.side_words = nullptr;
+            window.typed_views = nullptr;
             return false;
         }
+        window.typed_views =
+            window.side_words + HeapWindowMirror::typed_views_offset(count) / sizeof(u32);
         // Every slot starts null (the heap is zero-filled).
         for (u32 slot = 0; slot <= count; ++slot) {
             window.side_words[slot * ::vitreo::graphics::kDescriptorHeapWindowSideWords +
@@ -1175,15 +1299,22 @@ HeapWindowMirror* Replayer::sync_heap_window(DescriptorHeap* heap, bool aux,
         window.residency_slot.clear();
         return true;
     };
-    const auto needs_region = [&](const HeapWindowMirror& window) {
-        return (aux && !window.aux) || (uint_alias && !window.uint_alias);
+    // The regions of @p window once it has the wanted ones too, and whether
+    // its table is too short for them.
+    const auto wanted = [&](const HeapWindowMirror& window) {
+        HeapWindowRegions all = window.regions;
+        all.add(regions);
+        return all;
+    };
+    const auto outgrown = [&](const HeapWindowMirror& window) {
+        return table_regions(wanted(window)) > table_regions(window.regions);
     };
     std::unique_ptr<::vitreo::graphics::BackendDescriptorTable> prepared_table;
     const auto add_regions = [&](HeapWindowMirror& window) {
-        // A uint-alias table already has room for the auxiliary region.
-        if (!window.uint_alias) {
+        // Every table has room for the auxiliary region.
+        if (outgrown(window)) {
             auto table = std::move(prepared_table);
-            if (!table) table = make_table(window.count, window.aux || aux, uint_alias);
+            if (!table) table = make_table(window.count, wanted(window));
             if (!table) {
                 unimplemented("ExecuteCommandLists",
                               "a descriptor-heap window region the backend cannot make");
@@ -1191,9 +1322,10 @@ HeapWindowMirror* Replayer::sync_heap_window(DescriptorHeap* heap, bool aux,
             }
             window.retired.push_back(std::move(window.table));
             window.table = std::move(table);
+            window.typed_textures.assign(window.count, 0u);
+            window.array_bound.assign(window.count, 0u);
         }
-        window.aux |= aux;
-        window.uint_alias |= uint_alias;
+        window.regions.add(regions);
         return true;
     };
     if (heap == nullptr) {
@@ -1203,7 +1335,7 @@ HeapWindowMirror* Replayer::sync_heap_window(DescriptorHeap* heap, bool aux,
                           "a descriptor-heap window the backend cannot make");
             return nullptr;
         }
-        if (needs_region(window) && !add_regions(window)) return nullptr;
+        if (!window.regions.hold(regions) && !add_regions(window)) return nullptr;
         return &window;
     }
     const bool profile = profile_reason != fp::Counter::Count;
@@ -1211,7 +1343,7 @@ HeapWindowMirror* Replayer::sync_heap_window(DescriptorHeap* heap, bool aux,
     // regions. A concurrent writer only touches records and dirty state.
     // An unchanged generation linearizes this sync before any such write
     // not yet published, without inspecting those mutable fields.
-    if (auto* window = clean_heap_window(*heap, aux, uint_alias)) {
+    if (auto* window = clean_heap_window(*heap, regions)) {
         if (profile) [[unlikely]] fp::add(fp::Counter::WindowSyncs);
         return window;
     }
@@ -1226,9 +1358,8 @@ HeapWindowMirror* Replayer::sync_heap_window(DescriptorHeap* heap, bool aux,
             return nullptr;
         }
         heap->window = std::move(made);
-    } else if (needs_region(*heap->window) && !heap->window->uint_alias) {
-        prepared_table = make_table(heap->window->count, heap->window->aux || aux,
-                                    uint_alias);
+    } else if (outgrown(*heap->window)) {
+        prepared_table = make_table(heap->window->count, wanted(*heap->window));
         if (!prepared_table) {
             unimplemented("ExecuteCommandLists",
                           "a descriptor-heap window region the backend cannot make");
@@ -1243,12 +1374,12 @@ HeapWindowMirror* Replayer::sync_heap_window(DescriptorHeap* heap, bool aux,
     heap->take_writes(window);
     if (window.rt_generation != f.m_rt_generation) {
         // A structure was rebuilt into a new backend object, or freed.
-        window.rt_generation = f.m_rt_generation;
         for (const u32 slot : window.rt_slots) {
-            window.mark_dirty(slot);
+            if (slot < window.count) heap->take_again(window, slot);
         }
+        window.rt_generation = f.m_rt_generation;
     }
-    if (needs_region(window)) {
+    if (!window.regions.hold(regions)) {
         if (!add_regions(window)) return nullptr;
         // Populate the new regions for every written slot. If the table
         // grew, older commands still reference the retired table.
@@ -1257,15 +1388,18 @@ HeapWindowMirror* Replayer::sync_heap_window(DescriptorHeap* heap, bool aux,
             DescriptorSlotGroup& group = heap->slot_group(first);
             const u64 slots = DescriptorSlotGroup::mask(first, run);
             group.hold(slots);
-            for (u32 slot = first; slot < first + run; ++slot) {
-                if (heap->records[slot].type != DescriptorType::None) window.mark_dirty(slot);
+            // Reading records that were never written would give them memory.
+            if (group.writes.load(std::memory_order_relaxed) != 0u) {
+                for (u32 slot = first; slot < first + run; ++slot) {
+                    if (heap->records[slot].type != DescriptorType::None) heap->take_again(window, slot);
+                }
             }
             group.release(slots);
             first += run;
         }
     }
     heap->set_repeat_checks(
-        static_cast<u8>(window.aux || window.uint_alias
+        static_cast<u8>(window.regions.aux || window.regions.uint_alias
                             ? 0
                             : (window.repeat_prepared_srvs ? DescriptorHeap::kRepeatPrepared : 0) |
                                   (window.repeat_buffer_srvs ? DescriptorHeap::kRepeatBuffer : 0)));
@@ -1278,7 +1412,7 @@ HeapWindowMirror* Replayer::sync_heap_window(DescriptorHeap* heap, bool aux,
     auto& snapshot = m_window_snapshot;
     snapshot.clear();
     const bool check_repeated = !window.dirty_list.empty() && !window.repeated_writes.empty() &&
-        !window.aux && !window.uint_alias && !f.m_stage_capturing &&
+        !window.regions.aux && !window.regions.uint_alias && !f.m_stage_capturing &&
         !trace_srv_lod_enabled();
     bool selected_repeats = false;
     auto& selected = m_window_selected;
@@ -1424,9 +1558,12 @@ HeapWindowMirror* Replayer::sync_heap_window(DescriptorHeap* heap, bool aux,
         }
         DescriptorSlotGroup& group = heap->slot_groups[index];
         group.hold(slots);
+        const u64 array_read = group.array_read.load(std::memory_order_relaxed);
         for (; i < end; ++i) {
-            snapshot.emplace_back(selected[i].slot, selected[i].repeated,
-                                  heap->records[selected[i].slot]);
+            const u32 slot = selected[i].slot;
+            snapshot.emplace_back(slot, selected[i].repeated,
+                                  (array_read & DescriptorSlotGroup::mask(slot, 1u)) != 0,
+                                  heap->records[slot]);
         }
         group.release(slots);
     }
@@ -1497,7 +1634,8 @@ HeapWindowMirror* Replayer::sync_heap_window(DescriptorHeap* heap, bool aux,
         if (!batch_prepared || !record.prepared_texture ||
             i + 1 == snapshot.size() || snapshot[i + 1].slot != slot + 1u ||
             !snapshot[i + 1].record.prepared_texture) {
-            resolve_heap_window_slot(window, slot, &record, compact, cbv_memo);
+            resolve_heap_window_slot(window, slot, &record, current.array_read, compact, cbv_memo);
+            resolve_window_array_view(window, slot, record, current.array_read);
             ++i;
             continue;
         }
@@ -1530,28 +1668,42 @@ HeapWindowMirror* Replayer::sync_heap_window(DescriptorHeap* heap, bool aux,
                                                      fp::Counter::WindowPreparedPublishCalls);
             published = window.table->set_prepared_textures(slot, writes);
         }
+        for (usize k = i; k < end; ++k) {
+            resolve_window_array_view(window, snapshot[k].slot, snapshot[k].record,
+                                      snapshot[k].array_read);
+        }
         if (published) {
             ++prepared_batches;
-            if (compact && !window.aux && !window.uint_alias) {
+            if (compact && !window.regions.aux && !window.regions.uint_alias) {
                 finish_prepared_heap_window_slots(window, slot, static_cast<u32>(end - i));
                 i = end;
                 continue;
             }
             for (; i < end; ++i) {
                 const auto& bound = snapshot[i];
-                finish_heap_window_slot(window, bound.slot, &bound.record, 0, true);
+                finish_heap_window_slot(window, bound.slot, &bound.record, bound.array_read, 0,
+                                        true);
             }
         } else {
             // A backend may decline a batch before making any changes.
             do {
                 const auto& fallback = snapshot[i];
-                resolve_heap_window_slot(window, fallback.slot, &fallback.record, compact,
-                                         cbv_memo);
+                resolve_heap_window_slot(window, fallback.slot, &fallback.record,
+                                         fallback.array_read, compact, cbv_memo);
                 ++i;
             } while (i < end);
         }
     }
     if (batch) window.table->end_update();
+    // The window holds them now (DescriptorHeap::settled).
+    for (usize i = 0; i < selected.size();) {
+        const usize index = selected[i].slot / DescriptorSlotGroup::kSlots;
+        u64 slots = 0;
+        for (; i < selected.size() && selected[i].slot / DescriptorSlotGroup::kSlots == index; ++i) {
+            slots |= DescriptorSlotGroup::mask(selected[i].slot, 1u);
+        }
+        heap->slot_groups[index].taken.fetch_and(~slots, std::memory_order_seq_cst);
+    }
     if (profile && prepared_batches != 0) {
         fp::add(fp::Counter::WindowPreparedBatches, prepared_batches);
     }
@@ -1599,7 +1751,8 @@ struct Replayer::BindStageState {
         const auto writes = [slot](u32 at, const std::vector<u32>& words) {
             return at == slot && !words.empty() && words.size() <= CONSTANT_CHUNK_BYTES / sizeof(u32);
         };
-        return writes(shader.srv_view_size_slot, srv_view_sizes) ||
+        return (sampler_fast_hit && slot == shader.sampler_state_slot) ||
+               writes(shader.srv_view_size_slot, srv_view_sizes) ||
                writes(shader.uav_view_size_slot, uav_view_sizes) ||
                writes(shader.srv_null_slot, srv_null) ||
                writes(shader.uav_null_slot, uav_null) ||
@@ -1683,7 +1836,7 @@ void Replayer::bind_stage_sampler_fast_key(
 std::optional<ClosedComputeBindingPlan> make_closed_compute_binding_plan(
     const PipelineState& pso, const RootSignature& root) {
     ClosedComputeBindingPlan plan{pso.serial, root.layout, {}, {}};
-    const auto& shader = pso.cs;
+    const CompiledShader& shader = pso.cs;
     const std::array<u32, 4> slots{shader.registers.cbv_slots, shader.registers.srv_slots,
                                    shader.registers.sampler_slots, shader.registers.uav_slots};
     for (u32 index = 0; index < plan.root->parameters.size(); ++index) {
@@ -1777,8 +1930,7 @@ const Descriptor* Replayer::copied_record(DescriptorHeap& heap, u64 slot) {
     const u64 bit = u64{1} << at;
     if ((group->taken & bit) == 0) {
         from.hold(bit);
-        std::memcpy(static_cast<void*>(&group->records[at]), &heap.records[slot],
-                    kDescriptorViewBytes);
+        group->records[at] = heap.records[slot];
         from.release(bit);
         group->taken |= bit;
     }
@@ -2199,18 +2351,19 @@ namespace {
 
 u32 Replayer::bind_view_memo(u32 stage, ::vitreo::graphics::BackendDescriptorTable& t,
                              unsigned slot, const Descriptor& d, bool uav,
-                             bool& bound, bool uint_view, bool buffer_view) {
+                             bool& bound, bool uint_view, bool buffer_view, bool array_view) {
     // Not memoised: what bind_view also records or traces, and an
     // acceleration structure (re-resolved when the VA map changes).
     const bool eligible =
         stage < rr.view_memo.size() && !f.m_stage_capturing &&
         !(!uav && d.dimension == D3D12_SRV_DIMENSION_RAYTRACING_ACCELERATION_STRUCTURE) &&
         !trace_srv_lod_enabled();
-    if (!eligible) return bind_view(t, slot, d, uav, bound, uint_view, buffer_view);
+    if (!eligible) return bind_view(t, slot, d, uav, bound, uint_view, buffer_view, array_view);
     std::vector<ReplayResources::ViewMemo>& memos = rr.view_memo[stage][uav ? 1u : 0u];
     if (memos.size() <= slot) memos.resize(static_cast<usize>(slot) + 1u);
     ReplayResources::ViewMemo& m = memos[slot];
-    const u8 mode = static_cast<u8>((uint_view ? 1u : 0u) | (buffer_view ? 2u : 0u));
+    const u8 mode = static_cast<u8>((uint_view ? 1u : 0u) | (buffer_view ? 2u : 0u) |
+                                    (array_view ? 4u : 0u));
     u64 word = 0;
     const void* owned = nullptr;
     const void* storage = nullptr;
@@ -2225,7 +2378,7 @@ u32 Replayer::bind_view_memo(u32 stage, ::vitreo::graphics::BackendDescriptorTab
         }
         return m.words;
     }
-    const u32 words = bind_view(t, slot, d, uav, bound, uint_view, buffer_view);
+    const u32 words = bind_view(t, slot, d, uav, bound, uint_view, buffer_view, array_view);
     if (t.slot_contents(slot, m.word, m.owned, m.storage)) {
         m.table = &t;
         m.d = d;
@@ -2325,7 +2478,7 @@ void Replayer::bind_stage_record_slot(BindStageState& s, u32 set, u32 slot,
     const bool uint_view = uav && shader.uint_view_uav(set, slot);
     const bool buffer_view = shader.buffer_view_slot(set, slot);
     const u32 words = bind_view_memo(s.stage, *t, slot, d, uav, bound,
-                                     uint_view, buffer_view);
+                                     uint_view, buffer_view, shader.array_texture_slot(set, slot));
     s.note_view_size(set, slot, words);
     s.note_typed_bias(set, slot, words);
     s.note_null(set, slot, !bound);
@@ -2476,6 +2629,139 @@ bool Replayer::bind_stage_view_sizes(BindStageState& s) {
     return true;
 }
 
+u64 Replayer::window_segment_base(const CompiledShader::HeapWindow::Segment& segment,
+                                  const RootLayout& root, u32 stage,
+                                  const std::vector<ReplayState::RootArg>& args,
+                                  DescriptorHeap*& heap, bool visible) {
+    constexpr u64 nowhere = ~u64{0};
+    if (segment.parameter == CompiledShader::HeapWindow::kHeapStart) return 0;
+    if (!visible && !heap_window_parameter_visible(root, segment.parameter, stage)) return nowhere;
+    if (segment.parameter >= args.size() || !args[segment.parameter].set) return nowhere;
+    u32 base = 0;
+    DescriptorHeap* found = f.gpu_descriptor(args[segment.parameter].table, base);
+    if (found == nullptr || found->type != D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV) return nowhere;
+    if (heap == nullptr) heap = found;
+    return found == heap ? static_cast<u64>(base) + segment.table_offset : nowhere;
+}
+
+void Replayer::reach_array_views(const CompiledShader& shader, DescriptorHeap& heap,
+                                 std::span<const u64> bases) {
+    const auto& window = shader.heap_window;
+    const u64 limit = heap.records.size();
+    // Which slots an open-ended array reads is not known here. Past this many
+    // only the descriptors that are array views have one.
+    constexpr u64 kMostSlots = 4096;
+    const auto reach = [&](u64 first, u64 end) {
+        end = std::min(end, limit);
+        if (first >= end) return;
+        if (end - first > kMostSlots) {
+            unimplemented("ExecuteCommandLists",
+                          "an array of array textures read at views without an array past its "
+                          "first 4096 descriptors");
+            end = first + kMostSlots;
+        }
+        heap.reach_array_views(first, end);
+        m_window_array_ranges.push_back({static_cast<u32>(first), static_cast<u32>(end)});
+    };
+    for (usize k = 0; k < bases.size(); ++k) {
+        const auto& segment = window.segments[k];
+        if (!segment.array_texture || bases[k] >= limit) continue;
+        const bool unbounded = segment.count == ::vitreo::graphics::kDxbcUnboundedRange;
+        const bool direct = segment.parameter == CompiledShader::HeapWindow::kHeapStart;
+        const std::vector<u32>* offsets =
+            !unbounded ? nullptr
+            : direct   ? (window.direct_indices ? &*window.direct_indices : nullptr)
+                       : (segment.literal_offsets.empty() ? nullptr : &segment.literal_offsets);
+        if (offsets != nullptr) {
+            for (const u32 offset : *offsets) reach(bases[k] + offset, bases[k] + offset + 1u);
+        } else {
+            // Indexing past the root signature's range is undefined.
+            reach(bases[k], bases[k] + std::min(segment.count, segment.range_left));
+        }
+    }
+}
+
+std::optional<Replayer::WindowBound> Replayer::window_bound(
+    const BindStageState& s, const ::vitreo::graphics::HeapWindowUpperBound& bound) const {
+    const RootLayout* const root = s.root;
+    const u32 slot = s.shader.slot_of(SET_CBV, bound.space, bound.shader_register);
+    const auto& sources = m_binding_sources[SET_CBV];
+    if (slot >= sources.size()) return std::nullopt;
+    const BindingSource& source = sources[slot];
+    if (source.parameter >= root->parameters.size() || source.parameter >= s.args.size() ||
+        !s.args[source.parameter].set) return std::nullopt;
+    const BindingParameter& parameter = root->parameters[source.parameter];
+    const auto& arg = s.args[source.parameter];
+    if (source.kind == BindingSource::Kind::Constants) {
+        if (bound.word < parameter.num_32bit_values && bound.word < arg.constants.size()) {
+            return WindowBound{0, arg.constants[bound.word]};
+        }
+        return std::nullopt;
+    }
+    // The ordinary bound CBV, excluding unsupported/uninstalled views.
+    if (slot >= s.cbv_limits.size() || bound.word / 4u >= s.cbv_limits[slot])
+        return std::nullopt;
+    if (source.kind != BindingSource::Kind::View ||
+        parameter.type != D3D12_ROOT_PARAMETER_TYPE_CBV ||
+        source.va != arg.va) return std::nullopt;
+    if (root->version != D3D_ROOT_SIGNATURE_VERSION_1_0 &&
+        parameter.flags != D3D12_ROOT_DESCRIPTOR_FLAG_DATA_STATIC &&
+        parameter.flags != D3D12_ROOT_DESCRIPTOR_FLAG_DATA_VOLATILE) return std::nullopt;
+    // STATIC_WHILE_SET_AT_EXECUTE does not guarantee data before GPU
+    // execution. The other eligible flags and private UPLOAD memory
+    // together exclude CPU updates after submission and GPU writes.
+    const u64 byte_offset = static_cast<u64>(bound.word) * sizeof(u32);
+    if (source.va == 0 || byte_offset > UINT64_MAX - source.va) return std::nullopt;
+    return WindowBound{source.va + byte_offset, 0};
+}
+
+void Replayer::reach_window(const BindStageState& s, DescriptorHeap& heap,
+                            std::span<const u64> bases) {
+    const auto& window = s.shader.heap_window;
+    const u64 limit = heap.records.size();
+    for (usize k = 0; k < bases.size(); ++k) {
+        const auto& segment = window.segments[k];
+        // Vertex stages note what they read, the others what they write.
+        if (bases[k] >= limit ||
+            (s.stage != STAGE_VERTEX && segment.views.type != DescriptorType::Uav)) {
+            continue;
+        }
+        ReachedRun run{.heap = &heap, .first = bases[k], .views = segment.views};
+        const auto slots = [&](const std::vector<u32>& offsets) {
+            for (const u32 offset : offsets) {
+                run.first = bases[k] + offset;
+                run.end = run.first + 1u;
+                reach_run(run);
+            }
+        };
+        if (segment.count != ::vitreo::graphics::kDxbcUnboundedRange) {
+            run.end = run.first + segment.count;
+        } else if (segment.parameter == CompiledShader::HeapWindow::kHeapStart) {
+            if (window.direct_indices) {
+                slots(*window.direct_indices);
+                continue;
+            }
+            run.end = limit;
+        } else if (literal_table_window_reach_ && !segment.literal_offsets.empty()) {
+            slots(segment.literal_offsets);
+            continue;
+        } else {
+            run.end = run.first + segment.range_left;
+            const auto bound = runtime_table_window_reach_ && segment.upper_bound
+                                   ? window_bound(s, *segment.upper_bound)
+                                   : std::nullopt;
+            if (bound) {
+                run.bound_scale = segment.upper_bound->scale;
+                run.bound_add = segment.upper_bound->add;
+                run.bound_least = segment.largest_literal;
+                run.bound_va = bound->va;
+                if (bound->va == 0) run.end = run.end_for(bound->value);
+            }
+        }
+        reach_run(run);
+    }
+}
+
 bool Replayer::bind_stage_heap_window(BindStageState& s,
                                       const ClosedComputeBindingPlan* compute_bindings) {
     ReplayState& st = s.st;
@@ -2491,31 +2777,11 @@ bool Replayer::bind_stage_heap_window(BindStageState& s,
     // whose table is unset or in another heap, gets base = limit and
     // drops out (an element no segment covers reads the sentinel).
     DescriptorHeap* heap = st.heaps[0];
-    std::vector<u64> local_bases;
-    auto& bases = compute_bindings != nullptr ? m_closed_window_bases : local_bases;
+    auto& bases = m_window_bases;
     bases.assign(shader.heap_window.segments.size(), ~u64{0});
-    const auto resolve_base = [&](usize k, bool eligibility_known) {
-        const auto& segment = shader.heap_window.segments[k];
-        if (segment.parameter == CompiledShader::HeapWindow::kHeapStart) {
-            bases[k] = 0;
-            return;
-        }
-        if (!eligibility_known && !heap_window_parameter_visible(*root, segment.parameter, stage)) {
-            return;
-        }
-        const auto* arg = segment.parameter < args.size()
-                              ? &args[segment.parameter]
-                              : nullptr;
-        if (arg == nullptr || !arg->set) return;
-        u32 base = 0;
-        DescriptorHeap* found = f.gpu_descriptor(arg->table, base);
-        if (found == nullptr ||
-            found->type != D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV) {
-            return;
-        }
-        if (heap == nullptr) heap = found;
-        if (found != heap) return;
-        bases[k] = static_cast<u64>(base) + segment.table_offset;
+    const auto resolve_base = [&](usize k, bool visible) {
+        bases[k] = window_segment_base(shader.heap_window.segments[k], *root, stage, args, heap,
+                                       visible);
     };
     if (compute_bindings != nullptr) {
         for (usize k : compute_bindings->heap_window_segments) resolve_base(k, true);
@@ -2523,6 +2789,10 @@ bool Replayer::bind_stage_heap_window(BindStageState& s,
         for (usize k = 0; k < bases.size(); ++k) resolve_base(k, false);
     }
     const u32 limit = heap != nullptr ? static_cast<u32>(heap->records.size()) : 0u;
+    if (reach_ != nullptr && heap != nullptr) reach_window(s, *heap, bases);
+    const HeapWindowRegions& regions = shader.heap_window.regions;
+    m_window_array_ranges.clear();
+    if (regions.array_views && heap != nullptr) reach_array_views(shader, *heap, bases);
     // Tiled buffer residency is uploaded for the entire mirror.
     const bool tiled_residency = shader.heap_window.residency_slot != ~0u;
     u32 suffix_begin = limit;
@@ -2532,38 +2802,15 @@ bool Replayer::bind_stage_heap_window(BindStageState& s,
     std::optional<std::array<u32, 4>> residue_suffixes;
     const auto observe_bound = [&](const ::vitreo::graphics::HeapWindowUpperBound& bound)
         -> std::optional<u32> {
-        if (rt_dispatch_ != nullptr || f.m_stage_capturing) return std::nullopt;
-        const u32 slot = shader.slot_of(SET_CBV, bound.space, bound.shader_register);
-        const auto& sources = m_binding_sources[SET_CBV];
-        if (slot >= sources.size()) return std::nullopt;
-        const BindingSource& source = sources[slot];
-        if (source.parameter >= root->parameters.size() || source.parameter >= args.size() ||
-            !args[source.parameter].set) return std::nullopt;
-        const BindingParameter& parameter = root->parameters[source.parameter];
-        const auto& arg = args[source.parameter];
-        if (source.kind == BindingSource::Kind::Constants) {
-            if (bound.word < parameter.num_32bit_values && bound.word < arg.constants.size()) {
-                return arg.constants[bound.word];
-            }
+        // A translation cannot rely on a value read now: the list may run
+        // with another one.
+        if (rt_dispatch_ != nullptr || f.m_stage_capturing || translation_ != nullptr) return std::nullopt;
+        const auto found = window_bound(s, bound);
+        if (!found) return std::nullopt;
+        u32 value = found->value;
+        if (found->va != 0 && !f.read_upload_va(found->va, &value, sizeof(value), true)) {
             return std::nullopt;
         }
-        // The ordinary bound CBV, excluding unsupported/uninstalled views.
-        if (slot >= s.cbv_limits.size() || bound.word / 4u >= s.cbv_limits[slot])
-            return std::nullopt;
-        if (source.kind != BindingSource::Kind::View ||
-            parameter.type != D3D12_ROOT_PARAMETER_TYPE_CBV ||
-            source.va != arg.va) return std::nullopt;
-        if (root->version != D3D_ROOT_SIGNATURE_VERSION_1_0 &&
-            parameter.flags != D3D12_ROOT_DESCRIPTOR_FLAG_DATA_STATIC &&
-            parameter.flags != D3D12_ROOT_DESCRIPTOR_FLAG_DATA_VOLATILE) return std::nullopt;
-        // STATIC_WHILE_SET_AT_EXECUTE does not guarantee data before GPU
-        // execution. The other eligible flags and private UPLOAD memory
-        // together exclude CPU updates after submission and GPU writes.
-        u32 value = 0;
-        const u64 byte_offset = static_cast<u64>(bound.word) * sizeof(u32);
-        const u64 va = source.va;
-        if (!va || byte_offset > UINT64_MAX - va ||
-            !f.read_upload_va(va + byte_offset, &value, sizeof(value), true)) return std::nullopt;
         return value;
     };
     m_window_ranges.clear();
@@ -2664,8 +2911,6 @@ bool Replayer::bind_stage_heap_window(BindStageState& s,
     }
     auto* cbv = rr.tables[stage][SET_CBV].get();
     if (cbv == nullptr) return false;
-    const bool aux = shader.heap_window.aux;
-    const bool uint_alias = shader.heap_window.uint_alias;
     const bool publish = heap != nullptr && switches::d3d12::d3d12_atomic_window_replay.enabled();
     ::vitreo::graphics::BackendDescriptorTable* table = nullptr;
     ::vitreo::graphics::BackendBuffer* side = nullptr;
@@ -2675,10 +2920,8 @@ bool Replayer::bind_stage_heap_window(BindStageState& s,
         if ((sequence & 1u) == 0u) {
             auto* const candidate = ready.table.load();
             auto* const candidate_side = ready.side.load();
-            const u32 regions = ready.regions.load();
-            const u32 required = static_cast<u32>(aux) | (static_cast<u32>(uint_alias) << 1u);
             if (candidate != nullptr && candidate_side != nullptr &&
-                (regions & required) == required &&
+                (regions.bits() & ~ready.regions.load()) == 0u &&
                 heap->unchanged_since(ready.generation.load()) &&
                 ready.rt_generation.load() == f.m_rt_generation &&
                 ready.sequence.load() == sequence) {
@@ -2697,7 +2940,7 @@ bool Replayer::bind_stage_heap_window(BindStageState& s,
         !f.m_stage_capturing) {
         for (const auto& seen : translation_->windows) {
             if (seen.heap == heap->address && seen.serial == heap->serial &&
-                (!aux || seen.aux) && (!uint_alias || seen.uint_alias)) {
+                seen.regions.hold(regions)) {
                 table = seen.table;
                 side = seen.side;
                 break;
@@ -2708,8 +2951,7 @@ bool Replayer::bind_stage_heap_window(BindStageState& s,
         if (table == nullptr) {
             std::lock_guard hold(heap->window_shape_mutex);
             const auto& shape = heap->window_shape;
-            if (shape.table != nullptr && (!aux || shape.aux) &&
-                (!uint_alias || shape.uint_alias)) {
+            if (shape.table != nullptr && shape.regions.hold(regions)) {
                 table = shape.table;
                 side = shape.side;
             }
@@ -2725,9 +2967,9 @@ bool Replayer::bind_stage_heap_window(BindStageState& s,
             replay_hold = std::unique_lock(heap->window_replay_mutex);
         }
         const bool publish_update = publish &&
-            (parallel_ || !clean_heap_window(*heap, aux, uint_alias));
+            (parallel_ || !clean_heap_window(*heap, regions));
         if (publish_update) heap->published_window.sequence.fetch_add(1);
-        auto* window = sync_heap_window(heap, aux, uint_alias, full, suffix_begin,
+        auto* window = sync_heap_window(heap, regions, full, suffix_begin,
                                         m_window_ranges, filtered_suffixes, profile_reason);
         if (heap != nullptr && !f.m_stage_capturing) heap->note_window_shape(window);
         if (window != nullptr) {
@@ -2739,8 +2981,7 @@ bool Replayer::bind_stage_heap_window(BindStageState& s,
             auto& ready = heap->published_window;
             if (table != nullptr && window->clean_generation && !f.m_stage_capturing) {
                 ready.side.store(side);
-                ready.regions.store(static_cast<u32>(window->aux) |
-                                    (static_cast<u32>(window->uint_alias) << 1u));
+                ready.regions.store(window->regions.bits());
                 ready.generation.store(*window->clean_generation);
                 ready.rt_generation.store(window->rt_generation);
                 ready.table.store(table);
@@ -2751,10 +2992,14 @@ bool Replayer::bind_stage_heap_window(BindStageState& s,
         }
         if (table == nullptr) return false;
     }
-    if (translation_ != nullptr && heap != nullptr &&
-        !note_close_window(*heap, table, side, aux, uint_alias)) {
-        return false;
+    if (translation_ != nullptr && heap != nullptr) {
+        u32 reach_begin = full ? 0u : suffix_begin;
+        if (!full && residue_suffixes) {
+            for (const u32 begin : *residue_suffixes) reach_begin = std::min(reach_begin, begin);
+        }
+        if (!note_close_window(*heap, table, side, regions, reach_begin)) return false;
     }
+    if (stage == STAGE_VERTEX) m_window_side = side;
     // Side storage stays owned by the heap and region growth retains the old
     // table. Shader-write declaration uses the backend's thread-safe state.
     if (shader.heap_window.writes) table->declare_shader_writes();
@@ -2776,8 +3021,7 @@ bool Replayer::bind_stage_heap_window(BindStageState& s,
             words = std::max(words, segment.base_word + 1u);
         }
     }
-    std::vector<u32> local_params;
-    auto& params = compute_bindings != nullptr ? m_closed_window_params : local_params;
+    auto& params = m_window_params;
     params.assign(words, 0u);
     params[0] = limit;
     for (usize k = 0; k < shader.heap_window.segments.size(); ++k) {
@@ -3004,7 +3248,7 @@ bool Replayer::bind_stage(
     // constants are the dwords the signature supplied.
     std::vector<u32>& cbv_limits = m_stage_scratch.cbv_limits;
     cbv_limits.clear();
-    if (shader.table_mode && shader.cbv_limit_slot != ~0u) {
+    if (shader.table_mode && shader.cbv_limits) {
         cbv_limits.assign(std::max(1u, slots[SET_CBV]), 0u);
     }
     // D3D11.3 22.4.14 / 22.4.1: 1 marks a null descriptor, so GetDimensions
@@ -3144,6 +3388,7 @@ bool Replayer::bind_stage(
     }
     if (!bind_stage_sampler_records(s)) return false;
     if (!bind_stage_view_sizes(s)) return false;
+    if (reach_ != nullptr) reach_sources(stage, shader);
     if (shader.heap_window.present) {
         if (!bind_stage_heap_window(s, compute_bindings)) return false;
     }
@@ -3303,10 +3548,48 @@ bool Replayer::bind_tiled_status(u32 stage, const CompiledShader& shader,
            bind_records(records(in.uav, in.uav_va), shader.uav_residency_slot);
 }
 
+void CloseTranslation::Window::add_range(std::vector<HeapWindowRange>& ranges, u32 begin,
+                                         u32 end) {
+    if (begin >= end) return;
+    if (!ranges.empty() && begin <= ranges.back().end && end >= ranges.back().begin) {
+        ranges.back().begin = std::min(ranges.back().begin, begin);
+        ranges.back().end = std::max(ranges.back().end, end);
+        return;
+    }
+    // It may span far more slots than were written.
+    ranges.push_back({begin, end, 0xfu, true});
+}
+
+void CloseTranslation::Window::order_ranges(std::vector<HeapWindowRange>& ranges) {
+    const auto noted = std::exchange(ranges, {});
+    auto ordered = noted;
+    std::sort(ordered.begin(), ordered.end(),
+              [](const HeapWindowRange& a, const HeapWindowRange& b) { return a.begin < b.begin; });
+    for (const HeapWindowRange& range : ordered) add_range(ranges, range.begin, range.end);
+}
+
+void CloseTranslation::Window::order_reach() {
+    order_ranges(reach);
+    order_ranges(array_reach);
+    std::sort(textured.begin(), textured.end());
+    textured.erase(std::unique(textured.begin(), textured.end()), textured.end());
+}
+
 bool Replayer::sync_close_window(DescriptorHeap& heap, const CloseTranslation::Window& use) {
+    // The thread that translated a list has resolved its views. The one that
+    // submits it sees so here, without waiting for those resolving others'.
+    DescriptorHeap::WindowShape shape;
+    {
+        std::lock_guard hold(heap.window_shape_mutex);
+        shape = heap.window_shape;
+    }
+    if (shape.table != nullptr && shape.table == use.table && shape.regions.hold(use.regions) &&
+        heap.window->rt_generation == f.m_rt_generation && heap.settled(use.reach)) {
+        return true;
+    }
     std::lock_guard<std::mutex> hold(heap.window_replay_mutex);
     HeapWindowMirror* window =
-        sync_heap_window(&heap, use.aux, use.uint_alias, true, 0u, {}, nullptr,
+        sync_heap_window(&heap, use.regions, false, ~0u, use.reach, nullptr,
                          ::vitreo::graphics::frame_profile::Counter::Count);
     heap.note_window_shape(window);
     return window != nullptr && window->table.get() == use.table;
@@ -3367,14 +3650,19 @@ bool Replayer::close_translatable(const ReplayState& st, const CompiledShader& s
 bool Replayer::note_close_window(const DescriptorHeap& heap,
                                  ::vitreo::graphics::BackendDescriptorTable* table,
                                  ::vitreo::graphics::BackendBuffer* side,
-                                 bool aux, bool uint_alias) {
+                                 const HeapWindowRegions& regions, u32 suffix_begin) {
     auto& windows = translation_->windows;
-    const auto found = std::find_if(windows.begin(), windows.end(), [&](const auto& w) {
+    auto found = std::find_if(windows.begin(), windows.end(), [&](const auto& w) {
         return w.heap == heap.address && w.serial == heap.serial;
     });
     if (found == windows.end()) {
-        windows.push_back({heap.address, heap.serial, table, side, aux, uint_alias});
-        return true;
+        windows.push_back({heap.address, heap.serial, table, side, regions});
+        found = std::prev(windows.end());
+    }
+    for (const HeapWindowRange& range : m_window_ranges) found->add_reach(range.begin, range.end);
+    found->add_reach(suffix_begin, static_cast<u32>(heap.records.size()));
+    for (const HeapWindowRange& range : m_window_array_ranges) {
+        found->add_array_reach(range.begin, range.end);
     }
     // A region added since: the earlier operations bind the retired table,
     // which no later sync writes.
@@ -3383,8 +3671,7 @@ bool Replayer::note_close_window(const DescriptorHeap& heap,
         if (t_parallel_replay_abort != nullptr) *t_parallel_replay_abort = true;
         return false;
     }
-    found->aux |= aux;
-    found->uint_alias |= uint_alias;
+    found->regions.add(regions);
     return true;
 }
 

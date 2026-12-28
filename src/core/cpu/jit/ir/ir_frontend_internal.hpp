@@ -25,6 +25,10 @@ namespace vitreo::cpu::jit::ir {
 [[nodiscard]] u64 decoded_plan_replays() noexcept;
 [[nodiscard]] u64 verified_return_replays() noexcept;
 
+/// Blocks this thread built that the verifier then refused. They run at Tier 0,
+/// so nothing but a count shows the frontend or pass bug behind one.
+[[nodiscard]] u64 verifier_rejections() noexcept;
+
 using FlagOp = FlagState::FlagOp;
 
 /// The decoder's `Operand` and this IR's `Operand` are different types with

@@ -255,16 +255,26 @@ bool DxbcTranslator::translate_flow_loop(u32 opcode_token,
     const u32 merge_block = m_builder.allocate_id();
     // Iteration guard (Timeout Detection and Recovery stand-in). On
     // Windows, GPU work that runs past ~2 s is stopped by TDR and the app
-    // sees DXGI_ERROR_DEVICE_REMOVED; macOS has nothing equivalent for
-    // us, and a shader looping on a runaway count pins the GPU until the
-    // whole Mac freezes. Every loop therefore counts its iterations per
+    // sees DXGI_ERROR_DEVICE_REMOVED; macOS has nothing equivalent, and a
+    // shader looping on a runaway count pins the GPU until the whole Mac
+    // freezes. Every loop therefore counts its iterations per
     // invocation and breaks out past a cap no real shader approaches
     // (VITREO_SHADER_LOOP_CAP, default 2^14; 0 disables). A tripped guard
     // shows up as a slow command buffer in gpu_watch instead of a hung
-    // machine.
+    // machine. A loop that provably ends within the cap has no guard: the
+    // second exit keeps Metal from unrolling it, which made a downsampling
+    // kernel with 48 loops of 5 iterations take 1.7 times as long.
     const u32 cap = shader_loop_iteration_cap();
+    const u32 count = std::exchange(m_next_loop_count, 0u);
+    bool guarded = cap != 0 && (count == 0 || count > cap);
+    if (guarded) {
+        if (!m_bounded_loops) {
+            m_bounded_loops = loops_with_constant_bound(m_container, cap);
+        }
+        guarded = !m_bounded_loops->contains(m_decoder.position() - 1u);
+    }
     u32 guard_var = 0;
-    if (cap != 0) {
+    if (guarded) {
         guard_var = m_builder.emit_variable(
             m_builder.emit_type_pointer(SpvStorageClass::Private,
                                         m_type_uint),

@@ -57,6 +57,25 @@ protected:
     std::string test_root_;
 };
 
+TEST_F(VfsTest, BytesMovedCountsWhatFilesGaveAndTook) {
+    HostFileSystem fs(test_root_);
+    const auto file = fs.open("/moved.bin", AccessMode::ReadWrite, ShareMode::All,
+                              CreationDisposition::CreateAlways);
+    ASSERT_TRUE(file.is_ok());
+    std::vector<u8> bytes(4096, 0x5A);
+    const u64 before = HostFileSystem::bytes_moved();
+    ASSERT_TRUE(fs.write(file.value(), bytes).is_ok());
+    EXPECT_EQ(HostFileSystem::bytes_moved() - before, 4096u);
+    // At the end of the file there is nothing to read.
+    ASSERT_TRUE(fs.read(file.value(), bytes).is_ok());
+    EXPECT_EQ(HostFileSystem::bytes_moved() - before, 4096u);
+    const auto read = fs.read_at(file.value(), 4000, bytes, false);
+    ASSERT_TRUE(read.is_ok());
+    EXPECT_EQ(read.value(), 96u);
+    EXPECT_EQ(HostFileSystem::bytes_moved() - before, 4192u);
+    ASSERT_TRUE(fs.close(file.value()).is_ok());
+}
+
 TEST_F(VfsTest, DuplicatedFilesShareReadWriteSeekAndInheritedPositions) {
     // DuplicateHandle's documented shared file pointer; independently opened
     // files have independent pointers. The CRT native probe confirms abc reads
@@ -244,7 +263,7 @@ TEST_F(VfsTest, EnumerationAllowsFileIoAndRetainsUnmountedFilesystem) {
             EXPECT_EQ(replacement.value().front().name, "nested.txt");
         }
     });
-    // Always release the gate, including on the old globally locked code,
+    // Always release the gate, also when a global lock blocks the other calls,
     // so a regression fails instead of leaving the test process deadlocked.
     const auto progressed = io.wait_for(2s);
     gate->release.set_value();
@@ -574,8 +593,8 @@ TEST_F(VfsTest, RemoveSucceedsWhenEveryOpenHandleSharesDelete) {
     EXPECT_TRUE(vfs.close(held.value()).is_ok());
 }
 
-// Audit 04_files X2 / CreateDirectoryW #1: a missing parent directory fails
-// PathNotFound and nothing is created (files_core_probe
+// A missing parent directory fails with PathNotFound and nothing is created
+// (files_core_probe
 // CreateFileW_missing_parent, files_ns_probe CreateDirectoryW_missing_parent).
 TEST_F(VfsTest, CreateAndMkdirNeverCreateMissingParents) {
     Vfs vfs;
@@ -596,7 +615,7 @@ TEST_F(VfsTest, CreateAndMkdirNeverCreateMissingParents) {
     EXPECT_FALSE(std::filesystem::exists(test_root_ + "/p1"));
 }
 
-// Audit 04_files X4: CreateFile share modes (files_core_probe "# sharing").
+// CreateFile share modes (files_core_probe "# sharing").
 TEST_F(VfsTest, ShareModesArbitrateOpensDeletesAndRenames) {
     Vfs vfs;
     ASSERT_TRUE(vfs.mount_drive(
@@ -702,6 +721,21 @@ TEST(Win32FullPathTest, MatchesWindowsOracle) {
         {"\\\\.\\C:\\a\\..\\b", "\\\\.\\C:\\b", 7},
         {"C:\\a\\foo. .", "C:\\a\\foo", 5},
         {"C:\\a..\\b", "C:\\a..\\b", 7},
+        // full_path_inner_dots_probe
+        {"C:\\w\\a.\\b", "C:\\w\\a\\b", 7},
+        {"C:\\w\\a...\\b", "C:\\w\\a...\\b", 10},
+        {"C:\\w\\a .\\b", "C:\\w\\a \\b", 8},
+        {"C:\\w\\a. \\b", "C:\\w\\a. \\b", 9},
+        {"C:\\w\\.a.\\b", "C:\\w\\.a\\b", 8},
+        {"C:\\w\\...\\b", "C:\\w\\...\\b", 9},
+        {"C:\\w\\a.\\", "C:\\w\\a\\", -1},
+        {"C:\\w\\a..\\", "C:\\w\\a..\\", -1},
+        {"C:\\w\\a.\\..\\b", "C:\\w\\b", 5},
+        {"C:\\w\\a.b.\\c.\\d", "C:\\w\\a.b\\c\\d", 11},
+        {"C:\\w\\a.. .\\b", "C:\\w\\a.. \\b", 10},
+        {"C:\\w\\..a.\\b", "C:\\w\\..a\\b", 9},
+        {"\\\\s.\\h.\\a.\\b", "\\\\s.\\h.\\a\\b", 10},
+        {"\\\\.\\pipe.\\a", "\\\\.\\pipe\\a", 9},
         {"C:/a//b/c", "C:\\a\\b\\c", 7},
         {"CON", "\\\\.\\CON", -1},
         {"C:\\a\\nul.txt", "C:\\a\\nul.txt", 5},
@@ -1532,10 +1566,10 @@ TEST(FileAttributesTest, BitwiseOr) {
 // POSIX collapses both cases into ENOENT, but Windows reports
 // ERROR_FILE_NOT_FOUND (2) when only the final component is absent and
 // ERROR_PATH_NOT_FOUND (3) when a directory along the way is absent.
-// Applications branch on the difference -- the StarCraft: Brood War installer
-// treats a missing file as "nothing to back up" but a missing path as fatal,
-// and aborted with "Error 3: The system cannot find the path specified" when
-// Vitreo reported PathNotFound for an absent map file in an existing folder.
+// Applications branch on the difference: an installer can treat a missing file
+// as "nothing to back up" but a missing path as fatal, and abort with "Error 3:
+// The system cannot find the path specified". So an absent file in an existing
+// folder must not be reported as PathNotFound.
 
 TEST_F(VfsTest, OpenMissingFileInExistingDirectoryReportsFileNotFound) {
     HostFileSystem fs(test_root_);
@@ -1581,9 +1615,8 @@ TEST_F(VfsTest, IsDirectoryStillFalseForBothMissingKinds) {
 }
 
 TEST_F(VfsTest, RemoveMissingFileInExistingDirectoryReportsFileNotFound) {
-    // The Brood War installer aborts on ERROR_PATH_NOT_FOUND while deleting a
-    // file that simply is not there ("Unable to delete the file ...\\maps\\
-    // (8)Green Valleys.scm"). Windows reports ERROR_FILE_NOT_FOUND for that.
+    // An installer can abort on ERROR_PATH_NOT_FOUND while it deletes a file that
+    // simply is not there. Windows reports ERROR_FILE_NOT_FOUND for that.
     HostFileSystem fs(test_root_);
     auto r = fs.remove("subdir/does_not_exist.txt");
     ASSERT_TRUE(r.is_err());

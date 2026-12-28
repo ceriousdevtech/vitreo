@@ -5,6 +5,7 @@
 #include "core/sync/ntsync.hpp"
 
 #include "core/sync/core_sync_switches.hpp"
+#include "core/sync/timer_tick.hpp"
 #include "core/sync/wait_attrib.hpp"
 #include "core/sync/wait_pace.hpp"
 #include "platform/host_address_wait.hpp"
@@ -28,10 +29,10 @@ namespace {
 // wakes. Every sync object still shares `m_lock`, but each waiter parks on its
 // OWN condition variable, registered against the objects it waits on, and a
 // signal satisfies waits on the waiters' behalf and wakes only the threads it
-// released. Before that, notify_locked() woke every waiter registered on the
-// object: each woke, took the single global mutex, re-scanned its handles and
-// all but one went back to sleep. Set VITREO_NTSYNC_NOTIFY_ALL=1 to add the
-// broadcast back and A/B the difference; these counters are how you see it.
+// released. A broadcast to every waiter registered on the object would make
+// each of them take the global mutex and scan its handles, and all but one go
+// back to sleep. VITREO_NTSYNC_NOTIFY_ALL=1 adds that broadcast for a
+// comparison; these counters show the difference.
 struct NtsyncStats {
     bool on = switches::core_sync::ntsync_stats.enabled();
     std::atomic<std::uint64_t> acquires{0}, contended{0}, blocked_ns{0};
@@ -278,10 +279,10 @@ WakeCounters Manager::wake_counters() const {
     return c;
 }
 
-/// VITREO_NTSYNC_NOTIFY_ALL=1 adds the old broadcast-to-everyone wake on top
-/// of the handoff, so the targeted wake can be A/B'd on a live guest in one
-/// run. Object state is still handed off first: the knob changes who is
-/// woken, never who is released.
+/// VITREO_NTSYNC_NOTIFY_ALL=1 adds a wake of every registered waiter on top of
+/// the handoff, so that the two can be compared in one run. Object state is
+/// still handed off first: the knob changes who is woken, never who is
+/// released.
 [[nodiscard]] static bool notify_all_mode() noexcept {
     return switches::core_sync::ntsync_notify_all.enabled();
 }
@@ -514,7 +515,7 @@ void Manager::finish_grant_locked(Waiter& w) {
 namespace {
 void send_wake(std::atomic<std::uint32_t>* word) {
     (void)::vitreo::platform::address_wake_any(word, sizeof(std::uint32_t),
-                                               OS_SYNC_WAKE_BY_ADDRESS_NONE);
+                                               ::vitreo::platform::kAddressWakeNone);
 }
 }  // namespace
 
@@ -551,7 +552,7 @@ void Manager::wake_locked(Waiter& w) {
         // SHARED flag; waker and waiter must agree on it.
         w.wake_word->fetch_add(1, std::memory_order_acq_rel);
         (void)::vitreo::platform::address_wake_all(
-            w.wake_word, sizeof(std::uint32_t), OS_SYNC_WAKE_BY_ADDRESS_SHARED);
+            w.wake_word, sizeof(std::uint32_t), ::vitreo::platform::kAddressWakeShared);
     }
 }
 
@@ -926,8 +927,8 @@ std::uint32_t Manager::wait_unattributed(const ObjectId* ids,
     const bool infinite = (timeout_ms == INFINITE_TIMEOUT);
     std::chrono::steady_clock::time_point deadline{};
     if (!infinite && timeout_ms != 0) {
-        deadline = std::chrono::steady_clock::now() +
-                   std::chrono::milliseconds(timeout_ms);
+        deadline = end_on_timer_tick(std::chrono::steady_clock::now() +
+                                     std::chrono::milliseconds(timeout_ms));
     }
 
     std::unique_lock<AdaptiveMutex> lk(m_lock, std::defer_lock);
@@ -1021,7 +1022,7 @@ std::uint32_t Manager::wait_unattributed(const ObjectId* ids,
             waiter.result  = *self;
             // Consumption only ever reduces what an object can satisfy, so
             // this releases nobody under the handoff; it is kept for the
-            // VITREO_NTSYNC_NOTIFY_ALL A/B arm, where it is the old broadcast.
+            // VITREO_NTSYNC_NOTIFY_ALL comparison, where it is the broadcast.
             if (wait_all) {
                 for (std::uint32_t i = 0; i < count; ++i) {
                     notify_locked(ids[i], kInvalidId, /*signal=*/false);
@@ -1103,7 +1104,7 @@ std::uint32_t Manager::wait_unattributed(const ObjectId* ids,
             }
             (void)::vitreo::platform::address_wait_with_timeout(
                 &waiter.park, kParkAsleep, sizeof(std::uint32_t),
-                OS_SYNC_WAIT_ON_ADDRESS_NONE, OS_CLOCK_MACH_ABSOLUTE_TIME,
+                ::vitreo::platform::kAddressWaitNone, OS_CLOCK_MACH_ABSOLUTE_TIME,
                 park_ns);
         }
         parked = true;

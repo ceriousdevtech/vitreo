@@ -503,8 +503,8 @@ TEST_F(NtdllExtTest, NtGetNextThreadWalksThisProcessInCreationOrder) {
 // THREADINFOCLASS 0..0x40, replayed from
 // tests/oracle_data/set_information_thread_probe{,.x86}.expected (Windows 11).
 // Rows where Windows accepts the zeroed request act on the thread and are not
-// replayed here. Protector integrity checks compare exactly these statuses
-// (Assassin's Creed Syndicate probes class 0x28 with the process handle).
+// replayed here. A program's integrity check may compare exactly these
+// statuses, for example class 0x28 with the process handle.
 TEST_F(NtdllExtTest, SetInformationThreadStatusesMatchWindowsBothBitnesses) {
     for (bool wide : {false, true}) {
         SCOPED_TRACE(wide);

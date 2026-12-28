@@ -179,6 +179,9 @@ VITREO_SWITCH(d3d12_compact_dirty_bindings, "VITREO_D3D12_COMPACT_DIRTY_BINDINGS
 VITREO_SWITCH(d3d12_optimize_typed_raw_binding, "VITREO_D3D12_OPTIMIZE_TYPED_RAW_BINDING",
               Flag, NotFirst0, On, FirstUse, NoMarker, User, NoEmitter,
               "Pack typed raw heap views once and use the buffer address installed by the backend")
+VITREO_SWITCH(d3d12_window_typed_textures, "VITREO_D3D12_WINDOW_TYPED_TEXTURES",
+              Flag, NotFirst0, On, FirstUse, NoMarker, User, NoEmitter,
+              "Give a heap window's typed buffer SRVs a texture buffer the hardware converts")
 VITREO_SWITCH(d3d12_profile_dirty_bind_breakdown, "VITREO_D3D12_PROFILE_DIRTY_BIND_BREAKDOWN",
               Flag, NotFirst0, On, FirstUse, NoMarker, User, NoEmitter,
               "Collect per-slot timing and counts while the frame profiler measures dirty resolution")

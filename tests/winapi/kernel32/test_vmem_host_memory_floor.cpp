@@ -63,7 +63,8 @@ TEST(HostMemoryFloor, PageableCommitIsRefusedOnlyUnderCriticalPressureBelowTheFl
         EXPECT_TRUE(host_can_commit(u64{1} << 40, "test"));
         EXPECT_FALSE(take_host_memory_refusal());
     }
-    // Hogwarts Legacy's fatal commit: critical, 5 GiB obtainable, 3 GiB floor.
+    // Critical pressure, 5 GiB obtainable, 3 GiB floor: a commit passes unless
+    // it goes below the floor.
     const HostMemoryReadings critical_with_room{u64{5} << 30,
                                                 HostMemoryPressure::critical};
     set_host_memory_readings_override(&critical_with_room);
@@ -140,7 +141,7 @@ TEST(HostMemoryFloor, BrakeFiresOnlyForTheBigConsumerBelowHalfTheFloor) {
     // Host short of memory and this process holds 10 GiB: terminate it.
     EXPECT_TRUE(vitreo::diagnostics::memory_brake_should_fire(
         1 * GiB, floor, 10 * GiB, physical));
-    // A small bystander (a Steam helper) is left alone.
+    // A small bystander (a launcher's helper process) is left alone.
     EXPECT_FALSE(vitreo::diagnostics::memory_brake_should_fire(
         1 * GiB, floor, 2 * GiB, physical));
     // Above half the floor the floor itself is still refusing allocations.

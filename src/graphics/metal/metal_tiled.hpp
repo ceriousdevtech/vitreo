@@ -114,6 +114,9 @@ public:
     void release_after(void* object, u64 gpu_gen, bool resident);
     void collect();
 
+    /// Tile pools stay resident for another id<MTLCommandQueue> too.
+    void add_queue(void* command_queue);
+
     MetalTiled(const MetalTiled&) = delete;
     MetalTiled& operator=(const MetalTiled&) = delete;
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// SSE2 integer arithmetic instruction tests (CPU-037)
+// SSE2 integer arithmetic instruction tests
 
 #include "core/cpu/decode/decoder.hpp"
 #include "core/cpu/interpreter/interpreter.hpp"
@@ -987,7 +987,7 @@ TEST_F(SseInt32Test, Pshufd32_MemoryOperand) {
 }
 
 // =============================================================================
-// SSSE3 Tests (32-bit mode) - Used by SHA-512 in Steam
+// SSSE3 Tests (32-bit mode) - Used by SHA-512 code
 // =============================================================================
 
 // Test PSHUFB - Packed Shuffle Bytes (used 16x in SHA-512)

@@ -22,6 +22,17 @@
 /// One rule keeps these words apart from accesses to the host view, which have
 /// the same encodings: a host view address is in X17 (or is X14 + index), and
 /// a direct access never has X17 as its base (direct_access_base).
+///
+/// A 32-bit guest's view (JitConfig::linear32_jit_view) lies at a base of its
+/// own, which X15 holds. A direct access there has two parts,
+///
+///     ADD    Xt, X15, Wbase, UXTW
+///     LDAPUR | STLUR  Rt, [Xt, #disp]
+///
+/// and the first serves the accesses that follow through the same base. The
+/// view's base is a multiple of 4 GiB, so the low half of the address is the
+/// guest's, wherever the displacement carries it. Here the ADDRESS tells the
+/// two views apart, not the register.
 
 #include <core/cpu/jit/stencils.hpp>
 #include <vitreo/common.hpp>
@@ -92,13 +103,18 @@ void reset_direct_refusals_for_test(bool given_up = false) noexcept;
     return reg != 14 && reg != 15 && reg != 17 && reg != 19 && reg != 20 && reg != 31;
 }
 
-/// What @p word does if it is a direct access.
-[[nodiscard]] constexpr DirectAccess decode_direct_access(u32 word) noexcept {
+/// The same in a 32-bit guest's code: any register that holds no address of
+/// Vitreo's own.
+[[nodiscard]] constexpr bool direct32_access_base(u8 reg) noexcept {
+    return reg != 14 && reg != 15 && reg != 19 && reg != 20 && reg != 31;
+}
+
+/// What @p word does if it is an access through its base register.
+[[nodiscard]] constexpr DirectAccess decode_view_access(u32 word) noexcept {
     using K = DirectAccess::Kind;
     DirectAccess a;
     a.t = static_cast<u8>(word & 31u);
     a.base = static_cast<u8>((word >> 5) & 31u);
-    if (!direct_access_base(a.base)) return {};
     const auto simm9 = [&] { return static_cast<i32>(word << 11) >> 23; };
     const u32 opc = (word >> 22) & 3u;
     if ((word & 0x3F200C00u) == 0x19000000u && opc < 2) {
@@ -136,6 +152,20 @@ void reset_direct_refusals_for_test(bool given_up = false) noexcept;
     return a;
 }
 
+/// What @p word does if it is a direct access.
+[[nodiscard]] constexpr DirectAccess decode_direct_access(u32 word) noexcept {
+    const DirectAccess a = decode_view_access(word);
+    return direct_access_base(a.base) ? a : DirectAccess{};
+}
+
+/// The same for a 32-bit guest's code, where the address in the base register
+/// still has to lie in the view.
+[[nodiscard]] constexpr DirectAccess decode_direct32_access(u32 word) noexcept {
+    const DirectAccess a = decode_view_access(word);
+    return direct32_access_base(a.base) && !a.atomic() && a.kind != DirectAccess::Kind::Order
+               ? a : DirectAccess{};
+}
+
 /// @p word with X@p base as its base and no displacement.
 [[nodiscard]] constexpr u32 rebase_direct_access(u32 word, const DirectAccess& a,
                                                  u8 base) noexcept {
@@ -168,6 +198,9 @@ static_assert(decode_direct_access(arm64::lse_al(arm64::LseOp::Swp, 3, 4, 0, 9))
 static_assert(decode_direct_access(arm64::casal(2, 0, 4, 9)).kind ==
               DirectAccess::Kind::Cas);
 static_assert(!decode_direct_access(arm64::ldapr_x(0, 9)));  // a host view access
+static_assert(decode_direct32_access(arm64::ordered_unscaled(false, 1, 17, 0, 8)));
+static_assert(!decode_direct32_access(arm64::ordered_unscaled(false, 1, 14, 0, 8)));
+static_assert(!decode_direct32_access(arm64::str_q_uoff(16, 19, 4)));  // CpuState
 static_assert(decode_direct_access(arm64::staddl_zero_x(9)).kind ==
               DirectAccess::Kind::Order);
 static_assert(rebase_direct_access(arm64::casal(2, 0, 4, 9),

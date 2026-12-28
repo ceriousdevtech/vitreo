@@ -18,6 +18,7 @@
 #include "winapi/media/mfplay/mfplay.hpp"
 #include "winapi/graphics/gdiplus/gdiplus.hpp"
 #include "winapi/ui/msctf/msctf.hpp"
+#include "winapi/ui/msctf/tsf.hpp"
 #include "winapi/ui/uxtheme/uxtheme.hpp"
 #include "winapi/user32/user32_internal.hpp"
 #include "winapi/ui/riched20/riched20.hpp"
@@ -278,8 +279,19 @@ void register_ui_controls_dlls(RuntimeContext& ctx, bool guest_is_64bit) {
 
     // -- msctf.dll (Learn: inputscope.h, SetInputScope and siblings) --
     {
-        auto msctf_exports = winapi::create_msctf_thunks(&ctx.hwnd_mgr);
+        auto msctf_exports = winapi::create_msctf_thunks(&ctx.hwnd_mgr, &ctx.com_mgr);
         (void)reg.register_dll("msctf.dll", std::move(msctf_exports));
+        ctx.u32_ext_mgr.set_focus_observer(
+            [&ctx, guest_is_64bit](windowing::HWND hwnd, bool gained, windowing::HWND other) {
+                const auto tsf = winapi::tsf_of(ctx.com_mgr);
+                if (!winapi::tsf_thread_has_manager(*tsf)) return;
+                cpu::CpuState cpu{};
+                if (guest_is_64bit) cpu.init_long_mode();
+                else cpu.init_protected_mode();
+                winapi::Marshaler m(ctx.u32_ext_mgr.memory());
+                m.attach_cpu(cpu);
+                winapi::tsf_window_focus_changed(*tsf, m, hwnd, gained, other);
+            });
     }
 
     // -- dwmapi.dll --

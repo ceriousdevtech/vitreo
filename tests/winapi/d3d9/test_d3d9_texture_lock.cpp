@@ -195,7 +195,7 @@ TEST_F(D3D9ManagerTest, DxtSubrectLockUsesBlockRowsAndValidatesAlignment) {
 }
 
 TEST_F(D3D9ManagerTest, ReleasedComObjectAddressesAreRecycled) {
-    // RCT3 creates thousands of Texture+Surface objects while loading OVLs.
+    // A game can create thousands of Texture+Surface objects while it loads.
     // Without recycling, the fixed COM region exhausts even after Release.
     const auto [factory, device] = create_device();
     ASSERT_EQ(invoke(D3D9InterfaceId::Device, 23,

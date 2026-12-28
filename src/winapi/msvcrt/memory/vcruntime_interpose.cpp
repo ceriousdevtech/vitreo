@@ -613,10 +613,10 @@ namespace {
 std::atomic<int> g_force{0};
 
 // Size crossover per function: a call with size >= the value takes the host
-// body. Measured (load average 3-5 on 14 cores: no build, ctest, guest app or
-// Steam running) by tests/winapi/msvcrt/test_vcruntime_interpose_bench.cpp
-// (VcrtBench.SweepAndCrossover, VITREO_WS1_BENCH=1) on the JIT run loop, L3-K
-// in-chain on, at commit 003550c3f (x64 stubs beside the image): 5
+// body. Measured (load average 3-5 on 14 cores: no build, test run or guest
+// program beside it) by tests/winapi/msvcrt/test_vcruntime_interpose_bench.cpp
+// (VcrtBench.SweepAndCrossover, VITREO_WS1_BENCH=1) on the JIT run loop, with
+// thunk crossings served in-chain and the x64 stubs beside the image: 5
 // interleaved reps, median ns per call, sizes 0..64 step 1, powers of two to
 // 1 MiB, plus 1000/4097/65537. Two in-tree guest arms stand in for
 // vcruntime's paths: an AVX2 loop (VMOVDQU / VPBROADCASTB / VPCMPEQB +

@@ -460,7 +460,6 @@ bool Translator::translate_tex(u32 token) {
             return fail("a sampler register above s15");
         }
         m_result.samplers_used[sampler.index] = true;
-        const std::string index = std::to_string(sampler.index);
         const std::string mask = mask_to_string(dst.write_mask);
         // dcl_cube / dcl_volume require .xyz sample coords (texld docs);
         // 2D keeps .xy. texld always supplies float4 coordinates.
@@ -468,25 +467,23 @@ bool Translator::translate_tex(u32 token) {
         const bool cube_or_volume = dim == 3 || dim == 4;
         const u32 coord_mask = cube_or_volume ? 0x7u : 0x3u;
         const char* coord_swizzle = cube_or_volume ? ".xyz" : ".xy";
-        if (projected || lod_bias) {
+        if (projected || lod_bias || compares_depth(sampler.index)) {
             std::string tc;
             if (!source_expression(coordinate, 0xF, tc)) return false;
-            if (projected) {
-                return assign(
-                    dst,
-                    "tex" + index + ".sample(samp" + index + ", (" + tc +
-                        ")" + coord_swizzle + " / max(abs((" + tc +
-                        ").w), 1e-6))" + mask);
-            }
-            return assign(dst,
-                          "tex" + index + ".sample(samp" + index + ", (" +
-                              tc + ")" + coord_swizzle + ", bias((" + tc +
-                              ").w))" + mask);
+            const std::string v = "(" + tc + ")";
+            // Learn, texldp: the coordinate is divided by its w.
+            const std::string divide = projected ? " / " + v + ".w" : "";
+            return assign(dst, sample_call(sampler.index,
+                                           v + coord_swizzle + divide,
+                                           v + ".z" + divide,
+                                           lod_bias && !projected
+                                               ? "bias(" + v + ".w)"
+                                               : std::string()) +
+                                   mask);
         }
         std::string uv;
         if (!source_expression(coordinate, coord_mask, uv)) return false;
-        return assign(dst, "tex" + index + ".sample(samp" + index + ", " +
-                               uv + ")" + mask);
+        return assign(dst, sample_call(sampler.index, uv, {}) + mask);
     }
     // SM1.1–1.3: `tex tn` (dest-only). SM1.4 / some compilers: `texld
     // dest, src` even when the version token still says 1.1. Parameter
@@ -521,11 +518,12 @@ bool Translator::translate_tex(u32 token) {
         return fail("a sampler register above s15");
     }
     m_result.samplers_used[stage] = true;
-    const std::string index = std::to_string(stage);
     std::string uv = sm1_sample_uv(stage, tc4);
+    std::string reference = sm1_sample_reference(stage, tc4);
     // Opcode texldp bit still forces ÷w when set (rare on SM1).
     if (projected && (m_stage_ttf[stage] & 0x100u) == 0) {
-        uv = "((" + tc4 + ").xy / max(abs((" + tc4 + ").w), 1e-6))";
+        uv = "((" + tc4 + ").xy / (" + tc4 + ").w)";
+        reference = "(" + tc4 + ").z / (" + tc4 + ").w";
     }
     if (m_result.major == 1 && stage < m_stage_dim.size() &&
         (m_stage_dim[stage] == 3 || m_stage_dim[stage] == 4)) {
@@ -533,12 +531,11 @@ bool Translator::translate_tex(u32 token) {
         // projected by the same rule.
         const bool divide =
             projected || (m_stage_ttf[stage] & 0x100u) != 0;
-        uv = divide ? "((" + tc4 + ").xyz / max(abs((" + tc4 +
-                          ").w), 1e-6))"
+        uv = divide ? "((" + tc4 + ").xyz / (" + tc4 + ").w)"
                     : "(" + tc4 + ").xyz";
     }
-    return assign(dst, "tex" + index + ".sample(samp" + index + ", " + uv +
-                           ")" + mask_to_string(dst.write_mask));
+    return assign(dst, sample_call(stage, uv, reference) +
+                           mask_to_string(dst.write_mask));
 }
 
 bool Translator::translate_texkill() {
@@ -1075,7 +1072,6 @@ bool Translator::translate_texldd_texldl(u32 opcode) {
         return fail("a vertex texture sampler register above s3");
     }
     m_result.samplers_used[sampler.index] = true;
-    const std::string index = std::to_string(sampler.index);
     const std::string mask = mask_to_string(dst.write_mask);
     const u8 dim = m_sampler_dim[sampler.index];
     const bool cube_or_volume = dim == 3 || dim == 4;
@@ -1085,10 +1081,11 @@ bool Translator::translate_texldd_texldl(u32 opcode) {
         // LOD is the w component of the coordinate register (texldl docs).
         std::string tc;
         if (!source_expression(coordinate, 0xF, tc)) return false;
-        return assign(dst,
-                      "tex" + index + ".sample(samp" + index + ", (" + tc +
-                          ")" + coord_swizzle + ", level((" + tc +
-                          ").w))" + mask);
+        return assign(dst, sample_call(sampler.index,
+                                       "(" + tc + ")" + coord_swizzle,
+                                       "(" + tc + ").z",
+                                       "level((" + tc + ").w)") +
+                               mask);
     }
     std::string uv;
     std::string ddx;
@@ -1098,10 +1095,16 @@ bool Translator::translate_texldd_texldl(u32 opcode) {
         !source_expression(grad_y, coord_mask, ddy)) {
         return false;
     }
+    std::string reference;
+    if (compares_depth(sampler.index)) {
+        if (!source_expression(coordinate, 0xF, reference)) return false;
+        reference = "(" + reference + ").z";
+    }
     const char* gradient =
         dim == 3 ? "gradientcube" : (dim == 4 ? "gradient3d" : "gradient2d");
-    return assign(dst, "tex" + index + ".sample(samp" + index + ", " + uv +
-                           ", " + gradient + "(" + ddx + ", " + ddy + "))" +
+    return assign(dst, sample_call(sampler.index, uv, reference,
+                                   std::string(gradient) + "(" + ddx + ", " +
+                                       ddy + ")") +
                            mask);
 }
 

@@ -167,7 +167,7 @@ usize wake_address(GuestAddr address, bool all) {
         void* key = i < inline_keys.size() ? inline_keys[i]
                                            : more_keys[i - inline_keys.size()];
         (void)::vitreo::platform::address_wake_any(key, sizeof(u32),
-                                          OS_SYNC_WAKE_BY_ADDRESS_NONE);
+                                          ::vitreo::platform::kAddressWakeNone);
     }
     return woken;
 }
@@ -228,7 +228,7 @@ usize cancel_wait_on_address_for_thread(u32 thread_id) {
         // As in wake_address: the words are kernel keys only from here on.
         for (void* key : keys) {
             (void)::vitreo::platform::address_wake_any(key, sizeof(u32),
-                                              OS_SYNC_WAKE_BY_ADDRESS_NONE);
+                                              ::vitreo::platform::kAddressWakeNone);
         }
         cancelled += keys.size();
     }
@@ -331,8 +331,7 @@ void wait_on_address_body(Marshaler& m, GuestAddr address, GuestAddr compare_add
     }
 
     const bool infinite = (timeout_ms == INFINITE_WAIT);
-    const auto deadline = std::chrono::steady_clock::now() +
-                          std::chrono::milliseconds(infinite ? 0 : timeout_ms);
+    const auto deadline = timeout_end(infinite ? 0 : timeout_ms);
 
     AddressWaiter self;
     self.address = address;
@@ -381,13 +380,13 @@ void wait_on_address_body(Marshaler& m, GuestAddr address, GuestAddr compare_add
         int rc;
         if (infinite) {
             rc = ::vitreo::platform::address_wait(&self.signaled, 0, sizeof(u32),
-                                         OS_SYNC_WAIT_ON_ADDRESS_NONE);
+                                         ::vitreo::platform::kAddressWaitNone);
         } else {
             const auto left = std::chrono::duration_cast<std::chrono::nanoseconds>(
                 deadline - std::chrono::steady_clock::now()).count();
             if (left <= 0) break;
             rc = ::vitreo::platform::address_wait_with_timeout(
-                &self.signaled, 0, sizeof(u32), OS_SYNC_WAIT_ON_ADDRESS_NONE,
+                &self.signaled, 0, sizeof(u32), ::vitreo::platform::kAddressWaitNone,
                 OS_CLOCK_MACH_ABSOLUTE_TIME, static_cast<u64>(left));
         }
         if (rc < 0 && errno == ETIMEDOUT) break;

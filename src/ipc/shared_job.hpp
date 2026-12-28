@@ -4,6 +4,7 @@
 #include <vitreo/common.hpp>
 
 #include <array>
+#include <chrono>
 #include <functional>
 #include <memory>
 #include <optional>
@@ -96,6 +97,20 @@ public:
     void record_usage(const JobProcess& process, const JobUsage& usage);
     [[nodiscard]] std::vector<JobMemberSnapshot> members() const;
 
+    /// Processes that hold a handle to the job.
+    [[nodiscard]] std::vector<JobProcess> holders() const;
+    /// @p process has ended: its handles are closed, whether or not it got to
+    /// close them.
+    void holder_ended(const JobProcess& process);
+
+    /// Counts what a member has to react to: a termination request and a new
+    /// holder. Read it before looking at the job, then wait for it to differ.
+    [[nodiscard]] u32 changes() const noexcept;
+    /// Blocks while changes() is @p seen, for @p longest at most.
+    void wait_for_change(u32 seen, std::chrono::nanoseconds longest) const noexcept;
+    /// Ends every wait_for_change on this job, in every process.
+    void announce_change() const noexcept;
+
 private:
     SharedJob() = default;
     struct Control;
@@ -107,6 +122,23 @@ private:
     std::shared_ptr<SharedMemory> m_memory;
     Control* m_control{};
     u64 m_identity{};
+};
+
+/// Tells a job when a process that holds a handle to it ends. A process that is
+/// killed closes none of its handles, and only the kernel notices.
+class JobHolderWatch {
+public:
+    explicit JobHolderWatch(std::shared_ptr<SharedJob> job);
+    ~JobHolderWatch();
+    JobHolderWatch(const JobHolderWatch&) = delete;
+    JobHolderWatch& operator=(const JobHolderWatch&) = delete;
+
+    /// Watches @p holders from now on, and no others.
+    void follow(const std::vector<JobProcess>& holders);
+
+private:
+    struct State;
+    std::unique_ptr<State> m_state;
 };
 
 [[nodiscard]] JobProcess current_job_process();

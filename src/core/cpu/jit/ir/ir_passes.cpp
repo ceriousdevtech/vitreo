@@ -25,35 +25,9 @@ constexpr u32 kAllPasses = static_cast<u32>(Pass::FlagDemand) |
                            static_cast<u32>(Pass::ScalarConstants) |
                            static_cast<u32>(Pass::OverlayDemand) |
                            static_cast<u32>(Pass::PstateCarry) |
-                           static_cast<u32>(Pass::ExitRecord);
-
-/// True for ops whose lowering may destroy host NZCV.
-///
-/// Conservative on purpose. A memory access takes the region-cache path's
-/// bounds-check SUBS when the linear fast path is unavailable, and which one
-/// applies is a runtime configuration the IR cannot see. A CF-preserving
-/// definition captures the incoming carry through `emit_lazy_cf_to_call_tmp`,
-/// which may make a helper call. Marking both as clobbering costs a fusion
-/// opportunity that `cmp ; jcc` never has anyway -- nothing sits between them.
-[[nodiscard]] bool clobbers_nzcv(const Inst& in) noexcept {
-    if (in.op == Op::Load || in.op == Op::Store || in.op == Op::AtomicRmw)
-        return true;
-    // Its condition is evaluated from the lazy record, destroying NZCV. Over
-    // a join, host NZCV is whatever the edge taken left.
-    if (in.op == Op::CondExit || in.op == Op::Join) return true;
-    // Helper calls, and Select's compare of its condition value against zero.
-    if (in.op == Op::Select || in.op == Op::EvalCc || in.op == Op::Divide ||
-        in.op == Op::FlagsImage || in.op == Op::FlagsInstall ||
-        in.op == Op::SetCf || in.op == Op::SetOf) {
-        return true;
-    }
-    if (in.op == Op::DefFlags && in.operand_count == 3) return true;
-    // An FP compare or PTEST sets host flags of its own.
-    if (in.is_vector_compare()) return true;
-    // ADCS/SBCS, and the carry-in setup when C is not already the carry.
-    if (in.op == Op::AddCarry || in.op == Op::SubBorrow) return true;
-    return false;
-}
+                           static_cast<u32>(Pass::ExitRecord) |
+                           static_cast<u32>(Pass::RecordRecipe) |
+                           static_cast<u32>(Pass::LoopRecord);
 
 std::atomic<u32> g_pass_mask{0xFFFF'FFFFu};  ///< sentinel: not yet parsed
 std::atomic<bool> g_pass_mask_ready{false};
@@ -129,10 +103,10 @@ bool resolve_operand(const IrBlock& block, const Operand& op, u32 before,
     return false;
 }
 
-/// The records whose x86 operation the fault handler can redo, at 32 and 64
-/// bits. Kept in lockstep with `jit_rebuild_flag_record` and with publication
-/// validation -- three places, deliberately, because a record the handler
-/// cannot rebuild must never be elided in the first place.
+/// The records a 32-bit block's plans rebuild: the ones whose x86 operation
+/// the fault handler can redo. Kept in lockstep with `jit_rebuild_flag_record`
+/// and with publication validation -- three places, deliberately, because a
+/// record the handler cannot rebuild must never be elided in the first place.
 bool recoverable_record(FlagState::FlagOp op) noexcept {
     switch (op) {
     case FlagState::FlagOp::Add32: case FlagState::FlagOp::Add64:
@@ -144,6 +118,245 @@ bool recoverable_record(FlagState::FlagOp op) noexcept {
     default:
         return false;
     }
+}
+
+/// What a record keeps in its two operands, for the records a plan can make.
+struct RecordShape {
+    u8 width{0};             ///< of the operands; 0: no plan makes this record
+    bool result_only{false}; ///< every flag follows from flag_dst (AND, OR, XOR)
+    bool src_only{false};    ///< every flag follows from flag_src
+    bool src_whole{false};   ///< flag_src packs more than `width` bits
+    bool count{false};       ///< flag_dst has the shift count above the result
+};
+
+RecordShape record_shape(FlagState::FlagOp op) noexcept {
+    using F = FlagState::FlagOp;
+    switch (op) {
+    case F::Add8:  case F::Sub8:  case F::Neg8:  return {8};
+    case F::Add16: case F::Sub16: case F::Neg16: return {16};
+    case F::Add32: case F::Sub32: case F::Neg32: case F::Mul32: return {32};
+    case F::Add64: case F::Sub64: case F::Neg64: return {64};
+    case F::Shl64_1: case F::Shr64_1: case F::Sar64_1: return {64};
+    case F::Imul64: case F::Mul64: return {64};
+    case F::And8:  case F::Or8:  case F::Xor8:  return {.width = 8, .result_only = true};
+    case F::And16: case F::Or16: case F::Xor16: return {.width = 16, .result_only = true};
+    case F::And32: case F::Or32: case F::Xor32: return {.width = 32, .result_only = true};
+    case F::And64: case F::Or64: case F::Xor64: return {.width = 64, .result_only = true};
+    // (CF << 32) | source.
+    case F::Adc8:  case F::Sbb8:  return {.width = 8, .src_whole = true};
+    case F::Adc16: case F::Sbb16: return {.width = 16, .src_whole = true};
+    case F::Adc32: case F::Sbb32: return {.width = 32, .src_whole = true};
+    // The whole product.
+    case F::Imul8: case F::Mul8: case F::Imul16: case F::Mul16: case F::Imul32:
+        return {.width = 32, .src_only = true, .src_whole = true};
+    case F::Shl8:  case F::Shr8:  case F::Sar8:  return {.width = 8, .count = true};
+    case F::Shl16: case F::Shr16: case F::Sar16: return {.width = 16, .count = true};
+    case F::Shl32: case F::Shr32: case F::Sar32: return {.width = 32, .count = true};
+    default:
+        // Shl64/Shr64/Sar64 leave CF to the overlay, the rotates are partial
+        // writers, INC/DEC inherit CF.
+        return {};
+    }
+}
+
+/// Where a plan finds an operand.
+struct OperandHome {
+    bool is_imm{false};
+    u8 reg{0xFF};     ///< a guest register, or'ed with kHighByte
+    u64 imm{0};
+};
+
+/// Whether an op in (`from`, `to`) writes any part of guest register `reg`.
+bool register_written_between(const IrBlock& block, u8 reg, u32 from, u32 to) noexcept {
+    for (u32 j = from + 1; j < to; ++j) {
+        const Inst& in = block.insts[j];
+        if (in.op == Op::Divide) return true;   // its helper writes RDX:RAX
+        if (in.op == Op::GprWrite &&
+            architectural_gpr(in.operands[0].type, in.operands[0].reg_index) == reg)
+            return true;
+    }
+    return false;
+}
+
+/// Find the low `width` bits of value `v`, as the definition at `def_index`
+/// uses it, in a constant or in a guest register that holds them from the end
+/// of the definition's instruction (`def_end`) through op `last`.
+bool find_operand_home(const IrBlock& block, ValueId v, u32 width, u32 def_index,
+                       u32 def_end, u32 last, OperandHome& home) noexcept {
+    const auto in_register = [&](const Operand& gpr, u32 since) {
+        // A field of another width than the operand's low bits is no home.
+        if (type_bits(gpr.type) < width) return false;
+        const u8 reg = architectural_gpr(gpr.type, gpr.reg_index);
+        if (reg >= 16 || ((block.recovery_gprs >> reg) & 1u) == 0 ||
+            register_written_between(block, reg, since, last)) return false;
+        home = {};
+        home.reg = subregister_lsb(gpr.type, gpr.reg_index) != 0
+                       ? static_cast<u8>(reg | FlagRecoveryPlan::kHighByte) : reg;
+        return true;
+    };
+    constexpr u32 kMaxHops = 4;   // Zext/Trunc/Sext chains are one or two long
+    for (u32 hop = 0; hop < kMaxHops; ++hop) {
+        const u32 at = defining_op(block, v, def_index);
+        if (at == kNoDef) return false;
+        // Committed to a register, by this instruction at the latest.
+        for (u32 w = at + 1; w < def_end; ++w) {
+            const Inst& in = block.insts[w];
+            if (in.op == Op::GprWrite && in.operand_count >= 2 &&
+                in.operands[1].kind == OperandKind::Value &&
+                in.operands[1].as_value() == v && in_register(in.operands[0], w))
+                return true;
+        }
+        const Inst& d = block.insts[at];
+        switch (d.op) {
+        case Op::Const:
+            home = {};
+            home.is_imm = true;
+            home.imm = d.operands[0].payload;
+            return true;
+        case Op::GprRead:
+            return in_register(d.operands[0], at);
+        case Op::Zext: case Op::Sext: case Op::Trunc:
+            // The low bits are the operand's, as far as both have them.
+            if (d.operands[0].kind != OperandKind::Value ||
+                type_bits(d.operands[0].type) < width || type_bits(d.type) < width)
+                return false;
+            v = d.operands[0].as_value();
+            break;
+        default:
+            return false;
+        }
+    }
+    return false;
+}
+
+/// The op that computed value `v`, looking through width changes that keep its
+/// low `width` bits.
+u32 computing_op(const IrBlock& block, ValueId v, u32 width, u32 before) noexcept {
+    for (u32 at = defining_op(block, v, before); at != kNoDef;) {
+        const Inst& d = block.insts[at];
+        if ((d.op != Op::Zext && d.op != Op::Sext && d.op != Op::Trunc) ||
+            d.operands[0].kind != OperandKind::Value ||
+            type_bits(d.operands[0].type) < width || type_bits(d.type) < width)
+            return at;
+        at = defining_op(block, d.operands[0].as_value(), at);
+    }
+    return kNoDef;
+}
+
+/// Where the operands of the record defined at `def_index` are at every op up
+/// to `last` (exclusive of what `last` itself writes): fills the operands of
+/// `plan`. With `may_store`, an operand without a home is to be stored by the
+/// definition; otherwise it makes the plan impossible.
+bool plan_record_operands(const IrBlock& block, u32 def_index, u32 last,
+                          bool may_store, FlagRecoveryPlan& plan) noexcept {
+    const Inst& def = block.insts[def_index];
+    const RecordShape shape = record_shape(def.flags.record);
+    if (shape.width == 0 || def.operand_count != 2 ||
+        shape.count != (def.flags.shift_count != 0) ||
+        def.operands[0].kind != OperandKind::Value ||
+        def.operands[1].kind != OperandKind::Value) {
+        return false;
+    }
+    u32 def_end = def_index + 1;
+    while (def_end < block.insts.size() &&
+           block.insts[def_end].guest_rip == def.guest_rip) ++def_end;
+    const u32 width = shape.width;
+    const auto home_of = [&](const Operand& o, OperandHome& home) {
+        return o.kind == OperandKind::Value &&
+               find_operand_home(block, o.as_value(), width, def_index, def_end, last, home);
+    };
+    const auto set_src = [&](const OperandHome& home) {
+        plan.src_is_imm = home.is_imm;
+        plan.src_reg = home.reg;
+        plan.src_imm = home.imm;
+    };
+    const auto set_dst = [&](const OperandHome& home) {
+        plan.dst_is_imm = home.is_imm;
+        plan.dst_reg = home.reg;
+        plan.dst_imm = home.imm;
+    };
+    const auto stored = [](bool whole) {
+        OperandHome home;
+        home.reg = whole ? FlagRecoveryPlan::kStoredWhole : FlagRecoveryPlan::kStored;
+        return home;
+    };
+    OperandHome absent;
+    absent.is_imm = true;
+
+    plan.flag_op = static_cast<u8>(def.flags.record);
+    plan.width = shape.width;
+    plan.recompute_dst = false;
+
+    // IMUL: the operands are the halves of the product, or all of it. With
+    // both factors at hand nothing of it has to be kept.
+    using F = FlagState::FlagOp;
+    if (def.flags.record == F::Imul32 || def.flags.record == F::Imul64) {
+        const u32 at = computing_op(block, def.operands[1].as_value(), 64, def_index);
+        OperandHome a, b;
+        if (at != kNoDef && block.insts[at].op == Op::Mul &&
+            home_of(block.insts[at].operands[0], a) &&
+            home_of(block.insts[at].operands[1], b)) {
+            plan.recompute_dst = true;
+            set_dst(a);
+            set_src(b);
+            return true;
+        }
+    }
+
+    OperandHome src = absent, dst = absent;
+    const bool have_src = shape.result_only ||
+        (!shape.src_whole && home_of(def.operands[0], src));
+    bool have_dst = shape.src_only || home_of(def.operands[1], dst);
+    if (have_dst && shape.count) {
+        have_dst = !dst.is_imm;
+        dst.imm = static_cast<u64>(def.flags.shift_count) << 32;
+    }
+    if (!have_dst) {
+        // CMP and TEST write no result, and a read-modify-write puts it in
+        // memory: do the operation again from its own operands.
+        const u32 at = computing_op(block, def.operands[1].as_value(), width, def_index);
+        Op op = Op::Const;
+        switch (def.flags.record) {
+        case F::Add8: case F::Add16: case F::Add32: case F::Add64: op = Op::Add; break;
+        case F::Sub8: case F::Sub16: case F::Sub32: case F::Sub64: op = Op::Sub; break;
+        case F::And8: case F::And16: case F::And32: case F::And64: op = Op::And; break;
+        case F::Or8:  case F::Or16:  case F::Or32:  case F::Or64:  op = Op::Or;  break;
+        case F::Xor8: case F::Xor16: case F::Xor32: case F::Xor64: op = Op::Xor; break;
+        default: break;
+        }
+        OperandHome a, b;
+        if (op != Op::Const && at != kNoDef && block.insts[at].op == op &&
+            block.insts[at].operand_count >= 2 && home_of(block.insts[at].operands[0], a)) {
+            const Operand& second = block.insts[at].operands[1];
+            const bool have_b = home_of(second, b);
+            // ADD and SUB take CF, OF and AF from the source, so what the
+            // operation is redone with must be what the record names.
+            const bool same_source = second.kind == OperandKind::Value &&
+                second.as_value() == def.operands[0].as_value();
+            if (have_b && (shape.result_only || same_source)) {
+                plan.recompute_dst = true;
+                set_dst(a);
+                set_src(b);
+                return true;
+            }
+            if (may_store && !shape.result_only && same_source) {
+                plan.recompute_dst = true;
+                set_dst(a);
+                set_src(stored(false));
+                return true;
+            }
+        }
+        if (!may_store) return false;
+        dst = stored(false);
+        if (shape.count) dst.imm = static_cast<u64>(def.flags.shift_count) << 32;
+    }
+    if (!have_src) {
+        if (!may_store) return false;
+        src = stored(shape.src_whole);
+    }
+    set_src(src);
+    set_dst(dst);
+    return true;
 }
 
 bool record_is_64bit(FlagState::FlagOp op) noexcept {
@@ -289,7 +502,8 @@ bool try_plan_flag_recovery(const IrBlock& block, u32 def_index,
         return refuse(RecoveryDecline::CarryMerge);
     }
     if (def.flags.overlay_live) return refuse(RecoveryDecline::OverlayLive);
-    if (!merge && !recoverable_record(def.flags.record)) {
+    if (!merge && (block.is_64bit ? record_shape(def.flags.record).width == 0
+                                  : !recoverable_record(def.flags.record))) {
         return refuse(RecoveryDecline::UnsupportedRecord);
     }
 
@@ -399,6 +613,14 @@ bool try_plan_flag_recovery(const IrBlock& block, u32 def_index,
     built.def_rip = def_rip;
     built.first_rip = first_rip;
     built.last_rip = last_rip;
+    if (block.is_64bit && !merge) {
+        if (!plan_record_operands(block, def_index, last_fault_index,
+                                  /*may_store=*/false, built)) {
+            return refuse(RecoveryDecline::OperandNotRecoverable);
+        }
+        plan = built;
+        return true;
+    }
     if (merge) {
         // The handler derives the original from the result and reads the
         // inherited CF from CpuState; no source register is involved.
@@ -854,6 +1076,26 @@ u32 eliminate_dead_flags(IrBlock& block, PassStats& stats,
 
     stats.flags_killed += killed;
     return killed;
+}
+
+bool clobbers_nzcv(const Inst& in) noexcept {
+    if (in.op == Op::Load || in.op == Op::Store || in.op == Op::AtomicRmw)
+        return true;
+    // Its condition is evaluated from the lazy record, destroying NZCV. Over
+    // a join, host NZCV is whatever the edge taken left.
+    if (in.op == Op::CondExit || in.op == Op::Join) return true;
+    // Helper calls, and Select's compare of its condition value against zero.
+    if (in.op == Op::Select || in.op == Op::EvalCc || in.op == Op::Divide ||
+        in.op == Op::FlagsImage || in.op == Op::FlagsInstall ||
+        in.op == Op::SetCf || in.op == Op::SetOf) {
+        return true;
+    }
+    if (in.op == Op::DefFlags && in.operand_count == 3) return true;
+    // An FP compare or PTEST sets host flags of its own.
+    if (in.is_vector_compare()) return true;
+    // ADCS/SBCS, and the carry-in setup when C is not already the carry.
+    if (in.op == Op::AddCarry || in.op == Op::SubBorrow) return true;
+    return false;
 }
 
 bool record_owns_cf_and_of(FlagState::FlagOp record) noexcept {
@@ -1822,7 +2064,6 @@ u32 reuse_register_reads(IrBlock& block, PassStats& stats) {
 /// record ahead of that commit.
 u32 defer_records_to_exits(IrBlock& block, PassStats& stats,
                            bool recovery_available) {
-    if (!block.is_64bit) return 0;
     const u32 n = static_cast<u32>(block.insts.size());
     u32 deferred = 0;
     for (u32 i = 0; i < n; ++i) {
@@ -1834,6 +2075,8 @@ u32 defer_records_to_exits(IrBlock& block, PassStats& stats,
             def.flags.record == FlagState::FlagOp::None) {
             continue;
         }
+        // The 32-bit emitter leaves the record to branches it can fuse.
+        if (!block.is_64bit && def.flags.nzcv == NzcvKind::None) continue;
         const auto reads_def = [&](const Inst& in) {
             for (u32 k = 0; k < in.operand_count; ++k) {
                 if (in.operands[k].kind == OperandKind::Value &&
@@ -1890,6 +2133,400 @@ u32 defer_records_to_exits(IrBlock& block, PassStats& stats,
     }
     stats.flags_exit_deferred += deferred;
     return deferred;
+}
+
+namespace {
+
+/// The conditions the snapshot emitter takes straight off a live claim of
+/// `kind` (JitCompiler::fused_arm_cond). A wrong answer costs a store, not
+/// correctness: a reader without a claim has the record made in front of it.
+[[nodiscard]] bool claim_serves(NzcvKind kind, u64 cc) noexcept {
+    if (cc > 0xF || cc == 0xA || cc == 0xB) return false;   // PF has no home
+    const bool unsigned_order = cc == 0x6 || cc == 0x7;     // CF | ZF
+    switch (kind) {
+    case NzcvKind::Sub:  return true;
+    case NzcvKind::Add:  return !unsigned_order;
+    case NzcvKind::And:  return cc != 0x2 && cc != 0x3 && !unsigned_order;
+    case NzcvKind::Sub8: return cc >= 0x2 && cc <= 0x7;
+    default:             return false;
+    }
+}
+
+/// Whether the producer of `def`'s result will claim host NZCV for it
+/// (IrSnapshotEmitState::claim_kind): a `Sub8` needs zero-extended operands.
+[[nodiscard]] bool producer_claims(const IrBlock& block, u32 def_index) noexcept {
+    const Inst& def = block.insts[def_index];
+    switch (def.flags.nzcv) {
+    case NzcvKind::Sub: case NzcvKind::Add: case NzcvKind::And: return true;
+    case NzcvKind::Sub8: break;
+    default: return false;
+    }
+    const u32 at = defining_op(block, def.operands[1].as_value(), def_index);
+    if (at == kNoDef || block.insts[at].op != Op::Sub) return false;
+    for (u32 k = 0; k < 2; ++k) {
+        const Operand& o = block.insts[at].operands[k];
+        if (o.kind != OperandKind::Value) return false;
+        const u32 from = defining_op(block, o.as_value(), at);
+        if (from == kNoDef) return false;
+        const Inst& d = block.insts[from];
+        const bool zero_extended = (d.op == Op::Load && d.mem.width == Type::I8) ||
+            (d.op == Op::GprRead && d.type == Type::I8) ||
+            (d.op == Op::Const && d.operands[0].payload <= 0xFFu);
+        if (!zero_extended) return false;
+    }
+    return true;
+}
+
+/// The stretch from a flag definition to its killer.
+struct RecordWindow {
+    u32 killer{0};
+    /// The last op at which the record may still have to be made.
+    u32 last{0};
+    /// Guest instructions with a fault that would show it.
+    u64 first_rip{kInvalidRip};
+    u64 last_rip{kInvalidRip};
+    bool read{false};
+};
+
+/// Whether nothing between the definition at `def_index` and its killer needs
+/// the record in CpuState, given a plan that makes it at a fault and at the
+/// taken edge of a branch: every reader is served by the definition's claim on
+/// host NZCV, and no op leaves the flags anywhere else.
+///
+/// With `to_branch`, the stretch from the block's last definition to the
+/// conditional branch that ends it, which must read that definition.
+bool scan_record_window(const IrBlock& block, u32 def_index, RecordWindow& window,
+                        bool to_branch = false) noexcept {
+    const u32 n = static_cast<u32>(block.insts.size());
+    const Inst& def = block.insts[def_index];
+    const auto reads = [&](const Inst& in) {
+        for (u32 k = 0; k < in.operand_count; ++k) {
+            if (in.operands[k].kind == OperandKind::Value &&
+                in.operands[k].type == Type::Flags &&
+                in.operands[k].as_value() == def.result) return true;
+        }
+        return false;
+    };
+    window = {};
+    window.last = def_index;
+    bool claim = producer_claims(block, def_index);
+    u32 instruction = def_index;       // where the current guest instruction starts
+    bool claim_at_instruction = claim;
+    u32 overlay_at = n;
+    u32 j = def_index + 1;
+    for (; j < n; ++j) {
+        const Inst& mid = block.insts[j];
+        if (mid.guest_rip != block.insts[j - 1].guest_rip) {
+            instruction = j;
+            claim_at_instruction = claim;
+        }
+        if (to_branch && mid.op == Op::Jcc) {
+            window.read = true;
+            window.last = j;
+            return j + 1 == n && reads(mid) && claim && overlay_at == n &&
+                   claim_serves(def.flags.nzcv, mid.branch.cond);
+        }
+        if (mid.op == Op::DefFlags) {
+            if (to_branch) return false;
+            if (!reads(mid)) {
+                // A by-CL shift leaves the flags alone when its count is zero.
+                if (mid.operand_count == 3 && !mid.is_vector_compare() &&
+                    mid.operands[2].kind == OperandKind::Value &&
+                    mid.operands[2].type == Type::I8) return false;
+                break;
+            }
+            // INC/DEC takes CF off the claim where its instruction starts.
+            if (mid.operand_count != 3 || !claim_at_instruction ||
+                instruction <= def_index) return false;
+            window.read = true;
+            window.last = std::max(window.last, instruction);
+            break;
+        }
+        if (mid.may_fault) {
+            // In the definition's own instruction the flags to show are the
+            // ones before it.
+            if (mid.guest_rip == def.guest_rip) return false;
+            if (window.first_rip == kInvalidRip) window.first_rip = mid.guest_rip;
+            window.last_rip = mid.guest_rip;
+            window.last = j;
+        }
+        switch (mid.op) {
+        case Op::CondExit:
+        case Op::EvalCc: {
+            const u64 cc = mid.op == Op::CondExit ? mid.branch.cond
+                                                  : mid.operands[1].payload;
+            if (!reads(mid) || !claim || !claim_serves(def.flags.nzcv, cc)) return false;
+            window.read = true;
+            window.last = j;
+            continue;
+        }
+        case Op::Select: {
+            // CMOVcc and SETcc select on the condition itself.
+            const u32 cc = mid.operands[0].kind == OperandKind::Value
+                ? defining_op(block, mid.operands[0].as_value(), j) : kNoDef;
+            if (cc == kNoDef || block.insts[cc].op != Op::EvalCc ||
+                block.insts[cc].guest_rip != mid.guest_rip) claim = false;
+            continue;
+        }
+        case Op::SetCf: case Op::SetOf:
+            overlay_at = std::min(overlay_at, j);
+            claim = false;
+            continue;
+        case Op::AddCarry: case Op::SubBorrow:
+            claim = false;
+            continue;
+        case Op::Join:
+            // One that names the flags takes them from CpuState.
+            if (mid.operand_count != 0) return false;
+            claim = false;
+            continue;
+        default:
+            if (is_terminator(mid.op) || reads(mid) ||
+                !leaves_cpu_flag_state_alone(mid.op)) return false;
+            if (clobbers_nzcv(mid) &&
+                !(mid.op == Op::Store && mid.mem.width != Type::V128)) claim = false;
+            continue;
+        }
+    }
+    if (j == n) return false;
+    window.killer = j;
+    // A partial writer replaced CF or OF; making the record would undo that.
+    if (overlay_at < window.last) return false;
+    for (u32 k = j + 1; k < n; ++k) {
+        const Inst& after = block.insts[k];
+        // The plan goes by guest instruction: one that also faults with the
+        // killer's own flags in place cannot be covered.
+        if (after.may_fault && window.last_rip != kInvalidRip &&
+            after.guest_rip == window.last_rip) return false;
+        if (reads(after)) return false;
+    }
+    return true;
+}
+
+}  // namespace
+
+/// Make a record only where it is looked at.
+///
+/// A record that a later definition in the block overwrites is still needed
+/// when an access between the two faults, and on the taken edge of a branch
+/// between them. Both places can make it, given a plan for where its operands
+/// are: constants, guest registers that still hold them, and, for an operand
+/// no register keeps, a store into the record's own slot at the definition.
+/// `eliminate_dead_flags` handles the case with faults alone and every operand
+/// at hand, `defer_records_to_exits` a compare directly in front of its
+/// branches; this takes everything else whose readers inside the block are
+/// served by host NZCV. The definition then stores at most the operand pair:
+/// no op byte, no constant and no shift count.
+u32 make_records_by_recipe(IrBlock& block, PassStats& stats) {
+    if (!block.is_64bit) return 0;
+    const u32 n = static_cast<u32>(block.insts.size());
+    u32 made = 0;
+    for (u32 i = 0; i < n; ++i) {
+        Inst& def = block.insts[i];
+        if (def.op != Op::DefFlags || def.is_vector_compare() ||
+            def.flags.repr != FlagRepr::InCpuStateRecord || def.operand_count != 2 ||
+            def.flags.overlay_live || def.flags.keep_overlay ||
+            def.flags.record_pinned || def.flags.exit_deferred ||
+            def.flags.link_miss_only || record_shape(def.flags.record).width == 0) {
+            continue;
+        }
+        RecordWindow window;
+        if (!scan_record_window(block, i, window)) continue;
+        FlagRecoveryPlan plan{};
+        plan.def_rip = def.guest_rip;
+        plan.first_rip = window.first_rip;
+        plan.last_rip = window.last_rip;
+        if (!plan_record_operands(block, i, window.last, /*may_store=*/true, plan) ||
+            block.flag_recovery.size() > 0xFFFFu) {
+            continue;
+        }
+        def.flags.repr = FlagRepr::ByRecipe;
+        def.flags.recipe = static_cast<u16>(block.flag_recovery.size());
+        block.flag_recovery.push_back(plan);
+        if (!plan.src_stored()) def.operands[0] = Operand{};
+        if (!window.read) def.flags.nzcv = NzcvKind::None;
+        if (!plan.dst_stored() && def.flags.nzcv == NzcvKind::None)
+            def.operands[1] = Operand{};
+        ++made;
+        stats.recipe_operands_stored += (plan.src_stored() ? 1u : 0u) +
+                                        (plan.dst_stored() ? 1u : 0u);
+    }
+    if (made != 0) sweep_unread_values(block, {}, stats);
+    stats.flags_by_recipe += made;
+    return made;
+}
+
+namespace {
+
+/// The start of a block, up to the definition that replaces the flags the block
+/// was entered with.
+struct LoopHead {
+    /// Guest instructions with a fault that would show those flags.
+    u64 first_rip{kInvalidRip};
+    u64 last_rip{kInvalidRip};
+    /// Guest registers written before the last of them.
+    u16 written{0};
+    /// The recovery plan of the definition, if that is an INC/DEC without a
+    /// record: it takes the CF the block was entered with from CpuState.
+    u32 merge{kNoDef};
+    /// Guest registers written before the last fault that plan covers.
+    u16 merge_written{0};
+};
+
+/// The CF that goes with the taken branch at the end of a loop, if the
+/// condition or the kind of record tells it: 0 or 1, else -1.
+int carry_of_taken_branch(FlagState::FlagOp record, u8 cond) noexcept {
+    using F = FlagState::FlagOp;
+    switch (record) {
+    case F::And8: case F::And16: case F::And32: case F::And64:
+    case F::Or8:  case F::Or16:  case F::Or32:  case F::Or64:
+    case F::Xor8: case F::Xor16: case F::Xor32: case F::Xor64:
+        return 0;
+    case F::Sub8: case F::Sub16: case F::Sub32: case F::Sub64:
+        if (cond == 4) return 0;   // E: equal operands do not borrow
+        break;
+    default:
+        break;
+    }
+    if (cond == 2) return 1;                // B
+    if (cond == 3 || cond == 7) return 0;   // AE, A
+    return -1;
+}
+
+/// Whether nothing in the block but a fault at its head looks at the flags it
+/// was entered with.
+bool scan_loop_head(const IrBlock& block, LoopHead& head) noexcept {
+    const u32 n = static_cast<u32>(block.insts.size());
+    ValueId entry_flags = kInvalidValue;
+    u16 written = 0;
+    u32 killer = n;
+    const auto note_write = [&written](const Inst& in) {
+        if (in.op != Op::GprWrite) return;
+        const u8 reg = architectural_gpr(in.operands[0].type, in.operands[0].reg_index);
+        if (reg < 16) written = static_cast<u16>(written | (1u << reg));
+    };
+    for (u32 j = 0; j < n; ++j) {
+        const Inst& in = block.insts[j];
+        for (u32 k = 0; k < in.operand_count; ++k) {
+            if (in.operands[k].kind == OperandKind::Value &&
+                in.operands[k].type == Type::Flags &&
+                (killer == n || in.operands[k].as_value() == entry_flags)) return false;
+        }
+        if (killer != n) {
+            // The killer's own instruction must not fault with its flags in place.
+            if (in.may_fault && in.guest_rip == block.insts[killer].guest_rip) return false;
+            if (in.may_fault && head.merge != kNoDef &&
+                in.guest_rip <= block.flag_recovery[head.merge].last_rip) {
+                head.merge_written = written;
+            }
+            note_write(in);
+            continue;
+        }
+        if (in.op == Op::DefFlags) {
+            // A by-CL shift leaves the flags alone when its count is zero.
+            if (in.operand_count == 3 && !in.is_vector_compare()) return false;
+            // An INC/DEC without a record names nothing any more. Its plan
+            // tells that it was one, and this is the block's first definition,
+            // so the CF it kept is the one the block was entered with.
+            for (u32 p = 0; p < block.flag_recovery.size(); ++p) {
+                const FlagRecoveryPlan& plan = block.flag_recovery[p];
+                if (!plan.merge_cf || plan.def_rip != in.guest_rip) continue;
+                if (in.flags.repr != FlagRepr::Dead || head.merge != kNoDef) return false;
+                head.merge = p;
+            }
+            killer = j;
+            continue;
+        }
+        if (in.op == Op::FlagsIn) {
+            entry_flags = in.result;
+            continue;
+        }
+        if (in.op == Op::Join || !leaves_cpu_flag_state_alone(in.op)) return false;
+        if (in.may_fault) {
+            if (head.first_rip == kInvalidRip) head.first_rip = in.guest_rip;
+            head.last_rip = in.guest_rip;
+            head.written = written;
+        }
+        note_write(in);
+    }
+    return killer != n;
+}
+
+}  // namespace
+
+/// The record of the flags a loop's branch reads is what the next iteration is
+/// entered with. Nothing looks at it there but a fault ahead of the first flag
+/// definition, and the handler can make it as it makes the ones
+/// `make_records_by_recipe` leaves out: from guest registers that still hold
+/// the operands, constants, and operands the definition stores. In the first
+/// iteration the same instructions have the record the block was entered with,
+/// which CpuState holds; the handler tells the two apart by the hop counter
+/// (JitFlagRecovery::kLoopCarried).
+bool carry_record_over_back_edge(IrBlock& block) {
+    if (!block.is_64bit || !pass_enabled(Pass::LoopRecord) || block.insts.empty())
+        return false;
+    const Inst& branch = block.insts.back();
+    if (branch.op != Op::Jcc || branch.branch.target != block.insts.front().guest_rip)
+        return false;
+    const u32 n = static_cast<u32>(block.insts.size());
+    u32 i = n;
+    while (i-- > 0 && block.insts[i].op != Op::DefFlags) {}
+    if (i >= n) return false;
+    Inst& def = block.insts[i];
+    if (def.is_vector_compare() || def.flags.repr != FlagRepr::InCpuStateRecord ||
+        def.operand_count != 2 || def.flags.overlay_live || def.flags.keep_overlay ||
+        def.flags.record_pinned || def.flags.exit_deferred || def.flags.link_miss_only ||
+        record_shape(def.flags.record).width == 0 || block.flag_recovery.size() > 0xFFF0u) {
+        return false;
+    }
+    LoopHead head;
+    RecordWindow window;
+    if (!scan_loop_head(block, head) || !scan_record_window(block, i, window, true))
+        return false;
+    FlagRecoveryPlan plan{};
+    plan.def_rip = def.guest_rip;
+    plan.first_rip = window.first_rip;
+    plan.last_rip = window.last_rip;
+    // A register the head writes again no longer has the operand at its faults:
+    // the definition stores that one.
+    const u16 recovery_gprs = block.recovery_gprs;
+    const bool merges = head.merge != kNoDef;
+    const int carry = carry_of_taken_branch(def.flags.record, branch.branch.cond);
+    u16 written = head.written;
+    if (merges && carry < 0) written = static_cast<u16>(written | head.merge_written);
+    block.recovery_gprs = static_cast<u16>(recovery_gprs & ~written);
+    const bool planned = plan_record_operands(block, i, window.last, /*may_store=*/true, plan);
+    block.recovery_gprs = recovery_gprs;
+    if (!planned) return false;
+    if (merges) {
+        FlagRecoveryPlan& m = block.flag_recovery[head.merge];
+        if (carry < 0 && (plan.dst_is_imm || plan.dst_imm != 0)) return false;
+        m.loop_carried = true;
+        if (carry >= 0) {
+            m.src_imm = static_cast<u64>(carry);
+        } else {
+            m.src_is_imm = plan.src_is_imm;
+            m.src_reg = plan.src_reg;
+            m.src_imm = plan.src_imm;
+            m.carry_op = plan.flag_op;
+            m.carry_width = plan.width;
+            m.carry_dst = plan.dst_reg;
+            m.carry_recompute = plan.recompute_dst;
+        }
+    }
+    def.flags.repr = FlagRepr::ByRecipe;
+    def.flags.recipe = static_cast<u16>(block.flag_recovery.size());
+    block.flag_recovery.push_back(plan);
+    if (head.first_rip != kInvalidRip) {
+        plan.first_rip = head.first_rip;
+        plan.last_rip = head.last_rip;
+        plan.loop_carried = true;
+        block.flag_recovery.push_back(plan);
+    }
+    if (!plan.src_stored()) def.operands[0] = Operand{};
+    PassStats unused;
+    sweep_unread_values(block, {}, unused);
+    return true;
 }
 
 u32 prove_alignment(IrBlock& block) {
@@ -1994,6 +2631,9 @@ PassStats run_passes(IrBlock& block, bool recovery_available) {
     // pass left published are the ones it may move.
     if (pass_enabled(Pass::ExitRecord))
         defer_records_to_exits(block, stats, recovery_available);
+    // What is left published in front of a later definition.
+    if (pass_enabled(Pass::RecordRecipe) && recovery_available)
+        make_records_by_recipe(block, stats);
     // After register-read reuse, which gives one register one value.
     if (block.is_64bit) stats.alignment_checks_dropped = prove_alignment(block);
     // `measure_cross_instruction_opportunity` is not called here. It changes

@@ -309,7 +309,7 @@ TEST_F(DirectDrawManagerTest, PrimarySurfaceLockRectReturnsInteriorPointer) {
               ddraw::DD_OK);
     const GuestAddr surface = memory.read_u32(surface_output).value();
 
-    // RECT { left=0, top=400, right=640, bottom=432 } -- StarCraft Loading strip.
+    // RECT { left=0, top=400, right=640, bottom=432 } -- a full-width strip.
     ASSERT_TRUE(memory.write_u32(rect_addr + 0, 0).is_ok());
     ASSERT_TRUE(memory.write_u32(rect_addr + 4, 400).is_ok());
     ASSERT_TRUE(memory.write_u32(rect_addr + 8, 640).is_ok());
@@ -348,8 +348,8 @@ TEST_F(DirectDrawManagerTest, GetCapsReportsVideoMemoryAtDocumentedOffsets) {
     ASSERT_EQ(manager.get_caps(object, caps, 0), ddraw::DD_OK);
 
     // dwCaps: the three capabilities Vitreo actually has. The values matter --
-    // 0x00080000 is DDCAPS_VBI and 0x00100000 is DDCAPS_ZBLTS, so the wrong
-    // constants advertised vertical-blank interrupts and z-buffer blits.
+    // 0x00080000 is DDCAPS_VBI and 0x00100000 is DDCAPS_ZBLTS, so wrong
+    // constants would advertise vertical-blank interrupts and z-buffer blits.
     constexpr u32 DDCAPS_GDI = 0x00000400;
     constexpr u32 DDCAPS_PALETTE = 0x00008000;
     constexpr u32 DDCAPS_NOHARDWARE = 0x02000000;
@@ -361,7 +361,7 @@ TEST_F(DirectDrawManagerTest, GetCapsReportsVideoMemoryAtDocumentedOffsets) {
     EXPECT_EQ(memory.read_u32(caps + 60).value(), pool);
     EXPECT_EQ(memory.read_u32(caps + 64).value(), pool);
     // +72 is dwCurrVisibleOverlays and +76 is dwNumFourCCCodes. Writing the
-    // pool size here previously claimed 67 million FourCC codes.
+    // pool size here would claim 67 million FourCC codes.
     EXPECT_EQ(memory.read_u32(caps + 72).value(), 0u);
     EXPECT_EQ(memory.read_u32(caps + 76).value(), 0u);
 }
@@ -775,7 +775,7 @@ TEST(SurfacePresenterTest, AspectFitDefaultsToFractionalStretch) {
 
 TEST(SurfacePresenterTest, AspectFitAllowsFractionalBelowTwo) {
     // 1600×1200 into 2560×1440: max integer scale is 1; default still
-    // stretches (RCT3's highest preset) rather than huge letterboxing.
+    // stretches rather than huge letterboxing.
     unsetenv("VITREO_INTEGER_SCALE");
     const auto fitted = ::vitreo::graphics::aspect_fit_rect(1600, 1200, 2560, 1440);
     EXPECT_DOUBLE_EQ(fitted.x, 320);

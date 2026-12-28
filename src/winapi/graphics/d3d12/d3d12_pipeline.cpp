@@ -18,6 +18,7 @@
 
 #include "winapi/graphics/d3d12/d3d12_internal.hpp"
 #include "winapi/graphics/d3d12/d3d12_switches.hpp"
+#include "graphics/common/autorelease_scope.hpp"
 #include "graphics/shaders/dxbc_vitreo_ext.hpp"
 #include "winapi/graphics/d3d11/d3d11_format_caps.hpp"
 #include "winapi/graphics/d3d11/d3d11_vertex_formats.hpp"
@@ -46,7 +47,6 @@
 #endif
 
 #include <algorithm>
-#include <compression.h>
 #include <pthread.h>
 #include <array>
 #include <bit>
@@ -66,13 +66,20 @@ namespace {
 constexpr u32 D3D_NAME_POSITION = 1;
 constexpr u32 D3D_NAME_CLIP_DISTANCE = 2;
 constexpr u32 D3D_NAME_CULL_DISTANCE = 3;
+constexpr u32 D3D_NAME_INSTANCE_ID = 8;
 constexpr u32 D3D_NAME_RENDER_TARGET_ARRAY_INDEX = 4;
 constexpr u32 D3D_NAME_VIEWPORT_ARRAY_INDEX = 5;
 constexpr u32 D3D_NAME_BARYCENTRICS = 23;
 
+/// The container of a shader a pipeline keeps.
+[[nodiscard]] ::vitreo::graphics::DxbcContainer parse_kept(const SharedBytes& bytecode) {
+    const std::vector<u8> bytes = bytecode;
+    return ::vitreo::graphics::parse_dxbc(bytes.data(), bytes.size());
+}
+
 /// A pixel shader whose input signature holds SV_Barycentrics.
-[[nodiscard]] static bool reads_barycentrics(const std::vector<u8>& bytecode) {
-    const auto ps = ::vitreo::graphics::parse_dxbc(bytecode.data(), bytecode.size());
+[[nodiscard]] static bool reads_barycentrics(const SharedBytes& bytecode) {
+    const auto ps = parse_kept(bytecode);
     return std::any_of(ps.input_signature.begin(), ps.input_signature.end(),
                        [](const ::vitreo::graphics::DxbcSignatureElement& e) {
                            return e.system_value_type == D3D_NAME_BARYCENTRICS;
@@ -434,7 +441,7 @@ namespace {
 /// contents.
 struct DxilMemo {
     std::mutex mutex;
-    std::map<std::pair<std::array<u8, 16>, usize>, std::vector<u8>> lowered;
+    std::map<std::pair<std::array<u8, 16>, usize>, SharedBytes> lowered;
 };
 
 DxilMemo& dxil_memo() {
@@ -457,12 +464,14 @@ u32 Frontend::lower_dxil(std::vector<u8>& bytes) {
     std::memcpy(key.first.data(), bytes.data() + 4, 16);
     key.second = bytes.size();
     DxilMemo& memo = dxil_memo();
+    SharedBytes known;
     {
         std::lock_guard lock(memo.mutex);
-        if (auto it = memo.lowered.find(key); it != memo.lowered.end()) {
-            bytes = it->second;
-            return S_OK;
-        }
+        if (auto it = memo.lowered.find(key); it != memo.lowered.end()) known = it->second;
+    }
+    if (!known.empty()) {
+        bytes = known;
+        return S_OK;
     }
     ::vitreo::graphics::DxilToDxbcResult lowered = ::vitreo::graphics::dxil_to_dxbc(bytes.data(), bytes.size());
     if (!lowered.ok) {
@@ -486,8 +495,9 @@ u32 Frontend::lower_dxil(std::vector<u8>& bytes) {
         }
     }
     bytes = std::move(lowered.container);
+    known = SharedBytes(bytes, lowered.stored_container);
     std::lock_guard lock(memo.mutex);
-    memo.lowered.emplace(key, bytes);
+    memo.lowered.emplace(key, std::move(known));
     return S_OK;
 }
 
@@ -543,8 +553,16 @@ void note_uint_view_uavs(CompiledShader& out,
                          const ::vitreo::graphics::DxbcTranslationOptions& options) {
     out.uint_view_uavs.clear();
     out.buffer_view_ranges.clear();
+    out.array_texture_ranges.clear();
     for (const auto& binding : spirv.bindings) {
         const u32 op = binding.declaration.opcode;
+        if (binding.declaration.array_texture() &&
+            !(options.heap_window.enabled &&
+              binding.descriptor_set == options.heap_window.descriptor_set)) {
+            out.array_texture_ranges.push_back(
+                {binding.descriptor_set, binding.binding,
+                 binding.descriptor_count == 0 ? ~0u : binding.descriptor_count});
+        }
         const bool buffer_view =
             (binding.declaration.register_class ==
                  ::vitreo::graphics::DxbcRegisterClass::ShaderResource &&
@@ -692,6 +710,15 @@ void bind_heap_windows(
         const auto* d = windows[k];
         const bool direct = d->space == ::vitreo::graphics::kDxbcResourceHeapSpace;
         const bool wide = direct || d->unbounded() || d->count() > kHeapWindowMinArray;
+        ArrayViews views{};
+        views.type = d->register_class == ::vitreo::graphics::DxbcRegisterClass::UnorderedAccess
+                         ? DescriptorType::Uav
+                     : d->register_class == ::vitreo::graphics::DxbcRegisterClass::ConstantBuffer
+                         ? DescriptorType::Cbv
+                         : DescriptorType::Srv;
+        // D3D10_SB_RESOURCE_DIMENSION: 1 is a typed buffer, every later one a
+        // texture.
+        if (d->dimension != 0) (d->dimension == 1 ? views.textures : views.buffers) = false;
         const u32 segment_count = wide ? ::vitreo::graphics::kDxbcUnboundedRange : d->count();
         ::vitreo::graphics::DxbcRegisterRemap entry{};
         entry.register_class = d->register_class;
@@ -714,6 +741,8 @@ void bind_heap_windows(
                 {0u, segment_count, window_words});
             out.heap_window.segments.push_back(
                 {CompiledShader::HeapWindow::kHeapStart, 0u, window_words, segment_count});
+            out.heap_window.segments.back().views = views;
+            out.heap_window.segments.back().array_texture = d->array_texture();
             ++window_words;
         } else if (root != nullptr) {
             // Measured (d3d12_a22_heapwin_probe multi, WARP and an RTX
@@ -743,15 +772,21 @@ void bind_heap_windows(
                         {0u, segment_count, window_words});
                     out.heap_window.segments.push_back(
                         {index, static_cast<u32>(in_table), window_words, segment_count});
+                    auto& segment = out.heap_window.segments.back();
+                    segment.views = views;
+                    segment.array_texture = d->array_texture();
+                    segment.range_left = d->unbounded() ? ~0u : d->count();
+                    if (r.count != 0xFFFFFFFFu) {
+                        segment.range_left = std::min(segment.range_left,
+                                                      r.count - (d->lower - r.base_register));
+                    }
                     ++window_words;
                 }
             }
         }
         options.heap_window.arrays.push_back(std::move(array));
         out.heap_window.present = true;
-        if (d->register_class == ::vitreo::graphics::DxbcRegisterClass::UnorderedAccess) {
-            out.heap_window.writes = true;
-        }
+        if (views.type == DescriptorType::Uav) out.heap_window.writes = true;
     }
 }
 
@@ -944,6 +979,7 @@ void bind_table_side_slots(const ::vitreo::graphics::DxbcContainer& container,
         options.constant_buffer_limits.descriptor_set = 0;
         options.constant_buffer_limits.binding = next_slot[0];
         out.cbv_limit_slot = next_slot[0];
+        out.cbv_limits = true;
         ++next_slot[0];
     }
     if (image_srv || image_uav) {
@@ -1316,53 +1352,52 @@ void mark_acceleration_structure_slots(CompiledShader& out) {
     }
 }
 
+/// What the vertex program reads through its draw's record
+/// (DxbcTranslationOptions::vertex_direct).
+void note_vertex_record(CompiledShader& out, const ::vitreo::graphics::DxbcToSpirvResult& spirv) {
+    for (const auto& stream : spirv.vertex_direct_streams) {
+        out.vertex_record.streams.push_back({stream.slot, stream.offset, stream.bytes});
+    }
+    const auto& segments = out.heap_window.segments;
+    for (const auto& view : spirv.vertex_direct_views) {
+        const auto segment = std::find_if(segments.begin(), segments.end(), [&](const auto& s) {
+            return s.base_word == view.base_word;
+        });
+        out.vertex_record.views.push_back({static_cast<u32>(segment - segments.begin()),
+                                           view.element, typed_class_index(view.texture_class)});
+    }
+}
+
+/// The slots of a descriptor-table translation's CBV table: its constant
+/// buffers, then the side buffers the draw binds.
+[[nodiscard]] u32 table_cbv_width(const CompiledShader& out) {
+    u32 width = 0;
+    const auto reach = [&](u32 slot) {
+        if (slot != ~0u) width = std::max(width, slot + 1u);
+    };
+    for (const auto& run : out.runs[0]) width = std::max(width, run.first_slot + run.count);
+    for (const u32 slot : {out.sampler_state_slot, out.srv_view_size_slot, out.uav_view_size_slot,
+                           out.cbv_limit_slot, out.srv_null_slot, out.uav_null_slot,
+                           out.srv_typed_bias_slot, out.uav_typed_bias_slot}) {
+        reach(slot);
+    }
+    if (out.heap_window.present) {
+        reach(out.heap_window.params_slot);
+        reach(out.heap_window.side_slot);
+        reach(out.heap_window.residency_slot);
+    }
+    if (out.tiled_status) reach(out.uav_residency_slot);
+    return width;
+}
+
 void finish_register_counts(CompiledShader& out,
                             const ::vitreo::graphics::DxbcToSpirvResult& spirv,
                             const ::vitreo::graphics::DxbcTranslationOptions& options) {
     if (out.table_mode) {
-        if (out.sampler_state_slot != ~0u) {
-            out.registers.cbv_slots =
-                std::max(out.registers.cbv_slots, out.sampler_state_slot + 1u);
-        }
-        if (out.srv_view_size_slot != ~0u) {
-            out.registers.cbv_slots =
-                std::max(out.registers.cbv_slots, out.srv_view_size_slot + 1u);
-        }
-        if (out.uav_view_size_slot != ~0u) {
-            out.registers.cbv_slots =
-                std::max(out.registers.cbv_slots, out.uav_view_size_slot + 1u);
-        }
-        if (out.cbv_limit_slot != ~0u) {
-            out.registers.cbv_slots =
-                std::max(out.registers.cbv_slots, out.cbv_limit_slot + 1u);
-        }
-        if (out.srv_null_slot != ~0u) {
-            out.registers.cbv_slots =
-                std::max(out.registers.cbv_slots, out.srv_null_slot + 1u);
-        }
-        if (out.uav_null_slot != ~0u) {
-            out.registers.cbv_slots =
-                std::max(out.registers.cbv_slots, out.uav_null_slot + 1u);
-        }
-        if (out.srv_typed_bias_slot != ~0u) {
-            out.registers.cbv_slots = std::max(out.registers.cbv_slots,
-                                               out.srv_typed_bias_slot + 1u);
-        }
-        if (out.uav_typed_bias_slot != ~0u) {
-            out.registers.cbv_slots = std::max(out.registers.cbv_slots,
-                                               out.uav_typed_bias_slot + 1u);
-        }
+        out.registers.cbv_slots = table_cbv_width(out);
         if (out.heap_window.present) {
-            out.registers.cbv_slots =
-                std::max({out.registers.cbv_slots,
-                          out.heap_window.params_slot + 1u,
-                          out.heap_window.side_slot + 1u});
-            if (out.heap_window.residency_slot != ~0u) {
-                out.registers.cbv_slots = std::max(
-                    out.registers.cbv_slots, out.heap_window.residency_slot + 1u);
-            }
-            out.heap_window.aux = spirv.heap_window_aux;
-            out.heap_window.uint_alias = spirv.heap_window_uint_alias;
+            out.heap_window.regions = {spirv.heap_window_aux, spirv.heap_window_uint_alias,
+                                       spirv.heap_window_array_views};
             if (spirv.direct_heap_indices_known) {
                 out.heap_window.direct_indices = spirv.direct_heap_indices;
             } else {
@@ -1415,6 +1450,36 @@ void finish_register_counts(CompiledShader& out,
                       "tiled status with an undeclared t# or s# register");
     }
     finish_tiled_status_counts(out);
+}
+
+/// Leaves out the CBV-table slots of the side buffers the translated program
+/// declares but does not read (DxbcToSpirvResult::side_buffer_reads): the
+/// replay then neither fills nor binds them for a draw. Once the MSL is
+/// compiled, whose argument buffer still names them. The program is bound with
+/// other translations of it too, which read the same buffers, but for one: the
+/// vertex record (DxbcTranslationOptions::vertex_direct) replaces typed loads
+/// that the others make.
+void drop_unread_side_slots(CompiledShader& out,
+                            const ::vitreo::graphics::DxbcToSpirvResult& spirv,
+                            const ::vitreo::graphics::DxbcTranslationOptions& options) {
+    if (!out.table_mode) return;
+    const auto& reads = spirv.side_buffer_reads;
+    const bool typed_srv_elsewhere = options.vertex_direct &&
+        std::any_of(out.declarations.begin(), out.declarations.end(), [&](const auto& d) {
+            return d.opcode == 88u && d.dimension == 1u &&
+                   out.slot_of(1u, d.space, d.lower) != ~0u;
+        });
+    const auto keep = [](u32& slot, bool read) {
+        if (!read) slot = ~0u;
+    };
+    keep(out.srv_view_size_slot, reads.srv_view_sizes);
+    keep(out.uav_view_size_slot, reads.uav_view_sizes);
+    keep(out.cbv_limit_slot, reads.cbv_limits);
+    keep(out.srv_null_slot, reads.srv_null);
+    keep(out.uav_null_slot, reads.uav_null);
+    keep(out.srv_typed_bias_slot, reads.srv_typed_bias || typed_srv_elsewhere);
+    keep(out.uav_typed_bias_slot, reads.uav_typed_bias);
+    out.registers.cbv_slots = table_cbv_width(out);
 }
 
 void argument_buffer_options(const CompiledShader& shader,
@@ -1533,8 +1598,8 @@ u32 Frontend::compile_shader(std::vector<u8> bytecode,
                              u32 mesh_payload_words) {
     out = CompiledShader{};
     if (bytecode.empty()) return S_OK;  // no shader at this stage
-    out.bytecode = std::move(bytecode);
-    if (fourcc_present(out.bytecode, "DXIL")) {
+    out.bytecode = bytecode;
+    if (fourcc_present(bytecode, "DXIL")) {
         // read_shader_bytes lowers DXIL to SM 5.1 (lower_dxil); a DXIL
         // container reaching here came by another route.
         unimplemented(api, "DXIL that was not lowered");
@@ -1553,23 +1618,23 @@ u32 Frontend::compile_shader(std::vector<u8> bytecode,
     // ("CS: corrupted checksum") a whole one whose hash does not match is
     // E_FAIL.
     u32 total_size = 0;
-    if (out.bytecode.size() >= 32) {
-        std::memcpy(&total_size, out.bytecode.data() + 24, 4);
+    if (bytecode.size() >= 32) {
+        std::memcpy(&total_size, bytecode.data() + 24, 4);
     }
-    if (out.bytecode.size() < 32 ||
-        std::memcmp(out.bytecode.data(), "DXBC", 4) != 0 ||
-        total_size > out.bytecode.size()) {
+    if (bytecode.size() < 32 ||
+        std::memcmp(bytecode.data(), "DXBC", 4) != 0 ||
+        total_size > bytecode.size()) {
         d3d12_diag("%s: %s: not a whole DXBC container (%zu bytes, TotalSize %u)", api,
-                   stage_label(stage), out.bytecode.size(), total_size);
+                   stage_label(stage), bytecode.size(), total_size);
         return E_INVALIDARG;
     }
-    if (!::vitreo::graphics::dxbc_container_verified(out.bytecode.data(),
-                                           out.bytecode.size())) {
+    if (!::vitreo::graphics::dxbc_container_verified(bytecode.data(),
+                                           bytecode.size())) {
         d3d12_diag("%s: %s: DXBC container hash mismatch", api, stage_label(stage));
         return E_FAIL;
     }
     const auto container =
-        ::vitreo::graphics::parse_dxbc(out.bytecode.data(), out.bytecode.size());
+        ::vitreo::graphics::parse_dxbc(bytecode.data(), bytecode.size());
     // A mesh / amplification shader is a lowered compute program whose VXMS
     // chunk names the stage (graphics/shaders/mesh_stage.hpp).
     const bool mesh_stage = stage == ::vitreo::graphics::ShaderStage::Mesh ||
@@ -1588,7 +1653,7 @@ u32 Frontend::compile_shader(std::vector<u8> bytecode,
                    static_cast<unsigned>(container.mesh.kind));
         return E_INVALIDARG;
     }
-    out.declarations = container.binding_declarations;
+    out.set_declarations(container.binding_declarations);
     out.cb_values.assign(out.declarations.size(), 0u);
     for (usize index = 0; index < out.declarations.size(); ++index) {
         const auto& d = out.declarations[index];
@@ -1632,6 +1697,9 @@ u32 Frontend::compile_shader(std::vector<u8> bytecode,
         if (stage == ::vitreo::graphics::ShaderStage::Vertex) {
             options.vertex_pulling = variant->vertex_pulling;
             options.vertex_pull = variant->vertex_pull;
+            // The window has a texture for each typed view that can have one.
+            options.vertex_direct = variant->vertex_direct &&
+                                    switches::d3d12::d3d12_window_typed_textures.enabled();
             options.vertex_cull_corner_vertices =
                 variant->vertex_cull_corner_vertices;
             options.vertex_cull_prove_instance = variant->vertex_cull_prove_instance;
@@ -1671,6 +1739,7 @@ u32 Frontend::compile_shader(std::vector<u8> bytecode,
     options.mesh_layout = mesh;
     options.uavs_in_every_stage = true;  // D3D12: UAVs in all stages
     options.typed_uav_uint_views = true;  // Replayer::bind_view
+    options.uav_texture_bounds_in_hardware = m_backend.texture_bounds_match_d3d();
     auto spirv = ::vitreo::graphics::translate_dxbc_to_spirv(container, options);
     if (spirv.valid() && options.raster_emulation.mode != ::vitreo::graphics::RasterEmulationMode::Off) {
         const u32 components = raster_fragment_components(container, spirv);
@@ -1702,6 +1771,7 @@ u32 Frontend::compile_shader(std::vector<u8> bytecode,
         return E_INVALIDARG;
     }
     note_uint_view_uavs(out, spirv, options);
+    note_vertex_record(out, spirv);
     if (variant != nullptr && variant->capture_registers != nullptr) {
         *variant->capture_registers = spirv.captures_vertex_outputs
                                           ? spirv.capture_registers
@@ -1735,6 +1805,7 @@ u32 Frontend::compile_shader(std::vector<u8> bytecode,
     }
     if (variant != nullptr && stage == ::vitreo::graphics::ShaderStage::Fragment) {
         msl.fragment_output_mask = variant->color_output_mask;
+        msl.single_sample = variant->single_sample;
         if (variant->dual_source_blending) {
             auto sources = ::vitreo::graphics::apply_d3d_blend_sources(spirv.spirv);
             if (!sources.valid()) {
@@ -1783,14 +1854,16 @@ u32 Frontend::compile_shader(std::vector<u8> bytecode,
         unimplemented(api, why.c_str());
         return E_INVALIDARG;
     }
+    drop_unread_side_slots(out, spirv, options);
     out.present = true;
-    out.msl = compiled.msl_text();
+    std::string text = compiled.msl_text();
     // Argument-buffer compilation numbers the discrete capture buffer from
     // zero; the draw binds it at the vertex capture index.
     if (options.capture_rasterized_vertex_outputs) {
-        std::string text = out.msl;
         retarget_lowered_buffers(text, /*vertex_capture=*/true);
         out.msl = std::move(text);
+    } else {
+        out.msl = SharedText(std::move(text), compiled.stored_msl);
     }
     out.threads_x = compiled.workgroup_size_x;
     out.threads_y = compiled.workgroup_size_y;
@@ -1828,6 +1901,105 @@ u32 Frontend::compile_shader(std::vector<u8> bytecode,
     return S_OK;
 }
 
+bool Frontend::ShaderKey::same(const ShaderKey& other) const {
+    return stage == other.stage && capture == other.capture &&
+           general_vertex == other.general_vertex &&
+           visibility == other.visibility && view_id == other.view_id && bytecode.copy() == other.bytecode.copy() &&
+           primitive_split == other.primitive_split && fragment == other.fragment &&
+           (root == other.root || (root && other.root && *root == *other.root));
+}
+
+u64 Frontend::ShaderKey::hash() const {
+    // What the hash leaves out, same() compares.
+    const std::array<u64, 5> words{reinterpret_cast<uintptr_t>(bytecode.copy()),
+                                   static_cast<u64>(stage) | u64{capture} << 32 |
+                                       u64{general_vertex} << 33,
+                                   visibility,
+                                   view_id, fragment.color_output_mask};
+    return fnv1a(words.data(), sizeof(words));
+}
+
+std::shared_ptr<const Frontend::SharedShader> Frontend::SharedShaders::find(
+    u64 hash, const ShaderKey& key) {
+    const auto bucket = buckets.find(hash);
+    if (bucket == buckets.end()) return nullptr;
+    for (const auto& entry : bucket->second) {
+        if (auto live = entry.lock(); live && live->key.same(key)) return live;
+    }
+    return nullptr;
+}
+
+u32 Frontend::SharedShaders::share(ShaderKey key, ShaderRef& out,
+                                   const std::function<u32(CompiledShader&)>& translate) {
+    const u64 hash = key.hash();
+    const auto hold = [&out](std::shared_ptr<const SharedShader> record) {
+        const CompiledShader* shader = &record->shader;
+        out = std::shared_ptr<const CompiledShader>(std::move(record), shader);
+    };
+    {
+        std::lock_guard lock(mutex);
+        if (auto live = find(hash, key)) {
+            hold(std::move(live));
+            return S_OK;
+        }
+    }
+    auto made = std::make_shared<SharedShader>();
+    if (u32 error = translate(made->shader); error != S_OK) return error;
+    made->key = std::move(key);
+    // Another thread may have translated the same shader meanwhile: its
+    // record is the one kept.
+    std::lock_guard lock(mutex);
+    if (auto live = find(hash, made->key)) {
+        hold(std::move(live));
+        return S_OK;
+    }
+    buckets[hash].push_back(made);
+    hold(std::move(made));
+    if (++inserts % 1024u == 0) {
+        for (auto b = buckets.begin(); b != buckets.end();) {
+            std::erase_if(b->second, [](const auto& weak) { return weak.expired(); });
+            b = b->second.empty() ? buckets.erase(b) : std::next(b);
+        }
+    }
+    return S_OK;
+}
+
+u32 Frontend::shared_shader(std::vector<u8> bytecode,
+                            ::vitreo::graphics::ShaderStage stage, ShaderRef& out,
+                            const char* api,
+                            const std::shared_ptr<const RootLayout>& root,
+                            u32 visibility_stage, const FragmentOptions* fragment,
+                            bool general_vertex) {
+    out = ShaderRef{};
+    if (bytecode.empty()) return S_OK;  // no shader at this stage
+    ShaderKey key{};
+    key.stage = stage;
+    key.visibility = visibility_stage;
+    key.view_id = build_scratch().view_id;
+    if (stage == ::vitreo::graphics::ShaderStage::Fragment) {
+        key.primitive_split = build_scratch().primitive_split;
+    }
+    ShaderVariantOptions variant{};
+    const bool vertex = stage == ::vitreo::graphics::ShaderStage::Vertex;
+    key.general_vertex = vertex && general_vertex;
+    variant.vertex_direct = vertex && !general_vertex;
+    if (fragment != nullptr) {
+        key.fragment = *fragment;
+        variant.primitive_id_varying = fragment->primitive_id_varying;
+        variant.line_barycentrics = fragment->line_barycentrics;
+        variant.dual_source_blending = fragment->dual_source_blending;
+        variant.single_sample = fragment->single_sample;
+        variant.color_output_mask = fragment->color_output_mask;
+    }
+    key.bytecode = bytecode;
+    key.root = root;
+    return m_shared_shaders.share(std::move(key), out, [&](CompiledShader& shader) {
+        return compile_shader(std::move(bytecode), stage, shader, api, root.get(),
+                              visibility_stage, fragment != nullptr ? &fragment->logic : nullptr,
+                              fragment != nullptr || vertex ? &variant : nullptr);
+    });
+}
+
 // =============================================================================
 // Pipeline state objects
 // =============================================================================
@@ -1835,6 +2007,9 @@ u32 Frontend::compile_shader(std::vector<u8> bytecode,
 namespace {
 
 void read_blend(Frontend& f, GuestAddr at, GraphicsState& state) {
+    const auto value = [&f](GuestAddr from) {
+        return static_cast<u8>(std::min(f.read_u32(from), 0xFFu));
+    };
     const auto& l = layout::D3D12_BLEND_DESC[f.m_is_64bit];
     const auto& rt = layout::D3D12_RENDER_TARGET_BLEND_DESC[f.m_is_64bit];
     state.alpha_to_coverage = f.read_u32(at + l.AlphaToCoverageEnable) != 0;
@@ -1844,15 +2019,15 @@ void read_blend(Frontend& f, GuestAddr at, GraphicsState& state) {
         RenderTargetBlend& b = state.blend[index];
         b.blend_enable = f.read_u32(target + rt.BlendEnable) != 0;
         b.logic_op_enable = f.read_u32(target + rt.LogicOpEnable) != 0;
-        b.src_blend = f.read_u32(target + rt.SrcBlend);
-        b.dest_blend = f.read_u32(target + rt.DestBlend);
-        b.blend_op = f.read_u32(target + rt.BlendOp);
-        b.src_blend_alpha = f.read_u32(target + rt.SrcBlendAlpha);
-        b.dest_blend_alpha = f.read_u32(target + rt.DestBlendAlpha);
-        b.blend_op_alpha = f.read_u32(target + rt.BlendOpAlpha);
-        b.logic_op = f.read_u32(target + rt.LogicOp);
+        b.src_blend = value(target + rt.SrcBlend);
+        b.dest_blend = value(target + rt.DestBlend);
+        b.blend_op = value(target + rt.BlendOp);
+        b.src_blend_alpha = value(target + rt.SrcBlendAlpha);
+        b.dest_blend_alpha = value(target + rt.DestBlendAlpha);
+        b.blend_op_alpha = value(target + rt.BlendOpAlpha);
+        b.logic_op = value(target + rt.LogicOp);
         const auto mask = f.m_memory.read_u8(target + rt.RenderTargetWriteMask);
-        b.write_mask = mask.is_ok() ? mask.value() : 0u;
+        b.write_mask = mask.is_ok() ? mask.value() : u8{0};
     }
 }
 
@@ -1938,6 +2113,13 @@ void read_rasterizer(Frontend& f, GuestAddr at, GraphicsState& state) {
         if (g.rtv_formats[index] != DXGI_FORMAT_UNKNOWN) mask |= 1u << index;
     }
     return mask;
+}
+
+/// One sample a pixel, at its centre (ProgrammableSamplePositionsTier is
+/// NOT_SUPPORTED, so nothing moves it), and only pixels whose centre is
+/// covered.
+[[nodiscard]] bool single_sample(const GraphicsState& g) {
+    return g.sample_count <= 1 && g.forced_sample_count <= 1 && g.conservative == 0;
 }
 
 [[nodiscard]] bool dual_source_blending(const GraphicsState& g) {
@@ -2112,7 +2294,8 @@ u32 Frontend::read_input_layout(Marshaler& m, GuestAddr elements,
         return refuse(E_INVALIDARG, "input layout: NumElements %u with NULL pInputElementDescs",
                       element_count);
     }
-    state.input_layout.clear();
+    std::vector<InputElement> layout;
+    layout.reserve(std::min(element_count, D3D12_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT));
     for (u32 index = 0; index < element_count; ++index) {
         const GuestAddr at = elements + index * il.size;
         InputElement element{};
@@ -2130,8 +2313,9 @@ u32 Frontend::read_input_layout(Marshaler& m, GuestAddr elements,
         element.aligned_offset = read_u32(at + il.AlignedByteOffset);
         element.slot_class = read_u32(at + il.InputSlotClass);
         element.step_rate = read_u32(at + il.InstanceDataStepRate);
-        state.input_layout.push_back(std::move(element));
+        layout.push_back(std::move(element));
     }
+    state.input_layout.set(std::move(layout));
     return S_OK;
 }
 
@@ -2293,7 +2477,7 @@ u32 Frontend::accept_stream_output(const PipelineSource& src,
             return error;
         }
     } else {
-        producer_bytes = pso.vs.bytecode;
+        producer_bytes = pso.vs->bytecode;
     }
     if (producer_bytes.empty()) return refuse("no producing shader");
     const auto container =
@@ -2589,149 +2773,97 @@ void Frontend::resolve_pipeline_root(PipelineSource& src) {
     }
 }
 
-namespace {
-
-/// The interning table: by content hash, the live copies with that hash.
-/// Expired entries are dropped when their bucket is next visited.
-template <typename Container>
-struct InternTable {
-    std::mutex mutex;
-    std::unordered_map<u64, std::vector<std::weak_ptr<const Container>>> buckets;
-    usize inserts{0};
-};
-
-template <typename Container>
-InternTable<Container>& intern_table() {
-    static InternTable<Container> table;
-    return table;
-}
-
-template <typename Container>
-u64 content_hash(const Container& value) {
-    return std::hash<std::string_view>{}(std::string_view(
-        reinterpret_cast<const char*>(value.data()), value.size() * sizeof(*value.data())));
-}
-
-}  // namespace
-
-template <typename Container>
-void Interned<Container>::assign(Container value) {
-    if (value.empty()) {
-        m_value.reset();
-        return;
-    }
-    InternTable<Container>& table = intern_table<Container>();
-    const u64 hash = content_hash(value);
-    std::lock_guard lock(table.mutex);
-    auto& bucket = table.buckets[hash];
-    for (auto it = bucket.begin(); it != bucket.end();) {
-        if (auto live = it->lock()) {
-            if (*live == value) {
-                m_value = std::move(live);
-                return;
-            }
-            ++it;
-        } else {
-            it = bucket.erase(it);
+void CompiledShader::set_declarations(
+    const std::vector<::vitreo::graphics::DxbcBindingDeclaration>& list) {
+    using Class = ::vitreo::graphics::DxbcRegisterClass;
+    declarations = list;
+    declared = {};
+    for (const auto& declaration : declarations) {
+        std::span<u64> bits;
+        switch (declaration.register_class) {
+        case Class::ConstantBuffer: bits = declared.cbv; break;
+        case Class::ShaderResource: bits = declared.srv; break;
+        case Class::UnorderedAccess:
+            bits = declared.uav;
+            declared.any_uav = true;
+            break;
+        default: break;
         }
-    }
-    auto shared = std::make_shared<const Container>(std::move(value));
-    bucket.push_back(shared);
-    m_value = std::move(shared);
-    // Buckets whose copies all died are swept now and then.
-    if (++table.inserts % 4096u == 0) {
-        for (auto b = table.buckets.begin(); b != table.buckets.end();) {
-            std::erase_if(b->second, [](const auto& weak) { return weak.expired(); });
-            b = b->second.empty() ? table.buckets.erase(b) : std::next(b);
+        if (declaration.space != 0) continue;
+        for (u64 reg = declaration.lower; reg <= declaration.upper && reg < bits.size() * 64u; ++reg) {
+            bits[reg / 64u] |= u64{1} << reg % 64u;
         }
     }
 }
 
-template class Interned<std::vector<u8>>;
+const CompiledShader ShaderRef::NONE{};
 
-void SharedText::assign(std::string text) {
-    if (text.empty()) {
-        m_block.reset();
-        return;
-    }
-    std::vector<u8> packed(text.size() + 64);
-    usize written = compression_encode_buffer(
-        packed.data(), packed.size(), reinterpret_cast<const u8*>(text.data()),
-        text.size(), nullptr, COMPRESSION_LZ4);
-    const bool raw = written == 0;
-    if (raw) {
-        // Incompressible (or the encoder refused): kept as it is.
-        packed.assign(text.begin(), text.end());
-        written = packed.size();
-    }
-    packed.resize(written);
-    packed.shrink_to_fit();
-    // Interned by the packed bytes: the encoder is deterministic.
+void InputLayout::set(std::vector<InputElement> elements) {
+    m_list = elements.empty() ? nullptr
+                              : std::make_shared<const std::vector<InputElement>>(std::move(elements));
+}
+
+void InputLayout::share(std::vector<InputElement> elements) {
     static std::mutex mutex;
-    static std::unordered_map<u64, std::vector<std::weak_ptr<const Block>>> buckets;
-    const u64 hash = content_hash(packed) ^ text.size();
-    std::lock_guard lock(mutex);
-    auto& bucket = buckets[hash];
-    for (auto it = bucket.begin(); it != bucket.end();) {
-        if (auto live = it->lock()) {
-            if (live->size == text.size() && live->raw == raw && live->packed == packed) {
-                m_block = std::move(live);
-                return;
-            }
-            ++it;
-        } else {
-            it = bucket.erase(it);
+    static std::unordered_multimap<u64, std::weak_ptr<const std::vector<InputElement>>> lists;
+    u64 key = elements.size();
+    for (const InputElement& e : elements) {
+        const u32 numbers[] = {e.semantic_index, e.format,     e.input_slot,
+                               e.aligned_offset, e.slot_class, e.step_rate};
+        key = fnv1a(numbers, sizeof(numbers), fnv1a(e.semantic.data(), e.semantic.size(), key));
+    }
+    if (elements.empty()) {
+        m_list = nullptr;
+        return;
+    }
+    std::lock_guard<std::mutex> lock(mutex);
+    auto [at, end] = lists.equal_range(key);
+    while (at != end) {
+        auto list = at->second.lock();
+        if (list && *list == elements) {
+            m_list = std::move(list);
+            return;
         }
+        // The last pipeline with that list is gone.
+        at = list ? std::next(at) : lists.erase(at);
     }
-    auto block = std::make_shared<Block>();
-    block->packed = std::move(packed);
-    block->size = text.size();
-    block->raw = raw;
-    bucket.push_back(block);
-    m_block = std::move(block);
-}
-
-std::string SharedText::str() const {
-    if (!m_block) return {};
-    const Block& block = *m_block;
-    if (block.raw) {
-        return std::string(reinterpret_cast<const char*>(block.packed.data()), block.size);
-    }
-    std::string text(block.size, '\0');
-    const usize read = compression_decode_buffer(
-        reinterpret_cast<u8*>(text.data()), text.size(), block.packed.data(),
-        block.packed.size(), nullptr, COMPRESSION_LZ4);
-    if (read != block.size) {
-        std::fprintf(stderr, "[d3d12] SharedText: LZ4 decode returned %zu of %zu bytes\n",
-                     read, block.size);
-        std::abort();
-    }
-    return text;
+    set(std::move(elements));
+    lists.emplace(key, m_list);
 }
 
 PipelineState::~PipelineState() {
     ::vitreo::graphics::frame_profile::adjust_live("psos", -1);
     ::vitreo::graphics::frame_profile::adjust_live("pso-text-KB",
                                                   -static_cast<i64>(counted_text_kb));
+    if (keep_draw_pipelines && !used.load(std::memory_order_relaxed)) {
+        kept_unused.fetch_sub(1, std::memory_order_relaxed);
+    }
     if (!deferred) return;
     std::unique_lock lock(deferred->mutex);
-    if (deferred->state == DeferredPipelineBuild::State::Queued) {
-        deferred->state = DeferredPipelineBuild::State::Done;
-        deferred->finished.store(true, std::memory_order_release);
-        return;
-    }
-    deferred->done.wait(lock, [&] {
-        return deferred->state == DeferredPipelineBuild::State::Done;
-    });
+    deferred->wait_not_running(lock);
+    deferred->state = DeferredPipelineBuild::State::Done;
+    deferred->finished.store(true, std::memory_order_release);
+}
+
+void DeferredPipelineBuild::wait_done(std::unique_lock<std::mutex>& lock) {
+    if (state == State::Running) work.lend(QOS_CLASS_USER_INTERACTIVE);
+    done.wait(lock, [&] { return state == State::Done; });
+}
+
+void DeferredPipelineBuild::wait_not_running(std::unique_lock<std::mutex>& lock) {
+    if (state == State::Running) work.lend(QOS_CLASS_USER_INTERACTIVE);
+    done.wait(lock, [&] { return state != State::Running; });
 }
 
 namespace {
 
 /// A frame that waited for Metal's compiler is a visible hitch: say where it
 /// waited, the first times.
+/// @p longest: what the slowest of them took by itself, where it is known.
 void note_build_stall(const char* where, usize builds,
                       std::chrono::steady_clock::time_point start,
-                      std::chrono::steady_clock::time_point created) {
+                      std::chrono::steady_clock::time_point created,
+                      std::chrono::steady_clock::duration longest = {}) {
     using std::chrono::duration_cast, std::chrono::milliseconds;
     const auto waited =
         duration_cast<milliseconds>(std::chrono::steady_clock::now() - start).count();
@@ -2740,63 +2872,161 @@ void note_build_stall(const char* where, usize builds,
     if (lines.fetch_add(1, std::memory_order_relaxed) >= 200) return;
     std::fprintf(stderr,
                  "[d3d12] %s waited %lld ms for %zu pipeline compiles (created %lld ms "
-                 "before)\n",
+                 "before, the longest took %lld ms)\n",
                  where, static_cast<long long>(waited), builds,
                  static_cast<long long>(
-                     duration_cast<milliseconds>(start - created).count()));
+                     duration_cast<milliseconds>(start - created).count()),
+                 static_cast<long long>(duration_cast<milliseconds>(longest).count()));
+}
+
+/// A draw compiles a pipeline itself, one that no build made ahead of it.
+class DrawCompile {
+public:
+    DrawCompile(Frontend& frontend, const PipelineState& pso)
+        : m_waits(frontend.m_build_pool),
+          m_created(pso.deferred ? pso.deferred->created : m_start) {}
+    ~DrawCompile() {
+        note_build_stall("a first draw", 1, m_start, m_created,
+                         std::chrono::steady_clock::now() - m_start);
+    }
+    DrawCompile(const DrawCompile&) = delete;
+    DrawCompile& operator=(const DrawCompile&) = delete;
+
+private:
+    Frontend::BuildPool::FrameWaits m_waits;
+    const std::chrono::steady_clock::time_point m_start{std::chrono::steady_clock::now()};
+    const std::chrono::steady_clock::time_point m_created;
+};
+
+}  // namespace
+
+namespace {
+
+/// An identifier of the shader that takes most of the pipeline's compile
+/// time, 0 for none. Pipelines with the same shader share one copy of its
+/// bytecode, so the address of that copy serves. An address reused after the
+/// copy was freed is harmless: the identifier only decides the order of
+/// compiles.
+[[nodiscard]] u64 main_shader(const PipelineState& pso) {
+    const CompiledShader& shader = pso.compute ? *pso.cs : pso.ps->present ? *pso.ps : *pso.vs;
+    return reinterpret_cast<u64>(shader.bytecode.copy());
 }
 
 }  // namespace
 
-void Frontend::defer_backend_build(PipelineState& pso) {
+bool Frontend::defer_backend_build(PipelineState& pso, bool waited_for) {
     pso.deferred = std::make_shared<DeferredPipelineBuild>();
-    m_build_pool.submit(pso.deferred, &pso);
+    const bool listed = m_drawn_pipelines->listed(pso.cache_digest);
+    pso.main_shader = main_shader(pso);
+    pso.keep_draw_pipelines = !pso.compute && m_build_pool.keep_unused_pipeline();
+    m_build_pool.submit(pso.deferred, &pso, listed, pso.main_shader, waited_for);
+    return listed;
 }
 
-void Frontend::run_backend_build(PipelineState& pso) {
+void Frontend::run_backend_build(PipelineState& pso, bool urgent) {
     if (pso.compute) {
+        if (build_scratch().libraries_only) {
+            precompile_function(*pso.cs);
+            return;
+        }
         // A refusal was E_INVALIDARG from the creation when it ran inline;
         // Metal refusing MSL the translator produced is a translator gap,
         // logged UNIMPLEMENTED, and the pipeline's dispatches are skipped.
         (void)compile_compute_backend(pso, "CreatePipelineState (backend compile)");
+        pso.draw_pipelines_kept = true;
         return;
     }
-    precompile_draw_functions(pso);
+    const bool keep = pso.keep_draw_pipelines || pso.used.load(std::memory_order_acquire);
+    precompile_draw_functions(pso, keep, urgent);
+    pso.draw_pipelines_kept = keep && !build_scratch().libraries_only;
+}
+
+void Frontend::finish_claimed_build(PipelineState& pso, DeferredPipelineBuild& build,
+                                    bool urgent) {
+    for (;;) {
+        run_backend_build(pso, urgent);
+        std::lock_guard lock(build.mutex);
+        // A list bound the pipeline meanwhile: once more, to keep them.
+        if (!pso.draw_pipelines_kept && pso.used.load(std::memory_order_relaxed)) {
+            urgent = true;
+            continue;
+        }
+        build.work.end();
+        build.took = std::chrono::steady_clock::now() - build.started;
+        build.state = DeferredPipelineBuild::State::Done;
+        build.finished.store(true, std::memory_order_release);
+        build.done.notify_all();
+        return;
+    }
+}
+
+void Frontend::store_libraries(PipelineState& pso, DeferredPipelineBuild& build) {
+    build_scratch().libraries_only = true;
+    run_backend_build(pso);
+    build_scratch().libraries_only = false;
+    {
+        std::lock_guard lock(build.mutex);
+        if (!pso.used.load(std::memory_order_relaxed)) {
+            // From here on the pipeline may be destroyed.
+            build.work.end();
+            build.state = DeferredPipelineBuild::State::Queued;
+            build.done.notify_all();
+            return;
+        }
+    }
+    finish_claimed_build(pso, build, true);
 }
 
 void Frontend::ensure_backend_built(PipelineState& pso) {
     DeferredPipelineBuild* build = pso.deferred.get();
     if (build == nullptr || build->finished.load(std::memory_order_acquire)) return;
+    const BuildPool::FrameWaits waits(m_build_pool);
     std::unique_lock lock(build->mutex);
-    if (build->state == DeferredPipelineBuild::State::Queued) {
-        build->state = DeferredPipelineBuild::State::Running;
-        lock.unlock();
-        run_backend_build(pso);
-        lock.lock();
-        build->state = DeferredPipelineBuild::State::Done;
-        build->finished.store(true, std::memory_order_release);
-        build->done.notify_all();
-        return;
-    }
-    build->done.wait(lock, [&] {
-        return build->state == DeferredPipelineBuild::State::Done;
-    });
+    build->wait_not_running(lock);
+    if (build->state == DeferredPipelineBuild::State::Done) return;
+    build->start();
+    lock.unlock();
+    finish_claimed_build(pso, *build, true);
 }
 
 void Frontend::BuildPool::submit(std::shared_ptr<DeferredPipelineBuild> build,
-                                 PipelineState* pso) {
+                                 PipelineState* pso, bool listed, u64 shader,
+                                 bool waited_for) {
     std::lock_guard lock(m_mutex);
     // After stop() the build stays Queued: its first use runs it.
     if (m_stopping) return;
     if (m_threads.empty()) {
-        // Metal's compiler service saturates near half the cores; the
-        // creating threads still translate on theirs.
+        // Two of them are there for a frame, whatever the background does.
         const unsigned cores = std::max(2u, std::thread::hardware_concurrency());
-        const unsigned count = std::clamp(cores / 2u, 2u, 8u);
+        m_background_threads = std::clamp(cores - 2u, 2u, 14u);
+        m_precache_threads = std::clamp(cores / 2u, 2u, 8u);
+        const unsigned count = std::clamp(cores, m_background_threads + 2u, 16u);
         for (unsigned i = 0; i < count; ++i) m_threads.emplace_back([this] { worker(); });
     }
-    m_queue.emplace_back(std::move(build), pso);
+    const Clock::time_point now = Clock::now();
+    count_creation(now);
+    const Order order =
+        waited_for && creation_wait_left(now) > Clock::duration::zero() ? Order::Waited
+        : listed                                                        ? Order::Listed
+        : presenting(now) && m_new.size() < MAX_NEW                     ? Order::New
+                                                                        : Order::Rest;
+    enqueue({std::move(build), pso}, order, shader);
     m_wake.notify_one();
+}
+
+void Frontend::BuildPool::enqueue(Item item, Order order, u64 shader) {
+    if (order == Order::Waited) {
+        m_urgent.push_back(std::move(item));
+    } else if (order == Order::Listed) {
+        m_listed.push_back(std::move(item));
+    } else if (order == Order::New) {
+        m_new.push_back(std::move(item));
+    } else if (shader != 0 && m_used_shaders.contains(shader)) {
+        m_related.push_back(std::move(item));
+    } else {
+        if (shader != 0) m_queued_by_shader.emplace(shader, item);
+        m_queue.push_back(std::move(item));
+    }
 }
 
 bool Frontend::BuildPool::prioritize(std::shared_ptr<DeferredPipelineBuild> build,
@@ -2804,35 +3034,200 @@ bool Frontend::BuildPool::prioritize(std::shared_ptr<DeferredPipelineBuild> buil
     {
         std::lock_guard lock(m_mutex);
         if (m_stopping || m_threads.empty()) return false;
-        m_urgent.emplace_back(std::move(build), pso);
+        m_urgent.push_back({std::move(build), pso, true});
+        ++m_frame_waits;
     }
     m_wake.notify_one();
     return true;
 }
 
+void Frontend::BuildPool::shader_used(u64 shader) {
+    if (shader == 0) return;
+    std::lock_guard lock(m_mutex);
+    if (!m_used_shaders.insert(shader).second) return;
+    const auto [first, last] = m_queued_by_shader.equal_range(shader);
+    // Still in m_queue as well: a worker skips one that is not Queued.
+    for (auto it = first; it != last; ++it) m_related.push_back(std::move(it->second));
+    m_queued_by_shader.erase(first, last);
+}
+
+void Frontend::BuildPool::count_creation(Clock::time_point now) {
+    if (now - m_rate_start >= std::chrono::seconds(1)) {
+        m_rate_start = now;
+        m_rate_count = 0;
+    }
+    if (++m_rate_count >= PRECACHE_RATE) m_last_precache = now;
+}
+
+bool Frontend::BuildPool::keep_unused_pipeline() {
+    std::lock_guard lock(m_mutex);
+    if (Clock::now() - m_last_precache < PLAY_AFTER ||
+        PipelineState::kept_unused.load(std::memory_order_relaxed) >= MAX_KEPT_UNUSED) {
+        return false;
+    }
+    PipelineState::kept_unused.fetch_add(1, std::memory_order_relaxed);
+    return true;
+}
+
+namespace {
+
+/// Whether a thread runs the build of @p pipeline now.
+[[nodiscard]] bool compiling(const Object& pipeline) {
+    const auto& build = static_cast<const PipelineState&>(pipeline).deferred;
+    return build && build->state == DeferredPipelineBuild::State::Running;
+}
+
+}  // namespace
+
+void Frontend::BuildPool::retire(std::unique_ptr<Object> pipeline) {
+    if (!compiling(*pipeline)) return;  // destroyed here
+    std::lock_guard lock(m_mutex);
+    if (!m_stopping && compiling(*pipeline)) m_retired.push_back(std::move(pipeline));
+}
+
+void Frontend::BuildPool::destroy_retired() {
+    std::vector<std::unique_ptr<Object>> gone;
+    std::lock_guard lock(m_mutex);
+    for (usize at = 0; at < m_retired.size();) {
+        if (compiling(*m_retired[at])) {
+            ++at;
+            continue;
+        }
+        gone.push_back(std::move(m_retired[at]));
+        m_retired[at] = std::move(m_retired.back());
+        m_retired.pop_back();
+    }
+}
+
+void Frontend::BuildPool::Parts::run(usize claimed) {
+    usize ran = 0;
+    if (claimed != NONE) {
+        parts[claimed]();
+        ++ran;
+    }
+    for (usize at; (at = next.fetch_add(1, std::memory_order_relaxed)) < parts.size(); ++ran) {
+        parts[at]();
+    }
+    if (ran == 0) return;
+    std::lock_guard lock(mutex);
+    left -= ran;
+    if (left == 0) done.notify_all();
+}
+
+void Frontend::BuildPool::run_parts(std::span<const std::function<void()>> parts) {
+    const auto shared = std::make_shared<Parts>();
+    shared->parts = parts;
+    shared->left = parts.size();
+    if (parts.size() > 1) {
+        {
+            std::lock_guard lock(m_mutex);
+            if (!m_stopping && !m_threads.empty()) m_parts.push_back(shared);
+        }
+        for (usize i = 1; i < parts.size(); ++i) m_wake.notify_one();
+    }
+    shared->run();
+    if (parts.size() > 1) {
+        std::lock_guard lock(m_mutex);
+        std::erase(m_parts, shared);
+    }
+    std::unique_lock lock(shared->mutex);
+    shared->done.wait(lock, [&] { return shared->left == 0; });
+}
+
+void Frontend::BuildPool::note_present() noexcept {
+    const auto ns = [](Clock::duration d) {
+        return std::chrono::duration_cast<std::chrono::nanoseconds>(d).count();
+    };
+    t_presented = Clock::now();
+    const i64 now = ns(t_presented.time_since_epoch());
+    const i64 before = m_last_present_ns.exchange(now, std::memory_order_relaxed);
+    m_last_gap_ns.store(now - before, std::memory_order_relaxed);
+    const bool steady = before - m_steady_since_ns.load(std::memory_order_relaxed) >=
+                        ns(PLAY_AFTER);
+    if (now - before > ns(steady ? PLAY_ENDS : PLAY_FRAME_GAP)) {
+        m_steady_since_ns.store(now, std::memory_order_relaxed);
+    }
+}
+
+bool Frontend::BuildPool::presenting(Clock::time_point now) const {
+    const Clock::time_point last = at(m_last_present_ns);
+    return now - last < PLAY_ENDS && last - at(m_steady_since_ns) >= PLAY_AFTER;
+}
+
+bool Frontend::BuildPool::in_play(Clock::time_point now) const {
+    return presenting(now) && !in_precache(now);
+}
+
+bool Frontend::BuildPool::frame_overdue(Clock::time_point now) const {
+    const Clock::duration usual = std::chrono::duration_cast<Clock::duration>(
+        std::chrono::nanoseconds(m_last_gap_ns.load(std::memory_order_relaxed)));
+    return presenting(now) &&
+           now - at(m_last_present_ns) > std::clamp(usual * 2, OVERDUE_MIN, OVERDUE_MAX);
+}
+
+void Frontend::BuildPool::frame_waits(int change) {
+    std::lock_guard lock(m_mutex);
+    m_frame_waits += static_cast<unsigned>(change);
+    if (m_frame_waits == 0 && has_work(Clock::now())) m_wake.notify_all();
+}
+
+Frontend::BuildPool::Clock::duration Frontend::BuildPool::creation_wait_left(
+    Clock::time_point now) {
+    // Creations this far apart are not one precache.
+    if (now - m_last_creation >= BURST_GAP) {
+        m_creation_waited = {};
+        m_listed_wait_end = {};
+    }
+    m_last_creation = std::max(m_last_creation, now);
+    return CREATION_WAIT_BUDGET - m_creation_waited;
+}
+
+bool Frontend::BuildPool::creation_waits() {
+    const Clock::time_point now = Clock::now();
+    if (t_presented != Clock::time_point{} && now - t_presented < PRESENTS_FROM) return false;
+    std::lock_guard lock(m_mutex);
+    return now >= m_no_creation_wait_until;
+}
+
 void Frontend::BuildPool::finish_at_creation(DeferredPipelineBuild& build) {
-    using Clock = std::chrono::steady_clock;
     const Clock::time_point start = Clock::now();
     Clock::duration left{};
     {
         std::lock_guard lock(m_mutex);
         if (m_stopping || m_threads.empty()) return;
-        // Creations this far apart are not one precache.
-        if (start - m_last_creation >= BURST_GAP) m_creation_waited = {};
-        m_last_creation = start;
-        left = CREATION_WAIT_BUDGET - m_creation_waited;
+        left = creation_wait_left(start);
     }
     if (left <= Clock::duration::zero()) return;
+    bool overdue = false;
     {
         std::unique_lock lock(build.mutex);
-        (void)build.done.wait_for(lock, left, [&] {
-            return build.state == DeferredPipelineBuild::State::Done;
-        });
+        while (build.state != DeferredPipelineBuild::State::Done) {
+            const Clock::time_point now = Clock::now();
+            overdue = frame_overdue(now);
+            if (overdue || now - start >= left) break;
+            (void)build.done.wait_for(
+                lock, std::min<Clock::duration>(left - (now - start),
+                                                std::chrono::milliseconds(10)));
+        }
     }
     const Clock::time_point end = Clock::now();
     std::lock_guard lock(m_mutex);
+    if (overdue) m_no_creation_wait_until = end + NO_CREATION_WAIT;
     m_last_creation = std::max(m_last_creation, end);
     m_creation_waited += end - start;
+}
+
+void Frontend::BuildPool::hold_back_creation() {
+    std::unique_lock lock(m_mutex);
+    if (m_listed.size() <= LISTED_AHEAD || in_play(Clock::now())) return;
+    if (m_listed_wait_end == Clock::time_point{}) {
+        m_listed_wait_end = Clock::now() + LISTED_WAIT_BUDGET;
+    }
+    if (has_work(Clock::now())) m_wake.notify_all();
+    (void)m_listed_taken.wait_until(lock, m_listed_wait_end, [&] {
+        return m_stopping || m_listed.size() <= LISTED_AHEAD;
+    });
+    m_last_creation = std::max(m_last_creation, Clock::now());
 }
 
 bool pipeline_writes_from_graphics(const PipelineState& pso) {
@@ -2840,8 +3235,8 @@ bool pipeline_writes_from_graphics(const PipelineState& pso) {
     if (pso.stream_output.active) return true;
     // DXIL is lowered to SM 5.1 first, so every shader has its declarations.
     for (const CompiledShader* shader :
-         {&pso.vs, &pso.ps, &pso.tessellation.hull, &pso.tessellation.domain_stage,
-          &pso.geometry.kernel, &pso.mesh.as, &pso.mesh.ms}) {
+         {&*pso.vs, &*pso.ps, &*pso.tessellation.hull, &*pso.tessellation.domain_stage,
+          &*pso.geometry.kernel, &*pso.mesh.as, &*pso.mesh.ms}) {
         for (const auto& declaration : shader->declarations) {
             if (declaration.register_class ==
                 ::vitreo::graphics::DxbcRegisterClass::UnorderedAccess) {
@@ -2855,8 +3250,8 @@ bool pipeline_writes_from_graphics(const PipelineState& pso) {
 bool pipeline_reads_vertex_textures(const PipelineState& pso) {
     if (pso.compute) return false;
     for (const CompiledShader* shader :
-         {&pso.vs, &pso.tessellation.hull, &pso.tessellation.domain_stage,
-          &pso.geometry.kernel, &pso.mesh.as, &pso.mesh.ms}) {
+         {&*pso.vs, &*pso.tessellation.hull, &*pso.tessellation.domain_stage,
+          &*pso.geometry.kernel, &*pso.mesh.as, &*pso.mesh.ms}) {
         for (const auto& declaration : shader->declarations) {
             // dcl_resource (88) of another dimension than buffer (1).
             if (declaration.opcode == 88u && declaration.dimension != 1u) return true;
@@ -2866,9 +3261,43 @@ bool pipeline_reads_vertex_textures(const PipelineState& pso) {
 }
 
 void Frontend::note_pipeline_use(Recording& rec, PipelineState& pso) {
-    rec.graphics_writes = rec.graphics_writes || pipeline_writes_from_graphics(pso);
-    rec.vertex_textures = rec.vertex_textures || pipeline_reads_vertex_textures(pso);
-    if (!pso.deferred || pso.deferred->finished.load(std::memory_order_acquire)) return;
+    u8 use = pso.graphics_use.load(std::memory_order_relaxed);
+    if (use == 0) [[unlikely]] {
+        use = static_cast<u8>(PipelineState::kUseKnown |
+                              (pipeline_writes_from_graphics(pso) ? PipelineState::kUseWrites : 0u) |
+                              (pipeline_reads_vertex_textures(pso) ? PipelineState::kUseVertexTextures
+                                                                   : 0u));
+        pso.graphics_use.store(use, std::memory_order_relaxed);
+    }
+    rec.graphics_writes = rec.graphics_writes || (use & PipelineState::kUseWrites) != 0;
+    rec.vertex_textures = rec.vertex_textures || (use & PipelineState::kUseVertexTextures) != 0;
+    if (!pso.deferred) return;
+    if (!pso.used.load(std::memory_order_acquire)) {
+        std::unique_lock lock(pso.deferred->mutex);
+        if (!pso.used.load(std::memory_order_relaxed)) {
+            // No list before this one can draw with it: a finished build that
+            // released its pipelines runs once more, and keeps them.
+            if (pso.deferred->state == DeferredPipelineBuild::State::Done &&
+                !pso.draw_pipelines_kept && m_build_pool.running()) {
+                pso.deferred->state = DeferredPipelineBuild::State::Queued;
+                pso.deferred->finished.store(false, std::memory_order_release);
+            }
+            pso.used.store(true, std::memory_order_release);
+            lock.unlock();
+            if (pso.keep_draw_pipelines) {
+                PipelineState::kept_unused.fetch_sub(1, std::memory_order_relaxed);
+            }
+            m_drawn_pipelines->note(pso.cache_digest);
+            m_build_pool.shader_used(pso.main_shader);
+        }
+    }
+    if (pso.deferred->finished.load(std::memory_order_acquire)) return;
+    {
+        std::lock_guard lock(pso.deferred->mutex);
+        if (pso.deferred->state == DeferredPipelineBuild::State::Running) {
+            pso.deferred->work.lend(QOS_CLASS_USER_INTERACTIVE);
+        }
+    }
     if (m_build_pool.prioritize(pso.deferred, &pso)) rec.pending_builds.push_back(pso.deferred);
 }
 
@@ -2886,16 +3315,17 @@ void Frontend::wait_for_list_builds(
     // stays and the replay builds what is left itself.
     FrontendUnlock unlocked(*this);
     if (!unlocked.released()) return;
+    const BuildPool::FrameWaits waits(m_build_pool);
     const auto start = std::chrono::steady_clock::now();
     auto oldest = start;
+    std::chrono::steady_clock::duration longest{};
     for (const auto& build : waiting) {
         oldest = std::min(oldest, build->created);
         std::unique_lock lock(build->mutex);
-        build->done.wait(lock, [&] {
-            return build->state == DeferredPipelineBuild::State::Done;
-        });
+        build->wait_done(lock);
+        longest = std::max(longest, build->took);
     }
-    note_build_stall("ExecuteCommandLists", waiting.size(), start, oldest);
+    note_build_stall("ExecuteCommandLists", waiting.size(), start, oldest, longest);
 }
 
 void Frontend::BuildPool::stop() {
@@ -2904,81 +3334,341 @@ void Frontend::BuildPool::stop() {
         m_stopping = true;
     }
     m_wake.notify_all();
+    m_listed_taken.notify_all();
     for (std::thread& thread : m_threads) {
         if (thread.joinable()) thread.join();
     }
     m_threads.clear();
+    m_retired.clear();
+}
+
+bool Frontend::BuildPool::background_may_start(Clock::time_point now) const {
+    if (m_background_running >= m_background_threads) return false;
+    // One that starts now takes a core from the compile a frame waits for,
+    // and from the next ones: a frame often needs several in turn.
+    if (m_frame_waits != 0 && presenting(now)) return false;
+    return (m_urgent_running == 0 && m_urgent.empty()) || !in_play(now);
+}
+
+unsigned Frontend::BuildPool::backlog_threads(Clock::time_point now) const {
+    if (in_precache(now)) return m_precache_threads;
+    return presenting(now) ? m_play_threads : m_background_threads;
+}
+
+bool Frontend::BuildPool::has_work(Clock::time_point now) {
+    if (!m_urgent.empty()) return true;
+    for (const auto& parts : m_parts) {
+        if (parts->next.load(std::memory_order_relaxed) < parts->parts.size()) return true;
+    }
+    return background_queue(now) != nullptr;
+}
+
+std::deque<Frontend::BuildPool::Item>* Frontend::BuildPool::background_queue(
+    Clock::time_point now) {
+    if (!background_may_start(now)) return nullptr;
+    if (!m_listed.empty()) return &m_listed;
+    if (!m_new.empty()) return &m_new;
+    if (m_backlog_running >= backlog_threads(now)) return nullptr;
+    if (!m_related.empty()) return &m_related;
+    return m_queue.empty() ? nullptr : &m_queue;
+}
+
+bool Frontend::BuildPool::take(Work& work, Clock::time_point now) {
+    work = {};
+    for (const auto& parts : m_parts) {
+        const usize part = parts->next.fetch_add(1, std::memory_order_relaxed);
+        if (part >= parts->parts.size()) continue;
+        work.parts = parts;
+        work.part = part;
+        ++m_urgent_running;
+        return true;
+    }
+    if (!m_urgent.empty()) {
+        work.item = std::move(m_urgent.front());
+        m_urgent.pop_front();
+        ++m_urgent_running;
+        return true;
+    }
+    std::deque<Item>* const from = background_queue(now);
+    if (from == nullptr) return false;
+    work.background = true;
+    work.backlog = from == &m_related || from == &m_queue;
+    work.item = std::move(from->front());
+    from->pop_front();
+    ++m_background_running;
+    if (work.backlog) ++m_backlog_running;
+    if (from == &m_listed && m_listed.size() <= LISTED_AHEAD) m_listed_taken.notify_all();
+    if (m_queue.empty()) m_queued_by_shader.clear();
+    return true;
+}
+
+unsigned Frontend::BuildPool::play_threads(unsigned before, double idle, unsigned running,
+                                           unsigned most) {
+    if (idle < 0) return before;
+    // Up one at a time, down at once: the program's own load moves faster
+    // than a measurement.
+    const double room = std::max(0.0, idle + running - IDLE_CORES_LEFT);
+    return std::clamp(std::min(static_cast<unsigned>(room), before + 1u), MIN_PLAY_THREADS,
+                      std::max(most, MIN_PLAY_THREADS));
+}
+
+void Frontend::BuildPool::measure_spare(Clock::time_point now) {
+    if (now - m_spare_measured < SPARE_WINDOW) return;
+    // What was idle long before says nothing about now.
+    const bool recent = now - m_spare_measured < SPARE_WINDOW * 8;
+    m_spare_measured = now;
+    const double idle = m_idle_cores.take();
+    m_play_threads =
+        play_threads(m_play_threads, recent ? idle : -1, m_backlog_running, m_background_threads);
+}
+
+void Frontend::BuildPool::finished(const Work& work) {
+    if (work.backlog) measure_spare(Clock::now());
+    if (work.background) {
+        --m_background_running;
+        if (work.backlog) --m_backlog_running;
+    } else {
+        --m_urgent_running;
+        if (work.item.bound) --m_frame_waits;
+    }
+    // The background it held back; and all of its threads, not two, once the
+    // program is not in play any more.
+    if (has_work(Clock::now())) m_wake.notify_all();
+}
+
+void Frontend::BuildPool::wait_for_work(std::unique_lock<std::mutex>& lock) {
+    while (!m_stopping && !has_work(Clock::now())) {
+        const bool queued =
+            !m_listed.empty() || !m_new.empty() || !m_related.empty() || !m_queue.empty();
+        // Frames and precaches end by time alone, which notifies nobody.
+        if (queued) {
+            (void)m_wake.wait_for(lock, LOOK_AGAIN);
+        } else {
+            m_wake.wait(lock);
+        }
+    }
 }
 
 void Frontend::BuildPool::worker() {
     pthread_setname_np("d3d12 pipeline build");
+    const qos_class_t own = ::qos_class_self();
+    const qos_class_t full = own == QOS_CLASS_UNSPECIFIED ? QOS_CLASS_DEFAULT : own;
+    qos_class_t runs_at = own;
     for (;;) {
-        std::shared_ptr<DeferredPipelineBuild> build;
-        PipelineState* pso = nullptr;
+        // What Metal autoreleases for one build ends with it.
+        const ::vitreo::graphics::AutoreleaseScope pool;
+        Work work;
         {
             std::unique_lock lock(m_mutex);
-            m_wake.wait(lock, [&] {
-                return m_stopping || !m_urgent.empty() || !m_queue.empty();
-            });
+            wait_for_work(lock);
             if (m_stopping) return;
-            auto& from = !m_urgent.empty() ? m_urgent : m_queue;
-            build = std::move(from.front().first);
-            pso = from.front().second;
-            from.pop_front();
+            if (!take(work, Clock::now())) continue;
         }
-        {
-            // The pipeline is alive while its build is Queued or Running:
-            // ~PipelineState cancels the one and waits for the other.
-            std::lock_guard lock(build->mutex);
-            if (build->state != DeferredPipelineBuild::State::Queued) continue;
-            build->state = DeferredPipelineBuild::State::Running;
+        // What a frame waits for runs as the frame's own threads do. The
+        // background runs below the program's threads (host_qos_class_for),
+        // but not at the utility class: with every core busy that one gets a
+        // tenth of what this one does.
+        const qos_class_t wanted = work.background ? full : QOS_CLASS_USER_INTERACTIVE;
+        if (wanted != runs_at && ::pthread_set_qos_class_self_np(wanted, 0) == 0) runs_at = wanted;
+        if (work.parts) {
+            work.parts->run(work.part);
+        } else {
+            const Item& item = work.item;
+            bool run = false;
+            {
+                // The pipeline is alive while its build is Queued or Running:
+                // ~PipelineState cancels the one and waits for the other.
+                std::lock_guard lock(item.build->mutex);
+                if (item.build->state == DeferredPipelineBuild::State::Queued) {
+                    item.build->start();
+                    run = true;
+                }
+            }
+            if (run) {
+                if (work.backlog && !m_spare_room()) {
+                    m_frontend.store_libraries(*item.pso, *item.build);
+                } else {
+                    m_frontend.finish_claimed_build(*item.pso, *item.build, !work.background);
+                }
+                destroy_retired();
+            }
         }
-        m_frontend.run_backend_build(*pso);
-        std::lock_guard lock(build->mutex);
-        build->state = DeferredPipelineBuild::State::Done;
-        build->finished.store(true, std::memory_order_release);
-        build->done.notify_all();
+        std::lock_guard lock(m_mutex);
+        finished(work);
     }
 }
 
-void Frontend::precompile_draw_functions(PipelineState& pso) {
-    // A cull-distance vertex shader draws its lists through the per-corner
-    // variant (Replayer::cull_in_draw_vertices): translate it and compile
-    // its functions here, off the queue's thread. The Metal pipeline is
-    // formed again at the first draw (a cache hit) and only then kept.
+namespace {
+
+/// The keys of PipelineState::VertexCullProgram::ready beside
+/// corner_variants' own (below 2^34).
+constexpr u64 kReadyCullIndex = u64{1} << 34;
+constexpr u64 kReadyCullDecode = u64{1} << 35;
+constexpr u64 kReadyNativeInstanceCull = u64{1} << 36;
+/// corner_variants: three corners that share their triangle's culling.
+constexpr u64 kCullPeers = u64{3} | (u64{1} << 32);
+
+/// What PipelineState::general_vertex of @p pso is listed under.
+[[nodiscard]] u64 general_vertex_digest(const PipelineState& pso) {
+    return DrawnPipelineList::variant(pso.cache_digest, u64{1} << 37);
+}
+
+}  // namespace
+
+bool Frontend::precompile_dynamic_variant(PipelineState& pso, bool keep) {
+    // Only for targets a draw can bind: a description Windows accepts may
+    // name a format no render-target or depth-stencil view can have (a05 pso
+    // "RTVFormats[0] BC1", "DSVFormat RGBA8"), which is never drawn and which
+    // Metal's pipeline validation aborts on.
+    // D3D12_FORMAT_SUPPORT1_RENDER_TARGET 0x4000, _DEPTH_STENCIL 0x10000.
+    for (u32 index = 0; index < pso.graphics.num_render_targets && index < 8; ++index) {
+        const u32 format = pso.graphics.rtv_formats[index];
+        if (format != DXGI_FORMAT_UNKNOWN &&
+            (format_support(format, caps()).support1 & 0x4000u) == 0) {
+            return true;
+        }
+    }
+    if (pso.graphics.dsv_format != DXGI_FORMAT_UNKNOWN &&
+        (format_support(pso.graphics.dsv_format, caps()).support1 & 0x10000u) == 0) {
+        return true;
+    }
+    build_scratch().libraries_stored = false;
+    auto made = make_render_variant(pso, {}, false, true);
+    if (!made) return build_scratch().libraries_stored;
+    pso.dynamic_warm = true;
+    if (keep) {
+        pso.dynamic_variant = std::move(made);
+        pso.ready_dynamic.store(pso.dynamic_variant.get(), std::memory_order_release);
+    }
+    return true;
+}
+
+void Frontend::precompile_function(const CompiledShader& shader) {
+    if (shader.msl.empty()) return;
+    // The text says itself which stage it is for.
+    ::vitreo::graphics::BackendPipelineDesc desc{};
+    desc.fragment_shader_msl = shader.msl.str();
+    desc.fragment_math_mode = shader.math_mode;
+    desc.fragment_entry_point = "main0";
+    m_backend.precompile_pipeline_functions(desc);
+}
+
+void Frontend::precompile_cull_variants(PipelineState& pso, bool keep, bool urgent) {
+    // Its list draws go through the per-corner variant
+    // (Replayer::cull_in_draw_vertices) or one of those that stand in for it.
+    const u32 type = pso.graphics.topology_type;
+    const u32 corners =
+        type == D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT      ? 1u
+        : type == D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE     ? 2u
+        : type == D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE ? 3u
+                                                         : 0u;
+    auto& cull = pso.vertex_cull;
+    if (corners == 0 || cull.corner_refused) return;
+    const bool triangles = corners == 3;
+    const bool invariant = cull.instance_invariant.load(std::memory_order_relaxed);
+    // Which of them: those earlier runs drew this pipeline through.
+    const auto drawn = [&](u64 key) {
+        return m_drawn_pipelines->listed(DrawnPipelineList::variant(pso.cache_digest, key));
+    };
+    bool native = triangles && drawn(kReadyNativeInstanceCull);
+    bool peers = triangles && drawn(kCullPeers);
+    bool index = triangles && drawn(kReadyCullIndex);
+    bool corner = index || drawn(corners);
+    if (!native && !peers && !corner) {
+        // Not known. With cull distances constant within an instance, what
+        // direct indexed lists take, and the per-corner variant only if this
+        // program draws such pipelines without an index buffer or indirectly:
+        // a frame would wait for it too. Else what lists of one instance
+        // take, and long ones of several once a list has bound the pipeline.
+        native = triangles && invariant && switches::d3d12::use_native_instance_cull();
+        const u32 asked = m_corner_culls_drawn.load(std::memory_order_relaxed);
+        corner = !native ||
+                 (keep && asked != 0 &&
+                  asked >= m_native_culls_drawn.load(std::memory_order_relaxed) / 8u);
+        index = triangles && (!invariant || switches::d3d12::d3d12_cull_index.c_str() != nullptr);
+        peers = triangles && !native && keep;
+    }
+    // A one-instance list: the cull index pass, then the ordinary draw over
+    // the indexes it leaves; the instanced lists' decode draw when forced on.
+    index = index && switches::d3d12::use_cull_index(false);
+    const bool decode = index && switches::d3d12::use_cull_index(true);
+    // Long indexed lists of several instances: corners share their
+    // triangle's culling across a SIMD group.
+    peers = peers && caps().simd_width == 32 &&
+            switches::d3d12::use_cull_peers(switches::d3d12::kAutomaticCullPeerCorners, true);
+
+    std::unique_ptr<::vitreo::graphics::BackendPipeline> made_native, made_corner, made_index,
+        made_decode, made_peers;
+    std::vector<std::function<void()>> parts;
+    if (native) {
+        parts.emplace_back([&] {
+            made_native = make_render_variant(pso, {}, false, false, 0u, false, false, true);
+        });
+    }
+    if (corner) {
+        parts.emplace_back(
+            [&] { made_corner = make_render_variant(pso, {}, false, false, corners); });
+    }
+    if (index) {
+        parts.emplace_back(
+            [&] { made_index = make_render_variant(pso, {}, false, false, 3u, true); });
+        parts.emplace_back([&] { (void)precompile_dynamic_variant(pso, keep); });
+    }
+    if (decode) {
+        parts.emplace_back(
+            [&] { made_decode = make_render_variant(pso, {}, false, false, 3u, false, true); });
+    }
+    if (peers) {
+        parts.emplace_back([&] {
+            made_peers =
+                make_render_variant(pso, {}, false, false, 3u, false, false, false, true);
+        });
+    }
+    if (urgent) {
+        // The pixel shader is in all of them but the index pass.
+        parts.emplace_back([&] { precompile_function(*pso.ps); });
+        m_build_pool.run_parts(parts);
+    } else {
+        for (const auto& part : parts) part();
+    }
+    if (build_scratch().libraries_only) return;
+    if (native && !made_native) {
+        cull.native_instance_refused = true;
+        // Those lists are then drawn per corner.
+        if (!corner) {
+            made_corner = make_render_variant(pso, {}, false, false, corners);
+            corner = true;
+        }
+    }
+    if (corner && !made_corner) cull.corner_refused = true;
+    if (index && !made_index) cull.index_refused.store(true, std::memory_order_relaxed);
+    if (decode && !made_decode) cull.decode_refused.store(true, std::memory_order_relaxed);
+    if (!keep) return;
+    cull.native_instance_pipeline = std::move(made_native);
+    cull.index_pipeline = std::move(made_index);
+    cull.decode_pipeline = std::move(made_decode);
+    if (corner && made_corner) cull.corner_variants.emplace(corners, std::move(made_corner));
+    if (peers) {
+        if (made_peers && !invariant) {
+            cull.peer_cull_active.store(true, std::memory_order_relaxed);
+        }
+        cull.corner_variants.emplace(kCullPeers, std::move(made_peers));
+    }
+}
+
+void Frontend::precompile_draw_functions(PipelineState& pso, bool keep, bool urgent) {
+    if (!pso.compute && !pso.general_program &&
+        m_drawn_pipelines->listed(general_vertex_digest(pso))) {
+        // An earlier run had draws its record does not fit.
+        if (PipelineState* general = general_vertex_pipeline(pso)) {
+            precompile_draw_functions(*general, keep, urgent);
+        }
+    }
     if (pso.vertex_cull.active && !pso.compute && !pso.mesh.active &&
         !pso.geometry.active && !pso.tessellation.active && !pso.raster.active &&
         !pso.stream_output.active && pso.per_vertex_msl.empty() &&
         pso.view_instance_count <= 1) {
-        const u32 type = pso.graphics.topology_type;
-        const u32 corners =
-            type == D3D12_PRIMITIVE_TOPOLOGY_TYPE_POINT      ? 1u
-            : type == D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE     ? 2u
-            : type == D3D12_PRIMITIVE_TOPOLOGY_TYPE_TRIANGLE ? 3u
-                                                             : 0u;
-        if (corners != 0 && !make_render_variant(pso, {}, false, false, corners)) {
-            pso.vertex_cull.corner_refused = true;
-        }
-        // A one-instance triangle list draws through the cull index pass
-        // (Replayer::draw_view): its pipeline too, here, off the queue's
-        // thread. The replay reaches it only after this build is done
-        // (ensure_backend_built), so it is never formed twice at once.
-        if (corners == 3 && !pso.vertex_cull.corner_refused &&
-            switches::d3d12::use_cull_index(false) &&
-            (!pso.vertex_cull.instance_invariant.load(std::memory_order_relaxed) ||
-             switches::d3d12::d3d12_cull_index.c_str() != nullptr)) {
-            pso.vertex_cull.index_pipeline = make_render_variant(pso, {}, false, false, 3u, true);
-            if (!pso.vertex_cull.index_pipeline) {
-                pso.vertex_cull.index_refused.store(true, std::memory_order_relaxed);
-            } else if (switches::d3d12::use_cull_index(true)) {
-                // And the instanced lists' decode draw when forced on.
-                pso.vertex_cull.decode_pipeline =
-                    make_render_variant(pso, {}, false, false, 3u, false, true);
-                if (!pso.vertex_cull.decode_pipeline) {
-                    pso.vertex_cull.decode_refused.store(true, std::memory_order_relaxed);
-                }
-            }
-        }
+        precompile_cull_variants(pso, keep, urgent);
         return;
     }
     // A graphics pipeline's Metal render pipeline is formed at its first
@@ -2987,52 +3677,33 @@ void Frontend::precompile_draw_functions(PipelineState& pso) {
     // do not depend on the strides: compile them here, on the creating
     // thread, so that draw finds them compiled. Only the pipelines
     // pipeline_variant draws with these exact sources: no lowered stage, no
-    // capture. A layout whose formats need a conversion has its own vertex
-    // shader (PipelineState::converted_vs_msl), translated here too.
+    // capture. A layout whose formats need a conversion, or one the shader
+    // fetches itself, has its own vertex shader
+    // (PipelineState::converted_vs_msl), translated here too.
     if (pso.compute || pso.mesh.active || pso.geometry.active ||
         pso.tessellation.active || pso.raster.active ||
         pso.stream_output.active || pso.vertex_cull.active ||
         !pso.per_vertex_msl.empty() || pso.view_instance_count > 1 ||
-        pso.graphics.vertex_pulling || pso.vs.msl.empty()) {
+        pso.vs->msl.empty()) {
         return;
     }
     // The whole render pipeline, strides from the draw: the queue thread
     // then forms nothing at the first draw (Metal's pipeline-state compile
     // ran there, serially under the lock, about a quarter of a cold
-    // creation). Only for targets a draw can bind: a description Windows
-    // accepts may name a format no render-target or depth-stencil view can
-    // have (a05 pso "RTVFormats[0] BC1", "DSVFormat RGBA8"), which is never
-    // drawn and which Metal's pipeline validation aborts on.
-    // D3D12_FORMAT_SUPPORT1_RENDER_TARGET 0x4000, _DEPTH_STENCIL 0x10000.
-    bool drawable = true;
-    for (u32 index = 0; index < pso.graphics.num_render_targets && index < 8; ++index) {
-        const u32 format = pso.graphics.rtv_formats[index];
-        if (format != DXGI_FORMAT_UNKNOWN &&
-            (format_support(format, caps()).support1 & 0x4000u) == 0) {
-            drawable = false;
-        }
-    }
-    if (pso.graphics.dsv_format != DXGI_FORMAT_UNKNOWN &&
-        (format_support(pso.graphics.dsv_format, caps()).support1 & 0x10000u) == 0) {
-        drawable = false;
-    }
-    if (!drawable) return;
-    // Built here to fill Metal's caches, not kept: a game precaches tens
-    // of thousands of pipelines it never draws, and a retained Metal render
-    // pipeline costs ~150 KB (Hogwarts Legacy: 60k pipelines, 9 GB). The
-    // first draw builds the same description again -- a cache hit -- and
-    // keeps that one (pipeline_variant).
-    if (make_render_variant(pso, {}, false, true)) {
-        pso.dynamic_warm = true;
-        return;
-    }
+    // creation).
+    bool made = false;
+    const std::array<std::function<void()>, 2> parts{
+        [&] { made = precompile_dynamic_variant(pso, keep); },
+        [&] { precompile_function(*pso.ps); }};
+    m_build_pool.run_parts(std::span(parts).first(urgent && pso.ps->present ? 2u : 1u));
+    if (made || pso.graphics.vertex_pulling) return;
     ::vitreo::graphics::BackendPipelineDesc desc{};
     desc.vertex_shader_msl =
-        (pso.converted_vs_msl.empty() ? pso.vs.msl : pso.converted_vs_msl).str();
-    desc.fragment_shader_msl = pso.ps.present ? pso.ps.msl.str() : std::string();
-    desc.vertex_math_mode = pso.vs.math_mode;
-    desc.fragment_math_mode = pso.ps.math_mode;
-    desc.preserve_invariance = pso.vs.preserve_invariance;
+        (pso.converted_vs_msl.empty() ? pso.vs->msl : pso.converted_vs_msl).str();
+    desc.fragment_shader_msl = pso.ps->present ? pso.ps->msl.str() : std::string();
+    desc.vertex_math_mode = pso.vs->math_mode;
+    desc.fragment_math_mode = pso.ps->math_mode;
+    desc.preserve_invariance = pso.vs->preserve_invariance;
     desc.vertex_entry_point = "main0";
     desc.fragment_entry_point = "main0";
     desc.input_primitive_class = primitive_class(pso.graphics.topology_type);
@@ -3161,13 +3832,15 @@ u32 Frontend::build_pipeline_unlocked(PipelineSource& src, PipelineState& pso,
             built = build_pipeline(src, pso, api);
         }
         if (built == S_OK) {
-            defer_backend_build(pso);
-            if (unlocked.released()) m_build_pool.finish_at_creation(*pso.deferred);
+            const bool waits = unlocked.released() && m_build_pool.creation_waits();
+            const bool listed = defer_backend_build(pso, waits);
+            if (waits) m_build_pool.finish_at_creation(*pso.deferred);
+            if (listed && unlocked.released()) m_build_pool.hold_back_creation();
         }
         if (built == S_OK && ::vitreo::graphics::frame_profile::enabled()) {
-            u64 bytes = pso.capture_msl.size() + pso.per_vertex_msl.size() +
+            u64 bytes = pso.capture->msl.size() + pso.per_vertex_msl.size() +
                         pso.adjacency_msl.size() + pso.statistics_fragment_msl.size();
-            for (const CompiledShader* shader : {&pso.vs, &pso.ps, &pso.cs}) {
+            for (const CompiledShader* shader : {&*pso.vs, &*pso.ps, &*pso.cs}) {
                 bytes += shader->msl.size() + shader->bytecode.size();
             }
             pso.counted_text_kb = bytes / 1024u;
@@ -3286,11 +3959,10 @@ u32 Frontend::compile_graphics_pipeline_stages(const PipelineSource& src,
             return error;
         }
         // The pixel shader below reads its split rows apart.
-        build_scratch().primitive_split = pso.mesh.ms_layout.ps_primitive_split;
-    } else if (u32 error = compile_shader(std::move(first_bytes),
-                                          ::vitreo::graphics::ShaderStage::Vertex, pso.vs,
-                                          api, pso.root.get(),
-                                          D3D12_SHADER_VISIBILITY_VERTEX);
+        build_scratch().primitive_split = pso.mesh.ms_layout->ps_primitive_split;
+    } else if (u32 error = shared_shader(std::move(first_bytes),
+                                         ::vitreo::graphics::ShaderStage::Vertex, pso.vs,
+                                         api, pso.root, D3D12_SHADER_VISIBILITY_VERTEX);
                error != S_OK) {
         return error;
     }
@@ -3306,25 +3978,42 @@ u32 Frontend::compile_graphics_pipeline_stages(const PipelineSource& src,
     fragment_variant.primitive_id_varying = mesh;
     fragment_variant.color_output_mask = color_output_mask(pso.graphics);
     fragment_variant.dual_source_blending = dual_source_blending(pso.graphics);
+    fragment_variant.single_sample = single_sample(pso.graphics);
     fragment_variant.line_barycentrics =
         pso.graphics.topology_type == D3D12_PRIMITIVE_TOPOLOGY_TYPE_LINE &&
         !(src.gs != 0 && shader_present(src.gs)) && !mesh;
-    if (u32 error = compile_shader(
-            std::move(second_bytes), ::vitreo::graphics::ShaderStage::Fragment,
-            pso.ps, api, pso.root.get(), D3D12_SHADER_VISIBILITY_PIXEL,
-            &logic, &fragment_variant,
-            pso.raster.active ? &pso.raster.ps : nullptr);
-        error != S_OK) {
-        return error;
+    if (pso.raster.active) {
+        CompiledShader ps;
+        if (u32 error = compile_shader(
+                std::move(second_bytes), ::vitreo::graphics::ShaderStage::Fragment, ps,
+                api, pso.root.get(), D3D12_SHADER_VISIBILITY_PIXEL, &logic,
+                &fragment_variant, &pso.raster.ps);
+            error != S_OK) {
+            return error;
+        }
+        pso.ps = std::move(ps);
+    } else {
+        const FragmentOptions options{fragment_variant.primitive_id_varying,
+                                      fragment_variant.line_barycentrics,
+                                      fragment_variant.dual_source_blending,
+                                      fragment_variant.single_sample,
+                                      fragment_variant.color_output_mask, logic};
+        if (u32 error = shared_shader(std::move(second_bytes),
+                                      ::vitreo::graphics::ShaderStage::Fragment, pso.ps,
+                                      api, pso.root, D3D12_SHADER_VISIBILITY_PIXEL,
+                                      &options);
+            error != S_OK) {
+            return error;
+        }
     }
     // The pixel shader's inputs left no room for pass C's edge data
     // (raster_fragment_components): pass C writes it to the edge buffer.
-    pso.raster.ps.edges_in_buffer = pso.ps.raster_edges_in_buffer;
+    pso.raster.ps.edges_in_buffer = pso.ps->raster_edges_in_buffer;
     for (const auto& [shader, visibility, label] :
-         {std::tuple{&pso.vs, D3D12_SHADER_VISIBILITY_VERTEX, "VS"},
-          std::tuple{&pso.ps, D3D12_SHADER_VISIBILITY_PIXEL, "PS"},
-          std::tuple{&pso.mesh.ms, D3D12_SHADER_VISIBILITY_MESH, "MS"},
-          std::tuple{&pso.mesh.as, D3D12_SHADER_VISIBILITY_AMPLIFICATION, "AS"}}) {
+         {std::tuple{&*pso.vs, D3D12_SHADER_VISIBILITY_VERTEX, "VS"},
+          std::tuple{&*pso.ps, D3D12_SHADER_VISIBILITY_PIXEL, "PS"},
+          std::tuple{&*pso.mesh.ms, D3D12_SHADER_VISIBILITY_MESH, "MS"},
+          std::tuple{&*pso.mesh.as, D3D12_SHADER_VISIBILITY_AMPLIFICATION, "AS"}}) {
         if (!root_covers(*pso.root, *shader, visibility)) {
             return refuse(E_INVALIDARG,
                           "%s: the root signature does not cover the %s's bindings", api,
@@ -3339,17 +4028,17 @@ u32 Frontend::compile_graphics_pipeline_stages(const PipelineSource& src,
             return error;
         }
     }
-    if (mesh && pso.ps.per_vertex_inputs != 0) {
+    if (mesh && pso.ps->per_vertex_inputs != 0) {
         // GetAttributeAtVertex behind a mesh shader: the registers are
         // known once the pixel shader is translated; the mesh shader's
         // epilogue then writes each primitive's per-vertex copies
         // (MeshStageLayout::per_vertex_registers).
-        pso.mesh.ms_layout.per_vertex_registers = pso.ps.per_vertex_inputs;
+        pso.mesh.ms_layout.own().per_vertex_registers = pso.ps->per_vertex_inputs;
         CompiledShader ms;
-        if (u32 error = compile_shader(pso.mesh.ms.bytecode, ::vitreo::graphics::ShaderStage::Mesh,
+        if (u32 error = compile_shader(pso.mesh.ms->bytecode, ::vitreo::graphics::ShaderStage::Mesh,
                                        ms, api, pso.root.get(),
                                        D3D12_SHADER_VISIBILITY_MESH, nullptr, nullptr,
-                                       nullptr, &pso.mesh.ms_layout,
+                                       nullptr, &*pso.mesh.ms_layout,
                                        pso.mesh.payload_words);
             error != S_OK) {
             return error;
@@ -3370,18 +4059,18 @@ u32 Frontend::compile_graphics_pipeline_stages(const PipelineSource& src,
         (!pso.geometry.active && pso.tessellation.active &&
          pso.tessellation.output_primitive == 2u);
     const bool bary_lines = lowered_lines && !fragment_variant.line_barycentrics &&
-                            pso.ps.present && reads_barycentrics(pso.ps.bytecode);
+                            pso.ps->present && reads_barycentrics(pso.ps->bytecode);
     // Raster emulation of the primitive the lowering found (a geometry
     // shader's lines, a domain shader's points): the pixel shader's
     // coverage test is that primitive's.
     const bool raster_primitive =
         pso.raster.active && pso.raster.primitive != pso.raster.ps.primitive;
     pso.raster.ps.primitive = pso.raster.primitive;
-    if ((bary_lines || raster_primitive) && pso.ps.present) {
+    if ((bary_lines || raster_primitive) && pso.ps->present) {
         if (bary_lines) fragment_variant.line_barycentrics = true;
         CompiledShader ps;
         if (u32 error = compile_shader(
-                pso.ps.bytecode, ::vitreo::graphics::ShaderStage::Fragment, ps, api,
+                pso.ps->bytecode, ::vitreo::graphics::ShaderStage::Fragment, ps, api,
                 pso.root.get(), D3D12_SHADER_VISIBILITY_PIXEL, &logic,
                 &fragment_variant, pso.raster.active ? &pso.raster.ps : nullptr);
             error != S_OK) {
@@ -3511,10 +4200,9 @@ u32 Frontend::build_pipeline(const PipelineSource& src, PipelineState& pso,
             return error;
         }
     } else {
-        if (u32 error = compile_shader(std::move(first_bytes),
-                                       ::vitreo::graphics::ShaderStage::Compute, pso.cs,
-                                       api, pso.root.get(),
-                                       D3D12_SHADER_VISIBILITY_ALL);
+        if (u32 error = shared_shader(std::move(first_bytes),
+                                      ::vitreo::graphics::ShaderStage::Compute, pso.cs,
+                                      api, pso.root, D3D12_SHADER_VISIBILITY_ALL);
             error != S_OK) {
             return error;
         }
@@ -3545,12 +4233,13 @@ u32 Frontend::build_pipeline(const PipelineSource& src, PipelineState& pso,
 u64 Frontend::pipeline_digest(const PipelineState& pso, const PipelineSource& src) {
     u64 h = fnv1a(&pso.compute, sizeof(pso.compute));
     for (const CompiledShader* shader :
-         {&pso.vs, &pso.ps, &pso.cs, &pso.geometry.kernel,
-          &pso.tessellation.hull, &pso.tessellation.domain_stage,
-          &pso.mesh.as, &pso.mesh.ms}) {
-        const u64 size = shader->bytecode.size();
+         {&*pso.vs, &*pso.ps, &*pso.cs, &*pso.geometry.kernel,
+          &*pso.tessellation.hull, &*pso.tessellation.domain_stage,
+          &*pso.mesh.as, &*pso.mesh.ms}) {
+        const std::vector<u8> bytes = shader->bytecode;
+        const u64 size = bytes.size();
         h = fnv1a(&size, sizeof(size), h);
-        h = fnv1a(shader->bytecode.data(), shader->bytecode.size(), h);
+        h = fnv1a(bytes.data(), bytes.size(), h);
     }
     if (src.root_live) {
         h = fnv1a(&src.root_blob_hash, sizeof(src.root_blob_hash), h);
@@ -3563,10 +4252,12 @@ u64 Frontend::pipeline_digest(const PipelineState& pso, const PipelineSource& sr
     mix(g.alpha_to_coverage);
     mix(g.independent_blend);
     for (const auto& b : g.blend) {
-        mix(b.blend_enable); mix(b.logic_op_enable); mix(b.src_blend);
-        mix(b.dest_blend); mix(b.blend_op); mix(b.src_blend_alpha);
-        mix(b.dest_blend_alpha); mix(b.blend_op_alpha); mix(b.logic_op);
-        mix(b.write_mask);
+        mix(b.blend_enable); mix(b.logic_op_enable);
+        // As the UINTs of the description: programs keep the digest.
+        for (const u32 value : {b.src_blend, b.dest_blend, b.blend_op, b.src_blend_alpha,
+                                b.dest_blend_alpha, b.blend_op_alpha, b.logic_op, b.write_mask}) {
+            mix(value);
+        }
     }
     mix(g.sample_mask); mix(g.fill_mode); mix(g.cull_mode); mix(g.front_ccw);
     mix(g.depth_bias); mix(g.depth_bias_clamp); mix(g.slope_scaled_depth_bias);
@@ -3675,7 +4366,8 @@ void Frontend::create_graphics_pipeline_state(
         m.set_return(S_FALSE);
         return;
     }
-    m.set_return(return_new_object(std::move(pso), m.arg_ptr(first + 1), out));
+    m.set_return(return_new_object(std::move(pso), m.arg_ptr(first + 1), out,
+                                   m_lock.mode() == FrontendRwLock::Mode::Shared));
 }
 
 namespace {
@@ -3827,38 +4519,44 @@ FlatCompiled compile_flat(std::vector<u8> bytecode, ::vitreo::graphics::ShaderSt
                           const RootLayout* root) {
     FlatCompiled built;
     out = CompiledShader{};
-    out.bytecode = std::move(bytecode);
-    if (fourcc_present(out.bytecode, "DXIL")) {
+    out.bytecode = bytecode;
+    if (fourcc_present(bytecode, "DXIL")) {
         unimplemented(api, "DXIL");
         built.hr = E_INVALIDARG;
         return built;
     }
     u32 total_size = 0;
-    if (out.bytecode.size() >= 32) {
-        std::memcpy(&total_size, out.bytecode.data() + 24, 4);
+    if (bytecode.size() >= 32) {
+        std::memcpy(&total_size, bytecode.data() + 24, 4);
     }
-    if (out.bytecode.size() < 32 ||
-        std::memcmp(out.bytecode.data(), "DXBC", 4) != 0 ||
-        total_size > out.bytecode.size()) {
+    if (bytecode.size() < 32 ||
+        std::memcmp(bytecode.data(), "DXBC", 4) != 0 ||
+        total_size > bytecode.size()) {
         d3d12_diag("%s: not a whole DXBC container", api);
         built.hr = E_INVALIDARG;
         return built;
     }
-    if (!::vitreo::graphics::dxbc_container_verified(out.bytecode.data(),
-                                           out.bytecode.size())) {
+    if (!::vitreo::graphics::dxbc_container_verified(bytecode.data(),
+                                           bytecode.size())) {
         d3d12_diag("%s: DXBC container hash mismatch", api);
         built.hr = E_FAIL;
         return built;
     }
     const auto container =
-        ::vitreo::graphics::parse_dxbc(out.bytecode.data(), out.bytecode.size());
+        ::vitreo::graphics::parse_dxbc(bytecode.data(), bytecode.size());
     if (!container.valid() || !container.is_sm4_plus() ||
         container.stage != stage) {
         d3d12_diag("%s: bytecode is not a DXBC shader of the stage", api);
         built.hr = E_INVALIDARG;
         return built;
     }
-    out.declarations = container.binding_declarations;
+    out.set_declarations(container.binding_declarations);
+    // A draw binds the side buffers that the pipeline's own vertex shader reads
+    // (drop_unread_side_slots) for its capture too: both leave out the same
+    // guards.
+    if (stage == ::vitreo::graphics::ShaderStage::Vertex) {
+        add_root_descriptors(root, D3D12_SHADER_VISIBILITY_VERTEX, options);
+    }
     const bool tables = needs_descriptor_tables(container);
     if (tables) {
         if (u32 error = configure_descriptor_bindings(container, root, out,
@@ -3935,11 +4633,12 @@ FlatCompiled compile_flat(std::vector<u8> bytecode, ::vitreo::graphics::ShaderSt
         return built;
     }
     out.present = true;
-    out.msl = compiled.msl_text();
+    std::string text = compiled.msl_text();
     if (tables) {
-        std::string text = out.msl;
         retarget_lowered_buffers(text, options.capture_vertex_outputs_to_buffer);
         out.msl = std::move(text);
+    } else {
+        out.msl = SharedText(std::move(text), compiled.stored_msl);
     }
     out.threads_x = std::max(1u, compiled.workgroup_size_x);
     out.threads_y = std::max(1u, compiled.workgroup_size_y);
@@ -3965,7 +4664,7 @@ struct RasterPassRequest {
     std::array<::vitreo::graphics::RasterVarying, 32> modes{};
     /// source.edges_in_buffer: where each pass-C vertex MSL's edge kernel
     /// goes (PipelineState::RasterProgram::edge_kernel_msl).
-    std::unordered_map<std::string, std::string>* edge_kernels{nullptr};
+    decltype(PipelineState::RasterProgram::edge_kernel_msl)* edge_kernels{nullptr};
 };
 
 
@@ -4068,6 +4767,36 @@ struct RasterPassRequest {
 
 }  // namespace
 
+u32 Frontend::capture_vertex_shader(PipelineState& pso, const char* api) {
+    ShaderKey key{};
+    key.stage = ::vitreo::graphics::ShaderStage::Vertex;
+    key.capture = true;
+    key.view_id = pso.view_id;
+    key.bytecode = pso.vs->bytecode;
+    key.root = pso.root;
+    return m_shared_shaders.share(std::move(key), pso.capture, [&](CompiledShader& shader) {
+        ::vitreo::graphics::DxbcTranslationOptions options{};
+        options.view_id = pso.view_id;
+        guard_flat_stage(parse_kept(pso.vs->bytecode), options);
+        options.capture_vertex_outputs_to_buffer = true;
+        FlatCompiled built =
+            compile_flat(pso.vs->bytecode, ::vitreo::graphics::ShaderStage::Vertex, options,
+                         shader, api, pso.root.get());
+        if (built.hr != S_OK) {
+            if (!built.unimplemented_case.empty()) {
+                unimplemented(api, built.unimplemented_case.c_str());
+            }
+            return built.hr;
+        }
+        if (!built.spirv.captures_vertex_outputs || built.spirv.capture_registers.empty()) {
+            unimplemented(api, "the vertex shader cannot be captured");
+            return static_cast<u32>(E_NOTIMPL);
+        }
+        shader.capture_registers = std::move(built.spirv.capture_registers);
+        return static_cast<u32>(S_OK);
+    });
+}
+
 /// D3D11.3 (Primitive Topologies) / Learn ("Primitive Topologies"): the
 /// adjacent vertices of an adjacency topology are visible only to a
 /// geometry shader; with none the primitive draws without them. Every
@@ -4077,7 +4806,7 @@ struct RasterPassRequest {
 /// non-adjacent vertices' record ids (Replayer::draw_lowered).
 u32 Frontend::ensure_vertex_replay(PipelineState& pso) {
     // Parallel-replay workers reach this at once.
-    std::lock_guard<std::recursive_mutex> variant_hold(m_variant_mutex);
+    std::lock_guard<std::recursive_mutex> variant_hold(variant_mutex(pso));
     constexpr const char* api = "ExecuteCommandLists";
     if (!pso.adjacency_msl.empty()) return S_OK;
     if (pso.adjacency_tried) return E_NOTIMPL;
@@ -4093,28 +4822,9 @@ u32 Frontend::ensure_vertex_replay(PipelineState& pso) {
         ~ViewIdScope() { value = saved; }
     } scope{build_scratch().view_id, build_scratch().view_id};
     build_scratch().view_id = pso.view_id;
-    const auto container = ::vitreo::graphics::parse_dxbc(pso.vs.bytecode.data(), pso.vs.bytecode.size());
-    if (pso.capture_msl.empty()) {
-        ::vitreo::graphics::DxbcTranslationOptions options{};
-        options.view_id = pso.view_id;
-        guard_flat_stage(container, options);
-        options.capture_vertex_outputs_to_buffer = true;
-        CompiledShader captured;
-        FlatCompiled built = compile_flat(pso.vs.bytecode, ::vitreo::graphics::ShaderStage::Vertex,
-                                          options, captured, api, pso.root.get());
-        if (built.hr != S_OK) {
-            if (!built.unimplemented_case.empty()) {
-                unimplemented(api, built.unimplemented_case.c_str());
-            }
-            return built.hr;
-        }
-        if (!built.spirv.captures_vertex_outputs || built.spirv.capture_registers.empty()) {
-            unimplemented(api, "an adjacency draw whose vertex shader cannot be captured");
-            return E_NOTIMPL;
-        }
-        pso.capture_msl = std::move(captured.msl);
-        pso.capture_registers = built.spirv.capture_registers;
-        pso.capture_math = captured.math_mode;
+    const auto container = parse_kept(pso.vs->bytecode);
+    if (!pso.capture->present) {
+        if (u32 error = capture_vertex_shader(pso, api); error != S_OK) return error;
     }
     bool viewport = false;
     bool through = false;
@@ -4132,9 +4842,9 @@ u32 Frontend::ensure_vertex_replay(PipelineState& pso) {
     }
     pso.adjacency_msl = std::move(msl);
     if (pso.per_vertex_primitive == 0) pso.per_vertex_primitive = vertices;
-    if (!pso.lowered_clip[0].valid) {
-        pso.lowered_clip[0] =
-            ::vitreo::graphics::stats_clip_layout_of(container.output_signature, pso.capture_registers, 0);
+    if (!(*pso.lowered_clip)[0].valid) {
+        pso.lowered_clip.own()[0] =
+            ::vitreo::graphics::stats_clip_layout_of(container.output_signature, pso.capture->capture_registers, 0);
     }
     return S_OK;
 }
@@ -4187,14 +4897,35 @@ u32 read_lowered_stage(Frontend& frontend, GuestAddr bytecode,
     return static_cast<u32>(S_OK);
 }
 
+/// The input registers (a bit each) whose value is the same for every vertex
+/// of an instance: SV_InstanceID and the elements of per-instance slots.
+u32 instance_rate_inputs(const ::vitreo::graphics::DxbcContainer& container,
+                         const std::vector<InputElement>& layout) {
+    u32 instance = 0;
+    u32 vertex = 0;
+    for (const auto& input : container.input_signature) {
+        if (input.register_num >= 32u) continue;
+        const bool per_instance =
+            input.system_value_type == D3D_NAME_INSTANCE_ID ||
+            (input.system_value_type == 0u &&
+             std::ranges::any_of(layout, [&](const InputElement& element) {
+                 return element.slot_class == D3D12_INPUT_CLASSIFICATION_PER_INSTANCE_DATA &&
+                        element.semantic_index == input.semantic_index &&
+                        semantic_equal(element.semantic, input.semantic_name);
+             }));
+        (per_instance ? instance : vertex) |= 1u << input.register_num;
+    }
+    return instance & ~vertex;
+}
+
 /// lower_shader_stages with no hull and no geometry shader.
-u32 lower_vertex_stage_only(PipelineState& pso, RasterPassRequest& raster_request,
-                            const char* api) {
+u32 lower_vertex_stage_only(Frontend& frontend, PipelineState& pso,
+                            RasterPassRequest& raster_request, const char* api) {
     // Vertex-shader stream output captures that shader's outputs. There
     // is no geometry or hull stage to lower. A raster-emulated pipeline
     // captures them for its pass C, and so does a vertex shader that
     // writes SV_CullDistance (PipelineState::vertex_cull).
-    const u32 per_vertex = pso.ps.per_vertex_inputs;
+    const u32 per_vertex = pso.ps->per_vertex_inputs;
     // ViewInstancingTier 3 with a vertex shader that does not read
     // SV_ViewID: it runs once (a capture), and each view draws the
     // captured vertices through the pass-through (per_vertex_msl, with
@@ -4204,8 +4935,7 @@ u32 lower_vertex_stage_only(PipelineState& pso, RasterPassRequest& raster_reques
     const bool ordinary_draw = !pso.stream_output.active && !pso.raster.active &&
                                per_vertex == 0 && !vi_replay;
     {
-        const auto container = ::vitreo::graphics::parse_dxbc(
-            pso.vs.bytecode.data(), pso.vs.bytecode.size());
+        const auto container = parse_kept(pso.vs->bytecode);
         pso.vertex_cull.active = std::any_of(
             container.output_signature.begin(),
             container.output_signature.end(), [](const auto& element) {
@@ -4215,6 +4945,12 @@ u32 lower_vertex_stage_only(PipelineState& pso, RasterPassRequest& raster_reques
             switches::d3d12::d3d12_prove_trivial_vertex_cull.enabled() &&
             ::vitreo::graphics::vertex_cull_distances_never_reject(container)) {
             pso.vertex_cull.active = false;
+        }
+        if (ordinary_draw && pso.vertex_cull.active) {
+            pso.vertex_cull.instance_invariant.store(
+                ::vitreo::graphics::vertex_cull_distances_constant_per_instance(
+                    container, instance_rate_inputs(container, pso.graphics.input_layout)),
+                std::memory_order_relaxed);
         }
     }
     if (ordinary_draw && !pso.vertex_cull.active) {
@@ -4245,38 +4981,12 @@ u32 lower_vertex_stage_only(PipelineState& pso, RasterPassRequest& raster_reques
         error != S_OK) {
         return error;
     }
-    ::vitreo::graphics::DxbcTranslationOptions options{};
-    options.view_id = pso.view_id;
-    {
-        const auto parsed = ::vitreo::graphics::parse_dxbc(pso.vs.bytecode.data(),
-                                                 pso.vs.bytecode.size());
-        guard_flat_stage(parsed, options);
-    }
-    options.capture_vertex_outputs_to_buffer = true;
-    CompiledShader captured;
-    FlatCompiled built =
-        compile_flat(pso.vs.bytecode, ::vitreo::graphics::ShaderStage::Vertex, options,
-                     captured, api, pso.root.get());
-    if (built.hr != S_OK) {
-        if (!built.unimplemented_case.empty()) {
-            unimplemented(api, built.unimplemented_case.c_str());
-        }
-        return built.hr;
-    }
-    if (!built.spirv.captures_vertex_outputs ||
-        built.spirv.capture_registers.empty()) {
-        unimplemented(api, "the vertex shader cannot be captured");
-        return E_NOTIMPL;
-    }
-    pso.capture_msl = std::move(captured.msl);
-    pso.capture_registers = built.spirv.capture_registers;
-    pso.capture_math = captured.math_mode;
-    pso.stream_output.registers = pso.capture_registers;
+    if (u32 error = frontend.capture_vertex_shader(pso, api); error != S_OK) return error;
+    pso.stream_output.registers = pso.capture->capture_registers;
     if (pso.raster.active) {
         // Pass C reads the captured records through the draw's
         // primitive-assembled record ids.
-        const auto container = ::vitreo::graphics::parse_dxbc(
-            pso.vs.bytecode.data(), pso.vs.bytecode.size());
+        const auto container = parse_kept(pso.vs->bytecode);
         std::vector<u32> registers;
         for (const auto& element : container.output_signature) {
             if (std::find(registers.begin(), registers.end(),
@@ -4287,9 +4997,9 @@ u32 lower_vertex_stage_only(PipelineState& pso, RasterPassRequest& raster_reques
         std::sort(registers.begin(), registers.end());
         bool viewport = false;
         const char* refusal = nullptr;
-        pso.raster.clip = ::vitreo::graphics::stats_clip_layout_of(
-            container.output_signature, pso.capture_registers, 0);
-        if (registers == pso.capture_registers) {
+        pso.raster.clip.own() = ::vitreo::graphics::stats_clip_layout_of(
+            container.output_signature, pso.capture->capture_registers, 0);
+        if (registers == pso.capture->capture_registers) {
             pso.raster.vertex_msl =
                 passthrough_for(container, 0, 0, /*dense=*/false, viewport,
                                 refusal, 0, nullptr, &raster_request,
@@ -4320,8 +5030,7 @@ u32 lower_vertex_stage_only(PipelineState& pso, RasterPassRequest& raster_reques
                           "%s: SV_CullDistance with topology type %u and no hull shader",
                           api, type);
         }
-        const auto container = ::vitreo::graphics::parse_dxbc(
-            pso.vs.bytecode.data(), pso.vs.bytecode.size());
+        const auto container = parse_kept(pso.vs->bytecode);
         std::vector<u32> registers;
         for (const auto& element : container.output_signature) {
             if (std::find(registers.begin(), registers.end(),
@@ -4333,7 +5042,7 @@ u32 lower_vertex_stage_only(PipelineState& pso, RasterPassRequest& raster_reques
         bool viewport = false;
         const char* refusal = nullptr;
         bool through_index_list = false;
-        if (registers == pso.capture_registers) {
+        if (registers == pso.capture->capture_registers) {
             pso.vertex_cull.vertex_msl = passthrough_for(
                 container, 0, 0, /*dense=*/true, viewport, refusal,
                 vertices, &through_index_list);
@@ -4352,8 +5061,7 @@ u32 lower_vertex_stage_only(PipelineState& pso, RasterPassRequest& raster_reques
         // NON-indexed through the assembled primitives' record ids (D3D's
         // vertex order, an odd strip triangle n, n + 2, n + 1), each
         // vertex carrying its primitive's copies of the registers.
-        const auto container = ::vitreo::graphics::parse_dxbc(
-            pso.vs.bytecode.data(), pso.vs.bytecode.size());
+        const auto container = parse_kept(pso.vs->bytecode);
         bool viewport = false;
         bool through = false;
         const char* refusal = nullptr;
@@ -4363,8 +5071,8 @@ u32 lower_vertex_stage_only(PipelineState& pso, RasterPassRequest& raster_reques
                             nullptr, per_vertex, /*force_index_list=*/true);
         pso.per_vertex_primitive = per_vertex_primitive;
         // The clipper counts over the captured records (count_clip).
-        pso.lowered_clip[0] = ::vitreo::graphics::stats_clip_layout_of(
-            container.output_signature, pso.capture_registers, 0);
+        pso.lowered_clip.own()[0] = ::vitreo::graphics::stats_clip_layout_of(
+            container.output_signature, pso.capture->capture_registers, 0);
         if (refusal != nullptr) {
             unimplemented(api, refusal);
             return E_NOTIMPL;
@@ -4375,32 +5083,6 @@ u32 lower_vertex_stage_only(PipelineState& pso, RasterPassRequest& raster_reques
             return E_NOTIMPL;
         }
     }
-    return S_OK;
-}
-
-/// lower_shader_stages: the vertex capture the lowered stages read.
-u32 lower_vertex_capture(PipelineState& pso, const char* api) {
-    CompiledShader captured;
-    ::vitreo::graphics::DxbcTranslationOptions capture_options{};
-    capture_options.view_id = pso.view_id;
-    {
-        const auto container = ::vitreo::graphics::parse_dxbc(pso.vs.bytecode.data(),
-                                                     pso.vs.bytecode.size());
-        guard_flat_stage(container, capture_options);
-    }
-    capture_options.capture_vertex_outputs_to_buffer = true;
-    FlatCompiled capture =
-        compile_flat(pso.vs.bytecode, ::vitreo::graphics::ShaderStage::Vertex,
-                     capture_options, captured, api, pso.root.get());
-    if (capture.hr != S_OK) return fail_lower(capture, api);
-    if (!capture.spirv.captures_vertex_outputs ||
-        capture.spirv.capture_registers.empty()) {
-        unimplemented(api, "the vertex shader cannot be captured");
-        return E_NOTIMPL;
-    }
-    pso.capture_msl = std::move(captured.msl);
-    pso.capture_registers = capture.spirv.capture_registers;
-    pso.capture_math = captured.math_mode;
     return S_OK;
 }
 
@@ -4426,11 +5108,12 @@ u32 lower_tessellation_stages(Frontend& frontend, const Frontend::PipelineSource
     }
     hull_options.emulate_tessellation = true;
     hull_options.domain_to_compute = true;
-    hull_options.gs_input_record_registers = pso.capture_registers;
+    hull_options.gs_input_record_registers = pso.capture->capture_registers;
+    CompiledShader hull_shader;
     FlatCompiled lowered =
         compile_flat(std::move(hull_bytes), ::vitreo::graphics::ShaderStage::Hull,
-                     hull_options, pso.tessellation.hull, api,
-                     pso.root.get());
+                     hull_options, hull_shader, api, pso.root.get());
+    pso.tessellation.hull = std::move(hull_shader);
     if (lowered.hr != S_OK) return fail_lower(lowered, api);
     if (!lowered.spirv.hs_lowered_to_compute) {
         unimplemented(api, "the hull shader translated without its "
@@ -4446,10 +5129,11 @@ u32 lower_tessellation_stages(Frontend& frontend, const Frontend::PipelineSource
     }
     domain_options.emulate_tessellation = true;
     domain_options.domain_to_compute = true;
+    CompiledShader domain_shader;
     FlatCompiled domain_lowered = compile_flat(
         std::move(domain_bytes), ::vitreo::graphics::ShaderStage::Domain,
-        domain_options, pso.tessellation.domain_stage, api,
-        pso.root.get());
+        domain_options, domain_shader, api, pso.root.get());
+    pso.tessellation.domain_stage = std::move(domain_shader);
     if (domain_lowered.hr != S_OK) return fail_lower(domain_lowered, api);
     // A domain shader may output nothing (a geometry shader after it
     // then reads 0); its records are then empty.
@@ -4485,10 +5169,8 @@ u32 lower_tessellation_stages(Frontend& frontend, const Frontend::PipelineSource
     program.pc_record_vec4s = std::max(lowered.spirv.hs_pc_record_vec4s, 1u);
     program.domain_records = domain_lowered.spirv.capture_registers;
     {
-        const auto container = ::vitreo::graphics::parse_dxbc(
-            program.domain_stage.bytecode.data(),
-            program.domain_stage.bytecode.size());
-        pso.lowered_clip[0] = ::vitreo::graphics::stats_clip_layout_of(
+        const auto container = parse_kept(program.domain_stage->bytecode);
+        pso.lowered_clip.own()[0] = ::vitreo::graphics::stats_clip_layout_of(
             container.output_signature, program.domain_records, 0);
     }
     if (!geometry) {
@@ -4503,9 +5185,7 @@ u32 lower_tessellation_stages(Frontend& frontend, const Frontend::PipelineSource
             !pso.stream_output.active ||
             pso.stream_output.rasterized_stream == 0;
         if (raster_stream0) {
-            const auto container = ::vitreo::graphics::parse_dxbc(
-                program.domain_stage.bytecode.data(),
-                program.domain_stage.bytecode.size());
+            const auto container = parse_kept(program.domain_stage->bytecode);
             bool viewport = false;
             const char* refusal = nullptr;
             // The raster pass C reads the domain records through the
@@ -4526,7 +5206,7 @@ u32 lower_tessellation_stages(Frontend& frontend, const Frontend::PipelineSource
                                                  : 3u,
                 &program.passthrough_through_index_list,
                 pso.raster.active ? &tess_raster : nullptr,
-                pso.ps.per_vertex_inputs);
+                pso.ps->per_vertex_inputs);
             if (refusal != nullptr) {
                 unimplemented(api, refusal);
                 return E_NOTIMPL;
@@ -4561,10 +5241,12 @@ u32 lower_geometry_stage(Frontend& frontend, const Frontend::PipelineSource& src
     }
     options.emulate_geometry_with_compute = true;
     options.gs_input_record_registers =
-        hull ? pso.tessellation.domain_records : pso.capture_registers;
+        hull ? pso.tessellation.domain_records : pso.capture->capture_registers;
+    CompiledShader kernel;
     FlatCompiled lowered =
         compile_flat(std::move(bytes), ::vitreo::graphics::ShaderStage::Geometry,
-                     options, pso.geometry.kernel, api, pso.root.get());
+                     options, kernel, api, pso.root.get());
+    pso.geometry.kernel = std::move(kernel);
     if (lowered.hr != S_OK) return fail_lower(lowered, api);
     if (!lowered.spirv.gs_lowered_to_compute) {
         unimplemented(api, "the geometry shader translated without its "
@@ -4579,9 +5261,7 @@ u32 lower_geometry_stage(Frontend& frontend, const Frontend::PipelineSource& src
                       "maxvertexcount cannot complete one output primitive");
         return E_NOTIMPL;
     }
-    const auto container = ::vitreo::graphics::parse_dxbc(
-        pso.geometry.kernel.bytecode.data(),
-        pso.geometry.kernel.bytecode.size());
+    const auto container = parse_kept(pso.geometry.kernel->bytecode);
     bool viewport = false;
     const char* refusal = nullptr;
     const bool no_raster =
@@ -4607,7 +5287,7 @@ u32 lower_geometry_stage(Frontend& frontend, const Frontend::PipelineSource& src
                         : lowered.spirv.gs_output_topology == 3u ? 2u
                                                                  : 3u,
                         nullptr, pso.raster.active ? &gs_raster : nullptr,
-                        pso.ps.per_vertex_inputs);
+                        pso.ps->per_vertex_inputs);
     if (refusal != nullptr) {
         unimplemented(api, refusal);
         return E_NOTIMPL;
@@ -4679,7 +5359,7 @@ u32 lower_geometry_stage(Frontend& frontend, const Frontend::PipelineSource& src
     }
     std::sort(record_registers.begin(), record_registers.end());
     for (u32 stream = 0; stream < 4; ++stream) {
-        pso.lowered_clip[stream] = ::vitreo::graphics::stats_clip_layout_of(
+        pso.lowered_clip.own()[stream] = ::vitreo::graphics::stats_clip_layout_of(
             container.output_signature, record_registers, stream);
     }
     (void)viewport;
@@ -4704,11 +5384,11 @@ u32 Frontend::lower_shader_stages(const PipelineSource& src, PipelineState& pso,
     // what pass C draws for it (raster_primitive_for).
     RasterPassRequest raster_request{};
     raster_request.modes = raster_varyings(pso.ps);
-    raster_request.source.barycentrics = pso.ps.raster_barycentrics;
+    raster_request.source.barycentrics = pso.ps->raster_barycentrics;
     raster_request.source.edges_in_buffer = pso.raster.ps.edges_in_buffer;
     raster_request.edge_kernels = &pso.raster.edge_kernel_msl;
     if (!hull && !geometry) {
-        return lower_vertex_stage_only(pso, raster_request, api);
+        return lower_vertex_stage_only(*this, pso, raster_request, api);
     }
     // A tessellated pipeline's primitive topology type is PATCH.
     if (hull &&
@@ -4717,7 +5397,7 @@ u32 Frontend::lower_shader_stages(const PipelineSource& src, PipelineState& pso,
                       api, pso.graphics.topology_type);
     }
 
-    if (u32 error = lower_vertex_capture(pso, api); error != S_OK) return error;
+    if (u32 error = capture_vertex_shader(pso, api); error != S_OK) return error;
 
     if (hull) {
         if (u32 error = lower_tessellation_stages(*this, src, pso, geometry,
@@ -4831,7 +5511,7 @@ u32 Frontend::finish_graphics_pipeline(PipelineState& pso, const char* api) {
                       "ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT",
                       api);
     }
-    for (const auto& input : pso.vs.inputs) {
+    for (const auto& input : pso.vs->inputs) {
         if (input.system_value != 0) continue;
         const bool fed = std::any_of(
             state.input_layout.begin(), state.input_layout.end(),
@@ -4944,7 +5624,8 @@ u32 Frontend::finish_graphics_pipeline(PipelineState& pso, const char* api) {
     // Windows (d3d12_a41_format_sweep) and no Metal vertex format: a layout
     // that reads one is fetched by the vertex shader (vertex pulling).
     bool pull_only_format = false;
-    for (InputElement& element : state.input_layout) {
+    std::vector<InputElement> resolved_layout = state.input_layout;
+    for (InputElement& element : resolved_layout) {
         const u32 pulled_bytes =
             d3d11::pulled_only_vertex_format_bytes(element.format);
         if (element.input_slot >= D3D12_IA_VERTEX_INPUT_RESOURCE_SLOT_COUNT ||
@@ -4980,6 +5661,7 @@ u32 Frontend::finish_graphics_pipeline(PipelineState& pso, const char* api) {
         claimed[slot] = true;
         state.stream_count = std::max(state.stream_count, slot + 1);
     }
+    state.input_layout.share(std::move(resolved_layout));
     for (const InputElement& element : state.input_layout) {
         const u32 slot = element.input_slot;
         if (state.slot_stream[slot] != 0xFF) continue;
@@ -5044,12 +5726,12 @@ bool vertex_pull_element_for(const InputElement& element, u32 reg,
 
 }  // namespace
 u32 Frontend::finish_mesh_pipeline(PipelineState& pso, const char* api) {
-    if (pso.mesh.ms_layout.raster_capture) {
+    if (pso.mesh.ms_layout->raster_capture) {
         // Pass C over the captured records: each uint4 of the record is a
         // register of a synthetic output signature (mesh_stage.hpp
         // CaptureRecord), in the same order.
         std::vector<::vitreo::graphics::GsPassthroughOutput> outputs;
-        for (const auto& record : pso.mesh.ms_layout.capture) {
+        for (const auto& record : pso.mesh.ms_layout->capture) {
             ::vitreo::graphics::GsPassthroughOutput output{};
             output.register_num = record.register_num;
             output.component_type = record.position ? 3u : record.component_type;
@@ -5069,8 +5751,8 @@ u32 Frontend::finish_mesh_pipeline(PipelineState& pso, const char* api) {
         }
     }
     ::vitreo::graphics::last_pipeline_failure().clear();
-    auto pipeline = make_mesh_pipeline(pso, pso.mesh.ms.msl, pso.mesh.as.msl,
-                                       pso.ps.present ? pso.ps.msl.str() : std::string(),
+    auto pipeline = make_mesh_pipeline(pso, pso.mesh.ms->msl, pso.mesh.as->msl,
+                                       pso.ps->present ? pso.ps->msl.str() : std::string(),
                                        pso.serial);
     if (!pipeline) {
         const std::string& why = ::vitreo::graphics::last_pipeline_failure();
@@ -5089,13 +5771,13 @@ std::unique_ptr<::vitreo::graphics::BackendPipeline> Frontend::make_mesh_pipelin
     ::vitreo::graphics::BackendMeshPipelineDesc desc{};
     ::vitreo::graphics::BackendPipelineDesc& render = desc.render;
     render.vertex_shader_msl = ms_msl;
-    render.vertex_math_mode = pso.mesh.ms.math_mode;
+    render.vertex_math_mode = pso.mesh.ms->math_mode;
     render.fragment_shader_msl = fragment_msl;
-    render.fragment_math_mode = pso.ps.math_mode;
+    render.fragment_math_mode = pso.ps->math_mode;
     render.vertex_entry_point = ::vitreo::graphics::kMeshStageEntryPoint;
     render.fragment_entry_point = "main0";
-    apply_color_state(pso.graphics, pso.ps.present, render);
-    if (pso.mesh.ms_layout.raster_capture) {
+    apply_color_state(pso.graphics, pso.ps->present, render);
+    if (pso.mesh.ms_layout->raster_capture) {
         // The capture draws nothing: no fragment function, and it runs in
         // a pass of its own on the 1x1 capture target (capture_target).
         ::vitreo::graphics::BackendPipelineDesc plain{};
@@ -5109,21 +5791,56 @@ std::unique_ptr<::vitreo::graphics::BackendPipeline> Frontend::make_mesh_pipelin
     }
     render.cache_key = cache_key;
     desc.mesh_entry_point = ::vitreo::graphics::kMeshStageEntryPoint;
-    desc.threads_per_mesh_threadgroup = pso.mesh.ms_layout.thread_count();
-    if (object < 0 ? pso.mesh.as.present : object != 0) {
+    desc.threads_per_mesh_threadgroup = pso.mesh.ms_layout->thread_count();
+    if (object < 0 ? pso.mesh.as->present : object != 0) {
         desc.object_entry_point = ::vitreo::graphics::kMeshStageEntryPoint;
         desc.object_shader_msl = as_msl;
-        desc.object_math_mode = pso.mesh.as.math_mode;
-        desc.threads_per_object_threadgroup = pso.mesh.as_layout.thread_count();
+        desc.object_math_mode = pso.mesh.as->math_mode;
+        desc.threads_per_object_threadgroup = pso.mesh.as_layout->thread_count();
         desc.payload_bytes = payload_bytes != 0
                                  ? payload_bytes
-                                 : std::max(pso.mesh.as_layout.state.payload_words, 1u) * 4u;
+                                 : std::max(pso.mesh.as_layout->state.payload_words, 1u) * 4u;
     } else {
         desc.object_entry_point.clear();
     }
     auto pipeline = m_backend.create_mesh_pipeline(desc);
     if (!pipeline || !pipeline->valid()) return nullptr;
     return pipeline;
+}
+
+PipelineState* Frontend::general_vertex_pipeline(PipelineState& pso) {
+    if (pso.general_program) return &pso;
+    if (PipelineState* made = pso.ready_general_vertex.load(std::memory_order_acquire)) return made;
+    std::lock_guard<std::recursive_mutex> variant_hold(variant_mutex(pso));
+    if (!pso.general_vertex) {
+        auto general = std::make_unique<PipelineState>();
+        general->general_program = true;
+        // A serial and a digest of its own: caches keyed by them must tell its
+        // programs from those of pso.
+        general->serial = pso.serial ^ (u64{1} << 62);
+        general->cache_digest = general_vertex_digest(pso);
+        general->address = pso.address;
+        general->root = pso.root;
+        general->graphics = pso.graphics;
+        general->flags = pso.flags;
+        general->node_mask = pso.node_mask;
+        general->view_id = pso.view_id;
+        general->ps = pso.ps;
+        general->vertex_cull.active = pso.vertex_cull.active;
+        general->vertex_cull.instance_invariant.store(
+            pso.vertex_cull.instance_invariant.load(std::memory_order_relaxed),
+            std::memory_order_relaxed);
+        const u32 saved_view = build_scratch().view_id;
+        build_scratch().view_id = pso.view_id;
+        const u32 error = shared_shader(pso.vs->bytecode, ::vitreo::graphics::ShaderStage::Vertex,
+                                        general->vs, "ExecuteCommandLists", pso.root,
+                                        D3D12_SHADER_VISIBILITY_VERTEX, nullptr, true);
+        build_scratch().view_id = saved_view;
+        if (error != S_OK) return nullptr;
+        pso.general_vertex = std::move(general);
+        pso.ready_general_vertex.store(pso.general_vertex.get(), std::memory_order_release);
+    }
+    return pso.general_vertex.get();
 }
 
 ::vitreo::graphics::BackendPipeline* Frontend::pipeline_variant(
@@ -5157,12 +5874,10 @@ std::unique_ptr<::vitreo::graphics::BackendPipeline> Frontend::make_mesh_pipelin
         if (ready->key == key && ready->statistics == statistics) return ready->pipeline;
     }
     // Parallel-replay workers form variants of one pipeline at once.
-    std::lock_guard<std::recursive_mutex> variant_hold(m_variant_mutex);
+    std::lock_guard<std::recursive_mutex> variant_hold(variant_mutex(pso));
     if (!statistics && !pso.dynamic_variant && pso.dynamic_warm) {
-        const auto start = std::chrono::steady_clock::now();
+        const DrawCompile compiles(*this, pso);
         pso.dynamic_variant = make_render_variant(pso, {}, false, true);
-        note_build_stall("a first draw", 1, start,
-                         pso.deferred ? pso.deferred->created : start);
         pso.dynamic_warm = static_cast<bool>(pso.dynamic_variant);
         pso.ready_dynamic.store(pso.dynamic_variant.get(), std::memory_order_release);
     }
@@ -5178,6 +5893,7 @@ std::unique_ptr<::vitreo::graphics::BackendPipeline> Frontend::make_mesh_pipelin
     }
     // A refusal is remembered too: the draws that need it are skipped, not
     // translated again one by one.
+    const BuildPool::FrameWaits waits(m_build_pool);
     const auto start = std::chrono::steady_clock::now();
     auto pipeline = make_render_variant(pso, strides, statistics, false);
     std::string where = "a first draw's strides";
@@ -5185,6 +5901,14 @@ std::unique_ptr<::vitreo::graphics::BackendPipeline> Frontend::make_mesh_pipelin
         if ((pso.dynamic_stream_mask & (1u << stream)) == 0) continue;
         where += (where.back() == 's' ? " " : "/") + std::to_string(strides[stream]);
     }
+    // Why no build made it ahead of the draw.
+    where += statistics                       ? " (counted by a statistics query)"
+             : pso.graphics.vertex_pulling    ? " (refused for a shader that fetches its vertices)"
+             : pso.vertex_cull.active         ? " (cull distances)"
+             : !pso.per_vertex_msl.empty()    ? " (per-vertex inputs)"
+             : pso.general_program            ? " (the general program)"
+             : pso.dynamic_variant != nullptr ? " (no multiple of 4)"
+                                              : " (no variant with strides from the draw)";
     note_build_stall(where.c_str(), 1, start, pso.deferred ? pso.deferred->created : start);
     ::vitreo::graphics::BackendPipeline* raw = pipeline.get();
     variants.emplace(key, std::move(pipeline));
@@ -5194,50 +5918,87 @@ std::unique_ptr<::vitreo::graphics::BackendPipeline> Frontend::make_mesh_pipelin
     return raw;
 }
 
+namespace {
+
+/// The published variant @p key (its pipeline null: refused), or null. Read
+/// without the pipeline's variant lock, which another thread holds while it
+/// compiles.
+[[nodiscard]] const PipelineState::ReadyVariant* ready_cull_variant(const PipelineState& pso,
+                                                                    u64 key) {
+    const auto* ready = pso.vertex_cull.ready.load(std::memory_order_acquire);
+    while (ready != nullptr && ready->key != key) ready = ready->next;
+    return ready;
+}
+
+/// Publish @p pipeline (null: refused) as variant @p key, which a draw asked
+/// for, and return it. The caller holds the pipeline's variant lock.
+::vitreo::graphics::BackendPipeline* publish_cull_variant(
+    Frontend& frontend, PipelineState& pso, u64 key,
+    ::vitreo::graphics::BackendPipeline* pipeline) {
+    if (ready_cull_variant(pso, key) == nullptr) {
+        if (pipeline != nullptr) {
+            frontend.m_drawn_pipelines->note(DrawnPipelineList::variant(pso.cache_digest, key));
+            if (pso.vertex_cull.instance_invariant.load(std::memory_order_relaxed)) {
+                if (key == kReadyNativeInstanceCull) ++frontend.m_native_culls_drawn;
+                if (key <= 3) ++frontend.m_corner_culls_drawn;
+            }
+        }
+        auto& ready = pso.vertex_cull.ready;
+        pso.ready_storage.push_back(
+            {key, false, pipeline, ready.load(std::memory_order_relaxed)});
+        ready.store(&pso.ready_storage.back(), std::memory_order_release);
+    }
+    return pipeline;
+}
+
+}  // namespace
+
 ::vitreo::graphics::BackendPipeline* Frontend::cull_decode_variant(PipelineState& pso) {
     ensure_backend_built(pso);
+    if (const auto* ready = ready_cull_variant(pso, kReadyCullDecode)) return ready->pipeline;
     // Parallel-replay workers form variants of one pipeline at once.
-    std::lock_guard<std::recursive_mutex> variant_hold(m_variant_mutex);
-    if (pso.vertex_cull.decode_pipeline) return pso.vertex_cull.decode_pipeline.get();
-    if (pso.vertex_cull.decode_refused.load(std::memory_order_relaxed)) return nullptr;
-    pso.vertex_cull.decode_pipeline =
-        make_render_variant(pso, {}, false, false, 3u, false, true);
-    if (!pso.vertex_cull.decode_pipeline) {
-        pso.vertex_cull.decode_refused.store(true, std::memory_order_relaxed);
-        return nullptr;
+    std::lock_guard<std::recursive_mutex> variant_hold(variant_mutex(pso));
+    auto& cull = pso.vertex_cull;
+    if (!cull.decode_pipeline && !cull.decode_refused.load(std::memory_order_relaxed)) {
+        const DrawCompile compiles(*this, pso);
+        cull.decode_pipeline = make_render_variant(pso, {}, false, false, 3u, false, true);
+        if (!cull.decode_pipeline) cull.decode_refused.store(true, std::memory_order_relaxed);
     }
-    return pso.vertex_cull.decode_pipeline.get();
+    return publish_cull_variant(*this, pso, kReadyCullDecode, cull.decode_pipeline.get());
 }
 
 ::vitreo::graphics::BackendPipeline* Frontend::cull_index_variant(PipelineState& pso) {
     ensure_backend_built(pso);
+    if (const auto* ready = ready_cull_variant(pso, kReadyCullIndex)) return ready->pipeline;
     // Parallel-replay workers form variants of one pipeline at once.
-    std::lock_guard<std::recursive_mutex> variant_hold(m_variant_mutex);
-    if (pso.vertex_cull.index_pipeline) return pso.vertex_cull.index_pipeline.get();
-    if (pso.vertex_cull.index_refused.load(std::memory_order_relaxed)) return nullptr;
-    // The shader pulls its inputs at the strides in the pull table: one
-    // pipeline serves every stride.
-    pso.vertex_cull.index_pipeline = make_render_variant(pso, {}, false, false, 3u, true);
-    if (!pso.vertex_cull.index_pipeline) {
-        pso.vertex_cull.index_refused.store(true, std::memory_order_relaxed);
-        return nullptr;
+    std::lock_guard<std::recursive_mutex> variant_hold(variant_mutex(pso));
+    auto& cull = pso.vertex_cull;
+    if (!cull.index_pipeline && !cull.index_refused.load(std::memory_order_relaxed)) {
+        const DrawCompile compiles(*this, pso);
+        // The shader pulls its inputs at the strides in the pull table: one
+        // pipeline serves every stride.
+        cull.index_pipeline = make_render_variant(pso, {}, false, false, 3u, true);
+        if (!cull.index_pipeline) cull.index_refused.store(true, std::memory_order_relaxed);
     }
-    return pso.vertex_cull.index_pipeline.get();
+    return publish_cull_variant(*this, pso, kReadyCullIndex, cull.index_pipeline.get());
 }
 
 ::vitreo::graphics::BackendPipeline* Frontend::corner_variant(
     PipelineState& pso, u32 corner_vertices, bool share_peers, bool pad_peers) {
     ensure_backend_built(pso);
-    // Parallel-replay workers form variants of one pipeline at once.
-    std::lock_guard<std::recursive_mutex> variant_hold(m_variant_mutex);
     if (pso.vertex_cull.corner_refused) return nullptr;
     // The shader pulls its inputs at the strides in the pull table: one
     // pipeline serves every stride.
     const u64 key = corner_vertices | (share_peers ? (u64{1} << 32) : 0u) |
                     (pad_peers ? (u64{1} << 33) : 0u);
+    if (const auto* ready = ready_cull_variant(pso, key)) return ready->pipeline;
+    // Parallel-replay workers form variants of one pipeline at once.
+    std::lock_guard<std::recursive_mutex> variant_hold(variant_mutex(pso));
+    if (pso.vertex_cull.corner_refused) return nullptr;
     auto& variants = pso.vertex_cull.corner_variants;
     if (auto found = variants.find(key); found != variants.end()) {
-        return found->second.get();
+        // The background build made it: further draws take it without the lock.
+        return publish_cull_variant(*this, pso, key, found->second.get());
     }
     ::vitreo::graphics::frame_profile::Scope profile_compile(
         ::vitreo::graphics::frame_profile::Time::VariantCompile);
@@ -5247,12 +6008,15 @@ std::unique_ptr<::vitreo::graphics::BackendPipeline> Frontend::make_mesh_pipelin
     std::unique_ptr<::vitreo::graphics::BackendPipeline> pipeline;
     // Padding shifts Metal's primitive IDs. PSOs that observe them must
     // keep the original triangle stream.
-    if (share_peers && pad_peers && pso.ps.reads_primitive_id) {
+    if (share_peers && pad_peers && pso.ps->reads_primitive_id) {
         variants.emplace(key, nullptr);
-        return nullptr;
+        return publish_cull_variant(*this, pso, key, nullptr);
     }
-    pipeline = make_render_variant(pso, {}, false, false, corner_vertices,
-                                   false, false, false, share_peers, pad_peers);
+    {
+        const DrawCompile compiles(*this, pso);
+        pipeline = make_render_variant(pso, {}, false, false, corner_vertices,
+                                       false, false, false, share_peers, pad_peers);
+    }
     if (pipeline && share_peers && !pad_peers &&
         !pso.vertex_cull.instance_invariant.load(std::memory_order_relaxed)) {
         pso.vertex_cull.peer_cull_active.store(true, std::memory_order_relaxed);
@@ -5263,35 +6027,39 @@ std::unique_ptr<::vitreo::graphics::BackendPipeline> Frontend::make_mesh_pipelin
     }
     ::vitreo::graphics::BackendPipeline* raw = pipeline.get();
     variants.emplace(key, std::move(pipeline));
-    return raw;
+    return publish_cull_variant(*this, pso, key, raw);
 }
 
 ::vitreo::graphics::BackendPipeline* Frontend::native_instance_cull_variant(PipelineState& pso) {
     ensure_backend_built(pso);
-    std::lock_guard<std::recursive_mutex> variant_hold(m_variant_mutex);
+    if (const auto* ready = ready_cull_variant(pso, kReadyNativeInstanceCull)) {
+        return ready->pipeline;
+    }
+    std::lock_guard<std::recursive_mutex> variant_hold(variant_mutex(pso));
     auto& cull = pso.vertex_cull;
-    if (cull.native_instance_refused) return nullptr;
-    if (!cull.native_instance_pipeline) {
+    if (!cull.native_instance_refused && !cull.native_instance_pipeline) {
+        const DrawCompile compiles(*this, pso);
         cull.native_instance_pipeline = make_render_variant(pso, {}, false, false, 0u,
                                                              false, false, true);
         cull.native_instance_refused = !cull.native_instance_pipeline;
     }
-    return cull.native_instance_pipeline.get();
+    return publish_cull_variant(*this, pso, kReadyNativeInstanceCull,
+                                cull.native_instance_pipeline.get());
 }
 
 std::pair<::vitreo::graphics::BackendPipeline*, ::vitreo::graphics::BackendPipeline*>
 Frontend::instance_cull_variants(PipelineState& pso, bool indirect) {
     ensure_backend_built(pso);
-    std::lock_guard<std::recursive_mutex> variant_hold(m_variant_mutex);
+    std::lock_guard<std::recursive_mutex> variant_hold(variant_mutex(pso));
     auto& cull = pso.vertex_cull;
     auto& refused = indirect ? cull.instance_indirect_refused : cull.instance_prepass_refused;
     auto& producer_pipeline = indirect ? cull.instance_args_pipeline : cull.instance_prepass_pipeline;
     auto& consumer_pipeline = indirect ? cull.instance_survivor_pipeline : cull.instance_flags_pipeline;
     if (refused) return {};
     if (!producer_pipeline) {
-        if (indirect && pso.ps.present) {
-            const auto fragment = ::vitreo::graphics::parse_dxbc(pso.ps.bytecode.data(), pso.ps.bytecode.size());
-            if (!fragment.has_input_signature || pso.ps.reads_primitive_id ||
+        if (indirect && pso.ps->present) {
+            const auto fragment = parse_kept(pso.ps->bytecode);
+            if (!fragment.has_input_signature || pso.ps->reads_primitive_id ||
                 std::any_of(fragment.input_signature.begin(), fragment.input_signature.end(),
                     [](const auto& input) {
                         return input.system_value_type == D3D_NAME_CULL_DISTANCE;
@@ -5328,7 +6096,7 @@ std::unique_ptr<::vitreo::graphics::BackendPipeline> Frontend::make_render_varia
     const bool instance_consumer = instance_cull == InstanceCullPass::Consume;
     if ((cull_index || cull_decode) && corner_vertices != 3) return nullptr;
     const bool prove_instance_cull = corner_vertices == 3 && !cull_index && !cull_decode &&
-                                    switches::d3d12::use_native_instance_cull(~0u);
+                                    switches::d3d12::use_native_instance_cull();
     const bool cull_shader = corner_vertices != 0 || native_instance_cull;
     u64 key = 1469598103934665603ull;
     for (u32 stride : strides) key = (key ^ stride) * 1099511628211ull;
@@ -5354,7 +6122,7 @@ std::unique_ptr<::vitreo::graphics::BackendPipeline> Frontend::make_render_varia
     std::array<unsigned, ::vitreo::graphics::BACKEND_MAX_VERTEX_BUFFERS> inferred{};
     for (const InputElement& element : state.input_layout) {
         const CompiledShader::Input* input = nullptr;
-        for (const auto& candidate : pso.vs.inputs) {
+        for (const auto& candidate : pso.vs->inputs) {
             if (candidate.semantic_index == element.semantic_index &&
                 semantic_equal(candidate.semantic, element.semantic)) {
                 input = &candidate;
@@ -5437,8 +6205,9 @@ std::unique_ptr<::vitreo::graphics::BackendPipeline> Frontend::make_render_varia
         }
     }
     if (dynamic) {
-        if (statistics || state.vertex_pulling) return nullptr;
-        desc.dynamic_vertex_strides = true;
+        if (statistics) return nullptr;
+        // A shader that fetches its vertices takes them from the draw's table.
+        desc.dynamic_vertex_strides = !state.vertex_pulling;
     }
     if (cull_shader) {
         // The shader fetches its list, its indexes and its inputs itself,
@@ -5475,9 +6244,8 @@ std::unique_ptr<::vitreo::graphics::BackendPipeline> Frontend::make_render_varia
             vertex.vertex_cull_private_distances = consume_args;
             vertex.vertex_cull_instance_flags = instance_consumer;
             if (instance_consumer) {
-                const auto fragment = ::vitreo::graphics::parse_dxbc(
-                    pso.ps.bytecode.data(), pso.ps.bytecode.size());
-                vertex.vertex_cull_private_distances = !pso.ps.present ||
+                const auto fragment = parse_kept(pso.ps->bytecode);
+                vertex.vertex_cull_private_distances = !pso.ps->present ||
                     (fragment.has_input_signature &&
                      std::none_of(fragment.input_signature.begin(), fragment.input_signature.end(),
                          [](const auto& input) {
@@ -5492,8 +6260,10 @@ std::unique_ptr<::vitreo::graphics::BackendPipeline> Frontend::make_render_varia
             if (share_cull_peers) vertex.vertex_cull_peers_emitted = &peers_emitted;
             vertex.vertex_cull_index_pass = cull_index;
             vertex.vertex_cull_decode_draw = cull_decode;
+            const bool direct = native_instance_cull && !consume_args && !pso.general_program;
+            vertex.vertex_direct = direct;
             CompiledShader built;
-            if (compile_shader(pso.vs.bytecode, ::vitreo::graphics::ShaderStage::Vertex,
+            if (compile_shader(pso.vs->bytecode, ::vitreo::graphics::ShaderStage::Vertex,
                                built, "ExecuteCommandLists", pso.root.get(),
                                D3D12_SHADER_VISIBILITY_VERTEX, nullptr,
                                &vertex) != S_OK ||
@@ -5511,8 +6281,9 @@ std::unique_ptr<::vitreo::graphics::BackendPipeline> Frontend::make_render_varia
             if (share_cull_peers && !peers_emitted &&
                 (!instance_invariant || pad_cull_peers)) return nullptr;
             cached = std::move(built.msl);
-            if (prove_instance_cull) {
-                pso.vertex_cull.instance_invariant.store(instance_invariant, std::memory_order_relaxed);
+            if (direct) pso.vertex_cull.native_instance_record = std::move(built.vertex_record);
+            if (instance_invariant) {
+                pso.vertex_cull.instance_invariant.store(true, std::memory_order_relaxed);
             }
             if (corner_draw && !share_cull_peers && !instance_consumer) {
                 pso.vertex_cull.corner_msl_vertices = corner_vertices;
@@ -5526,8 +6297,8 @@ std::unique_ptr<::vitreo::graphics::BackendPipeline> Frontend::make_render_varia
     // A per-corner variant's vertex shader is already in the desc.
     std::string vertex_msl = cull_shader
                                  ? std::move(desc.vertex_shader_msl)
-                                 : pso.vs.msl.str();
-    std::string fragment_msl = pso.ps.present ? pso.ps.msl.str() : std::string();
+                                 : pso.vs->msl.str();
+    std::string fragment_msl = pso.ps->present ? pso.ps->msl.str() : std::string();
     // The cull index pass only writes indexes: no primitive reaches the
     // rasterizer.
     if (cull_index || instance_producer) fragment_msl.clear();
@@ -5550,8 +6321,8 @@ std::unique_ptr<::vitreo::graphics::BackendPipeline> Frontend::make_render_varia
         // outputs) draws as before: its CPrimitives are then unmeasured
         // (statistics_clip invalid), never invented.
         pso.statistics_capture_registers.clear();
-        pso.statistics_clip = ::vitreo::graphics::StatsClipLayout{};
-        if (compile_shader(pso.vs.bytecode, ::vitreo::graphics::ShaderStage::Vertex, built,
+        pso.statistics_clip.own() = {};
+        if (compile_shader(pso.vs->bytecode, ::vitreo::graphics::ShaderStage::Vertex, built,
                            "ExecuteCommandLists", pso.root.get(),
                            D3D12_SHADER_VISIBILITY_VERTEX, nullptr,
                            &vertex) == S_OK &&
@@ -5559,12 +6330,11 @@ std::unique_ptr<::vitreo::graphics::BackendPipeline> Frontend::make_render_varia
             vertex_msl = std::move(built.msl);
             specialize = false;
             pso.statistics_capture_registers = registers;
-            const auto container = ::vitreo::graphics::parse_dxbc(
-                pso.vs.bytecode.data(), pso.vs.bytecode.size());
-            pso.statistics_clip = ::vitreo::graphics::stats_clip_layout_of(
+            const auto container = parse_kept(pso.vs->bytecode);
+            pso.statistics_clip.own() = ::vitreo::graphics::stats_clip_layout_of(
                 container.output_signature, registers, 0);
         }
-        if (pso.ps.present) fragment_msl = statistics_fragment(pso);
+        if (pso.ps->present) fragment_msl = statistics_fragment(pso);
     }
     if (specialize) {
         // The pipeline's own vertex shader with other vertex inputs: the
@@ -5577,8 +6347,9 @@ std::unique_ptr<::vitreo::graphics::BackendPipeline> Frontend::make_render_varia
                 vs_options.vertex_input_component_types;
             vertex.vertex_pulling = vs_options.vertex_pulling;
             vertex.vertex_pull = vs_options.vertex_pull;
+            vertex.vertex_direct = !pso.general_program;
             CompiledShader built;
-            if (compile_shader(pso.vs.bytecode, ::vitreo::graphics::ShaderStage::Vertex, built,
+            if (compile_shader(pso.vs->bytecode, ::vitreo::graphics::ShaderStage::Vertex, built,
                                "ExecuteCommandLists", pso.root.get(),
                                D3D12_SHADER_VISIBILITY_VERTEX, nullptr,
                                &vertex) != S_OK ||
@@ -5589,17 +6360,18 @@ std::unique_ptr<::vitreo::graphics::BackendPipeline> Frontend::make_render_varia
                 return nullptr;
             }
             pso.converted_vs_msl = std::move(built.msl);
+            pso.converted_vs_record = std::move(built.vertex_record);
         }
         vertex_msl = pso.converted_vs_msl.str();
     }
     desc.vertex_shader_msl = std::move(vertex_msl);
     desc.fragment_shader_msl = std::move(fragment_msl);
-    desc.vertex_math_mode = pso.vs.math_mode;
-    desc.fragment_math_mode = pso.ps.math_mode;
-    desc.preserve_invariance = pso.vs.preserve_invariance;
+    desc.vertex_math_mode = pso.vs->math_mode;
+    desc.fragment_math_mode = pso.ps->math_mode;
+    desc.preserve_invariance = pso.vs->preserve_invariance;
     desc.vertex_entry_point = "main0";
     desc.fragment_entry_point = "main0";
-    apply_color_state(state, pso.ps.present, desc);
+    apply_color_state(state, pso.ps->present, desc);
     // D3D11.3 17.10 / Learn D3D12_DEPTH_STENCIL_DESC1: DepthEnable FALSE
     // turns the depth test and depth writes off, StencilEnable FALSE the
     // stencil test and writes, DepthBoundsTestEnable FALSE the bounds test.
@@ -5623,6 +6395,14 @@ std::unique_ptr<::vitreo::graphics::BackendPipeline> Frontend::make_render_varia
                      (share_cull_peers ? 0xC0115A4Eull : 0ull) ^
                      (pad_cull_peers ? 0xC0115A50ull : 0ull);
     if (cull_index || instance_producer) desc.rasterization_enabled = false;
+    // Made by the build, not by a draw afterwards.
+    desc.compile_on_caller =
+        pso.deferred && !pso.deferred->finished.load(std::memory_order_acquire);
+    if (build_scratch().libraries_only) {
+        m_backend.precompile_pipeline_functions(desc);
+        build_scratch().libraries_stored = true;
+        return nullptr;
+    }
     auto pipeline = m_backend.create_pipeline(desc);
     if (!pipeline || !pipeline->valid()) {
         // The dynamic form is an optimisation: its draws fall back to the
@@ -5645,7 +6425,7 @@ std::unique_ptr<::vitreo::graphics::BackendPipeline> Frontend::make_render_varia
         }
         return nullptr;
     }
-    if (!pipeline->dynamic_vertex_strides() && dynamic) return nullptr;
+    if (desc.dynamic_vertex_strides && !pipeline->dynamic_vertex_strides()) return nullptr;
     if (dynamic) {
         pso.dynamic_stream_mask = 0;
         for (const auto& attribute : desc.vertex_attributes) {
@@ -5667,6 +6447,7 @@ std::string Frontend::statistics_fragment(PipelineState& pso) {
         pixel.primitive_id_varying = pso.mesh.active;
         pixel.color_output_mask = color_output_mask(pso.graphics);
         pixel.dual_source_blending = dual_source_blending(pso.graphics);
+        pixel.single_sample = single_sample(pso.graphics);
         CompiledShader counted;
         // Translated at replay: with this pipeline's SV_ViewID (a view of a
         // view-instanced pipeline), not the build's (0 by now), and its mesh
@@ -5674,12 +6455,12 @@ std::string Frontend::statistics_fragment(PipelineState& pso) {
         const u32 saved_view = build_scratch().view_id;
         const std::array<u8, 32> saved_split = build_scratch().primitive_split;
         build_scratch().view_id = pso.view_id;
-        build_scratch().primitive_split = pso.mesh.active ? pso.mesh.ms_layout.ps_primitive_split
+        build_scratch().primitive_split = pso.mesh.active ? pso.mesh.ms_layout->ps_primitive_split
                                                   : std::array<u8, 32>{};
-        if (pso.ps.present &&
+        if (pso.ps->present &&
             logic_op_variant(pso.graphics, logic, "ExecuteCommandLists") ==
                 S_OK &&
-            compile_shader(pso.ps.bytecode, ::vitreo::graphics::ShaderStage::Fragment,
+            compile_shader(pso.ps->bytecode, ::vitreo::graphics::ShaderStage::Fragment,
                            counted, "ExecuteCommandLists", pso.root.get(),
                            D3D12_SHADER_VISIBILITY_PIXEL, &logic, &pixel,
                            // A raster-emulated pixel shader keeps its
@@ -5694,7 +6475,7 @@ std::string Frontend::statistics_fragment(PipelineState& pso) {
     }
     // Uncounted, the pixel shader draws as before and PSInvocations is
     // reported unmeasured.
-    return pso.statistics_pixels ? pso.statistics_fragment_msl.str() : pso.ps.msl.str();
+    return pso.statistics_pixels ? pso.statistics_fragment_msl.str() : pso.ps->msl.str();
 }
 
 ::vitreo::graphics::BackendComputePipeline* Frontend::statistics_kernel(
@@ -5727,23 +6508,42 @@ std::string Frontend::statistics_fragment(PipelineState& pso) {
                : nullptr;
 }
 
+namespace {
+
+constexpr u64 kLoweredScratchChunkBytes = u64{32} << 20;
+constexpr u64 kLoweredScratchAlign = 256;
+
+/// GPU-private memory for a chunk that holds @p bytes; null when there is none.
+std::unique_ptr<::vitreo::graphics::BackendHeap> lowered_scratch_heap(
+    ::vitreo::graphics::GraphicsBackendDevice& backend, u64 bytes, u64& size) {
+    ::vitreo::graphics::BackendHeapDesc desc{};
+    desc.size = std::max(kLoweredScratchChunkBytes, (bytes + 0xFFFFFu) & ~u64{0xFFFFF});
+    desc.cpu_visible = false;
+    desc.buffers_only = true;
+    auto heap = backend.create_heap(desc);
+    if (!heap || heap->buffer() == nullptr) return nullptr;
+    size = desc.size;
+    return heap;
+}
+
+}  // namespace
+
 bool Frontend::lowered_scratch(u64 bytes, ::vitreo::graphics::BackendBuffer*& buffer,
                                u64& offset) {
-    constexpr u64 kChunkBytes = u64{32} << 20;
-    constexpr u64 kAlign = 256;
     // Completed memory kept for reuse beyond that in use, a window's worth
     // (Replayer::hoist_window); more is freed. Keeping less would allocate
     // it again every frame, and the GPU maps new memory before it runs.
     constexpr u64 kIdleBytesKept = u64{256} << 20;
     const u64 generation = m_backend.recording_generation();
     if (generation == 0 || bytes == 0) return false;
-    bytes = (bytes + kAlign - 1) & ~(kAlign - 1);
+    bytes = (bytes + kLoweredScratchAlign - 1) & ~(kLoweredScratchAlign - 1);
     std::lock_guard lock(m_lowered_scratch_mutex);
-    auto& chunks = m_lowered_scratch;
+    LoweredScratchPool& pool = m_lowered_scratch[m_independent_work ? 1 : 0];
+    auto& chunks = pool.chunks;
     const auto done = [&](const LoweredScratchChunk& chunk) {
         return chunk.generation == 0 || m_backend.generation_complete(chunk.generation);
     };
-    usize& current = m_lowered_scratch_current;
+    usize& current = pool.current;
     if (current >= chunks.size() || chunks[current].used + bytes > chunks[current].size) {
         current = ~usize{0};
         u64 idle = 0;
@@ -5768,14 +6568,9 @@ bool Frontend::lowered_scratch(u64 bytes, ::vitreo::graphics::BackendBuffer*& bu
             ++i;
         }
         if (current == ~usize{0}) {
-            ::vitreo::graphics::BackendHeapDesc desc{};
-            desc.size = std::max(kChunkBytes, (bytes + 0xFFFFFu) & ~u64{0xFFFFF});
-            desc.cpu_visible = false;
-            desc.buffers_only = true;
             LoweredScratchChunk chunk;
-            chunk.heap = m_backend.create_heap(desc);
-            if (!chunk.heap || chunk.heap->buffer() == nullptr) return false;
-            chunk.size = desc.size;
+            chunk.heap = lowered_scratch_heap(m_backend, bytes, chunk.size);
+            if (!chunk.heap) return false;
             chunks.push_back(std::move(chunk));
             current = chunks.size() - 1;
         }
@@ -5790,13 +6585,38 @@ bool Frontend::lowered_scratch(u64 bytes, ::vitreo::graphics::BackendBuffer*& bu
 
 void Frontend::lowered_scratch_rewind() {
     std::lock_guard lock(m_lowered_scratch_mutex);
-    for (LoweredScratchChunk& chunk : m_lowered_scratch) chunk.used = 0;
-    m_lowered_scratch_current = m_lowered_scratch.empty() ? ~usize{0} : 0;
+    LoweredScratchPool& pool = m_lowered_scratch[m_independent_work ? 1 : 0];
+    for (LoweredScratchChunk& chunk : pool.chunks) chunk.used = 0;
+    pool.current = pool.chunks.empty() ? ~usize{0} : 0;
+}
+
+bool Frontend::translated_scratch(TranslatedScratch& at, u64 bytes,
+                                  ::vitreo::graphics::BackendBuffer*& buffer, u64& offset) {
+    if (bytes == 0) return false;
+    bytes = (bytes + kLoweredScratchAlign - 1) & ~(kLoweredScratchAlign - 1);
+    std::lock_guard lock(m_lowered_scratch_mutex);
+    auto& chunks = m_translated_scratch;
+    while (at.chunk < chunks.size() && chunks[at.chunk].size - at.used < bytes) {
+        ++at.chunk;
+        at.used = 0;
+    }
+    if (at.chunk >= chunks.size()) {
+        LoweredScratchChunk chunk;
+        chunk.heap = lowered_scratch_heap(m_backend, bytes, chunk.size);
+        if (!chunk.heap) return false;
+        at = {chunks.size(), 0};
+        chunks.push_back(std::move(chunk));
+    }
+    buffer = chunks[at.chunk].heap->buffer();
+    offset = at.used;
+    at.used += bytes;
+    return true;
 }
 
 const ::vitreo::graphics::BackendBuffer* Frontend::null_constants() {
     std::call_once(m_null_constants_once, [&] {
-        const std::array<u8, 256> zeros{};
+        // Also a heap window's buffer of zeros.
+        const std::array<u8, ::vitreo::graphics::kDescriptorHeapWindowZeroBytes> zeros{};
         ::vitreo::graphics::BackendBufferDesc desc{};
         desc.byte_width = zeros.size();
         desc.constant_buffer = true;
@@ -5844,7 +6664,14 @@ void Frontend::return_lowered_small(
     blocks.clear();
 }
 
+void Frontend::add_lowered_feedback(
+    std::shared_ptr<::vitreo::graphics::BackendBuffer> resolved, u64 generation) {
+    std::lock_guard lock(m_lowered_feedback_mutex);
+    m_lowered_feedback.push_back({std::move(resolved), generation});
+}
+
 void Frontend::poll_lowered_feedback() {
+    std::lock_guard lock(m_lowered_feedback_mutex);
     auto& list = m_lowered_feedback;
     for (usize i = 0; i < list.size();) {
         const auto& entry = list[i];
@@ -5863,13 +6690,13 @@ void Frontend::poll_lowered_feedback() {
                               "more captured vertices than the size limit "
                               "allows; it is dropped");
             } else {
-                m_lowered_record_capacity *= 4u;
+                m_lowered_record_capacity = m_lowered_record_capacity * 4u;
                 std::fprintf(stderr,
                              "[vitreo] d3d12: an indirect geometry / "
                              "tessellation draw needed more than the captured "
                              "vertices it was sized for; that draw was "
                              "dropped, capacity now %u\n",
-                             m_lowered_record_capacity);
+                             m_lowered_record_capacity.load());
             }
         }
         list.erase(list.begin() + static_cast<std::ptrdiff_t>(i));
@@ -5906,7 +6733,7 @@ void Frontend::poll_lowered_feedback() {
     const std::array<u32, ::vitreo::graphics::BACKEND_MAX_VERTEX_BUFFERS>& strides,
     bool relative) {
     // Parallel-replay workers form variants of one pipeline at once.
-    std::lock_guard<std::recursive_mutex> variant_hold(m_variant_mutex);
+    std::lock_guard<std::recursive_mutex> variant_hold(variant_mutex(pso));
     u64 key = 1469598103934665603ull;
     for (u32 stride : strides) key = (key ^ stride) * 1099511628211ull;
     if (relative) key = (key ^ 0x5E1A71u) * 1099511628211ull;
@@ -5932,18 +6759,17 @@ void Frontend::poll_lowered_feedback() {
     ::vitreo::graphics::DxbcTranslationOptions options{};
     options.view_id = pso.view_id;
     {
-        const auto container = ::vitreo::graphics::parse_dxbc(pso.vs.bytecode.data(),
-                                                     pso.vs.bytecode.size());
+        const auto container = parse_kept(pso.vs->bytecode);
         guard_flat_stage(container, options);
     }
     options.capture_vertex_outputs_to_buffer = true;
     options.capture_draw_relative = relative;
-    // pso.capture_msl keys records by the raw vertex id.
+    // pso.capture->msl keys records by the raw vertex id.
     bool specialize = relative;
     std::array<unsigned, ::vitreo::graphics::BACKEND_MAX_VERTEX_BUFFERS> inferred{};
     for (const InputElement& element : state.input_layout) {
         const CompiledShader::Input* input = nullptr;
-        for (const auto& candidate : pso.vs.inputs) {
+        for (const auto& candidate : pso.vs->inputs) {
             if (candidate.semantic_index == element.semantic_index &&
                 semantic_equal(candidate.semantic, element.semantic)) {
                 input = &candidate;
@@ -6010,11 +6836,11 @@ void Frontend::poll_lowered_feedback() {
         }
     }
     desc.vertex_stride = desc.vertex_buffer_strides[0];
-    std::string vertex_msl = pso.capture_msl;
+    std::string vertex_msl = pso.capture->msl;
     if (specialize) {
         CompiledShader specialized;
         const FlatCompiled built =
-            compile_flat(pso.vs.bytecode, ::vitreo::graphics::ShaderStage::Vertex,
+            compile_flat(pso.vs->bytecode, ::vitreo::graphics::ShaderStage::Vertex,
                          options, specialized, "ExecuteCommandLists",
                          pso.root.get());
         if (built.hr != S_OK) {
@@ -6023,7 +6849,7 @@ void Frontend::poll_lowered_feedback() {
         vertex_msl = std::move(specialized.msl);
     }
     desc.vertex_shader_msl = std::move(vertex_msl);
-    desc.vertex_math_mode = pso.capture_math;
+    desc.vertex_math_mode = pso.capture->math_mode;
     desc.vertex_entry_point = "main0";
     desc.rasterization_enabled = false;
     desc.color_formats[0] = ::vitreo::graphics::PixelFormat::RGBA8Unorm;
@@ -6047,7 +6873,7 @@ void Frontend::poll_lowered_feedback() {
     std::unique_ptr<::vitreo::graphics::BackendPipeline>& slot,
     ::vitreo::graphics::BackendPrimitiveTopology topology, bool statistics) {
     // Parallel-replay workers form variants of one pipeline at once.
-    std::lock_guard<std::recursive_mutex> variant_hold(m_variant_mutex);
+    std::lock_guard<std::recursive_mutex> variant_hold(variant_mutex(pso));
     if (slot) return slot.get();
     if (vertex_msl.empty()) return nullptr;
     if (pso.refused_variant_slots.contains(&slot)) return nullptr;
@@ -6059,20 +6885,20 @@ void Frontend::poll_lowered_feedback() {
     ::vitreo::graphics::BackendPipelineDesc desc{};
     desc.vertex_shader_msl = vertex_msl.str();
     desc.fragment_shader_msl =
-        !pso.ps.present ? std::string()
+        !pso.ps->present ? std::string()
         : statistics    ? statistics_fragment(pso)
-                        : pso.ps.msl.str();
+                        : pso.ps->msl.str();
     // With no pixel shader, a raster-emulated pass C still needs its
     // coverage test (a conservative depth-only pass).
-    if (!pso.ps.present && pso.raster.active) {
+    if (!pso.ps->present && pso.raster.active) {
         desc.fragment_shader_msl =
             ::vitreo::graphics::generate_raster_emulation_fragment_msl(pso.raster.ps);
     }
-    desc.fragment_math_mode = pso.ps.math_mode;
+    desc.fragment_math_mode = pso.ps->math_mode;
     desc.vertex_entry_point = ::vitreo::graphics::kGsPassthroughEntryPoint;
     desc.fragment_entry_point = "main0";
     desc.input_primitive_class = ::vitreo::graphics::primitive_class_of(topology);
-    apply_color_state(pso.graphics, pso.ps.present, desc);
+    apply_color_state(pso.graphics, pso.ps->present, desc);
     // A raster-emulated pass C with no target rasterizes one sample.
     if (pso.raster.active && desc.attachmentless) desc.sample_count = 1;
     desc.cache_key = std::hash<std::string>{}(desc.vertex_shader_msl) ^ pso.serial ^
@@ -6110,6 +6936,8 @@ void Frontend::poll_lowered_feedback() {
 
 bool Frontend::tessellator_kernels(::vitreo::graphics::BackendComputePipeline*& patch,
                                    ::vitreo::graphics::BackendComputePipeline*& scan) {
+    // Lists translate on several threads at once.
+    std::lock_guard<std::recursive_mutex> hold(m_variant_mutex);
     if (!m_tess_patch || !m_tess_scan) {
         const std::string msl = ::vitreo::graphics::tess::tessellator_msl();
         ::vitreo::graphics::BackendComputePipelineDesc desc{};
@@ -6225,7 +7053,8 @@ void Frontend::create_compute_pipeline_state(
         m.set_return(S_FALSE);
         return;
     }
-    m.set_return(return_new_object(std::move(pso), m.arg_ptr(first + 1), out));
+    m.set_return(return_new_object(std::move(pso), m.arg_ptr(first + 1), out,
+                                   m_lock.mode() == FrontendRwLock::Mode::Shared));
 }
 
 u32 Frontend::finish_compute_pipeline(PipelineState& pso, const char* api) {
@@ -6236,9 +7065,9 @@ u32 Frontend::finish_compute_pipeline(PipelineState& pso, const char* api) {
 
 u32 Frontend::compile_compute_backend(PipelineState& pso, const char* api) {
     ::vitreo::graphics::BackendComputePipelineDesc desc{};
-    desc.compute_shader_msl = pso.cs.msl;
+    desc.compute_shader_msl = pso.cs->msl;
     desc.compute_entry_point = "main0";
-    desc.math_mode = pso.cs.math_mode;
+    desc.math_mode = pso.cs->math_mode;
     ::vitreo::graphics::last_pipeline_failure().clear();
     pso.compute_pipeline = m_backend.create_compute_pipeline(desc);
     if (!pso.compute_pipeline || !pso.compute_pipeline->valid()) {
@@ -6629,7 +7458,8 @@ void Frontend::create_pipeline_state(
         m.set_return(S_FALSE);
         return;
     }
-    m.set_return(return_new_object(std::move(pso), m.arg_ptr(first + 1), out));
+    m.set_return(return_new_object(std::move(pso), m.arg_ptr(first + 1), out,
+                                   m_lock.mode() == FrontendRwLock::Mode::Shared));
 }
 
 void Frontend::pipeline_state_method(Marshaler& m, PipelineState& pso,

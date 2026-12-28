@@ -508,9 +508,9 @@ TEST_F(D3D11ManagerTest, ForeignCompositionClipReusesLastPresentedFrame) {
 
 TEST_F(D3D11ManagerTest,
        DirectCompositionCommitAppliesAncestorClipToChildContent) {
-    // Learn SetClip: the clip restricts this visual and its subtree. CEF
-    // puts the swap chain on a child visual under a clipped parent; Commit
-    // must bind that tree instead of returning E_NOTIMPL.
+    // Learn SetClip: the clip restricts this visual and its subtree. A browser
+    // engine puts the swap chain on a child visual under a clipped parent;
+    // Commit must bind that tree instead of returning E_NOTIMPL.
     create_default_device();
     const GuestAddr device = memory.read_u64(DEVICE_OUT).value();
     ASSERT_NE(device, 0u);

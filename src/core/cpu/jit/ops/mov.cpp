@@ -83,11 +83,15 @@ void JitCompiler::compile_mov32(const DecodedInstruction& instr, u64 next_rip) {
             emit_load_gpr32(arm_src, op1.reg);
             emit_store_gpr32(arm_src, op0.reg);
             break;
-        } else if (!try_esp_disp_load32(REG_SCRATCH0, op1.mem)) {
-            const u8 addr = emit_addr32(REG_SCRATCH2, op1.mem, next_rip);
-            emit_guest_load32(REG_SCRATCH0, addr);
         }
-        emit_store_gpr32(REG_SCRATCH0, op0.reg);
+        // A refused load leaves its register as it was, so it may be the
+        // guest's.
+        const u8 into = direct32_possible() && op0.reg < 8 ? m_pin_arm[op0.reg] : REG_SCRATCH0;
+        if (!try_esp_disp_load32(into, op1.mem)) {
+            const u8 addr = emit_addr32(REG_SCRATCH2, op1.mem, next_rip);
+            emit_guest_load32(into, addr);
+        }
+        emit_store_gpr32(into, op0.reg);
         break;
     }
 
@@ -100,10 +104,12 @@ void JitCompiler::compile_mov32(const DecodedInstruction& instr, u64 next_rip) {
             emit_load_gpr32(arm_src, op1.reg);
             emit_store_gpr32(arm_src, op0.reg);
         } else {
-            emit_load_gpr32(REG_SCRATCH0, op1.reg);
-            if (try_esp_disp_store32(REG_SCRATCH0, op0.mem)) break;
+            const u8 from = direct32_possible() && op1.reg < 8 ? m_pin_arm[op1.reg]
+                                                               : REG_SCRATCH0;
+            emit_load_gpr32(from, op1.reg);
+            if (try_esp_disp_store32(from, op0.mem)) break;
             const u8 addr = emit_addr32(REG_SCRATCH2, op0.mem, next_rip);
-            emit_guest_store32(REG_SCRATCH0, addr);
+            emit_guest_store32(from, addr);
         }
         break;
     }
@@ -429,16 +435,18 @@ void JitCompiler::compile_mov_widen(const DecodedInstruction& instr, u64 next_ri
     }
 
     case Opcode::MOV_EAX_MOFFS32: {
+        const u8 into = direct32_possible() ? m_pin_arm[0] : REG_SCRATCH0;
         emit_compute_ea(REG_SCRATCH2, op1.mem, next_rip);
-        emit_guest_load32(REG_SCRATCH0, REG_SCRATCH2);
-        emit_store_gpr32(REG_SCRATCH0, static_cast<u8>(RegIndex::RAX));
+        emit_guest_load32(into, REG_SCRATCH2);
+        emit_store_gpr32(into, static_cast<u8>(RegIndex::RAX));
         break;
     }
 
     case Opcode::MOV_MOFFS32_EAX: {
-        emit_load_gpr32(REG_SCRATCH0, static_cast<u8>(RegIndex::RAX));
+        const u8 from = direct32_possible() ? m_pin_arm[0] : REG_SCRATCH0;
+        emit_load_gpr32(from, static_cast<u8>(RegIndex::RAX));
         emit_compute_ea(REG_SCRATCH2, op0.mem, next_rip);
-        emit_guest_store32(REG_SCRATCH0, REG_SCRATCH2);
+        emit_guest_store32(from, REG_SCRATCH2);
         break;
     }
 

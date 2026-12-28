@@ -25,6 +25,7 @@
 #include "ipc/hwnd_registry.hpp"
 #include "windowing/cocoa/window_presentation.hpp"
 #include "windowing/cocoa/app_icon_presentation.hpp"
+#include "windowing/contracts/pointer_state.hpp"
 #include "graphics/common/perf_diag.hpp"
 #include "graphics/common/surface_presenter.hpp"
 #include <string>
@@ -171,6 +172,7 @@ void CocoaBridge::apply_host_cursor_visibility() {
 }
 
 void CocoaBridge::set_cursor_visible(bool visible) {
+    note_pointer_hidden(!visible);
     // This is a synchronous hop onto the Cocoa main thread, and that thread is
     // concurrently servicing window-server events -- so a caller that asks for
     // a state the cursor is already in still blocks for a full round trip.

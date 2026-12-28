@@ -9,10 +9,9 @@
 // (kLinearCheckWatched); the store then takes the cold helper, which performs
 // the write, the SMC notify AND the write-watch record.
 //
-// These tests pin the two obligations that the removed inline work used to
-// carry -- self-modifying-code invalidation and write-watch dirty reporting
-// (docs: getwritewatch_gc_landmine, locked_atomics_write_watch_landmine) --
-// plus proof that the cheaper lowering is the one actually emitted.
+// These tests pin the store's two obligations -- self-modifying-code
+// invalidation and write-watch dirty reporting -- plus proof that the cheaper
+// lowering is the one actually emitted.
 
 #include <gtest/gtest.h>
 
@@ -58,8 +57,11 @@ protected:
     void SetUp() override {
         m_memory = std::make_unique<GuestMemory>();
         ASSERT_TRUE(m_memory->enable_linear_reservation(kReservation));
+        const bool view = std::getenv("VITREO_TEST_LINEAR32_VIEW") != nullptr;
+        if (view) ASSERT_TRUE(m_memory->enable_linear32_jit_view());
         ASSERT_TRUE(register_linear_reservation(m_memory->linear_base(),
                                                 kReservation));
+        if (view) ASSERT_TRUE(register_linear32_jit_view(m_memory->linear_jit_view_base()));
         // Without the check map the legacy multi-map probe is emitted and none
         // of this is under test.
         ASSERT_NE(m_memory->linear_check_page_map(), nullptr);
@@ -73,7 +75,9 @@ protected:
     }
 
     void TearDown() override {
-        if (m_memory) unregister_linear_reservation(m_memory->linear_base());
+        if (!m_memory) return;
+        if (m_memory->linear_jit_view_enabled()) unregister_linear_jit_view();
+        unregister_linear_reservation(m_memory->linear_base());
     }
 
     static BasicBlock decode_at(GuestAddr at, const std::vector<u8>& code) {
@@ -159,9 +163,9 @@ TEST_F(JitLinearStoreCheckByteTest, CheckByteLoweringIsEmittedAndSmaller) {
 }
 
 // An under-reported GetWriteWatch dirty page is a silent lie that makes a guest
-// collector free live objects. The check byte removed the inline mark every
-// store used to pay, so the obligation now rests entirely on
-// kLinearCheckWatched routing a watched page to the recording helper.
+// collector free live objects. With the check byte a store has no inline mark,
+// so the obligation rests entirely on kLinearCheckWatched routing a watched
+// page to the recording helper.
 TEST_F(JitLinearStoreCheckByteTest, WriteWatchSeesDirectStore) {
     WatchScope watch(kData, kDataSize);
 
@@ -303,7 +307,7 @@ TEST_F(JitLinearStoreCheckByteTest, WriteWatchSeesLockedRmw) {
 }
 
 // A store onto a page holding a compiled block must still invalidate it: the
-// check byte's kLinearCheckHoldsCode is now the only thing that routes the
+// check byte's kLinearCheckHoldsCode is the only thing that routes the
 // store to the helper that notifies.
 TEST_F(JitLinearStoreCheckByteTest, StoreOntoCompiledPageInvalidatesBlock) {
     const std::vector<u8> victim = {0xB8, 0x11, 0x22, 0x33, 0x44, 0xC3};
@@ -397,11 +401,11 @@ TEST_F(JitLinearStoreCheckByteTest, FlagsSurviveStoreBetweenProducerAndConsumer)
 }
 
 // The 32-bit shape of JitLinear64Test.MemoryAddImmediateAboveTheWindowSets-
-// TheResultsFlags (Spotify's renderer): a memory-destination ADD, a JE after
-// it, and a store that takes the cold stub's write helper, which clobbers the
-// caller-saved registers. 32-bit flag liveness publishes this ADD's record
-// inline today, so the skipped-record replay that failed in 64-bit code does
-// not arise here; this guards both edges if it ever does. ADD sets ZF exactly
+// TheResultsFlags: a memory-destination ADD, a JE after it, and a store that
+// takes the cold stub's write helper, which clobbers the caller-saved
+// registers. 32-bit flag liveness publishes this ADD's record inline, so the
+// skipped-record replay of 64-bit code does not arise here; this guards both
+// edges if it ever does. ADD sets ZF exactly
 // when the sum is zero (Intel SDM Vol. 2A, ADD): a nonzero sum falls through
 // to the JMP, a zero sum takes JE with the ADD's flags. The target shares a
 // host page with the compiled code.
@@ -474,8 +478,8 @@ TEST_F(JitLinearStoreCheckByteTest, MemoryAddFlagsSurviveItsOwnHelperStore) {
 // its own stack. The target belongs in REG_CALL_TMP (X21), inside AAPCS64's
 // callee-saved X19-X28.
 //
-// The Sims 3 hit this on essentially every call: Mono maps its code heap
-// directly above its thread stack.
+// A guest that maps its code heap directly above its thread stack, as Mono may
+// do, reaches this on essentially every call.
 TEST_F(JitLinearStoreCheckByteTest, IndirectCallTargetSurvivesHelperStackPush) {
     constexpr GuestAddr kCallee = kData + 0x800;
     constexpr GuestAddr kCallSite = kCode + 0x800;
@@ -503,8 +507,8 @@ TEST_F(JitLinearStoreCheckByteTest, IndirectCallTargetSurvivesHelperStackPush) {
     // returning without a call, so nothing is clobbered and this test would
     // pass against the bug it exists to catch. kLinearCheckHoldsCode is what
     // reaches the helper -- and that is the real configuration, because a
-    // guest that maps its code heap next to its thread stack (Mono, in The
-    // Sims 3) marks the shared 16 KiB host page exactly this way.
+    // guest that maps its code heap next to its thread stack (as Mono may do)
+    // marks the shared 16 KiB host page exactly this way.
     const std::vector<u8> victim = {0xB8, 0x11, 0x22, 0x33, 0x44, 0xC3};
     ASSERT_TRUE(m_memory->write_bytes(kCode, victim.data(), victim.size()));
     BasicBlock vblock = build_block(victim);
@@ -551,6 +555,127 @@ TEST_F(JitLinearStoreCheckByteTest, StoreToUnmappedStillRaises) {
 
     EXPECT_TRUE(cpu.pending_raise.active)
         << "a store to unmapped memory did not raise";
+}
+
+// With release stores whose 16-byte crossing faults, one check byte is enough:
+// a store that also enters the next host page has to cross 16 bytes first.
+TEST_F(JitLinearStoreCheckByteTest, StoreProbesOnePageWhenCrossingFaults) {
+    if (m_memory->linear_jit_view_enabled()) GTEST_SKIP() << "the view's stores probe nothing";
+    const std::vector<u8> code = {0x89, 0x03};  // MOV [EBX], EAX
+    ASSERT_TRUE(m_memory->write_bytes(kCode, code.data(), code.size()));
+    const auto compile_with = [&](const char* by_fault) {
+        setenv("VITREO_JIT_TSO_CROSSING_FAULT", by_fault, 1);
+        BlockCache cache;
+        JitCompiler jit(*m_memory);
+        jit.set_block_cache(&cache);
+        BasicBlock block = build_block(code);
+        CompiledBlock* cb = jit.compile(block);
+        usize probes = 0;
+        if (cb != nullptr) {
+            const auto* words = reinterpret_cast<const u32*>(cb->code);
+            for (u32 i = 0; i < cb->code_size / 4; ++i) {
+                // UBFX Xd, Xn, #14, #18: a check-map index.
+                probes += (words[i] & 0xFFFFFC00u) == 0xD34E7C00u;
+            }
+        }
+        return probes;
+    };
+    const usize both = compile_with("0");
+    const usize one = compile_with("1");
+    unsetenv("VITREO_JIT_TSO_CROSSING_FAULT");
+    EXPECT_EQ(one, 1u);
+    EXPECT_GT(both, one);
+}
+
+// Every placement of a 2- and a 4-byte store around a host page boundary, with
+// each page plain, watched, or holding translated code. The first run of a
+// crossing store faults and patches its site; the second takes the patched
+// way. Both must store the bytes, report exactly the touched watched pages and
+// retire the code they overwrite.
+TEST_F(JitLinearStoreCheckByteTest, StoresAroundAHostPageBoundary) {
+    enum Kind { Plain, Watched, Code };
+    constexpr GuestAddr kBig = 0x00800000;
+    constexpr GuestAddr kMid = kBig + 0x4000;
+    ASSERT_TRUE(m_memory->map_region(kBig, 0x8000, MemoryProtection::ReadWrite));
+    for (const u32 width : {2u, 4u}) {
+        std::vector<u8> code = {0x89, 0x03};  // MOV [EBX], EAX
+        if (width == 2) code.insert(code.begin(), 0x66);
+        ASSERT_TRUE(m_memory->write_bytes(kCode, code.data(), code.size()));
+        for (const Kind low : {Plain, Watched, Code}) {
+            for (const Kind high : {Plain, Watched, Code}) {
+                for (GuestAddr at = kMid - 18; at < kMid + 3; ++at) {
+                    SCOPED_TRACE(::testing::Message() << "width " << width << " low " << low
+                                 << " high " << high << " at " << std::hex << at);
+                    // A new compiler each time, so that the first run meets an
+                    // unpatched site.
+                    BlockCache cache;
+                    JitCompiler jit(*m_memory);
+                    jit.set_block_cache(&cache);
+                    BasicBlock block = build_block(code);
+                    CompiledBlock* cb = jit.compile(block);
+                    ASSERT_NE(cb, nullptr);
+                    for (int run = 0; run < 2; ++run) {
+                        const u64 fill = 0x9090909090909090ull;
+                        ASSERT_TRUE(m_memory->write_u64(kMid - 24, fill));
+                        ASSERT_TRUE(m_memory->write_u64(kMid - 16, fill));
+                        ASSERT_TRUE(m_memory->write_u64(kMid - 8, fill));
+                        ASSERT_TRUE(m_memory->write_u64(kMid, fill));
+                        // The page map outlives a region's registration.
+                        write_watch::clear_linear_pages(kBig, kBig + 0x8000);
+                        std::unique_ptr<WatchScope> watch_low, watch_high;
+                        if (low == Watched) watch_low = std::make_unique<WatchScope>(kBig, 0x4000);
+                        if (high == Watched) watch_high = std::make_unique<WatchScope>(kMid, 0x4000);
+                        const auto has_code = [&](GuestAddr where) {
+                            const std::vector<u8> nops(8, 0x90);
+                            BasicBlock* cached = cache.insert(decode_at(where, nops));
+                            ASSERT_NE(jit.compile(*cached), nullptr);
+                        };
+                        if (low == Code) has_code(kMid - 24);
+                        if (high == Code) has_code(kMid);
+                        CpuState cpu;
+                        init_cpu(cpu);
+                        cpu.gpr.set32(EBX, static_cast<u32>(at));
+                        cpu.gpr.set32(EAX, 0x44332211u + static_cast<u32>(run));
+                        (void)jit.execute(*cb, cpu);
+                        ASSERT_FALSE(cpu.pending_raise.active);
+                        for (GuestAddr b = kMid - 24; b < kMid + 8; ++b) {
+                            u8 got = 0;
+                            ASSERT_TRUE(m_memory->read_bytes(b, &got, 1));
+                            const bool in = b >= at && b < at + width;
+                            const u32 value = 0x44332211u + static_cast<u32>(run);
+                            ASSERT_EQ(got, in ? static_cast<u8>(value >> (8 * (b - at))) : 0x90)
+                                << std::hex << b;
+                        }
+                        if (watch_low) EXPECT_EQ(watch_low->reported(3), at < kMid);
+                        if (watch_high) EXPECT_EQ(watch_high->reported(0), at + width > kMid);
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Intel SDM Vol. 3 6.5: a store is a fault, so one that reaches into a page
+// that is not there writes nothing, not even its bytes in the first page.
+TEST_F(JitLinearStoreCheckByteTest, StoreIntoAMissingSecondPageWritesNothing) {
+    constexpr GuestAddr kAlone = 0x01000000;
+    ASSERT_TRUE(m_memory->map_region(kAlone, 0x4000, MemoryProtection::ReadWrite));
+    const GuestAddr at = kAlone + 0x4000 - 2;
+    const std::vector<u8> code = {0x40, 0x89, 0x03};  // INC EAX; MOV [EBX], EAX
+    ASSERT_TRUE(m_memory->write_bytes(kCode, code.data(), code.size()));
+    BasicBlock block = build_block(code);
+    CompiledBlock* cb = m_jit->compile(block);
+    ASSERT_NE(cb, nullptr);
+    for (int run = 0; run < 2; ++run) {
+        CpuState cpu;
+        init_cpu(cpu);
+        cpu.gpr.set32(EBX, static_cast<u32>(at));
+        cpu.gpr.set32(EAX, 0xDEADBEEE);
+        (void)m_jit->execute(*cb, cpu);
+        EXPECT_TRUE(cpu.pending_raise.active);
+        EXPECT_EQ(cpu.gpr.get32(EAX), 0xDEADBEEFu);
+        EXPECT_EQ(m_memory->read_u16(at).value_or(1), 0u);
+    }
 }
 
 

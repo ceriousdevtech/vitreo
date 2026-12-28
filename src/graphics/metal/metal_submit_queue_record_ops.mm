@@ -47,7 +47,7 @@ void MetalSubmitQueue::record_resolve(void* src, void* dst, u32 src_level,
     op.blit_dst_slice = dst_slice;
     retain(op.blit_src);
     retain(op.blit_dst);
-    append_blit(std::move(op));
+    append_blit(std::move(op));  // a render pass, whose access is not known
 }
 
 void MetalSubmitQueue::record_blit_region(void* src, u32 src_x, u32 src_y,
@@ -107,7 +107,8 @@ u64 MetalSubmitQueue::record_prologue_copy(void* src, void* dst, usize size,
     retain(op.blit_src);
     retain(op.blit_dst);
     note_shared_access(op);
-    std::lock_guard<std::mutex> lock(m_mu);
+    std::unique_lock<std::mutex> lock(m_mu);
+    join_work_locked(lock);
     if (!m_running.load(std::memory_order_acquire)) {
         release_op(op);
         return 0;
@@ -207,6 +208,7 @@ void MetalSubmitQueue::record_compute(CsCompute&& compute,
     Op op{};
     op.kind = OpKind::Compute;
     op.compute = std::move(compute);
+    if (!op.compute->access) op.compute->access = GpuAccessScope::current();
     retain(op.compute->pipeline);
     if (flat_uav_counter_span) {
         for (unsigned k = 0; k < *flat_uav_counter_span; ++k) {
@@ -256,6 +258,7 @@ void MetalSubmitQueue::append_blit(Op&& op) {
     // the ranges they touch, not the memory behind them, so fence the blit
     // against everything before and after it (metal_tiled.hpp).
     auto& tiled = MetalTiled::instance();
+    if (op.kind != OpKind::Resolve) op.access = GpuAccessScope::current();
     const bool fence =
         tiled.self_aliased(op.blit_src) || tiled.self_aliased(op.blit_dst);
     if (fence) {

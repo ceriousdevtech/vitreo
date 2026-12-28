@@ -8,6 +8,7 @@
 #import <QuartzCore/CAMetalLayer.h>
 #include "metal_device.hpp"
 #include "graphics/common/diagnostic_path.hpp"
+#include "graphics/metal/metal_texture_bounds.hpp"
 #include "graphics/metal/metal_buffer.hpp"
 #include "graphics/metal/metal_swapchain.hpp"
 #include "graphics/metal/metal_submit_queue.hpp"
@@ -298,6 +299,10 @@ bool MetalDevice::supports_read_write_texture_tier2() const {
         id<MTLDevice> device = (__bridge id<MTLDevice>)m_device;
         return [device readWriteTextureSupport] == MTLReadWriteTextureTier2;
     }
+}
+
+bool MetalDevice::texture_bounds_match_d3d() const {
+    return graphics::texture_bounds_match_d3d(m_device);
 }
 
 bool MetalDevice::has_unified_memory() const {

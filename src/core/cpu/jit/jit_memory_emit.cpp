@@ -71,6 +71,7 @@ namespace vitreo::cpu::jit {
 
 void JitCompiler::emit_guest_load32(u8 dst_arm_reg, u8 addr_arm_reg) {
     AttrScope attr_scope(*this, EmitAttribution::MemFast);
+    if (emit_direct32(dst_arm_reg, addr_arm_reg, 4, /*store=*/false)) return;
     // Intel SDM Vol. 1 §3.3: in 64-bit mode the effective address is 64-bit
     // unless address-size 67H is used. The 32-bit linear/region paths zext
     // through W registers and wrap 0x14000xxxx onto 0x4000xxxx.
@@ -193,6 +194,7 @@ void JitCompiler::emit_guest_load32(u8 dst_arm_reg, u8 addr_arm_reg) {
 void JitCompiler::emit_guest_store32(u8 src_arm_reg, u8 addr_arm_reg) {
     publish_pending_stub_store();
     AttrScope attr_scope(*this, EmitAttribution::MemFast);
+    if (emit_direct32(src_arm_reg, addr_arm_reg, 4, /*store=*/true)) return;
     const bool hold = should_hold_nzcv();
     // The check-byte linear store below is NZCV-clean end to end (LDR/UBFX/
     // LDRB/ORR/CBNZ/STR), so a store standing between an x86 flag producer and

@@ -62,6 +62,9 @@ constexpr u8 REG_ESP_FRAME = 15;
 // kLinearCheckWatched, one bit of the byte this map holds, so the register pays
 // for itself on every access instead of only while a watch is live.
 constexpr u8 REG_LINEAR64_CHECK_MAP = 15;
+// Where the JIT view of a 32-bit guest starts (JitConfig::linear32_jit_view,
+// which excludes the ESP frame above).
+constexpr u8 REG_VIEW_BASE = 15;
 
 // JitContext field offsets
 constexpr u32 JIT_CTX_OFF_MEMORY    = 0;
@@ -537,7 +540,8 @@ void jit_mul_rm64(CpuState* cpu, u64 src);
 int jit_div_rm64(CpuState* cpu, u64 src);
 /// IDIV r/m64 -- signed RDX:RAX / src → RAX rem RDX. Same return contract.
 int jit_idiv_rm64(CpuState* cpu, u64 src);
-/// Raise pending STATUS_INTEGER_DIVIDE_BY_ZERO at instr_rip (#DE).
+/// Raise #DE at instr_rip. The interpreter runs the instruction again and tells
+/// a zero divisor from a quotient that does not fit.
 void jit_raise_divide_error(CpuState* cpu, u64 instr_rip);
 /// NT_TIB.StackLimit (GS:[0x10]) probe before a CALL return-address push.
 void jit_require_stack_limit(CpuState* cpu, GuestMemory* memory,
@@ -692,11 +696,16 @@ void jit_lock_adc32(CpuState* cpu, GuestMemory* mem, u64 addr, u32 addend);
 void jit_lock_sbb32(CpuState* cpu, GuestMemory* mem, u64 addr, u32 subtrahend);
 // LOCK BT/BTS/BTR/BTC r/m64 (Intel SDM Vol. 2: BTS/BTR/BTC + LOCK; BT
 // matches interpreter under the process lock mutex). Bit-string addressing:
-// byte = addr + (signed_index >> 3), bit = index & 7.
-void jit_lock_bt64(CpuState* cpu, GuestMemory* mem, u64 addr, i64 bit_index);
-void jit_lock_bts64(CpuState* cpu, GuestMemory* mem, u64 addr, i64 bit_index);
-void jit_lock_btr64(CpuState* cpu, GuestMemory* mem, u64 addr, i64 bit_index);
-void jit_lock_btc64(CpuState* cpu, GuestMemory* mem, u64 addr, i64 bit_index);
+// byte = addr + (signed_index >> 3), bit = index & 7. `size` is the operand's:
+// the whole word, dword or qword that holds the bit must be writable.
+void jit_lock_bt64(CpuState* cpu, GuestMemory* mem, u64 addr, i64 bit_index,
+                   u32 size);
+void jit_lock_bts64(CpuState* cpu, GuestMemory* mem, u64 addr, i64 bit_index,
+                    u32 size);
+void jit_lock_btr64(CpuState* cpu, GuestMemory* mem, u64 addr, i64 bit_index,
+                    u32 size);
+void jit_lock_btc64(CpuState* cpu, GuestMemory* mem, u64 addr, i64 bit_index,
+                    u32 size);
 void jit_fused_memcpy(CpuState* cpu, GuestMemory* mem,
                        u32 src_gva, u32 dst_gva, u32 byte_count,
                        u64 xmm_pack, u32 xmm_count);

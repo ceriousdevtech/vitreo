@@ -68,7 +68,6 @@ constexpr u32 kWBEM_S_NO_MORE_DATA = 0x00040005u, kWBEM_E_FAILED = 0x80041001u,
               kWBEM_E_METHOD_NOT_IMPLEMENTED = 0x80041055u;
 constexpr u16 VT_BSTR = 8, VT_I2 = 2, VT_I4 = 3, VT_BOOL = 11, VT_UI1 = 17;
 
-constexpr Guid kClsidWbemLocator{0x4590F811u, 0x1D3Au, 0x11D0u, {0x89, 0x1F, 0x00, 0xAA, 0x00, 0x4B, 0x2E, 0x24}};
 constexpr Guid kClsidWbemDefPath{0xCF4CC405u, 0xE2C5u, 0x4DDDu, {0xB3, 0xCE, 0x5E, 0x75, 0x82, 0xD8, 0xC9, 0xFA}};
 constexpr Guid kClsidWbemContext{0x674B6698u, 0xEE92u, 0x11D0u, {0xAD, 0x71, 0x00, 0xC0, 0x4F, 0xD8, 0xFD, 0xFF}};
 constexpr Guid kClsidWbemStatusCodeText{0xEB87E1BDu, 0x3233u, 0x11D2u, {0xAE, 0xC9, 0x00, 0xC0, 0x4F, 0xB6, 0x88, 0x20}};
@@ -438,7 +437,7 @@ u32 query_interface(ComCoreManager& mgr, Marshaler& m, State& st) {
 
 bool class_served_by(WmiServerDll dll, const Guid& clsid) {
     switch (dll) {
-    case WmiServerDll::Wbemprox: return guid_equal(clsid, kClsidWbemLocator);
+    case WmiServerDll::Wbemprox: return is_wbem_locator_class(clsid);
     case WmiServerDll::Wmiutils:
         return guid_equal(clsid, kClsidWbemDefPath) || guid_equal(clsid, kClsidWbemStatusCodeText);
     case WmiServerDll::Fastprox:
@@ -453,7 +452,7 @@ u32 create_instance(ComCoreManager& mgr, Marshaler& m, State& st, const Guid& cl
                     GuestAddr ppv) {
     const auto iid = read_guid(m, riid);
     if (!iid) return kE_POINTER;
-    if (guid_equal(clsid, kClsidWbemLocator)) {
+    if (is_wbem_locator_class(clsid)) {
         bool claimed = false;
         return wmi_co_create_instance(mgr, m, clsid, *iid, 0, ppv, claimed);
     }

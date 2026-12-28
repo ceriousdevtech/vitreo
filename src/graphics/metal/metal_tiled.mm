@@ -548,6 +548,14 @@ void MetalTiled::init() {
     }
 }
 
+void MetalTiled::add_queue(void* command_queue) {
+    if (!available()) return;
+    if (@available(macOS 26.0, *)) {
+        [(__bridge id<MTLCommandQueue>)command_queue
+            addResidencySet:(__bridge id<MTLResidencySet>)m_residency];
+    }
+}
+
 bool MetalTiled::tile_shape(u32 mtl_pixel_format, unsigned samples,
                             unsigned& width, unsigned& height) {
     width = 0;

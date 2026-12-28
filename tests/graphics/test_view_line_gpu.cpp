@@ -574,6 +574,79 @@ TEST(ViewLineGpu, StructuredLoadReadsOnlyTheSelectedWords) {
               (std::vector<u32>{0x105u, 0x104u, 0x104u, 0x107u, 0u, 0u, 0u, 0u}));
 }
 
+TEST(ViewLineGpu, AStructuredReadPast4GiBWordsDoesNotComeBackIntoTheView) {
+    // cs_5_0, one thread, t0 a StructuredBuffer of 20-byte structures:
+    //   mov r1, l(0x66666666, 0xFFFFFFFF, 1, 0)
+    //   ld_structured r0.xyzw, r1.x, l(0), t0.xyzw ; store_raw u1.xyzw, l(0), r0
+    //   ld_structured r0.xyzw, r1.y, l(12), t0.xyzw ; store_raw u1.xyzw, l(16), r0
+    //   ld_structured r0.xyzw, r1.z, l(4), t0.xyzw ; store_raw u1.xyzw, l(32), r0
+    // D3D11.3 7.5: what is outside the view reads 0. Counted in 32 bits the
+    // words of the first read are 0xFFFFFFFE, 0xFFFFFFFF, 0 and 1, those of the
+    // second begin at 0xFFFFFFFE too. The third ends past a view of 8 words.
+    auto& device = MetalDevice::instance();
+    if (!device.available()) GTEST_SKIP() << "no Metal";
+    DxbcContainer container{};
+    container.shader_model_major = 5;
+    container.shader_model_minor = 0;
+    container.stage = ShaderStage::Compute;
+    std::vector<u32> words{
+        0x00050050u, 0u,                                    // cs_5_0, length
+        162u | (4u << 24), 0x00107000u, 0u, 20u,            // dcl_resource_structured t0, 20
+        157u | (3u << 24), 0x0011E000u, 1u,                 // dcl_uav_raw u1
+        104u | (2u << 24), 2u,                              // dcl_temps 2
+        155u | (4u << 24), 1u, 1u, 1u,                      // dcl_thread_group 1, 1, 1
+        54u | (8u << 24), 0x001000F2u, 1u, 0x00004002u, 0x66666666u, 0xFFFFFFFFu, 1u, 0u};
+    for (const auto& [element, offset, to] :
+         {std::array{0x0010000Au, 0u, 0u}, {0x0010001Au, 12u, 16u}, {0x0010002Au, 4u, 32u}}) {
+        words.insert(words.end(), {167u | (9u << 24), 0x001000F2u, 0u, element, 1u, 0x00004001u,
+                                   offset, 0x00107E46u, 0u});
+        words.insert(words.end(), {166u | (7u << 24), 0x0011E0F2u, 1u, 0x00004001u, to,
+                                   0x00100E46u, 0u});
+    }
+    words.push_back(62u | (1u << 24));  // ret
+    words[1] = static_cast<u32>(words.size());
+    container.bytecode.resize(words.size() * 4);
+    std::memcpy(container.bytecode.data(), words.data(), container.bytecode.size());
+    DxbcTranslationOptions options{};
+    options.guard_buffer_bounds = true;
+    const auto spirv = translate_dxbc_to_spirv(container, options);
+    ASSERT_TRUE(spirv.valid()) << spirv.failure;
+    MslCompileOptions flat{};
+    flat.argument_buffers = false;
+    const auto msl = compile_spirv_to_msl(spirv.spirv.data(), spirv.spirv.size(),
+                                          ShaderStage::Compute, flat);
+    ASSERT_TRUE(msl.valid()) << msl.failure;
+    BackendComputePipelineDesc pd{};
+    pd.compute_shader_msl = msl.msl_text();
+    pd.compute_entry_point = "main0";
+    pd.cache_key = 0x3D3D0006u;
+    const auto pipeline = device.create_compute_pipeline(pd);
+    ASSERT_TRUE(pipeline && pipeline->valid()) << msl.msl_text();
+
+    std::vector<u32> source(20);
+    for (u32 i = 0; i < source.size(); ++i) source[i] = 0x100u + i;
+    auto input = buffer(80, source.data());
+    const std::vector<u32> poison(12, 0xDDDDDDDDu);
+    auto output = buffer(48, poison.data());
+    ASSERT_TRUE(input && output);
+    BackendDispatchCall call{};
+    call.pipeline = pipeline.get();
+    call.group_count_x = call.group_count_y = call.group_count_z = 1;
+    call.threads_per_group_x = call.threads_per_group_y = call.threads_per_group_z = 1;
+    call.buffers[BACKEND_SRV_BUFFER_BASE] = input.get();
+    call.buffers[BACKEND_UAV_BUFFER_BASE + 1] = output.get();
+    std::array<u32, kPushBlockBytes / 4> push{};
+    push[kGuardSizeTableOffset / 4] = 8u;                            // t0
+    push[kGuardSizeTableOffset / 4 + kGuardSizeSrvSlots + 1] = 12u;  // u1
+    call.constants = push.data();
+    call.constants_size = sizeof(push);
+    ASSERT_TRUE(device.dispatch(call));
+    ASSERT_TRUE(device.wait_idle());
+    EXPECT_EQ(read_words(*output, 12),
+              (std::vector<u32>{0u, 0u, 0u, 0u, 0u, 0u, 0u, 0u, 0x106u, 0x107u, 0u, 0u}))
+        << msl.msl_text();
+}
+
 TEST(ViewLineGpu, LiteralConstantBufferReadsPastTheWindowReadZero) {
     // cs_5_0, one thread, cb0 declared as 6 elements:
     //   mov r0, cb0[1] ; store_raw u1.xyzw, l(0), r0

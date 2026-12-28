@@ -4,6 +4,7 @@
 
 #include "run_internal.hpp"
 #include "runtime/process/runtime_context.hpp"
+#include "capsule/vfs/host_filesystem.hpp"
 #include "core/cpu/jit/jit_code_arena.hpp"
 #include "core/cpu/jit/jit_compiler.hpp"
 #include "core/memory/guest_memory.hpp"
@@ -11,14 +12,21 @@
 #include "core/pe/mapper/section_mapper.hpp"
 #include "core/pe/parser/manifest_info.hpp"
 #include "core/pe/parser/pe_parser.hpp"
+#include "core/sync/timed_condition.hpp"
 #include "ipc/hwnd_registry.hpp"
 #include "ipc/input_idle.hpp"
 #include "ipc/process_registry.hpp"
 #include "ipc/window_activity.hpp"
 #include "platform/audio_activity.hpp"
+#include "platform/process_sockets.hpp"
 #include "runtime/execution/block_decoder.hpp"
+#include "winapi/common/timer_resolution.hpp"
 #include "winapi/system/ntdll/nls/codepage_convert.hpp"
 #include "winapi/system/ntdll/nls/string_conv.hpp"
+#include "winapi/system/ntdll/thread/hidden_work.hpp"
+#include "winapi/system/ntdll/thread/thread_suspend.hpp"
+#include "windowing/cocoa/user_preferences.hpp"
+#include "windowing/contracts/pointer_state.hpp"
 #include "windowing/resources/resource_walker.hpp"
 #include <vitreo/diagnostics.hpp>
 
@@ -32,6 +40,7 @@
 #include <optional>
 #include <thread>
 #include <unordered_set>
+#include <utility>
 #include <malloc/malloc.h>
 #include <pthread.h>
 #include <sys/stat.h>
@@ -98,6 +107,8 @@ std::optional<RunResult> configure_process_context(
             input_idle->publish(ipc::InputIdleBlock::kConsole);
         }
     }
+
+    windowing::set_preference_program(win_exe_path);
 
     // Supply the stable executable name before any guest Win32 call can
     // initialize Cocoa. The generated host app bundle owns the Dock label;
@@ -355,6 +366,8 @@ void ensure_capsule_directory_skeleton(RuntimeContext& ctx) {
 
 namespace {
 
+using Clock = std::chrono::steady_clock;
+
 /// Gives back what a program behind a game no longer uses. Starting up runs far
 /// more code than sitting in the background does, and the memory its
 /// translations and their records took is memory the game waits for.
@@ -411,6 +424,121 @@ private:
     usize m_before{0};
 };
 
+/// Holds the threads of a helper process behind a game to what
+/// winapi::HiddenWorkLimit gives them.
+class HiddenWork {
+public:
+    /// Every poll. @p for_nobody: nobody waits for what this process draws, and
+    /// it has no window of its own. @p relatives: the processes it may do that
+    /// work for. Returns when to call again if the next poll is too late.
+    std::optional<Clock::time_point> poll(Clock::time_point now, bool for_nobody,
+                                          std::span<const u32> relatives) {
+        using Limit = winapi::HiddenWorkLimit;
+        const bool limited = for_nobody && !serves(now, relatives);
+        if (limited != m_limited) {
+            m_limited = limited;
+            m_limit.reset();
+            m_again.reset();
+            m_reported = false;
+            m_looked = now;
+            m_computed = process_cpu_time();
+            if (!limited) winapi::ThreadSuspendRegistry::instance().end_rests();
+        }
+        if (!limited) return std::nullopt;
+        // What all threads together have used is one call to ask for. No single
+        // one of them can have used up its share before that has.
+        const auto computed = process_cpu_time();
+        if (!m_again && m_looked != now &&
+            (computed - m_computed) * Limit::kShare < now - m_looked) {
+            return std::nullopt;
+        }
+        m_looked = now;
+        m_computed = computed;
+        std::vector<Limit::Thread> used;
+        for (const auto& thread : winapi::ThreadManager::process_thread_cpu_times()) {
+            used.push_back({thread.thread_id, thread.cpu});
+        }
+        m_again = m_limit.look(now, used, [this](u32 thread, Clock::time_point until) {
+            winapi::ThreadSuspendRegistry::instance().request_rest(thread, until);
+            if (std::exchange(m_reported, true)) return;
+            std::fprintf(stderr,
+                         "[behind-game] pid %d: thread %u computes for nobody; it gets 1/%d "
+                         "of a core\n", ::getpid(), thread, Limit::kShare);
+        });
+        return m_again;
+    }
+
+private:
+    [[nodiscard]] static std::chrono::nanoseconds process_cpu_time() {
+        timespec used{};
+        (void)::clock_gettime(CLOCK_PROCESS_CPUTIME_ID, &used);
+        return std::chrono::seconds(used.tv_sec) + std::chrono::nanoseconds(used.tv_nsec);
+    }
+
+    /// A process may work for somebody without drawing anything: a server has a
+    /// network connection, a download or a conversion reads and writes files.
+    /// What redraws a page does neither. The sound of a page is computed in the
+    /// page's process and played by another one.
+    bool serves(Clock::time_point now, std::span<const u32> relatives) {
+        constexpr auto kPeriod = std::chrono::seconds(10);
+        constexpr u64 kBytesAPeriod = u64{1} << 20;
+        // Sound is to begin and to go on without a gap.
+        if (now >= m_listened + std::chrono::seconds(1)) {
+            m_listened = now;
+            if (std::any_of(relatives.begin(), relatives.end(), [](u32 pid) {
+                    return platform::audio_output_running(static_cast<int>(pid));
+                })) {
+                m_heard = now;
+            }
+        }
+        if (m_heard && now < *m_heard + kPeriod) return true;
+        if (now < m_asked + kPeriod) return m_serves;
+        const u64 bytes = capsule::HostFileSystem::bytes_moved();
+        // The first reading says nothing yet.
+        m_serves = m_asked == Clock::time_point{} || bytes - m_bytes >= kBytesAPeriod ||
+                   platform::has_network_socket(::getpid());
+        m_bytes = bytes;
+        m_asked = now;
+        return m_serves;
+    }
+
+    winapi::HiddenWorkLimit m_limit;
+    bool m_limited{false};
+    bool m_reported{false};
+    std::optional<Clock::time_point> m_again;
+    Clock::time_point m_looked{};
+    std::chrono::nanoseconds m_computed{0};
+    bool m_serves{true};
+    u64 m_bytes{0};
+    Clock::time_point m_asked{};
+    Clock::time_point m_listened{};
+    std::optional<Clock::time_point> m_heard;
+};
+
+/// Tells the processes behind this game whether it hides the pointer
+/// (ipc::draws_for_nobody). Some games hide and show it with every frame.
+class PointerNews {
+public:
+    void poll(bool front_game) {
+        constexpr u32 kPollsHidden = 4;
+        m_hidden_polls = windowing::pointer_hidden() ? std::min(m_hidden_polls + 1, kPollsHidden) : 0;
+        const bool hidden = m_hidden_polls == kPollsHidden;
+        if (!front_game) {
+            m_told.reset();
+        } else if (hidden != m_told) {
+            const auto foreground = ipc::hwnd_registry_foreground();
+            if (!foreground) return;
+            windowing::tell_pointer_hidden(hidden);
+            ipc::hwnd_registry_set_pointer_hidden(*foreground, hidden);
+            m_told = hidden;
+        }
+    }
+
+private:
+    u32 m_hidden_polls{0};
+    std::optional<bool> m_told;
+};
+
 // Keeps this process's scheduling in step with its windows. The registry's
 // generation moves with every window change; a process that ends moves
 // nothing, so the full answer is also refreshed now and then.
@@ -424,9 +552,11 @@ void start_window_activity_monitor() {
             constexpr u32 kRefreshPolls = 20;
             std::optional<u64> seen;
             bool seen_audible = false;
-            bool behind_game = false;
-            ipc::WindowActivity activity = ipc::WindowActivity::Unclassified;
+            ipc::WindowStanding standing;
             BehindGame behind;
+            HiddenWork hidden_work;
+            PointerNews pointer;
+            auto next_poll = Clock::now();
             for (u32 polls = 0;; ++polls) {
                 const auto generation = ipc::hwnd_registry_scene_generation();
                 const bool audible = platform::audio_output_running();
@@ -434,23 +564,33 @@ void start_window_activity_monitor() {
                     audible != seen_audible) {
                     seen = generation;
                     seen_audible = audible;
-                    const auto standing = ipc::current_window_standing(audible);
+                    standing = ipc::current_window_standing(audible);
                     winapi::ThreadManager::set_window_activity(standing.activity);
+                    winapi::timer_resolution_set_out_of_sight(
+                        standing.activity == ipc::WindowActivity::Background);
                     cpu::jit::JitCodeArena::note_window_standing(
                         standing.activity == ipc::WindowActivity::High,
                         standing.front_game);
-                    behind_game = standing.behind_game;
-                    activity = standing.activity;
                 }
-                const bool settled_behind = behind.note(behind_game);
+                pointer.poll(standing.front_game);
+                const bool settled_behind = behind.note(standing.behind_game);
+                const bool for_nobody = settled_behind && standing.draws_for_nobody;
+                winapi::ThreadManager::set_draws_for_nobody(for_nobody);
                 // Between them the pages behind a game held a gigabyte.
                 set_decode_memo_out_of_sight(
                     settled_behind ||
-                    ((activity == ipc::WindowActivity::Low ||
-                      activity == ipc::WindowActivity::Background) &&
+                    ((standing.activity == ipc::WindowActivity::Low ||
+                      standing.activity == ipc::WindowActivity::Background) &&
                      memory::host_memory_readings().pressure !=
                          memory::HostMemoryPressure::normal));
-                std::this_thread::sleep_for(kPoll);
+                next_poll = Clock::now() + kPoll;
+                const bool helper = for_nobody && !standing.shows_window;
+                for (auto turn_over = hidden_work.poll(Clock::now(), helper, standing.relatives);
+                     turn_over && *turn_over < next_poll;
+                     turn_over = hidden_work.poll(Clock::now(), helper, standing.relatives)) {
+                    suspend_on_time(*turn_over);
+                }
+                suspend_on_time(next_poll);
             }
         }).detach();
     });

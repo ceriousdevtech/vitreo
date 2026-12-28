@@ -28,6 +28,8 @@
 #include <deque>
 #include <memory>
 #include <mutex>
+#include <new>
+#include <sys/mman.h>
 #include <unordered_map>
 #include <unordered_set>
 #include <vector>
@@ -274,6 +276,54 @@ private:
 };
 static_assert(sizeof(MetalHeldDescriptorTable) == 128, "one is held per Vulkan descriptor set");
 
+/// Memory that starts as zeros and is not written to become so: a descriptor
+/// heap's window has a million slots, most of them never used, and what is kept
+/// beside a slot takes no memory until the slot does. Reading a page gives it
+/// memory just as writing does. Large blocks are pages of their own: calloc may
+/// answer with a larger block freed before, which it has to clear.
+template <typename T>
+struct ZeroedAllocator {
+    using value_type = T;
+    ZeroedAllocator() = default;
+    template <typename U>
+    ZeroedAllocator(const ZeroedAllocator<U>&) noexcept {}
+    [[nodiscard]] T* allocate(usize count) {
+        const usize bytes = count * sizeof(T);
+        void* memory = nullptr;
+        if (bytes < kOwnPages) {
+            memory = std::calloc(count, sizeof(T));
+        } else {
+            memory = ::mmap(nullptr, bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANON, -1, 0);
+            if (memory == MAP_FAILED) memory = nullptr;
+        }
+        if (memory == nullptr) std::abort();
+        return static_cast<T*>(memory);
+    }
+    void deallocate(T* memory, usize count) noexcept {
+        const usize bytes = count * sizeof(T);
+        if (bytes < kOwnPages) {
+            std::free(memory);
+        } else {
+            ::munmap(memory, bytes);
+        }
+    }
+    static constexpr usize kOwnPages = usize{1} << 20;
+    /// A new element is the zeros already there.
+    template <typename U>
+    void construct(U*) noexcept {
+        static_assert(std::is_trivially_copyable_v<U>);
+    }
+    template <typename U, typename... Args>
+    void construct(U* at, Args&&... args) {
+        ::new (static_cast<void*>(at)) U(std::forward<Args>(args)...);
+    }
+    template <typename U>
+    bool operator==(const ZeroedAllocator<U>&) const noexcept { return true; }
+};
+/// Sized once, with resize(), from empty.
+template <typename T>
+using ZeroedSlots = std::vector<T, ZeroedAllocator<T>>;
+
 /// A Tier-2 argument buffer holding one descriptor set.
 ///
 /// Slot N is descriptor N, at byte `N * MSL_DESCRIPTOR_SLOT_BYTES`. Metal 3
@@ -319,11 +369,15 @@ public:
             }
         }
         m_words.assign(desc.slot_count, 0ull);
-        m_resources.assign(desc.slot_count, nullptr);
-        m_storage.assign(desc.slot_count, nullptr);
-        m_buffer_cache.assign(desc.slot_count, {});
-        m_slot_write.assign(desc.slot_count, {});
-        m_relocated.assign(desc.slot_count, {});
+        m_resources.resize(desc.slot_count);
+        m_storage.resize(desc.slot_count);
+        m_buffer_cached.resize(desc.slot_count);
+        m_buffer_cache.resize(desc.slot_count);
+        if (!desc.persistent) {
+            // Draws take neither write ranges nor relocations from live words.
+            m_slot_write.resize(desc.slot_count);
+            m_relocated.resize(desc.slot_count);
+        }
         m_reach.store(desc.slot_count, std::memory_order_relaxed);
     }
 
@@ -541,7 +595,9 @@ public:
         const usize gpu_offset = metal->native_offset();
         // What a write through this view can reach: from its first byte on,
         // until set_buffer_extent names the view's length.
-        m_slot_write[slot] = {handle, static_cast<u64>(gpu_offset) + offset, ~u64{0}};
+        if (slot < m_slot_write.size()) {
+            m_slot_write[slot] = {handle, static_cast<u64>(gpu_offset) + offset, ~u64{0}};
+        }
         // Same MTLBuffer and same slice as the descriptor already stored.
         // gpuAddress does not change for a given handle, so the recorded
         // word is still right. note_gpu_bind still ran: a later Map(DISCARD)
@@ -584,7 +640,7 @@ public:
             };
             BufferSlotCache& cached = m_buffer_cache[slot];
             const u64 word = m_words[slot];
-            if (cached.valid && cached.handle == handle && cached.storage == nullptr &&
+            if (m_buffer_cached[slot] != 0 && cached.handle == handle && cached.storage == nullptr &&
                 m_resources[slot] == handle && m_storage[slot] == nullptr &&
                 cached.gpu_offset <= word && cached.user_offset <= word - cached.gpu_offset) {
                 // A valid plain-buffer slot stored gpuAddress + slice +
@@ -662,7 +718,7 @@ public:
         void* storage = metal->storage_handle();
         // The alias is one row over [bufferOffset, + bufferBytesPerRow) of
         // its storage: all a write through it can reach.
-        @autoreleasepool {
+        if (slot < m_slot_write.size()) @autoreleasepool {
             id<MTLTexture> alias = (__bridge id<MTLTexture>)handle;
             m_slot_write[slot] =
                 storage != nullptr && (__bridge void*)alias.buffer == storage
@@ -694,7 +750,8 @@ public:
     /// The byte ranges a draw's write through this table can reach, one per
     /// buffer slot in reach (CsDraw::write_ranges): the bound view's window
     /// of its MTLBuffer where the slot records one, else the whole of what
-    /// the slot holds. Recording thread, as the writes.
+    /// the slot holds. Recording thread, as the writes. A persistent table
+    /// records no windows.
     void append_write_ranges(std::vector<BufferWriteRange>& out) const {
         const SlotLock lock(*this);
         const unsigned reach = reach_locked();
@@ -709,10 +766,14 @@ public:
             // that recorded it installed: the buffer cache names the same
             // buffer (or typed view storage) at the same offset. Anything
             // else counts as the whole buffer.
+            if (slot >= m_slot_write.size() || m_buffer_cached[slot] == 0) {
+                out.push_back(BufferWriteRange{written, 0, ~u64{0}});
+                continue;
+            }
             const BufferWriteRange& range = m_slot_write[slot];
             const BufferSlotCache& cached = m_buffer_cache[slot];
             const bool current =
-                range.buffer == written && cached.valid &&
+                range.buffer == written &&
                 (cached.storage != nullptr
                      ? cached.storage == written
                      : cached.handle == written &&
@@ -1240,7 +1301,7 @@ private:
     }
     /// Caller holds m_mutex.
     void forget_relocation(unsigned slot) {
-        if (slot >= m_relocated.size() || !m_relocated[slot].active) return;
+        if (m_relocated_slots == 0 || !m_relocated[slot].active) return;
         m_relocated[slot] = Relocated{};
         --m_relocated_slots;
         ++m_version;
@@ -1339,7 +1400,7 @@ private:
     /// Retained id<MTLResource> per slot, for residency. Null for an empty slot
     /// and for samplers, which the shared cache owns and which need no
     /// residency call.
-    std::vector<void*> m_resources;
+    ZeroedSlots<void*> m_resources;
     /// Last buffer identity written into each slot. The recording thread is
     /// the only writer. A match means the stored GPU address is still the
     /// one set_buffer / set_texture_buffer would write.
@@ -1348,20 +1409,23 @@ private:
         void* storage{nullptr};
         usize gpu_offset{0};
         u64 user_offset{0};
-        bool valid{false};
     };
-    std::vector<BufferSlotCache> m_buffer_cache;
+    ZeroedSlots<BufferSlotCache> m_buffer_cache;
+    /// Whether the slot's entry there stands. Asked before the entry is
+    /// touched, so that a slot without a buffer has none in memory.
+    ZeroedSlots<u8> m_buffer_cached;
     /// What a write through each slot can reach (set_buffer,
     /// set_texture_buffer, set_buffer_extent); meaningful while its buffer
-    /// is still the slot's (append_write_ranges checks).
-    std::vector<BufferWriteRange> m_slot_write;
+    /// is still the slot's (append_write_ranges checks). Empty in a
+    /// persistent table.
+    ZeroedSlots<BufferWriteRange> m_slot_write;
 
     [[nodiscard]] bool buffer_slot_unchanged(unsigned slot, void* handle,
                                              void* storage, usize gpu_offset,
                                              u64 user_offset) const {
-        if (slot >= m_buffer_cache.size()) return false;
+        if (slot >= m_buffer_cached.size() || m_buffer_cached[slot] == 0) return false;
         const BufferSlotCache& slot_cache = m_buffer_cache[slot];
-        return slot_cache.valid && slot_cache.handle == handle &&
+        return slot_cache.handle == handle &&
                slot_cache.storage == storage &&
                slot_cache.gpu_offset == gpu_offset &&
                slot_cache.user_offset == user_offset;
@@ -1369,15 +1433,15 @@ private:
     void remember_buffer_slot(unsigned slot, void* handle, void* storage,
                               usize gpu_offset, u64 user_offset) {
         if (slot >= m_buffer_cache.size()) return;
-        m_buffer_cache[slot] = BufferSlotCache{handle, storage, gpu_offset,
-                                               user_offset, true};
+        m_buffer_cache[slot] = BufferSlotCache{handle, storage, gpu_offset, user_offset};
+        m_buffer_cached[slot] = 1;
     }
     void forget_buffer_slot(unsigned slot) {
-        if (slot < m_buffer_cache.size()) m_buffer_cache[slot].valid = false;
+        if (slot < m_buffer_cached.size() && m_buffer_cached[slot] != 0) m_buffer_cached[slot] = 0;
     }
     /// For a typed-buffer slot, the retained MTLBuffer its alias texture reads
     /// and writes; declared resident with it so hazards order against it.
-    std::vector<void*> m_storage;
+    ZeroedSlots<void*> m_storage;
     /// Explicit texture batches reuse this list while holding the table lock.
     /// No references remain in it after set_prepared_textures returns.
     std::vector<MetalResidency::SlotChange> m_prepared_residency_changes;
@@ -1414,7 +1478,8 @@ private:
     /// count, the shaders' reach (set_capture_reach), a version every
     /// change of words, resources or relocations moves, and the last
     /// publish_relocated snapshot with the version and reach it was made at.
-    std::vector<Relocated> m_relocated;
+    /// Empty in a persistent table, which relocate_slot refuses.
+    ZeroedSlots<Relocated> m_relocated;
     u32 m_relocated_slots{0};
     std::atomic<unsigned> m_reach{0};
     u64 m_version{0};

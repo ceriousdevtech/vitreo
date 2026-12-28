@@ -543,6 +543,11 @@ TEST(DxbcSm51Test, DescriptorTableRawAndStructuredViewsAreBoundsChecked) {
     const std::string text(compiled.msl_text());
     EXPECT_NE(text.find("vitreo_srv_view_sizes"), std::string::npos) << text;
     EXPECT_NE(text.find("vitreo_uav_view_sizes"), std::string::npos) << text;
+    EXPECT_TRUE(guarded.side_buffer_reads.srv_view_sizes);
+    EXPECT_TRUE(guarded.side_buffer_reads.uav_view_sizes);
+    EXPECT_FALSE(guarded.side_buffer_reads.cbv_limits);
+    EXPECT_FALSE(plain.side_buffer_reads.srv_view_sizes);
+    EXPECT_FALSE(plain.side_buffer_reads.uav_view_sizes);
 }
 
 // D3D11.3 7.5: a constant-buffer element past the bound view reads 0.
@@ -578,6 +583,9 @@ TEST(DxbcSm51Test, DescriptorTableConstantBuffersAreBoundsChecked) {
     ASSERT_TRUE(compiled.valid()) << "constant-buffer limit translation did not compile: " << compiled.failure;
     const std::string text(compiled.msl_text());
     EXPECT_NE(text.find("vitreo_cbv_limits"), std::string::npos) << text;
+    EXPECT_TRUE(guarded.side_buffer_reads.cbv_limits);
+    EXPECT_FALSE(guarded.side_buffer_reads.srv_view_sizes);
+    EXPECT_FALSE(plain.side_buffer_reads.cbv_limits);
 }
 
 // DirectX-Specs (Resource Binding, root descriptors): a root CBV has "no
@@ -680,6 +688,8 @@ TEST(DxbcSm51Test, NullDescriptorsReportZeroDimensions) {
     const std::string text(compiled.msl_text());
     EXPECT_NE(text.find("vitreo_srv_null"), std::string::npos) << text;
     EXPECT_NE(text.find("vitreo_uav_null"), std::string::npos) << text;
+    EXPECT_TRUE(guarded.side_buffer_reads.srv_null);
+    EXPECT_TRUE(guarded.side_buffer_reads.uav_null);
 }
 
 // A counter per element of a UAV array (ps_arrays: imm_atomic_alloc
@@ -1091,6 +1101,8 @@ TEST(DxbcSm51Test, TypedBufferBiasIsAPerSlotSideBuffer) {
         reinterpret_cast<const char*>(translated.spirv.data()),
         translated.spirv.size() * 4);
     EXPECT_NE(spirv.find("vitreo_srv_typed_bias"), std::string::npos);
+    EXPECT_TRUE(translated.side_buffer_reads.srv_typed_bias);
+    EXPECT_FALSE(translated.side_buffer_reads.uav_typed_bias);
 
     DxbcTranslationOptions bare{};
     bare.register_remap = refused.register_remap;
@@ -1128,6 +1140,8 @@ TEST(DxbcSm51Test, TypedBufferBiasIsAPerSlotSideBuffer) {
     uav_options.typed_buffer_bias_buffer.uav_binding = 0;
     const auto uav = translate_dxbc_to_spirv(writes, uav_options);
     ASSERT_TRUE(uav.valid()) << uav.failure;
+    EXPECT_TRUE(uav.side_buffer_reads.uav_typed_bias);
+    EXPECT_FALSE(uav.side_buffer_reads.srv_typed_bias);
     const std::string uav_spirv(reinterpret_cast<const char*>(uav.spirv.data()),
                                 uav.spirv.size() * 4);
     EXPECT_NE(uav_spirv.find("vitreo_uav_typed_bias"), std::string::npos);

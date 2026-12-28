@@ -492,6 +492,7 @@ u32 Crypt32Manager::cert_close_store(u32 store_handle, u32 flags) {
     bool pending = false;
     {
         std::lock_guard<std::mutex> lock(m_mutex);
+        if (store_handle == m_null_store) return 1;  // the store of contexts in no store never closes
         const bool known = m_store_certs.contains(store_handle) ||
                            m_system_store_names.contains(store_handle) ||
                            m_collection_stores.contains(store_handle);
@@ -522,7 +523,7 @@ u32 Crypt32Manager::cert_close_store(u32 store_handle, u32 flags) {
         // the store stays open until its contexts are freed), and a context's
         // hCertStore stays usable: a caller may close its memory store and
         // then pass the leaf's hCertStore to CertGetCertificateChain
-        // (crypt32_ssl_chain_probe CSC_CLOSE_STORE; observed with Chromium).
+        // (crypt32_ssl_chain_probe CSC_CLOSE_STORE).
         if (m_store_holds.contains(store_handle) ||
             store_has_live_contexts_locked(store_handle)) {
             m_stores_closed_while_held.insert(store_handle);
@@ -1045,6 +1046,79 @@ std::vector<std::vector<u8>> Crypt32Manager::store_certificates_locked(
     return flat;
 }
 
+namespace {
+
+constexpr u32 kStoreSignatureFlag = 0x00000001u;
+constexpr u32 kStoreTimeValidityFlag = 0x00000002u;
+constexpr u32 kStoreRevocationFlag = 0x00000004u;
+constexpr u32 kStoreNoCrlFlag = 0x00010000u;
+constexpr u32 kStoreCheckFlags =
+    kStoreSignatureFlag | kStoreTimeValidityFlag | kStoreRevocationFlag;
+constexpr u32 kInvalidArg = 0x80070057u;  // E_INVALIDARG
+
+/// The CERT_STORE_*_FLAG checks of `requested` that fail. The dates are the
+/// subject's (measured: cert_issuer_flags_probe). Vitreo's stores hold no
+/// revocation lists, which is what kStoreNoCrlFlag says.
+u32 failed_store_checks(const x509::ParsedCertificate& subject,
+                        const x509::ParsedCertificate* issuer, u32 requested) {
+    u32 failed = 0;
+    if ((requested & kStoreSignatureFlag) != 0 &&
+        (issuer == nullptr || !certificate_signed_by(subject, *issuer))) {
+        failed |= kStoreSignatureFlag;
+    }
+    if ((requested & kStoreTimeValidityFlag) != 0) {
+        const u64 now = filetime_now_system_clock();
+        if (now < subject.not_before_filetime || now > subject.not_after_filetime) {
+            failed |= kStoreTimeValidityFlag;
+        }
+    }
+    if ((requested & kStoreRevocationFlag) != 0) {
+        failed |= kStoreRevocationFlag | kStoreNoCrlFlag;
+    }
+    return failed;
+}
+
+} // namespace
+
+u32 Crypt32Manager::cert_verify_subject_certificate_context(Marshaler& m) {
+    // BOOL CertVerifySubjectCertificateContext(
+    //   PCCERT_CONTEXT pSubject, PCCERT_CONTEXT pIssuer, DWORD *pdwFlags)
+    //
+    // Learn: https://learn.microsoft.com/en-us/windows/win32/api/wincrypt/nf-wincrypt-certverifysubjectcertificatecontext
+    // A check that fails leaves its flag set; the call itself still succeeds.
+    // Only the dates can be checked without an issuer.
+    const GuestAddr subject_ctx = m.arg_ptr(0);
+    const GuestAddr issuer_ctx = m.arg_ptr(1);
+    const GuestAddr flags_ptr = m.arg_ptr(2);
+    const u32 requested = m.read_u32(flags_ptr).value_or(0);
+    if ((requested & ~kStoreCheckFlags) != 0 ||
+        (issuer_ctx == 0 && (requested & ~kStoreTimeValidityFlag) != 0)) {
+        set_last_error(kInvalidArg);
+        return 0;
+    }
+    std::vector<u8> subject_der, issuer_der;
+    {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        const auto subject = m_cert_contexts.find(subject_ctx);
+        const auto issuer = m_cert_contexts.find(issuer_ctx);
+        if (subject == m_cert_contexts.end() ||
+            (issuer_ctx != 0 && issuer == m_cert_contexts.end())) {
+            set_last_error(kInvalidArg);
+            return 0;
+        }
+        subject_der = subject->second.der_data;
+        if (issuer_ctx != 0) issuer_der = issuer->second.der_data;
+    }
+    const auto subject = x509::parse_certificate(subject_der);
+    const auto issuer = x509::parse_certificate(issuer_der);
+    if (!subject) {
+        set_last_error(error_codes::ERROR_INVALID_DATA);
+        return 0;
+    }
+    (void)m.write_u32(flags_ptr, failed_store_checks(*subject, issuer ? &*issuer : nullptr, requested));
+    return 1;
+}
+
 GuestAddr Crypt32Manager::cert_get_issuer_certificate_from_store(Marshaler& m) {
     std::vector<GuestAddr> released_allocations;
     auto free_released = [this, &released_allocations](void*) {
@@ -1068,8 +1142,6 @@ GuestAddr Crypt32Manager::cert_get_issuer_certificate_from_store(Marshaler& m) {
     const GuestAddr flags_ptr = m.arg_ptr(3);
     constexpr u32 CRYPT_E_NOT_FOUND = 0x80092004u;
     constexpr u32 CRYPT_E_SELF_SIGNED = 0x80092007u;
-    constexpr u32 CERT_STORE_SIGNATURE_FLAG      = 0x00000001u;
-    constexpr u32 CERT_STORE_TIME_VALIDITY_FLAG  = 0x00000002u;
 
     if (subject_ctx == 0) {
         if (previous != 0) {
@@ -1082,6 +1154,14 @@ GuestAddr Crypt32Manager::cert_get_issuer_certificate_from_store(Marshaler& m) {
 
     const u32 requested_flags =
         flags_ptr != 0 ? m.read_u32(flags_ptr).value_or(0) : 0;
+    if ((requested_flags & ~kStoreCheckFlags) != 0) {
+        if (previous != 0) {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            released_allocations = release_cert_context_locked(previous);
+        }
+        set_last_error(kInvalidArg);
+        return 0;
+    }
 
     std::vector<u8> issuer_der_match;
     std::vector<u8> subject_der;
@@ -1117,9 +1197,13 @@ GuestAddr Crypt32Manager::cert_get_issuer_certificate_from_store(Marshaler& m) {
         }
 
         candidates = store_certificates_locked(store_handle);
-        // A context carries its originating store's material, which is how a
-        // chain can still be built after CertCloseStore.
-        if (candidates.empty()) {
+        // A context keeps its own store alive past CertCloseStore: its
+        // hCertStore still finds the store's certificates. A store that is
+        // open and holds no issuer finds none (measured: "empty_store").
+        const bool open = m_store_certs.contains(store_handle) ||
+                          m_system_store_names.contains(store_handle) ||
+                          m_collection_stores.contains(store_handle);
+        if (!open && store_handle == subject->second.store_handle) {
             candidates = subject->second.originating_store_certificates;
         }
     }
@@ -1130,40 +1214,27 @@ GuestAddr Crypt32Manager::cert_get_issuer_certificate_from_store(Marshaler& m) {
     // certificate that merely shares the root's name (a re-issued root, a
     // key-rollover certificate) makes a caller that walks the chain until
     // NULL ping-pong between the two forever.
-    {
-        auto self_check = x509::parse_certificate(subject_der);
-        if (self_check && self_check->issuer_der == self_check->subject_der &&
-            certificate_signed_by(*self_check, *self_check)) {
-            set_last_error(CRYPT_E_SELF_SIGNED);
-            return 0;
+    // The names decide it; the checks asked for are made with its own key, and
+    // a caller that ends its walk here reads the outcome from *pdwFlags.
+    const auto parsed_self = x509::parse_certificate(subject_der);
+    if (!parsed_self) {
+        set_last_error(error_codes::ERROR_INVALID_DATA);
+        return 0;
+    }
+    if (parsed_self->issuer_der == parsed_self->subject_der) {
+        if (flags_ptr != 0) {
+            (void)m.write_u32(flags_ptr, failed_store_checks(*parsed_self, &*parsed_self, requested_flags));
         }
+        set_last_error(CRYPT_E_SELF_SIGNED);
+        return 0;
     }
 
     for (usize index = start; index < candidates.size(); ++index) {
         auto parsed = x509::parse_certificate(candidates[index]);
         if (!parsed || parsed->subject_der != issuer_der_match) continue;
-        // A self-issued subject whose own key does not verify its signature
-        // is still never its own issuer.
-        if (candidates[index] == subject_der) continue;
-
-        u32 failed = 0;
-        if ((requested_flags & CERT_STORE_TIME_VALIDITY_FLAG) != 0) {
-            const u64 now = filetime_now_system_clock();
-            if (parsed->not_before_filetime != 0 &&
-                parsed->not_after_filetime != 0 &&
-                (now < parsed->not_before_filetime ||
-                 now > parsed->not_after_filetime)) {
-                failed |= CERT_STORE_TIME_VALIDITY_FLAG;
-            }
+        if (flags_ptr != 0) {
+            (void)m.write_u32(flags_ptr, failed_store_checks(*parsed_self, &*parsed, requested_flags));
         }
-        if ((requested_flags & CERT_STORE_SIGNATURE_FLAG) != 0) {
-            auto subject_parsed = x509::parse_certificate(subject_der);
-            if (!subject_parsed ||
-                !certificate_signed_by(*subject_parsed, *parsed)) {
-                failed |= CERT_STORE_SIGNATURE_FLAG;
-            }
-        }
-        if (flags_ptr != 0) (void)m.write_u32(flags_ptr, failed);
 
         const GuestAddr context = create_cert_context_from_der(
             m, candidates[index], store_handle, 0x00010001u, {}, index);
@@ -1197,6 +1268,9 @@ u32 Crypt32Manager::cert_delete_certificate_from_store(Marshaler& m) {
 
     const CertEntry entry = certificate->second;
     released_allocations = release_cert_context_locked(context);
+    // A context in no store has nothing to delete; the last error is left
+    // alone (crypt_cert_functions_probe "null_delete").
+    if (entry.store_handle == m_null_store) return 1;
     auto system_name = m_system_store_names.find(entry.store_handle);
     if (system_name != m_system_store_names.end()) {
         if (m_system_store_read_only[entry.store_handle]) {

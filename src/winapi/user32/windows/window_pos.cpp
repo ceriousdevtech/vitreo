@@ -149,6 +149,20 @@ bool User32ExtManager::apply_set_window_pos(windowing::HWND hwnd,
     return true;
 }
 
+void User32ExtManager::place_foreground_on_top(windowing::HWND hwnd) {
+    const windowing::WindowData* win = m_hwnd_mgr.find(hwnd);
+    if (win == nullptr || win->wndproc == 0 || m_msgsend_mgr == nullptr) return;
+    ScratchSave save(m_memory, m_windowpos_scratch.address());
+    SwpTransaction txn{};
+    txn.hwnd = hwnd;
+    txn.after = windowing::HWND_TOP;
+    txn.flags = SWP_NOSIZE | SWP_NOMOVE;
+    txn.raised = true;
+    if (!swp_changing(txn)) return;
+    if (!swp_apply(txn)) return;
+    swp_finish(txn);
+}
+
 void User32ExtManager::reposition_after_reparent(windowing::HWND hwnd) {
     const windowing::WindowData* win = m_hwnd_mgr.find(hwnd);
     if (!win) return;
@@ -289,17 +303,15 @@ bool User32ExtManager::swp_apply(SwpTransaction& txn) {
     if ((txn.outer_moved || txn.outer_sized || (txn.flags & SWP_FRAMECHANGED)) &&
         !win->minimized && hwnd != m_applying_native_move && !txn.host_geometry_applied) {
         if (m_host.has_native_window(hwnd)) {
-            // While this window is the virtual full-screen target the guest
-            // believes the display *is* its chosen mode; keep the native
-            // window covering the display and let the presenter scale.
-            if (hwnd != m_virtual_fullscreen_hwnd) {
-                const i32 cw = win->client_rect.right - win->client_rect.left;
-                const i32 ch = win->client_rect.bottom - win->client_rect.top;
-                // The host frame is the CLIENT area in screen coordinates.
-                const i32 fx = new_rect.left + win->client_offset.x;
-                const i32 fy = new_rect.top + win->client_offset.y;
-                m_host.set_frame(hwnd, windowing::Rect{fx, fy, fx + cw, fy + ch});
-            }
+            // A window that covers the display for the guest's mode stays
+            // there: the host only remembers this rectangle, and gives it to
+            // the window when the mode ends.
+            const i32 cw = win->client_rect.right - win->client_rect.left;
+            const i32 ch = win->client_rect.bottom - win->client_rect.top;
+            // The host frame is the CLIENT area in screen coordinates.
+            const i32 fx = new_rect.left + win->client_offset.x;
+            const i32 fy = new_rect.top + win->client_offset.y;
+            m_host.set_frame(hwnd, windowing::Rect{fx, fy, fx + cw, fy + ch});
         } else {
             (void)m_host.set_control_frame(hwnd, new_rect);
             // Natively presented common controls lay out their contents for
@@ -308,7 +320,9 @@ bool User32ExtManager::swp_apply(SwpTransaction& txn) {
         }
     }
 
-    if ((txn.flags & SWP_NOZORDER) == 0) {
+    if (txn.raised) {
+        txn.z_changed = (txn.flags & SWP_NOZORDER) == 0;
+    } else if ((txn.flags & SWP_NOZORDER) == 0) {
         // A top-level window also changes place among the windows of the
         // other processes on the desktop.
         const auto desktop_order = [on_desktop = top_level(*win)] {
@@ -339,7 +353,17 @@ bool User32ExtManager::swp_apply(SwpTransaction& txn) {
     if(!visibility)return false;
     if(((txn.flags&SWP_SHOWWINDOW) && !txn.was_visible) || (pending_show && (txn.flags&SWP_HIDEWINDOW)==0)) {
         if((txn.flags&SWP_NOACTIVATE)!=0)m_host.show_without_activation(hwnd);
-        else m_host.set_visible(hwnd,true);
+        else {
+            // The host makes the window key as it shows it and reports that as
+            // an activation of its own. This placement activates the window
+            // itself, after WM_WINDOWPOSCHANGING and before
+            // WM_WINDOWPOSCHANGED (swp_finish), and the messages are sent
+            // before CreateWindowEx, ShowWindow or SetWindowPos returns.
+            const windowing::WindowData* shown=m_hwnd_mgr.find(hwnd);
+            if(shown && shown->enabled && (shown->style&windowing::WS::CHILD)==0)
+                m_placement_activates.store(hwnd,std::memory_order_release);
+            m_host.set_visible(hwnd,true);
+        }
     } else if(((txn.flags&SWP_HIDEWINDOW) && txn.was_visible) || (pending_hide && (txn.flags&SWP_SHOWWINDOW)==0))
         m_host.set_visible(hwnd,false);
     txn.applied_client = visibility->client_rect;
@@ -353,9 +377,24 @@ bool User32ExtManager::swp_apply(SwpTransaction& txn) {
 
 void User32ExtManager::swp_finish(SwpTransaction& txn) {
     const windowing::HWND hwnd = txn.hwnd;
+    // The host's report of this window's activation counts again afterwards
+    // (swp_apply), whichever way this function is left.
+    struct PlacementEnds {
+        std::atomic<windowing::HWND>& window;
+        ~PlacementEnds() { window.store(windowing::NULL_HWND, std::memory_order_release); }
+    } placement_ends{m_placement_activates};
     windowing::WindowData* win = m_hwnd_mgr.find(hwnd);
     if (!win) return;
     const bool now_effectively_visible = effectively_visible(hwnd);
+    if (windowing::diag::window_log() && top_level(*win) &&
+        (txn.outer_moved || txn.outer_sized || win->visible != txn.was_visible ||
+         (txn.flags & SWP_FRAMECHANGED) != 0)) {
+        windowing::diag::window_log_line(
+            "0x%x at %d,%d %dx%d client %dx%d flags=0x%x visible=%d minimized=%d style=0x%x",
+            hwnd, win->rect.left, win->rect.top, win->rect.width(), win->rect.height(),
+            win->client_rect.width(), win->client_rect.height(), txn.flags,
+            win->visible ? 1 : 0, win->minimized ? 1 : 0, win->style);
+    }
 
     // WinEvents (measured, tools/oracle_probe/winevent_sequence_probe):
     // SHOW/HIDE on a visibility change, else LOCATIONCHANGE (0x800B, not
@@ -375,7 +414,9 @@ void User32ExtManager::swp_finish(SwpTransaction& txn) {
         } else if (txn.outer_moved || txn.outer_sized) {
             notify_win_event(EVENT_OBJECT_LOCATIONCHANGE, hwnd);
         }
-        if (txn.z_changed) notify_win_event(EVENT_OBJECT_REORDER, parent, OBJID_CLIENT);
+        if (txn.z_changed && !txn.raised) {
+            notify_win_event(EVENT_OBJECT_REORDER, parent, OBJID_CLIENT);
+        }
         win = m_hwnd_mgr.find(hwnd);
         if (!win) return;
     }
@@ -386,7 +427,7 @@ void User32ExtManager::swp_finish(SwpTransaction& txn) {
     // The choice follows WS_CHILD, not the parent: a WS_CHILD window moved
     // to the desktop by SetParent still gets WM_CHILDACTIVATE (measured,
     // s1win_msgseq_probe setparent_child_to_desktop).
-    if ((txn.flags & (SWP_NOACTIVATE | SWP_HIDEWINDOW)) == 0 && win->enabled) {
+    if ((txn.flags & (SWP_NOACTIVATE | SWP_HIDEWINDOW)) == 0 && win->enabled && !txn.raised) {
         if ((win->style & windowing::WS::CHILD) == 0) {
             static const bool focus_diag_on = switches::diag::focus_diag.enabled();
             if (focus_diag_on) {
@@ -396,6 +437,8 @@ void User32ExtManager::swp_finish(SwpTransaction& txn) {
                     static_cast<int>(win->visible), win->rect.left, win->rect.top,
                     win->rect.right, win->rect.bottom);
             }
+            // The guest may run its own message loop in the activation.
+            m_placement_activates.store(windowing::NULL_HWND, std::memory_order_release);
             if (win->visible) (void)change_active_window(hwnd, windowing::WA::ACTIVE);
         } else if (txn.send) {
             swp_notify(txn, WM_CHILDACTIVATE, 0, 0);
@@ -519,6 +562,14 @@ void User32ExtManager::swp_finish(SwpTransaction& txn) {
     u32 changed_flags = (txn.flags & ~(SWP_NOCLIENTSIZE | SWP_NOCLIENTMOVE |
                                        0u)) |
         (client_moved ? 0u : SWP_NOCLIENTMOVE) | (client_sized ? 0u : SWP_NOCLIENTSIZE);
+    // A size or a place that stays the same is reported as SWP_NOSIZE or
+    // SWP_NOMOVE, although the call named it (measured, s1win_msgseq_probe:
+    // CHANGING 0x001C for a move only, CHANGED 0x081D;
+    // dxgi_fullscreen_refused_probe: 0x0030 over the same rectangle, 0x1833).
+    if (own_geometry && !txn.changing_rect) {
+        if (!txn.outer_sized && !client_sized) changed_flags |= SWP_NOSIZE;
+        if (!txn.outer_moved && !client_moved) changed_flags |= SWP_NOMOVE;
+    }
     // SWP_SHOWWINDOW / SWP_HIDEWINDOW stay only when visibility changed
     // (measured, showwindow_minimize_activating: CHANGING 0x8174, CHANGED
     // 0x8134 on an already visible window).

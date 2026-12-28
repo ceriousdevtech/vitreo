@@ -41,6 +41,15 @@ TEST(Filetime, SystemClockReaderHasMicrosecondResolution) {
     EXPECT_EQ(filetime_now_system_clock() % 10ULL, 0ULL);
 }
 
+// The host's own conversion of the clock its ticks come from.
+TEST(Filetime, HostTicksAreNotNanoseconds) {
+    const u64 before = ::clock_gettime_nsec_np(CLOCK_UPTIME_RAW) / 100;
+    const u64 ticks = filetime_from_host_ticks(::mach_absolute_time());
+    const u64 after = ::clock_gettime_nsec_np(CLOCK_UPTIME_RAW) / 100;
+    EXPECT_GE(ticks + 1, before);
+    EXPECT_LE(ticks, after);
+}
+
 TEST(Filetime, NowReadersReadTheSameWallClock) {
     const u64 before = filetime_now_realtime();
     const u64 now = filetime_now_system_clock();

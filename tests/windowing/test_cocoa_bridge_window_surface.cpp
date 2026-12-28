@@ -1,12 +1,12 @@
 /// @file test_cocoa_bridge_window_surface.cpp
-/// @brief Tests for CocoaBridge host window opacity, hit-testing and guest pixel surfaces (WINDOW-003)
+/// @brief Tests for CocoaBridge host window opacity, hit-testing and guest pixel surfaces
 
 #include "cocoa_bridge_test_fixture.hpp"
 
 TEST_F(CocoaBridgeTest, GdiFramebufferPresentsTopDown) {
     // SoftBitmap row 0 is the visual top. A flipped layer-hosting VtrPixelView
-    // inverted GDI flushes (installer wizard pages). Capture must keep the
-    // red top row above the blue bottom row.
+    // would turn GDI flushes upside down. Capture must keep the red top row
+    // above the blue bottom row.
     WindowData data;
     data.handle = 270;
     data.style = WS::POPUP;
@@ -97,10 +97,10 @@ TEST_F(CocoaBridgeTest, SmallBorderlessPopupStaysOpaque) {
 }
 
 TEST_F(CocoaBridgeTest, ClientDrawnFrameClearsOpaqueHost) {
-    // Chromium #49154 is created with WS_CAPTION then WM_NCCALCSIZE takes the
-    // full frame. AppKit's titled default is an opaque white plate; DComp
-    // premultiplied Present composites onto that plate unless the host is
-    // non-opaque and clear.
+    // A window that draws its own frame is created with WS_CAPTION, then its
+    // WM_NCCALCSIZE takes the full frame. AppKit's titled default is an opaque
+    // white plate; DComp premultiplied Present composites onto that plate
+    // unless the host is non-opaque and clear.
     WindowData data;
     data.handle = 250;
     data.style = WS::POPUP | WS::CAPTION | WS::SYSMENU | WS::CLIPCHILDREN;
@@ -115,9 +115,9 @@ TEST_F(CocoaBridgeTest, ClientDrawnFrameClearsOpaqueHost) {
 }
 
 TEST_F(CocoaBridgeTest, GdiFlushWithZeroAlphaStaysOpaqueForHitTesting) {
-    // InstallShield clear-host plates used premultiplied CGImages. GDI
-    // SoftBitmaps usually leave A=0, which punched a hole in the window-server
-    // hit mask so clicks activated the HWND behind the guest.
+    // GDI SoftBitmaps usually leave A=0. Drawn as premultiplied CGImages they
+    // punch a hole in the window-server hit mask, so clicks activate the HWND
+    // behind the guest.
     WindowData data{};
     data.handle = 263;
     data.style = WS::POPUP;
@@ -166,9 +166,9 @@ TEST_F(CocoaBridgeTest, ClearHostStillReceivesMouseUnlessTransparent) {
 }
 
 TEST_F(CocoaBridgeTest, ClientDrawnDialogStaysOpaque) {
-    // InstallShield Sd* pages are dialogs that also take the non-client via
-    // WM_NCCALCSIZE. Clearing those hosts punches the desktop through native
-    // controls and GDI splash bitmaps (preparing wizard at the bottom-right).
+    // An installer's wizard pages can be dialogs that also take the non-client
+    // via WM_NCCALCSIZE. Clearing those hosts punches the desktop through native
+    // controls and GDI splash bitmaps.
     WindowData data;
     data.handle = 252;
     data.style = WS::POPUP | WS::CAPTION | WS::SYSMENU;

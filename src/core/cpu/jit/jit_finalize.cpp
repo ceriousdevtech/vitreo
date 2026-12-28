@@ -4,8 +4,7 @@
 /// @file jit_finalize.cpp
 /// @brief Code placement and publication into the arena
 ///
-/// Split out of jit_compiler.cpp by pure code motion; see that file for
-/// the JIT register convention.
+/// See jit_compiler.cpp for the JIT register convention.
 
 #include "direct_access.hpp"
 #include "jit_crash_breadcrumbs.hpp"
@@ -45,9 +44,11 @@
 #include <cstring>
 #include <limits>
 #include <mutex>
+#include <new>
 #include <string>
 #include <string_view>
 #include <thread>
+#include <type_traits>
 #include <sys/mman.h>
 #include <pthread.h>
 #include <unistd.h>
@@ -64,11 +65,10 @@ using namespace jit_detail;
 // Namespace scope, initialised once at image load. The alternatives both cost
 // real time on paths that run per compiled instruction and per dispatched
 // block: a bare `std::getenv()` takes an environ lock and a linear scan
-// (`__findenv_locked` was visible in a live browser-renderer profile), and a
+// (`__findenv_locked` shows up in a CPU profile), and a
 // function-local `static const bool` pays a guard check on every call, which
 // on Apple is a `_tlv_get_addr` call. Every knob below is process-wide and
-// fixed for the run, so hoisting the read changes nothing observable -- each
-// env var still selects exactly the behaviour it always did.
+// fixed for the run, so one read at image load gives the same answer.
 const bool g_env_no_pin = switches::core_jit::jit_no_pin.enabled();
 const bool g_env_trace_opcodes =
     switches::core_jit::jit_trace_opcodes.enabled();
@@ -99,10 +99,10 @@ const u64 g_env_jit_site_map_limit = [] {
 
 // VITREO_JIT_MAP records go to a fully buffered per-process file,
 // $VITREO_LOG_DIR/jitmap_<pid>.txt (stderr when the directory is unset). One
-// unbuffered stderr line per compiled block was a write() per block: it slowed
-// a multi-process browser startup enough to change its thread interleaving. The file is
-// flushed at most once a second so a live `sample` can still be attributed
-// (tools/perf/attribute_jit_sample.py reads the same line format).
+// unbuffered stderr line per compiled block would be a write() per block, which
+// slows the startup of a multi-process program enough to change its thread
+// interleaving. The file is flushed at most once a second so a live `sample`
+// can still be attributed.
 // `hot_bytes`: how much of [native, native+size) is the block's hot part;
 // kAllHot means all of it. The cold part of a split-placed block is its own
 // record with hot=0.
@@ -252,13 +252,12 @@ void note_cold_tail_words(ColdTailFootprint::Piece piece, u64 words) noexcept {
     }
 }
 
-bool JitCompiler::publish_block_rip_map(const BasicBlock& block, void* mem,
-                                        usize code_size, bool split, u32 split_bytes,
-                                        u32 cold_delta_bytes, usize cold_size,
-                                        u32& rip_site_count, bool& needs_metadata) {
+u32 JitCompiler::collect_rip_sites(const RipSiteSource& from, bool split, u32 split_bytes,
+                                   u32 cold_delta_bytes, std::vector<JitRipSite>& sites) {
+    const usize insns = from.arm_pos.size();
     // Tier-0 kept-by-fault elision: translate guest-level recovery plans into
     // per-instruction descriptors the fault handler can rebuild from.
-    for (const StencilFlagRecovery& plan : m_stencil_flag_recovery) {
+    for (const StencilFlagRecovery& plan : from.plans) {
         if (!plan.active()) continue;
         JitFlagRecovery fr{};
         fr.flag_op = plan.flag_op;
@@ -266,102 +265,134 @@ bool JitCompiler::publish_block_rip_map(const BasicBlock& block, void* mem,
         fr.mode = plan.merge_cf ? JitFlagRecovery::MergeCf
                   : plan.recompute_dst ? JitFlagRecovery::RecomputeDst
                                        : JitFlagRecovery::DirectDst;
+        if (plan.loop_carried) fr.mode |= JitFlagRecovery::kLoopCarried;
         bool ok = true;
         const auto place = [&](bool is_imm, u8 guest, u64 imm, u8& out_reg,
                                u64& out_imm) {
+            out_imm = imm;
             if (is_imm) {
                 out_reg = JitFlagRecovery::kImmediate;
-                out_imm = imm;
                 return;
             }
-            const u8 pin = pinned_gpr32(guest);
+            if (!JitFlagRecovery::names_register(guest)) {
+                out_reg = guest;
+                return;
+            }
+            const u8 high = guest & JitFlagRecovery::kHighByte;
+            guest = JitFlagRecovery::register_of(guest);
+            const u8 pin = guest < 16 ? from.pins.host_reg[guest] : 0xFF;
             if (pin == 0xFF) {
                 // 64-bit: an unpinned guest register lives in CpuState
                 // (see the plan filter in compile_attempt).
-                if (!m_block_is_64bit || guest >= 16) { ok = false; return; }
-                out_reg = static_cast<u8>(JitFlagRecovery::kCpuStateGpr + guest);
+                if (!from.is_64bit || guest >= 16) { ok = false; return; }
+                out_reg = static_cast<u8>((JitFlagRecovery::kCpuStateGpr + guest) | high);
                 return;
             }
-            out_reg = pin;
+            out_reg = static_cast<u8>(pin | high);
         };
         place(plan.src_is_imm, plan.src_reg, plan.src_imm, fr.src_reg,
               fr.src_imm);
         place(plan.dst_is_imm, plan.dst_reg, plan.dst_imm, fr.dst_reg,
               fr.dst_imm);
+        if (plan.merge_cf && plan.loop_carried && plan.carry_op != 0) {
+            u8 reg = JitFlagRecovery::kImmediate;
+            u64 none = 0;
+            place(false, plan.carry_dst, 0, reg, none);
+            fr.dst_imm = pack_carried_record(plan.carry_op, plan.carry_width, reg,
+                                             plan.carry_recompute);
+        }
         if (!ok) {
             std::fprintf(stderr,
                          "[jit] FATAL: stencil flag-recovery plan names an "
                          "unpinned guest register; block 0x%llx\n",
-                         static_cast<unsigned long long>(block.start_addr));
+                         static_cast<unsigned long long>(from.start_addr));
             std::abort();
         }
-        for (u32 si = 0; si < m_insn_pos_count; ++si) {
-            if (m_insn_rips[si] >= plan.first_rip &&
-                m_insn_rips[si] <= plan.last_rip) {
-                const u16 xmm_in_v = m_insn_flag_recovery[si].xmm_in_v;
-                m_insn_flag_recovery[si] = fr;
-                m_insn_flag_recovery[si].xmm_in_v = xmm_in_v;
+        for (usize si = 0; si < insns; ++si) {
+            if (from.rips[si] >= plan.first_rip && from.rips[si] <= plan.last_rip) {
+                const u16 xmm_in_v = from.flags[si].xmm_in_v;
+                from.flags[si] = fr;
+                from.flags[si].xmm_in_v = xmm_in_v;
             }
         }
     }
 
-    // Scratch reused across blocks (publish_jit_rip_block copies the sites);
-    // a vector per block was a heap round trip on every adoption.
-    std::vector<JitRipSite>& rip_sites = m_rip_sites_scratch;
-    rip_sites.resize(m_insn_pos_count + m_lean_variant_ranges.size());
-    rip_site_count = 0;
-    for (u32 i = 0; i < m_insn_pos_count; ++i) {
-        if (m_insn_arm_end[i] <= m_insn_arm_pos[i]) continue;
-        rip_sites[rip_site_count++] = JitRipSite{
-            m_insn_arm_pos[i] * static_cast<u32>(sizeof(u32)),
-            m_insn_arm_end[i] * static_cast<u32>(sizeof(u32)),
-            m_insn_rips[i],
-            m_insn_flag_recovery[i],
+    sites.resize(insns + from.lean.size());
+    u32 count = 0;
+    for (usize i = 0; i < insns; ++i) {
+        if (from.arm_end[i] <= from.arm_pos[i]) continue;
+        sites[count++] = JitRipSite{
+            from.arm_pos[i] * static_cast<u32>(sizeof(u32)),
+            from.arm_end[i] * static_cast<u32>(sizeof(u32)),
+            from.rips[i],
+            from.flags[i],
         };
-        rip_sites[rip_site_count - 1].flags.rsp_undo = m_insn_rsp_undo[i];
+        sites[count - 1].flags.rsp_undo = from.rsp_undo[i];
     }
     // The cold side of an access is its instruction's second interval: a
     // fault there (the host-view access of a page the guest denies) is that
     // instruction's fault, with its flag-recovery descriptor.
-    for (const LeanVariantRange& r : m_lean_variant_ranges) {
-        if (r.end <= r.begin || r.owner >= m_insn_pos_count) continue;
-        rip_sites[rip_site_count++] = JitRipSite{
+    for (const LeanVariantRange& r : from.lean) {
+        if (r.end <= r.begin || r.owner >= insns) continue;
+        sites[count++] = JitRipSite{
             static_cast<u32>(r.begin * sizeof(u32)),
             static_cast<u32>(r.end * sizeof(u32)),
-            m_insn_rips[r.owner],
-            m_insn_flag_recovery[r.owner],
+            from.rips[r.owner],
+            from.flags[r.owner],
         };
-        rip_sites[rip_site_count - 1].flags.rsp_undo = m_insn_rsp_undo[r.owner];
+        sites[count - 1].flags.rsp_undo = from.rsp_undo[r.owner];
         // xmm_in_v stays the owner's: a variant is entered straight from the
         // hot site (a fault-patched B) and leaves V16-V30 as it found them.
     }
-    if (!m_lean_variant_ranges.empty()) {
-        std::sort(rip_sites.begin(), rip_sites.begin() + rip_site_count,
+    if (!from.lean.empty()) {
+        std::sort(sites.begin(), sites.begin() + count,
                   [](const JitRipSite& a, const JitRipSite& b) {
                       return a.host_begin < b.host_begin;
                   });
     }
-    JitPinMap pins = kNoJitPins;
-    for (u8 guest = 0; guest < 16; ++guest) {
-        pins.host_reg[guest] = m_pin_arm[guest];
+    // A split block's sites are addressed from its start in both parts, the
+    // cold ones by their placed offset. None straddles the split, so order
+    // holds.
+    for (u32 i = 0; split && i < count; ++i) {
+        if (sites[i].host_begin < split_bytes) continue;
+        sites[i].host_begin += cold_delta_bytes;
+        sites[i].host_end += cold_delta_bytes;
     }
+    return count;
+}
+
+bool JitCompiler::publish_block_rip_map(const BasicBlock& block, void* mem,
+                                        usize code_size, bool split, u32 split_bytes,
+                                        u32 cold_delta_bytes, usize cold_size,
+                                        u32& rip_site_count, bool& needs_metadata) {
+    RipSiteSource from;
+    const usize insns = m_insn_pos_count;
+    from.start_addr = block.start_addr;
+    from.is_64bit = m_block_is_64bit;
+    from.arm_pos = std::span<const u32>(m_insn_arm_pos).first(insns);
+    from.arm_end = std::span<const u32>(m_insn_arm_end).first(insns);
+    from.rips = std::span<const u64>(m_insn_rips).first(insns);
+    from.flags = std::span<JitFlagRecovery>(m_insn_flag_recovery).first(insns);
+    from.rsp_undo = std::span<const i8>(m_insn_rsp_undo).first(insns);
+    from.plans = m_stencil_flag_recovery;
+    from.lean = m_lean_variant_ranges;
+    for (u8 guest = 0; guest < 16; ++guest) {
+        from.pins.host_reg[guest] = m_pin_arm[guest];
+    }
+    // Scratch reused across blocks (publish_jit_rip_block copies the sites);
+    // a vector per block would be a heap round trip on every adoption.
+    std::vector<JitRipSite>& rip_sites = m_rip_sites_scratch;
+    rip_site_count = collect_rip_sites(from, split, split_bytes, cold_delta_bytes, rip_sites);
     // A block with no instruction site emitted no guest-attributable code:
     // every instruction lowered to nothing (a 64-bit `mov rax, rax`). Nothing
     // in it can fault with a guest RIP, so it has no map to publish -- and no
     // per-access fallback is missing.
     needs_metadata = rip_site_count != 0;
     if (direct_codegen()) note_direct_instructions(rip_site_count);
-    // A split block's sites are addressed from `mem` in both parts, the cold
-    // ones by their placed offset. None straddles the split, so order holds.
-    for (u32 i = 0; split && i < rip_site_count; ++i) {
-        if (rip_sites[i].host_begin < split_bytes) continue;
-        rip_sites[i].host_begin += cold_delta_bytes;
-        rip_sites[i].host_end += cold_delta_bytes;
-    }
     return needs_metadata &&
         publish_jit_rip_block(reinterpret_cast<uintptr_t>(mem),
                               static_cast<u32>(code_size), rip_sites.data(),
-                              rip_site_count, pins,
+                              rip_site_count, from.pins,
                               split ? split_bytes + cold_delta_bytes : 0,
                               static_cast<u32>(cold_size));
 }
@@ -559,7 +590,7 @@ void JitCompiler::write_placed_code(const BasicBlock& block,
         m_cfg.linear64 && m_cfg.linear64_hw_protect && !m_cfg.linear64_jit_view &&
         m_linear_base_pinned && m_pins_live && !m_in_cont_segment && !image_emit_thread() &&
         !m_store_ring_stores && !m_attr_on && !stats::enabled() && !coverage::enabled() &&
-        m_inline_conts.empty() && m_ir_plan.snapshot_path &&
+        m_inline_conts.empty() && m_delegate_sites.empty() && m_ir_plan.snapshot_path &&
         block.start_addr == m_block_start_addr && block.instruction_count >= 4 &&
         m_insn_pos_count == block.instruction_count && !m_ir_block.insts.empty() &&
         m_ir_block.insts.back().op == ir::Op::JmpIndirect &&
@@ -577,7 +608,8 @@ void JitCompiler::write_placed_code(const BasicBlock& block,
         block.short_dynamic_transfer && m_cfg.linear64 && m_cfg.linear64_hw_protect &&
         !m_cfg.linear64_jit_view && m_linear_base_pinned && m_pins_live && !m_in_cont_segment &&
         !image_emit_thread() && !m_store_ring_stores && !m_attr_on && !stats::enabled() &&
-        !coverage::enabled() && m_inline_conts.empty() && !m_span_stack_proof &&
+        !coverage::enabled() && m_inline_conts.empty() && m_delegate_sites.empty() &&
+        !m_span_stack_proof &&
         !m_stack_entry_load_proof && block.start_addr == m_block_start_addr &&
         block.instruction_count >= 2 && m_insn_pos_count == block.instruction_count &&
         block.instructions.size() == block.instruction_count &&
@@ -606,6 +638,10 @@ void JitCompiler::write_placed_code(const BasicBlock& block,
         cold_lazy_write_records(static_cast<u8*>(mem), split_bytes,
                                 cold_delta_bytes);
     }
+    if (!m_delegate_sites.empty()) {
+        write_delegate_records(static_cast<u8*>(mem), split_bytes,
+                               cold_delta_bytes);
+    }
     jit_set_writable(false);
 
     sys_icache_invalidate(mem, code_size);
@@ -627,14 +663,66 @@ void JitCompiler::write_placed_code(const BasicBlock& block,
                             cold_delta_bytes, chunk_generation);
     }
     // The scan reads the hot part as instructions, as the split relocator
-    // does; lazy records are data and live past m_hot_end_pos.
+    // does; lazy and delegate records are data and live past m_hot_end_pos.
     if (!m_emit_links.empty() && jcc_retarget_enabled() &&
-        (m_hot_end_pos != 0 || m_cold_lazy_sites.empty())) {
+        (m_hot_end_pos != 0 ||
+         (m_cold_lazy_sites.empty() && m_delegate_sites.empty()))) {
         const usize hot_words =
             split || m_hot_end_pos == 0 ? code_size / sizeof(u32) : m_hot_end_pos;
         note_jcc_retarget_candidates(static_cast<u8*>(mem),
                                      static_cast<u32>(hot_words * sizeof(u32)),
                                      chunk_generation);
+    }
+}
+
+void JitCompiler::note_delegate_site(const DecodedInstruction& insn) {
+    static_assert(kDelegateRecordLoad == arm64::adr_x(2, 0));
+    // Code is only ever appended, so a site at or past the end belongs to a
+    // lowering that was taken back.
+    const usize word = m_code_buf.size();
+    while (!m_delegate_sites.empty() && m_delegate_sites.back().word >= word) {
+        m_delegate_sites.pop_back();
+    }
+    m_delegate_sites.push_back(DelegateSite{word, insn});
+}
+
+void JitCompiler::reserve_delegate_records() {
+    std::erase_if(m_delegate_sites, [&](const DelegateSite& site) {
+        return site.word >= m_code_buf.size() ||
+               m_code_buf[site.word] != kDelegateRecordLoad;
+    });
+    if (m_delegate_sites.empty()) return;
+    static_assert(sizeof(DecodedInstruction) % sizeof(u32) == 0);
+    static_assert(alignof(DecodedInstruction) == 2 * sizeof(u32));
+    // One word more than the records take: which words are 8-byte aligned is
+    // only known once the block's cold part has its address. BRK #0 in the
+    // first keeps the code in front free of data words.
+    m_delegate_records_pos = m_code_buf.size();
+    const usize end = m_delegate_records_pos + 1 +
+        m_delegate_sites.size() * (sizeof(DecodedInstruction) / sizeof(u32));
+    // ADR reaches as far as an imm19 branch.
+    (void)cold_branch_disp(m_delegate_sites.front().word, end, 19,
+                           "delegate record");
+    m_code_buf.resize(end);
+    m_code_buf[m_delegate_records_pos] = 0xD4200000u;
+}
+
+void JitCompiler::write_delegate_records(u8* base, u32 split_bytes,
+                                         u32 cold_delta_bytes) {
+    static_assert(std::is_trivially_copyable_v<DecodedInstruction> &&
+                  std::is_trivially_destructible_v<DecodedInstruction>);
+    const auto placed = [&](usize word) {
+        return base + split_placed_offset(static_cast<u32>(word * sizeof(u32)),
+                                          split_bytes, cold_delta_bytes);
+    };
+    constexpr uintptr_t kMask = alignof(DecodedInstruction) - 1;
+    u8* record = placed(m_delegate_records_pos);
+    record += (0 - reinterpret_cast<uintptr_t>(record)) & kMask;
+    for (const DelegateSite& site : m_delegate_sites) {
+        ::new (static_cast<void*>(record)) DecodedInstruction(site.insn);
+        u8* const load = placed(site.word);
+        *reinterpret_cast<u32*>(load) = arm64::adr_x(2, record - load);
+        record += sizeof(DecodedInstruction);
     }
 }
 
@@ -647,9 +735,9 @@ void JitCompiler::report_rip_map_failure(const BasicBlock& block, void* mem,
                  "guest=%llx native=%p bytes=%zu sites=%u\n",
                  static_cast<unsigned long long>(block.start_addr), mem,
                  code_size, rip_site_count);
-    // Diagnostic for the SC2 guest=0 SIGILL: a block published without a
-    // RIP map has been observed executing off its own end into zeroed
-    // arena. Dump what was compiled so the next crash names the content.
+    // A block published without a RIP map can execute off its own end into
+    // zeroed arena, which shows as a SIGILL with guest=0. Dump what was
+    // compiled so that such a crash names the content.
     {
         std::string words;
         for (usize i = 0; i < m_code_buf.size() && i < 16; ++i) {
@@ -748,9 +836,10 @@ CompiledBlock* JitCompiler::publish_compiled_block(
         static_cast<u32>(code_size),
         block.start_addr,
         block.byte_length,
-        chunk_generation,
-        {}
+        chunk_generation
     });
+    const bool has_delegate = !m_delegate_sites.empty();
+    m_compiled_blocks.back().has_delegate = has_delegate;
     m_compiled_blocks.back().shared_entry = placed.shared_entry;
     m_compiled_blocks.back().link_code_offset =
         static_cast<u32>(m_link_entry_pos * sizeof(u32));
@@ -776,51 +865,22 @@ CompiledBlock* JitCompiler::publish_compiled_block(
     // may execute immediately after memo publication without another hook.
     symbol_map::record_provenance(m_compiled_blocks.back());
 
-    // Stage A2: publish into the process-wide memo so other threads can
+    // Publish into the process-wide memo so other threads can
     // skip re-compiling this guest VA.  If another thread raced and
     // already inserted, keep theirs (their arena bytes are equivalent).
-    //
-    // A delegate-bearing block is publishable too, but only together with the
-    // decoded array its stencils point into, and only while the memo's
-    // retained-IR budget allows: those arrays would otherwise be freed when
-    // the compiling thread's BlockCache evicts the entry, so retaining them is
-    // the one new cost of sharing this class of block.
-    std::shared_ptr<const DecodedInsns::Storage> delegate_insns;
-    if (m_has_predecoded_delegate) {
-        delegate_insns = block.instructions.share();
-        // The stencils baked pointers into this array, so the compiled record
-        // this call returns must keep it alive regardless of what the memo
-        // decides below.
-        if (!delegate_insns ||
-            delegate_insns->size() != block.instruction_count) {
-            // No shareable array backs the baked pointers (the block was
-            // decoded into storage this handle no longer owns). Never publish
-            // such a block; its arena bytes are not self-contained.
-            delegate_insns.reset();
-        }
-    }
-    m_compiled_blocks.back().delegate_insns = delegate_insns;
-
-    const usize ir_bytes =
-        delegate_insns
-            ? delegate_insns->size() * sizeof(cpu::DecodedInstruction)
-            : 0;
-    const bool memo_candidate =
-        compiled_key != nullptr &&
-        JitCompileMemo::s_compiled_memo_enabled.load(std::memory_order_acquire) &&
-        (!m_has_predecoded_delegate ||
-         delegate_insns != nullptr);
-    if (memo_candidate) {
+    if (compiled_key != nullptr &&
+        JitCompileMemo::s_compiled_memo_enabled.load(std::memory_order_acquire)) {
         // A retirement purges the memo by generation, so a record for a chunk
         // retired while this block was being emitted must not be inserted
         // after that purge ran; publish_record re-checks under the lock.
         const bool inserted = JitCompileMemo::publish_record(
-            *compiled_key, mem, chunk_generation, ir_bytes,
+            *compiled_key, mem, chunk_generation,
             [&](JitCompileMemo::CompiledRecord& record) {
                 record.code = mem;
                 record.code_size = static_cast<u32>(code_size);
                 record.arena_generation = chunk_generation;
                 record.native_insns = m_block_native_insns;
+                record.has_delegate = has_delegate;
                 record.terminal_opcode = m_block_terminal_opcode;
                 record.link_code_offset =
                     static_cast<u32>(m_link_entry_pos * sizeof(u32));
@@ -830,16 +890,12 @@ CompiledBlock* JitCompiler::publish_compiled_block(
                 record.cold_offset = cold_offset;
                 record.cold_size = static_cast<u16>(cold_size);
                 record.links = m_emit_links;
-                record.insns = delegate_insns;
                 // Decoded shape for cold-path adopters that never decode.
                 record.instruction_count = block.instruction_count;
                 record.ends_with_branch = block.ends_with_branch;
-                record.ir_bytes = static_cast<u32>(ir_bytes);
                 record.memory = &m_memory;
             });
-        if (inserted && ir_bytes == 0) {
-            g_memo_native_publishes.fetch_add(1, std::memory_order_relaxed);
-        }
+        if (inserted) note_memo_publish(has_delegate);
         if (memo_stats_enabled()) {
             memo_stats_arm_atexit();
         }
@@ -878,6 +934,7 @@ CompiledBlock* JitCompiler::publish_compiled_block(
 
 CompiledBlock* JitCompiler::finalize_code(const BasicBlock& block,
                                           const JitCompileMemo::CompiledKey* compiled_key) {
+    reserve_delegate_records();
     // A deferred branch that could not reach its target was patched with a
     // placeholder displacement (cold_branch_disp): the words are not this
     // block, so it is declined -- permanently, not deferred -- and the
@@ -887,7 +944,7 @@ CompiledBlock* JitCompiler::finalize_code(const BasicBlock& block,
         return nullptr;
     }
     bind_cold_counters(block.start_addr);
-    bind_tier_counter(block.start_addr);
+    bind_tier_counter(block.start_addr, block.is_64bit);
 
     FinalizePlacement placed;
     if (!place_block_code(block, placed)) return nullptr;

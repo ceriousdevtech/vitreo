@@ -38,6 +38,7 @@
 #include "graphics/metal/metal_device.hpp"
 #include "graphics/shaders/ff_emulation.hpp"
 #include "graphics/shaders/ff_uniforms.hpp"
+#include "graphics/shaders/sm3_to_msl.hpp"
 
 #include <algorithm>
 #include <array>
@@ -45,6 +46,7 @@
 #include <cstddef>
 #include <cstring>
 #include <string>
+#include <tuple>
 #include <vector>
 
 using namespace vitreo;
@@ -651,6 +653,411 @@ TEST_F(FFEmulationD3DMetal, D3D9TextureTransformCount2AndProjected) {
         const u32 ti = static_cast<u32>(tu), tj = static_cast<u32>(tv);
         EXPECT_FLOAT_EQ(got[0], (ti + 0.5f) / 8) << cs.what << " u=" << cs.u;
         EXPECT_FLOAT_EQ(got[1], (tj + 0.5f) / 8) << cs.what << " v=" << cs.v;
+    }
+}
+
+// A depth texture reads as a comparison (NVIDIA, "Hardware Shadow Mapping",
+// Direct3D API Details: 0 where r / q is greater than the shadow map, else 1;
+// GPU Programming Guide 2.4, 6.2: D3DTEXF_LINEAR filters four comparisons).
+// Fixed function, ps_1_1 and ps_3_0 read the same 2x1 map {0.25, 0.75}.
+TEST_F(FFEmulationD3DMetal, ADepthTextureReadsAsAComparison) {
+    auto& device = MetalDevice::instance();
+    const auto op = [](u32 opcode, u32 length) { return opcode | (length << 24); };
+    const auto dst = [](u32 type, u32 index) {
+        return 0x80000000u | ((type & 7u) << 28) | (((type >> 3) & 3u) << 11) | (0xFu << 16) | index;
+    };
+    const auto src = [](u32 type, u32 index) {
+        return 0x80000000u | ((type & 7u) << 28) | (((type >> 3) & 3u) << 11) | (0xE4u << 16) | index;
+    };
+    // ps_3_0: dcl_2d s0; dcl_texcoord0 v0; texld(p) r0, v0, s0; mov oC0, r0
+    const auto ps3 = [&](u32 control) {
+        const std::vector<u32> tokens{0xFFFF0300u, op(31, 2), 2u << 27, dst(10, 0),
+                                      op(31, 2), 5u, dst(1, 0),
+                                      op(66, 3) | (control << 16), dst(0, 0), src(1, 0), src(10, 0),
+                                      op(1, 2), dst(8, 0), src(0, 0), 0xFFFFu};
+        return translate_sm3_to_msl(tokens.data(), tokens.size(), nullptr, 0, nullptr, 1u);
+    };
+    // ps_1_1: tex t0; mov r0, t0, with D3DTTFF_COUNT4 | D3DTTFF_PROJECTED.
+    const std::vector<u32> ps1_tokens{0xFFFF0101u, op(66, 1), dst(3, 0), op(1, 2), dst(0, 0),
+                                      src(3, 0), 0xFFFFu};
+    const u32 projected = 0x104u;
+    FFPipelineState ff_state = d3d_state(fvf::XYZ | fvf::TEX1 | kTexcoordSize4);
+    ff_state.active_texture_stages = 1;
+    ff_state.texture_stages[0].color_op = TexStageOp::SelectArg1;
+    ff_state.texture_stages[0].color_arg1 = 2;   // D3DTA_TEXTURE
+    ff_state.texture_stages[0].alpha_op = TexStageOp::SelectArg1;
+    ff_state.texture_stages[0].alpha_arg1 = 2;
+    ff_state.texture_stages[0].texture_transform_flags = projected;
+    ff_state.depth_compare_mask = 1u;
+
+    struct Stage {
+        const char* what;
+        std::string msl, entry;
+        bool divides;
+    };
+    std::vector<Stage> stages;
+    for (const auto& [what, shader, divides] :
+         {std::tuple{"ps_3_0 texld", ps3(0), false}, std::tuple{"ps_3_0 texldp", ps3(1), true},
+          std::tuple{"ps_1_1 projected",
+                     translate_sm3_to_msl(ps1_tokens.data(), ps1_tokens.size(), &projected, 1,
+                                          nullptr, 1u),
+                     true}}) {
+        ASSERT_TRUE(shader.ok) << what << ": " << shader.failure;
+        stages.push_back({what, shader.msl, shader.entry_point, divides});
+    }
+    stages.push_back({"fixed function projected",
+                      generate_ff_fragment_for_sm3_varyings(ff_state, {}, {0}, false), "ff_fragment",
+                      true});
+
+    const std::string vertex_msl = R"(
+        #include <metal_stdlib>
+        using namespace metal;
+        struct Out { float4 position [[position]]; float4 texcoord0 [[user(texcoord0)]]; };
+        vertex Out quad_vertex(uint id [[vertex_id]], constant float4& tc [[buffer(0)]]) {
+            const float2 corner = float2(id & 1, id >> 1);
+            return {float4(corner * 4.0 - 1.0, 0.0, 1.0), tc};
+        })";
+    for (const PixelFormat format : {PixelFormat::D16Unorm, PixelFormat::D32Float}) {
+        BackendTexture2DDesc td{};
+        td.width = 2;
+        td.height = 1;
+        td.mip_levels = td.array_size = 1;
+        td.pixel_format = format;
+        td.shader_resource = true;
+        const std::array<u16, 2> d16{16384, 49151};
+        const std::array<float, 2> d32{0.25f, 0.75f};
+        const bool is16 = format == PixelFormat::D16Unorm;
+        auto map = device.create_texture_2d(td, is16 ? static_cast<const void*>(d16.data()) : d32.data(),
+                                            is16 ? 4 : 8);
+        ASSERT_TRUE(map && map->valid());
+        for (const Stage& stage : stages) {
+            BackendPipelineDesc pd{};
+            pd.vertex_shader_msl = vertex_msl;
+            pd.vertex_entry_point = "quad_vertex";
+            pd.fragment_shader_msl = stage.msl;
+            pd.fragment_entry_point = stage.entry;
+            pd.color_format = PixelFormat::RGBA32Float;
+            auto pipeline = device.create_pipeline(pd);
+            ASSERT_TRUE(pipeline && pipeline->valid()) << stage.what << "\n" << stage.msl;
+            struct Case {
+                float u, reference, expected;
+                bool linear;
+            };
+            for (const Case& c : {Case{0.25f, 0.0f, 1.0f, false}, Case{0.25f, 0.2f, 1.0f, false},
+                                  Case{0.25f, 0.5f, 0.0f, false}, Case{0.75f, 0.5f, 1.0f, false},
+                                  Case{0.75f, 0.8f, 0.0f, false}, Case{0.75f, 1.5f, 0.0f, false},
+                                  // Between the texels: the depth 0.5 would
+                                  // pass a comparison of the filtered depth.
+                                  Case{0.5f, 0.4f, 0.5f, true}, Case{0.5f, 0.2f, 1.0f, true},
+                                  Case{0.5f, 0.9f, 0.0f, true}}) {
+                const float q = stage.divides ? 4.0f : 1.0f;
+                const std::array<float, 4> tc{c.u * q, 0.5f * q, c.reference * q, q};
+                BackendTexture2DDesc cd{};
+                cd.width = kW;
+                cd.height = kH;
+                cd.mip_levels = cd.array_size = 1;
+                cd.pixel_format = PixelFormat::RGBA32Float;
+                cd.render_target = cd.shader_resource = true;
+                auto color = device.create_texture_2d(cd, nullptr, 0);
+                ASSERT_TRUE(color && color->valid());
+                BackendRenderPassDesc rd{};
+                rd.color_targets[0] = color.get();
+                auto pass = device.create_render_pass_standalone(rd);
+                ASSERT_TRUE(pass && pass->valid());
+                const std::array<float, 1024> constants{};
+                BackendDrawCall call{};
+                call.pipeline = pipeline.get();
+                call.topology = BackendPrimitiveTopology::TriangleList;
+                call.vertex_count = 3;
+                call.viewport = {0.0f, 0.0f, static_cast<float>(kW), static_cast<float>(kH), 0.0f, 1.0f};
+                call.vertex_constants = tc.data();
+                call.vertex_constants_size = sizeof(tc);
+                call.fragment_constants = constants.data();
+                call.fragment_constants_size = sizeof(constants);
+                call.textures[0] = map.get();
+                BackendSamplerDesc& sampler = call.samplers[0];
+                sampler.min_filter = sampler.mag_filter =
+                    c.linear ? BackendFilter::Linear : BackendFilter::Nearest;
+                sampler.mipmaps_enabled = false;
+                sampler.address_u = sampler.address_v = sampler.address_w = BackendAddressMode::Clamp;
+                sampler.comparison_enabled = true;
+                sampler.comparison = BackendCompare::LessEqual;
+                EXPECT_TRUE(pass->draw(call));
+                EXPECT_TRUE(pass->end());
+                std::vector<std::array<float, 4>> px(kW * kH);
+                ASSERT_TRUE(color->readback(0, px.data(), kW * 16));
+                EXPECT_NEAR(at(px, 8, 8)[0], c.expected, 0.01f)
+                    << stage.what << (is16 ? " D16" : " D32") << " u=" << c.u
+                    << " reference=" << c.reference;
+            }
+        }
+    }
+}
+
+// D3DRS_COLORWRITEENABLE and COLORWRITEENABLE1..3 (Learn,
+// D3DRENDERSTATETYPE) are one mask per target under one blend state.
+TEST_F(FFEmulationD3DMetal, EachTargetHasItsOwnColorWriteMask) {
+    auto& device = MetalDevice::instance();
+    BackendPipelineDesc pd{};
+    pd.vertex_shader_msl = R"(
+        #include <metal_stdlib>
+        using namespace metal;
+        vertex float4 quad_vertex(uint id [[vertex_id]]) {
+            return float4(float2(id & 1, id >> 1) * 4.0 - 1.0, 0.0, 1.0);
+        })";
+    pd.fragment_shader_msl = R"(
+        #include <metal_stdlib>
+        using namespace metal;
+        struct Out { float4 a [[color(0)]]; float4 b [[color(1)]]; float4 c [[color(2)]]; };
+        fragment Out three() { return {float4(0.25), float4(0.5), float4(0.75)}; })";
+    pd.vertex_entry_point = "quad_vertex";
+    pd.fragment_entry_point = "three";
+    pd.color_format = PixelFormat::RGBA32Float;
+    const std::array<unsigned, 3> masks{0x7, 0xF, 0x9};
+    std::array<std::unique_ptr<BackendTexture2D>, 3> targets;
+    BackendRenderPassDesc rd{};
+    rd.preserve_color_contents = true;
+    for (u32 i = 0; i < 3; ++i) {
+        pd.color_formats[i] = PixelFormat::RGBA32Float;
+        pd.color_write_masks[i] = masks[i];
+        BackendTexture2DDesc td{};
+        td.width = td.height = 4;
+        td.mip_levels = td.array_size = 1;
+        td.pixel_format = PixelFormat::RGBA32Float;
+        td.render_target = true;
+        targets[i] = device.create_texture_2d(td, nullptr, 0);
+        ASSERT_TRUE(targets[i] && targets[i]->clear_render_target({1, 1, 1, 1}));
+        rd.color_targets[i] = targets[i].get();
+    }
+    pd.color_write_mask = masks[0];
+    auto pipeline = device.create_pipeline(pd);
+    ASSERT_TRUE(pipeline && pipeline->valid());
+    auto pass = device.create_render_pass_standalone(rd);
+    ASSERT_TRUE(pass && pass->valid());
+    BackendDrawCall call{};
+    call.pipeline = pipeline.get();
+    call.topology = BackendPrimitiveTopology::TriangleList;
+    call.vertex_count = 3;
+    call.viewport = {0.0f, 0.0f, 4.0f, 4.0f, 0.0f, 1.0f};
+    EXPECT_TRUE(pass->draw(call));
+    EXPECT_TRUE(pass->end());
+    for (u32 i = 0; i < 3; ++i) {
+        std::vector<std::array<float, 4>> px(16);
+        ASSERT_TRUE(targets[i]->readback(0, px.data(), 64));
+        for (u32 c = 0; c < 4; ++c) {
+            EXPECT_EQ(px[5][c], (masks[i] >> c & 1u) != 0 ? 0.25f * static_cast<float>(i + 1) : 1.0f)
+                << "target " << i << " channel " << c;
+        }
+    }
+}
+
+// Learn, "ps_3_0 Registers": sixteen samplers. Column n of the target reads
+// s<n> alone: texel n + 1, one a volume, and s9 the target of the pass before.
+TEST_F(FFEmulationD3DMetal, AShaderReadsSixteenSamplers) {
+    auto& device = MetalDevice::instance();
+    std::vector<u32> code{0xFFFF0300u};
+    for (u32 s = 0; s < 16; ++s) {  // dcl_2d s#, dcl_volume s12
+        code.insert(code.end(),
+                    {0x0200001Fu, s == 12 ? 0xA0000000u : 0x90000000u, 0xA00F0800u | s});
+    }
+    code.insert(code.end(), {0x02000001u, 0x800F0000u, 0xA0E40011u});  // mov r0, c17
+    for (u32 s = 0; s < 16; ++s) {  // texld r1, c16, s#; mad r0, r1, c#, r0
+        code.insert(code.end(), {0x03000042u, 0x800F0001u, 0xA0E40010u, 0xA0E40800u | s,
+                                 0x04000004u, 0x800F0000u, 0x80E40001u, 0xA0E40000u | s, 0x80E40000u});
+    }
+    code.insert(code.end(), {0x02000001u, 0x800F0800u, 0x80E40000u, 0x0000FFFFu});
+    const Sm3Shader shader = translate_sm3_to_msl(code.data(), code.size());
+    ASSERT_TRUE(shader.ok) << shader.failure;
+    BackendPipelineDesc pd{};
+    pd.vertex_shader_msl = R"(
+        #include <metal_stdlib>
+        using namespace metal;
+        vertex float4 quad_vertex(uint id [[vertex_id]]) {
+            return float4(float2(id & 1, id >> 1) * 4.0 - 1.0, 0.0, 1.0);
+        })";
+    pd.vertex_entry_point = "quad_vertex";
+    pd.fragment_shader_msl = shader.msl;
+    pd.fragment_entry_point = shader.entry_point;
+    pd.color_format = PixelFormat::RGBA32Float;
+    auto pipeline = device.create_pipeline(pd);
+    ASSERT_TRUE(pipeline && pipeline->valid()) << shader.msl;
+
+    const auto texel = [](u32 n) { return std::array<float, 4>{static_cast<float>(n + 1), 0, 0, 1}; };
+    std::array<std::unique_ptr<BackendTexture2D>, 16> textures;
+    for (u32 s = 0; s < 16; ++s) {
+        BackendTexture2DDesc td{};
+        td.width = td.height = td.mip_levels = td.array_size = 1;
+        td.pixel_format = PixelFormat::RGBA32Float;
+        td.render_target = td.shader_resource = true;
+        const auto value = texel(s);
+        textures[s] = device.create_texture_2d(td, value.data(), sizeof(value));
+        ASSERT_TRUE(textures[s] && textures[s]->valid());
+    }
+    BackendTexture3DDesc vd{};
+    vd.width = vd.height = vd.depth = vd.mip_levels = 1;
+    vd.pixel_format = PixelFormat::RGBA32Float;
+    vd.shader_resource = true;
+    const auto value = texel(12);
+    auto volume = device.create_texture_3d(vd, value.data(), sizeof(value), sizeof(value));
+    ASSERT_TRUE(volume && volume->valid());
+    BackendTexture2DDesc cd{};
+    cd.width = 16;
+    cd.height = cd.mip_levels = cd.array_size = 1;
+    cd.pixel_format = PixelFormat::RGBA32Float;
+    cd.render_target = cd.shader_resource = true;
+    auto color = device.create_texture_2d(cd, nullptr, 0);
+    ASSERT_TRUE(color && color->valid());
+
+    BackendUpperFragmentTextures upper{};
+    BackendDrawCall call{};
+    call.pipeline = pipeline.get();
+    call.topology = BackendPrimitiveTopology::TriangleList;
+    call.vertex_count = 3;
+    for (u32 s = 0; s < 8; ++s) {
+        call.textures[s] = textures[s].get();
+        upper.textures[s] = s + 8 == 12 ? nullptr : textures[s + 8].get();
+    }
+    upper.textures_3d[4] = volume.get();
+    const auto draw_columns = [&](BackendTexture2D& target, u32 first, u32 last, float add) {
+        BackendRenderPassDesc rd{};
+        rd.color_targets[0] = &target;
+        rd.preserve_color_contents = true;
+        auto pass = device.create_render_pass_standalone(rd);
+        ASSERT_TRUE(pass && pass->valid());
+        for (u32 s = first; s < last; ++s) {
+            std::array<std::array<float, 4>, 18> constants{};
+            constants[s] = {1, 1, 1, 1};
+            constants[16] = {0.5f, 0.5f, 0.5f, 0.0f};
+            constants[17] = {add, 0, 0, 0};
+            call.viewport = {static_cast<float>(s - first), 0.0f, 1.0f, 1.0f, 0.0f, 1.0f};
+            call.fragment_constants = constants.data();
+            call.fragment_constants_size = sizeof(constants);
+            // Runs of draws with and without the upper samplers.
+            call.upper_fragment_textures = s >= 8 || (s & 2) != 0 ? &upper : nullptr;
+            EXPECT_TRUE(pass->draw(call)) << s;
+        }
+        EXPECT_TRUE(pass->end());
+    };
+    draw_columns(*color, 0, 16, 0.0f);
+    std::vector<std::array<float, 4>> px(16);
+    ASSERT_TRUE(color->readback(0, px.data(), 16 * 16));
+    for (u32 s = 0; s < 16; ++s) EXPECT_EQ(px[s][0], static_cast<float>(s + 1)) << "s" << s;
+
+    // s9's texture is drawn (3 + 100 from s2), then read in the next pass.
+    draw_columns(*textures[9], 2, 3, 100.0f);
+    draw_columns(*color, 0, 16, 0.0f);
+    ASSERT_TRUE(color->readback(0, px.data(), 16 * 16));
+    for (u32 s = 0; s < 16; ++s) {
+        EXPECT_EQ(px[s][0], s == 9 ? 103.0f : static_cast<float>(s + 1)) << "s" << s;
+    }
+
+    // u# textures take the same indices.
+    BackendDrawCall both = call;
+    both.fragment_uav_textures[0] = color.get();
+    BackendRenderPassDesc rd{};
+    rd.color_targets[0] = textures[0].get();
+    auto pass = device.create_render_pass_standalone(rd);
+    ASSERT_TRUE(pass && pass->valid());
+    EXPECT_FALSE(pass->draw(both));
+    EXPECT_TRUE(pass->end());
+}
+
+// D3DRS_DEPTHBIAS (Learn, "Depth Bias (Direct3D 9)") is an offset in depth:
+// the same in every depth format, at every depth and w. ZBIAS k, its Direct3D
+// 8 form, moved depth by k * 2^-24 on the RTX 4080 (d3d8_contract_probe
+// "zbias2").
+TEST_F(FFEmulationD3DMetal, DepthBiasIsAnOffsetInDepth) {
+    auto& device = MetalDevice::instance();
+    const FFPipelineState st = d3d_state(fvf::XYZ | fvf::DIFFUSE);
+    const FFGeneratedShaders shaders = generate_ff_shaders(st);
+    for (const PixelFormat format : {PixelFormat::D16Unorm, PixelFormat::D32Float}) {
+        BackendPipelineDesc pd{};
+        pd.vertex_shader_msl = apply_vertex_depth_bias(shaders.vertex_msl);
+        pd.fragment_shader_msl = shaders.fragment_msl;
+        pd.vertex_entry_point = "ff_vertex";
+        pd.fragment_entry_point = "ff_fragment";
+        pd.vertex_attributes = {{0, offsetof(Vtx, pos), BackendVertexFormat::Float3},
+                                {1, offsetof(Vtx, color), BackendVertexFormat::Float4}};
+        pd.vertex_stride = sizeof(Vtx);
+        pd.color_format = PixelFormat::RGBA32Float;
+        pd.depth_attachment = true;
+        pd.cache_key = static_cast<u64>(format) + 1;
+        pd.depth_format = format;
+        auto pipeline = device.create_pipeline(pd);
+        ASSERT_TRUE(pipeline && pipeline->valid()) << pd.vertex_shader_msl;
+        struct Case {
+            double z, w;
+            float bias, expected;
+        };
+        for (const Case& c : {
+                 Case{0.5, 1, 0.0f, 0.5f}, Case{0.5, 1, 1.0f / 1024, 0.5f + 1.0f / 1024},
+                 Case{0.5, 1, -1.0f / 1024, 0.5f - 1.0f / 1024},
+                 // A small depth, where a float's steps are finer, and w = 4.
+                 Case{0.03125, 1, 1.0f / 1024, 0.03125f + 1.0f / 1024},
+                 Case{0.03125, 4, 1.0f / 1024, 0.03125f + 1.0f / 1024},
+                 // On the near and far planes the primitive is still drawn.
+                 Case{0.0, 1, -1.0f / 1024, 0.0f}, Case{0.875, 2, 0.25f, 1.0f}}) {
+            Scene s{};
+            s.world = s.view = scale(1, 1, 1);
+            s.proj = scale(c.w, c.w, c.w);
+            s.proj[15] = c.w;
+            const std::vector<Vtx> v{vtx({-1, -1, c.z}), vtx({-1, 3, c.z}), vtx({3, -1, c.z})};
+            BackendBufferDesc bd{};
+            bd.byte_width = v.size() * sizeof(Vtx);
+            bd.vertex_buffer = true;
+            auto vb = device.create_buffer(bd, v.data());
+            BackendTexture2DDesc td{};
+            td.width = td.height = 4;
+            td.mip_levels = td.array_size = 1;
+            td.pixel_format = PixelFormat::RGBA32Float;
+            td.render_target = true;
+            auto color = device.create_texture_2d(td, nullptr, 0);
+            td.pixel_format = format;
+            td.render_target = false;
+            td.depth_stencil = true;
+            auto depth = device.create_texture_2d(td, nullptr, 0);
+            ASSERT_TRUE(vb && color && depth && depth->valid());
+            // A value no case expects: an undrawn pixel keeps it.
+            ASSERT_TRUE(depth->clear_depth_stencil_aspects(0.625f, 0, true, false, 0, 0, 1));
+            std::vector<u8> vs, fs;
+            pack_ff_vertex_uniforms(st, inputs_for(s), vs);
+            pack_ff_fragment_uniforms(st, inputs_for(s), fs);
+            ASSERT_EQ(vs.size() % 16, 0u);
+            const float bias[4] = {c.bias, 0, 0, 0};
+            vs.insert(vs.end(), reinterpret_cast<const u8*>(bias),
+                      reinterpret_cast<const u8*>(bias) + sizeof(bias));
+            BackendRenderPassDesc rd{};
+            rd.color_targets[0] = color.get();
+            rd.depth_stencil_target = depth.get();
+            auto pass = device.create_render_pass_standalone(rd);
+            ASSERT_TRUE(pass && pass->valid());
+            BackendDrawCall call{};
+            call.pipeline = pipeline.get();
+            call.topology = BackendPrimitiveTopology::TriangleList;
+            call.vertex_buffer = call.vertex_buffers[0] = vb.get();
+            call.vertex_count = 3;
+            call.viewport = {0.0f, 0.0f, 4.0f, 4.0f, 0.0f, 1.0f};
+            call.vertex_constants = vs.data();
+            call.vertex_constants_size = vs.size();
+            call.fragment_constants = fs.data();
+            call.fragment_constants_size = fs.size();
+            call.depth_test_enabled = call.depth_write_enabled = true;
+            call.depth_compare = BackendCompare::Always;
+            EXPECT_TRUE(pass->draw(call));
+            EXPECT_TRUE(pass->end());
+            float got = -1.0f;
+            if (format == PixelFormat::D16Unorm) {
+                std::array<u16, 16> codes{};
+                ASSERT_TRUE(depth->readback(0, codes.data(), 8));
+                got = static_cast<float>(codes[5]) / 65535.0f;
+            } else {
+                std::array<float, 16> values{};
+                ASSERT_TRUE(depth->readback(0, values.data(), 16));
+                got = values[5];
+            }
+            EXPECT_NEAR(got, c.expected, format == PixelFormat::D16Unorm ? 1.0f / 65535 : 1.0e-6f)
+                << "z " << c.z << " w " << c.w << " bias " << c.bias;
+        }
     }
 }
 

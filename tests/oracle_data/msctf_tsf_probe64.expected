@@ -1,0 +1,1184 @@
+== constants
+CLSID_TF_ThreadMgr 529a9e6b-6587-4f23-ab9e-9c7d683e3c50
+CLSID_TF_InputProcessorProfiles 33c53a50-f456-4884-b049-85fd643ecfed
+CLSID_TF_LangBarMgr ebb08c45-6c4a-4fdc-ae53-4eb8c4c7db8e
+CLSID_TF_DisplayAttributeMgr 3ce74de4-53d3-4d74-8b83-431b3828ba53
+CLSID_TF_CategoryMgr a4b544a1-438d-4b41-9325-869523e2d6c7
+CLSID_TF_LangBarItemMgr b9931692-a2b3-4fab-bf33-9ec6f9fb96ac
+GUID_SYSTEM_FUNCTIONPROVIDER 9a698bb0-0f21-11d3-8df1-00105a2799b5
+GUID_APP_FUNCTIONPROVIDER 4caef01e-12af-4b0e-9db1-a6ec5b881208
+GUID_TFCAT_TIP_KEYBOARD 34745c63-b2f0-4784-8b67-5e12c8701a31
+GUID_PROP_COMPOSING e12ac060-af15-11d2-afc5-00105a2799b5
+== create
+TF_GetThreadMgr before any hr=80004005 NULL
+TF_GetThreadMgr(NULL) hr=80070057
+TF_CreateThreadMgr(NULL) hr=80070057
+create ThreadMgr 00000000 00000000 second is the same object
+ThreadMgr: IUnknown= ITfThreadMgr= ITfThreadMgrEx ITfThreadMgr2 ITfConfigureSystemKeystrokeFeed ITfCompartmentMgr ITfKeystrokeMgr ITfMessagePump ITfClientId ITfDisplayAttributeMgr ITfCategoryMgr ITfSource ITfSourceSingle ITfUIElementMgr ITfLangBarItemMgr | identity same
+create ThreadMgr wrong iid 80004002 NULL
+create ThreadMgr aggregated 80040110 NULL
+create ThreadMgr local server 80040154
+class object ThreadMgr 00000000
+release second 1
+release first 0
+create InputProcessorProfiles 00000000 00000000 second is the same object
+InputProcessorProfiles: IUnknown= ITfInputProcessorProfiles= ITfInputProcessorProfilesEx= ITfInputProcessorProfileSubstituteLayout ITfInputProcessorProfileMgr ITfSource | identity same
+create InputProcessorProfiles wrong iid 80004002 NULL
+create InputProcessorProfiles aggregated 80040110 NULL
+create InputProcessorProfiles local server 80040154
+class object InputProcessorProfiles 00000000
+release second 1
+release first 0
+create LangBarMgr 00000000 00000000 second is the same object
+LangBarMgr: IUnknown= ITfLangBarMgr= | identity same
+create LangBarMgr wrong iid 80004002 NULL
+create LangBarMgr aggregated 80040110 NULL
+create LangBarMgr local server 80040154
+class object LangBarMgr 00000000
+release second 1
+release first 0
+create DisplayAttributeMgr 00000000 00000000 second is the same object
+DisplayAttributeMgr: IUnknown= ITfDisplayAttributeMgr= | identity same
+create DisplayAttributeMgr wrong iid 80004002 NULL
+create DisplayAttributeMgr aggregated 80040110 NULL
+create DisplayAttributeMgr local server 80040154
+class object DisplayAttributeMgr 00000000
+release second 1
+release first 0
+create CategoryMgr 00000000 00000000 second is a new object
+CategoryMgr: IUnknown= ITfCategoryMgr= | identity same
+create CategoryMgr wrong iid 80004002 NULL
+create CategoryMgr aggregated 80040110 NULL
+create CategoryMgr local server 80040154
+class object CategoryMgr 00000000
+release second 0
+release first 0
+create LangBarItemMgr 00000000 00000000 second is the same object
+LangBarItemMgr: IUnknown= ITfLangBarItemMgr= | identity same
+create LangBarItemMgr wrong iid 80004002 NULL
+create LangBarItemMgr aggregated 80040110 NULL
+create LangBarItemMgr local server 80040154
+class object LangBarItemMgr 00000000
+release second 1
+release first 0
+TF_CreateThreadMgr hr=00000000 set release 0
+TF_CreateInputProcessorProfiles hr=00000000 set release 0
+TF_CreateDisplayAttributeMgr hr=00000000 set release 0
+TF_CreateLangBarMgr hr=00000000 set release 0
+TF_CreateLangBarItemMgr hr=00000000 set release 0
+TF_CreateCategoryMgr hr=00000000 set release 0
+TF_GetThreadMgr after create hr=00000000 same
+other thread, no COM: get 80004005 NULL, create 00000000 its own
+release 0
+TF_GetThreadMgr after last release hr=80004005 NULL
+== thread manager
+GetActiveFlags inactive hr=00000000
+flags 0
+GetActiveFlags NULL hr=80070057
+CreateDocumentMgr inactive 00000000 set
+GetFocus inactive 00000001 NULL
+SetFocus(NULL) inactive hr=00000000
+Deactivate inactive hr=8000ffff
+Activate(NULL) hr=80070057
+Activate hr=00000000
+Activate again hr=00000000
+client id nonzero 1 same 1
+GetActiveFlags hr=00000000
+flags 80000000
+Deactivate hr=00000000
+GetActiveFlags hr=00000000
+flags 80000000
+Deactivate hr=00000000
+GetActiveFlags hr=00000000
+flags 0
+Deactivate extra hr=8000ffff
+ActivateEx 0 hr=00000000 id set flags 80000000 deactivate 00000000
+ActivateEx 1 hr=00000000 id set flags 80000001 deactivate 00000000
+ActivateEx 2 hr=00000000 id set flags 80000002 deactivate 00000000
+ActivateEx 4 hr=00000000 id set flags 80000004 deactivate 00000000
+ActivateEx 8 hr=00000000 id set flags 80000008 deactivate 00000000
+ActivateEx 10 hr=00000000 id set flags 80000010 deactivate 00000000
+ActivateEx 20 hr=00000000 id set flags 80000000 deactivate 00000000
+ActivateEx 40 hr=00000000 id set flags 80000040 deactivate 00000000
+ActivateEx 80 hr=80070057 id 0 flags 0
+ActivateEx 7f hr=00000000 id set flags 8000007f deactivate 00000000
+ActivateEx 80000000 hr=80070057 id 0 flags 0
+ActivateEx 4 hr=00000000
+ActivateEx 0 on top hr=00000001
+flags 80000004
+GetClientId A hr=00000000
+GetClientId A hr=00000000
+GetClientId NULL guid hr=00000000
+A==A 1 A==app 0 null==app 0
+GetClientId(NULL) hr=80070057
+own window has the foreground: 0
+IsThreadFocus hr=00000000
+thread focus 0
+IsThreadFocus NULL hr=80070057
+GetFunctionProvider system 00000000 set
+ GetType hr=00000000
+ type {9A698BB0-0F21-11D3-8DF1-00105A2799B5}
+ GetDescription 00000000 System Function Provider
+ GetFunction null hr=80004002
+ GetFunction rcm hr=80004002
+GetFunctionProvider app 80040503 NULL
+GetFunctionProvider null 80040503 NULL
+EnumFunctionProviders hr=00000000
+Next 4 hr=00000001
+fetched 0
+GetGlobalCompartment hr=00000000
+global compartment mgr: IUnknown= ITfCompartmentMgr= | identity same
+GetGlobalCompartment NULL hr=80070057
+Enable feed first hr=8000ffff
+Disable feed hr=00000000
+Disable feed hr=00000000
+Enable feed hr=00000000
+Enable feed hr=00000000
+Enable feed hr=8000ffff
+Suspend keys hr=00000000
+Suspend keys hr=00000000
+Resume keys hr=00000000
+Resume keys hr=00000000
+Resume keys hr=80004005
+Pump PeekMessageW hr=00000000
+result 1 msg 8000
+Pump PeekMessageA empty hr=00000000
+result 0
+Pump GetMessageW quit hr=00000000
+result 0 msg 12
+Pump PeekMessageW NULL result hr=80070057
+final release 0
+== sinks
+inactive threadmgr AdviseSink ITfThreadMgrEventSink 00000000 cookie set refs 2 unadvise 00000000 refs 1 again 80040200
+inactive threadmgr AdviseSink ITfActiveLanguageProfileNotifySink 00000000 cookie set refs 2 unadvise 00000000 refs 1 again 80040200
+inactive threadmgr AdviseSink ITfInputProcessorProfileActivationSink 00000000 cookie set refs 2 unadvise 00000000 refs 1 again 80040200
+inactive threadmgr AdviseSink ITfKeyTraceEventSink 00000000 cookie set refs 2 unadvise 00000000 refs 1 again 80040200
+inactive threadmgr AdviseSink ITfPreservedKeyNotifySink 00000000 cookie set refs 2 unadvise 00000000 refs 1 again 80040200
+inactive threadmgr AdviseSink ITfThreadFocusSink 00000000 cookie set refs 2 unadvise 00000000 refs 1 again 80040200
+inactive threadmgr AdviseSink ITfDisplayAttributeNotifySink 00000000 cookie set refs 2 unadvise 00000000 refs 1 again 80040200
+inactive threadmgr AdviseSink ITfUIElementSink 00000000 cookie set refs 2 unadvise 00000000 refs 1 again 80040200
+inactive threadmgr refused 89 other interfaces, cookie -1 in 89
+threadmgr AdviseSink ITfThreadMgrEventSink 00000000 cookie set refs 2 unadvise 00000000 refs 1 again 80040200
+threadmgr AdviseSink ITfActiveLanguageProfileNotifySink 00000000 cookie set refs 2 unadvise 00000000 refs 1 again 80040200
+threadmgr AdviseSink ITfInputProcessorProfileActivationSink 00000000 cookie set refs 2 unadvise 00000000 refs 1 again 80040200
+threadmgr AdviseSink ITfKeyTraceEventSink 00000000 cookie set refs 2 unadvise 00000000 refs 1 again 80040200
+threadmgr AdviseSink ITfPreservedKeyNotifySink 00000000 cookie set refs 2 unadvise 00000000 refs 1 again 80040200
+threadmgr AdviseSink ITfThreadFocusSink 00000000 cookie set refs 2 unadvise 00000000 refs 1 again 80040200
+threadmgr AdviseSink ITfDisplayAttributeNotifySink 00000000 cookie set refs 2 unadvise 00000000 refs 1 again 80040200
+threadmgr AdviseSink ITfUIElementSink 00000000 cookie set refs 2 unadvise 00000000 refs 1 again 80040200
+threadmgr refused 89 other interfaces, cookie -1 in 89
+sink without the interface 80004005 cookie -1 refs 1
+AdviseSink NULL sink hr=80070057
+AdviseSink NULL cookie hr=80070057
+UnadviseSink 0 hr=80040200
+UnadviseSink -1 hr=80070057
+UnadviseSink random hr=80040200
+same sink hr=00000000
+same sink twice hr=00000000
+cookies equal 0
+SetFocus D hr=00000000
+single ITfFunctionProvider 00000000 refs 2 again 80040201 unadvise 00000000 refs 1 again 80040200
+single bad iid unadvise hr=80070057
+single bad client hr=80070057
+== documents
+CreateDocumentMgr NULL hr=80004003
+CreateDocumentMgr hr=00000000
+CreateDocumentMgr hr=00000000
+document mgr: IUnknown= ITfDocumentMgr= ITfCompartmentMgr ITfSource ITfTransitoryExtensionSink | identity same
+GetTop empty 00000000 an object
+GetBase empty 00000000 an object
+GetTop NULL hr=80070057
+Pop empty hr=80004005
+Pop all empty hr=80004005
+Pop bad flags hr=80070057
+GetFocus none 00000001 NULL
+GetFocus NULL hr=80070057
+SetFocus D1 (empty) hr=00000000
+GetFocus 00000000 D1
+SetFocus D1 again hr=00000000
+SetFocus D2 hr=00000000
+SetFocus NULL hr=00000000
+SetFocus NULL again hr=00000000
+SetFocus D1 hr=00000000
+CreateContext NULL ppic hr=80070057
+CreateContext NULL cookie hr=80070057
+CreateContext 00000000 cookie 0
+CreateContext flags 1 hr=00000000
+CreateContext bad client hr=80070057
+CreateContext with a composition sink hr=00000000
+owner refs 2
+context: IUnknown= ITfContextComposition ITfContextOwnerCompositionServices ITfContext= ITfQueryEmbedded ITfInsertAtSelection ITfMouseTracker ITfContextOwnerServices ITfCompartmentMgr ITfSource ITfSourceSingle IServiceProvider | identity same
+C1 refs 2
+Push NULL hr=80070057
+  [event] OnInitDocumentMgr D1
+  [event] OnPushContext C1
+Push C1 hr=00000000
+  [event] OnPushContext C1
+Push C1 again hr=00000000
+  [event] OnInitDocumentMgr D2
+  [event] OnPushContext C1
+Push C1 on D2 hr=00000000
+Push C2 hr=80040501
+Push C3 hr=80040501
+C1 refs 7
+GetTop 00000000 C1
+GetBase 00000000 C1
+C1 GetDocumentMgr 00000000 D1
+EnumContexts hr=00000000
+Next 4 00000001 fetched 2: C1 C1
+Next after end hr=00000001
+fetched 0
+Reset hr=00000000
+Skip 1 hr=00000000
+Clone hr=00000000
+clone Next NULL fetched hr=00000000
+clone got C1
+Skip 9 hr=00000001
+Next 0 hr=00000000
+EnumContexts NULL hr=80004003
+EnumDocumentMgrs hr=00000000
+Next 4 00000001 fetched 2: D1 D2
+  [event] OnPopContext C1
+Pop hr=00000000
+  [event] OnPopContext C1
+  [event] OnUninitDocumentMgr D1
+Pop all hr=00000000
+popped C1 GetDocumentMgr 00000001 NULL
+  [event] OnInitDocumentMgr D1
+  [event] OnPushContext C1
+Push popped C1 hr=00000000
+AssociateFocus D1 00000000 prev NULL
+AssociateFocus D2 00000000 prev D1
+AssociateFocus NULL 00000000 prev D2
+AssociateFocus no window hr=80070057
+AssociateFocus bad window hr=80070057
+AssociateFocus NULL prev hr=80070057
+AssociateFocus desktop hr=00000000
+- focus to associated window
+  [event] OnInitDocumentMgr ?
+  [event] OnPushContext ?
+GetFocus 00000001 NULL (focus here 1)
+- focus to another window
+GetFocus 00000001 NULL
+- focus back
+- destroy associated
+GetFocus 00000001 NULL
+  [event] OnPopContext ?
+  [event] OnUninitDocumentMgr ?
+- release while focused
+D2 release 1
+GetFocus 00000000 D2
+release 1
+D1 release 0, owner refs 2
+- deactivate
+event refs 1
+== windows
+  [event] OnInitDocumentMgr ?
+  [event] OnPushContext ?
+unassociated window GetFocus 00000001 NULL
+unassociated window pumped GetFocus 00000001 NULL
+associate without focus GetFocus 00000001 NULL
+associate without focus pumped GetFocus 00000001 NULL
+associated window GetFocus 00000001 NULL
+associated window pumped GetFocus 00000001 NULL
+child of the associated window GetFocus 00000001 NULL
+child of the associated window pumped GetFocus 00000001 NULL
+back to the unassociated window GetFocus 00000001 NULL
+back to the unassociated window pumped GetFocus 00000001 NULL
+associate the window that has the focus GetFocus 00000001 NULL
+associate the window that has the focus pumped GetFocus 00000001 NULL
+explicit focus GetFocus 00000000 D1
+explicit focus pumped GetFocus 00000000 D1
+associated window again GetFocus 00000000 D1
+associated window again pumped GetFocus 00000000 D1
+association removed GetFocus 00000000 D1
+association removed pumped GetFocus 00000000 D1
+no window GetFocus 00000000 D1
+no window pumped GetFocus 00000000 D1
+second window GetFocus 00000000 D1
+second window pumped GetFocus 00000000 D1
+second window destroyed GetFocus 00000000 D1
+second window destroyed pumped GetFocus 00000000 D1
+  [event] OnPopContext ?
+  [event] OnUninitDocumentMgr ?
+releases 1 0
+release 0
+== context
+context AdviseSink ITfTextEditSink 00000000 refs 2 unadvise 00000000 refs 1
+context AdviseSink ITfTextLayoutSink 00000000 refs 2 unadvise 00000000 refs 1
+context AdviseSink ITfStatusSink 00000000 refs 2 unadvise 00000000 refs 1
+context AdviseSink ITfEditTransactionSink 00000000 refs 2 unadvise 00000000 refs 1
+context AdviseSink ITfContextOwner 00000000 refs 2 unadvise 00000000 refs 1
+context AdviseSink ITfContextKeyEventSink 00000000 refs 2 unadvise 00000000 refs 1
+context single ITfCleanupContextSink 00000000 unadvise 00000000
+- context, no text store, not pushed
+GetStatus hr=00000000
+status 0 0
+InWriteSession hr=00000000
+write 0
+GetActiveView hr=00000000
+view GetScreenExt hr=80004005
+rect 0 0 0 0
+view GetWnd hr=80004005
+wnd NULL
+EnumViews hr=80004001
+GetStart hr=80040201
+GetStart bad cookie 80040201 NULL
+GetSelection bad cookie 80040201 fetched 0
+GetProperty composing hr=00000000
+ GetType hr=00000000
+GetAppProperty hr=00000001
+EnumProperties hr=00000000
+ Next hr=00000001
+ fetched 1
+EnumCompositions hr=00000000
+ Next hr=00000001
+ fetched 0
+TerminateComposition NULL hr=00000000
+OnLayoutChange faults inside msctf
+OnStatusChange hr=00000000
+OnAttributeChange hr=00000000
+CreateRange 0 0 hr=00000000
+ GetExtent hr=00000000
+ extent 0 0
+ range: IUnknown ITfRange ITfRangeACP= ITfSource | identity other
+-- edit sessions
+RequestEditSession 3 8000ffff session 8000ffff refs 1
+RequestEditSession 7 8000ffff session 8000ffff refs 1
+RequestEditSession 2 8000ffff session 8000ffff refs 1
+RequestEditSession a 00000000 session 00040300 refs 2
+RequestEditSession 0 80070057 session 80004005 refs 2
+RequestEditSession 1 80070057 session 80004005 refs 2
+RequestEditSession b 80070057 session 80004005 refs 2
+failing session 8000ffff 8000ffff
+RequestEditSession bad client hr=8000ffff
+RequestEditSession NULL hr=80070057
+RequestEditSession NULL result hr=80070057
+- context, no text store, pushed
+GetStatus hr=00000000
+status 0 0
+InWriteSession hr=00000000
+write 0
+GetActiveView hr=00000000
+view GetScreenExt hr=80004005
+rect 0 0 0 0
+view GetWnd hr=80004005
+wnd NULL
+EnumViews hr=80004001
+GetStart hr=80040201
+GetStart bad cookie 80040201 NULL
+GetSelection bad cookie 80040201 fetched 0
+GetProperty composing hr=00000000
+ GetType hr=00000000
+GetAppProperty hr=00000001
+EnumProperties hr=00000000
+ Next hr=00000001
+ fetched 1
+EnumCompositions hr=00000000
+ Next hr=00000001
+ fetched 0
+TerminateComposition NULL hr=00000000
+OnLayoutChange hr=00000000
+OnStatusChange hr=00000000
+OnAttributeChange hr=00000000
+CreateRange 0 0 hr=00000000
+ GetExtent hr=00000000
+ extent 0 0
+ range: IUnknown ITfRange ITfRangeACP= ITfSource | identity other
+-- edit sessions
+RequestEditSession 3 8000ffff session 8000ffff refs 1
+RequestEditSession 7 8000ffff session 8000ffff refs 1
+RequestEditSession 2 00000000 session 00040300 refs 2
+RequestEditSession a 00000000 session 00040300 refs 3
+RequestEditSession 0 80070057 session 80004005 refs 3
+RequestEditSession 1 80070057 session 80004005 refs 3
+RequestEditSession b 80070057 session 80004005 refs 3
+failing session 8000ffff 8000ffff
+RequestEditSession bad client hr=8000ffff
+RequestEditSession NULL hr=80070057
+RequestEditSession NULL result hr=80070057
+- context, no text store, focused
+GetStatus hr=00000000
+status 0 0
+InWriteSession hr=00000000
+write 0
+GetActiveView hr=00000000
+view GetScreenExt hr=80004005
+rect 0 0 0 0
+view GetWnd hr=80004005
+wnd NULL
+EnumViews hr=80004001
+GetStart hr=80040201
+GetStart bad cookie 80040201 NULL
+GetSelection bad cookie 80040201 fetched 0
+GetProperty composing hr=00000000
+ GetType hr=00000000
+GetAppProperty hr=00000001
+EnumProperties hr=00000000
+ Next hr=00000001
+ fetched 1
+EnumCompositions hr=00000000
+ Next hr=00000001
+ fetched 0
+TerminateComposition NULL hr=00000000
+OnLayoutChange hr=00000000
+OnStatusChange hr=00000000
+OnAttributeChange hr=00000000
+CreateRange 0 0 hr=00000000
+ GetExtent hr=00000000
+ extent 0 0
+ range: IUnknown ITfRange ITfRangeACP= ITfSource | identity other
+-- edit sessions
+RequestEditSession 3 8000ffff session 8000ffff refs 1
+RequestEditSession 7 8000ffff session 8000ffff refs 1
+RequestEditSession 2 00000000 session 00040300 refs 2
+RequestEditSession a 00000000 session 00040300 refs 3
+RequestEditSession 0 80070057 session 80004005 refs 3
+RequestEditSession 1 80070057 session 80004005 refs 3
+RequestEditSession b 80070057 session 80004005 refs 3
+failing session 8000ffff 8000ffff
+RequestEditSession bad client hr=8000ffff
+RequestEditSession NULL hr=80070057
+RequestEditSession NULL result hr=80070057
+advise owner hr=00000000
+- context with an owner
+  [owner] Owner.GetStatus
+GetStatus hr=00000000
+status 0 0
+InWriteSession hr=00000000
+write 0
+GetActiveView hr=00000000
+  [owner] Owner.GetScreenExt
+view GetScreenExt hr=00000000
+rect 5 6 7 8
+  [owner] Owner.GetWnd
+view GetWnd hr=00000000
+wnd NULL
+EnumViews hr=80004001
+GetStart hr=80040201
+GetStart bad cookie 80040201 NULL
+GetSelection bad cookie 80040201 fetched 0
+GetProperty composing hr=00000000
+ GetType hr=00000000
+GetAppProperty hr=00000001
+EnumProperties hr=00000000
+ Next hr=00000001
+ fetched 1
+EnumCompositions hr=00000000
+ Next hr=00000001
+ fetched 0
+TerminateComposition NULL hr=00000000
+OnLayoutChange hr=00000000
+OnStatusChange hr=00000000
+OnAttributeChange hr=00000000
+CreateRange 0 0 hr=00000000
+ GetExtent hr=00000000
+ extent 0 0
+ range: IUnknown ITfRange ITfRangeACP= ITfSource | identity other
+-- edit sessions
+RequestEditSession 3 8000ffff session 8000ffff refs 1
+  [owner] Owner.GetStatus
+RequestEditSession 7 8000ffff session 8000ffff refs 1
+RequestEditSession 2 00000000 session 00040300 refs 2
+RequestEditSession a 00000000 session 00040300 refs 3
+RequestEditSession 0 80070057 session 80004005 refs 3
+RequestEditSession 1 80070057 session 80004005 refs 3
+RequestEditSession b 80070057 session 80004005 refs 3
+failing session 8000ffff 8000ffff
+RequestEditSession bad client hr=8000ffff
+RequestEditSession NULL hr=80070057
+RequestEditSession NULL result hr=80070057
+Pop hr=00000000
+- context, popped
+GetStatus hr=80040504
+status 0 0
+InWriteSession hr=00000000
+write 0
+GetActiveView hr=80040504
+EnumViews hr=80040504
+GetStart hr=80040504
+GetStart bad cookie 80040504 NULL
+GetSelection bad cookie 80040504 fetched 0
+GetProperty composing hr=80040504
+GetAppProperty hr=80040504
+EnumProperties hr=80040504
+EnumCompositions hr=80040504
+TerminateComposition NULL hr=80040504
+OnLayoutChange faults inside msctf
+OnStatusChange faults inside msctf
+OnAttributeChange hr=00000000
+CreateRange 0 0 faults inside msctf
+-- edit sessions
+RequestEditSession 3 80040504 session 80004005 refs 1
+RequestEditSession 7 80040504 session 80004005 refs 1
+RequestEditSession 2 80040504 session 80004005 refs 1
+RequestEditSession a 80040504 session 80004005 refs 1
+RequestEditSession 0 80040504 session 80004005 refs 1
+RequestEditSession 1 80040504 session 80004005 refs 1
+RequestEditSession b 80040504 session 80004005 refs 1
+failing session 80040504 80004005
+RequestEditSession bad client hr=80040504
+RequestEditSession NULL hr=80040504
+RequestEditSession NULL result hr=80070057
+== text store
+- create
+CreateContext store hr=00000000
+cookie set store refs 2 sink NULL
+- push
+  (store) AdviseSink {22D44C94-A419-4542-A272-AE26093ECECF} mask=1f
+Push hr=00000000
+store refs 2 sink set
+store sink: IUnknown ITfMouseTrackerACP ITextStoreACPServices IServiceProvider | identity other
+- focus
+  (store) GetActiveView
+  (store) GetWnd
+SetFocus hr=00000000
+- context with a store
+  (store) GetStatus
+GetStatus hr=00000000
+status 0 8
+InWriteSession hr=00000000
+write 0
+  (store) GetActiveView
+GetActiveView hr=00000000
+  (store) GetScreenExt
+view GetScreenExt hr=00000000
+rect 5 6 7 8
+  (store) GetWnd
+view GetWnd hr=00000000
+wnd NULL
+EnumViews hr=80004001
+GetStart hr=80040201
+GetStart bad cookie 80040201 NULL
+GetSelection bad cookie 80040201 fetched 0
+GetProperty composing hr=00000000
+ GetType hr=00000000
+  (store) RequestSupportedAttrs 1
+  (store) RetrieveRequestedAttrs
+GetAppProperty hr=00000001
+EnumProperties hr=00000000
+ Next hr=00000001
+ fetched 1
+EnumCompositions hr=00000000
+ Next hr=00000001
+ fetched 0
+TerminateComposition NULL hr=00000000
+  (store) RequestLock 2
+  (store) GetActiveView
+  (store) GetActiveView
+  [context event] OnLayoutChange C 1
+OnLayoutChange hr=00000000
+  (store) RequestLock 2
+  [context event] OnStatusChange C 0
+OnStatusChange hr=00000000
+  (store) RequestLock 2
+  [context event] OnEndEdit C
+OnAttributeChange hr=00000000
+CreateRange 0 0 hr=00000000
+ GetExtent hr=00000000
+ extent 0 0
+ range: IUnknown ITfRange ITfRangeACP= ITfSource | identity other
+-- edit sessions
+  (store) RequestLock 3
+  [edit] DoEditSession ec=nonzero
+   GetStart hr=00000000
+  (store) GetEndACP
+   GetEnd hr=00000000
+  (store) GetSelection -1 1
+  (store) GetText 0 -1 cch=128 runs=33
+   GetSelection hr=00000000
+   selections 1 range set ase 2 interim 0
+   GetText hr=00000000
+   text len 0
+   IsEmpty hr=00000000
+   empty 1
+   InWriteSession hr=00000000
+RequestEditSession 3 00000000 session 00000000 refs 1
+  (store) GetStatus
+  (store) RequestLock 7
+  [edit] DoEditSession ec=nonzero
+RequestEditSession 7 00000000 session 00000000 refs 1
+  (store) RequestLock 2
+  [edit] DoEditSession ec=nonzero
+RequestEditSession 2 00000000 session 00000000 refs 1
+RequestEditSession a 00000000 session 00040300 refs 2
+RequestEditSession 0 80070057 session 80004005 refs 2
+RequestEditSession 1 80070057 session 80004005 refs 2
+RequestEditSession b 80070057 session 80004005 refs 2
+  (store) RequestLock 3
+  [edit] DoEditSession ec=nonzero
+failing session 00000000 80004004
+  (store) RequestLock 3
+  [edit] DoEditSession ec=nonzero
+RequestEditSession bad client hr=00000000
+RequestEditSession NULL hr=80070057
+RequestEditSession NULL result hr=80070057
+  (store) RequestLock 2
+  [edit] DoEditSession ec=nonzero
+- store notifies
+  (store) RequestLock 2
+  [context event] OnEndEdit C
+OnTextChange hr=00000000
+  (store) RequestLock 2
+  [context event] OnEndEdit C
+OnSelectionChange hr=00000000
+  (store) RequestLock 2
+  (store) GetActiveView
+  (store) GetActiveView
+  [context event] OnLayoutChange C 1
+OnLayoutChange create hr=00000000
+  (store) RequestLock 2
+  (store) GetActiveView
+  (store) GetActiveView
+  [context event] OnLayoutChange C 1
+OnLayoutChange change hr=00000000
+  (store) RequestLock 2
+  [context event] OnStatusChange C 1
+OnStatusChange hr=00000000
+OnAttrsChange hr=00000000
+OnStartEditTransaction hr=00000000
+OnEndEditTransaction hr=00000000
+OnLockGranted uninvited hr=00000000
+OnLockGranted bad hr=80070057
+  (store) GetText 0 -1 cch=128 runs=33
+services CreateRange hr=00000000
+extent 0 2
+SetExtent hr=00000000
+SetExtent negative hr=80070057
+CreateRange reversed hr=80070057
+  (store) GetText 0 -1 cch=128 runs=33
+CreateRange negative hr=00000000
+KeyDown with a store hr=00000000
+eaten 0
+- focus away
+- pop
+  (store) UnadviseSink
+Pop hr=00000000
+store refs 1 sink NULL
+context release 1
+store refs 1
+== ranges
+  (store) AdviseSink {22D44C94-A419-4542-A272-AE26093ECECF} mask=1f
+  (store) GetActiveView
+  (store) GetWnd
+  (store) RequestLock 3
+  (store) GetEndACP
+start = 0+0
+end = 6+0
+GetGravity hr=00000000
+gravity 0 1
+GetGravity NULL hr=80070057
+SetGravity read cookie hr=00000000
+gravity 1 1
+SetGravity bad cookie hr=80040201
+  (store) GetText 0 -1 cch=128 runs=33
+ShiftEnd 2 hr=00000000
+moved 2
+a = 0+2
+ShiftStart 1 hr=00000000
+moved 1
+a = 1+1
+  (store) GetText 0 -1 cch=128 runs=33
+ShiftEnd 100 hr=00000000
+moved 4
+a = 1+5
+  (store) GetText 0 -1 cch=128 runs=33
+ShiftStart 100 hr=00000000
+moved 5
+a = 6+0
+ShiftEnd -100 hr=00000000
+moved -6
+a = 0+0
+ShiftEnd 0 hr=00000000
+moved 0
+ShiftEnd 2 hr=00000000
+ShiftStart NULL hr=80070057
+ShiftStart bad cookie hr=80040201
+moved 0
+Clone hr=00000000
+clone = 0+2
+Clone NULL hr=80070057
+GetContext hr=00000000
+context C
+GetContext NULL hr=80070057
+IsEqualStart b start hr=00000000
+equal 0
+IsEqualStart clone start hr=00000000
+equal 1
+IsEqualEnd clone end hr=00000000
+equal 1
+CompareStart b start hr=00000000
+compare -1
+CompareEnd a start hr=00000000
+compare 1
+CompareEnd a end hr=00000000
+compare 0
+IsEqualStart NULL hr=80070057
+equal 0
+CompareStart bad cookie hr=80040201
+compare 0
+CompareStart NULL result hr=80070057
+ShiftStartToRange b start hr=00000000
+clone = 6+0
+ShiftEndToRange a start hr=00000000
+clone = 0+0
+Collapse end hr=00000000
+a = 2+0
+ShiftStart -1 hr=00000000
+Collapse start hr=00000000
+a = 1+0
+IsEmpty hr=00000000
+empty 1
+IsEmpty NULL hr=80070057
+Collapse bad cookie hr=80040201
+ShiftStartRegion hr=00000000
+no region 1
+  (store) QueryInsert 1 1 1
+AdjustForInsert hr=00000000
+insert 1
+GetText 2 of 3 hr=00000000
+got 2 61 62 9
+w = 0+3
+GetText move hr=00000000
+got 2 61
+w = 2+1
+GetText IGNOREEND hr=00000000
+got 4
+GetText bad cookie hr=80040201
+got 0
+GetText NULL count hr=80070057
+SetText read cookie hr=80040201
+InsertEmbedded read cookie hr=80070057
+SetSelection read cookie hr=80040201
+  (store) GetSelection 0 2
+GetSelection index 0 count 2 hr=00000000
+fetched 1
+selection = 1+1
+GetSelection NULL hr=80070057
+GetStart NULL hr=80070057
+  (store) GetActiveView
+  (store) GetTextExt 1 6 6
+GetTextExt hr=00000000
+rect 1 2 3 4 clipped 0
+  (store) GetACPFromPoint
+GetRangeFromPoint hr=00000000
+point = 0+0
+GetTextExt bad cookie hr=80040201
+GetProperty hr=00000000
+property GetValue hr=00000001
+vt 0
+property EnumRanges hr=00000000
+ranges Next hr=00000001
+fetched 0
+FindRange hr=00000001
+property GetContext hr=00000000
+context C
+property Clear read cookie hr=80040201
+TrackProperties hr=00000000
+tracked GetType hr=80004001
+tracked GetValue hr=00000000
+vt 13
+  (store) InsertTextAtSelection 2 2
+InsertTextAtSelection query hr=00000000
+inserted = 1+2
+InsertTextAtSelection read cookie hr=80040201
+  (store) QueryInsertEmbedded
+QueryInsertEmbedded hr=00000000
+insertable 0
+  [nested] DoEditSession ec=nonzero
+nested sync read hr=00000000
+session 00000000
+nested sync write hr=80040500
+session 80040500
+in write session 0
+  (store) UnadviseSink
+Pop inside hr=00000000
+read session hr=00000000
+session 00000000
+- the cookie CreateContext returned
+GetStart with the store cookie hr=80040504
+- a second store context on top
+  (store) AdviseSink {22D44C94-A419-4542-A272-AE26093ECECF} mask=1f
+Push hr=00000000
+Pop hr=80004005
+second store refs 2
+  (store) UnadviseSink
+Pop all hr=00000000
+session after pop hr=80040504
+session 80004005
+context release 0
+store refs 1
+== compartments
+- thread manager
+GetCompartment hr=00000000
+same object 1
+GetCompartment NULL hr=80070057
+compartment: IUnknown= ITfCompartment= ITfSource | identity same
+GetValue unset 00000001 vt 0
+GetValue NULL hr=80070057
+advise hr=00000000
+advise wrong hr=80040202
+  [compartment] OnChange {5B1D7C10-1111-4222-8333-010203040506}
+SetValue 5 hr=00000000
+  [compartment] OnChange {5B1D7C10-1111-4222-8333-010203040506}
+SetValue 5 again hr=00000000
+GetValue 00000000 vt 3 5
+  [compartment] OnChange {5B1D7C10-1111-4222-8333-010203040506}
+SetValue client 0 hr=00000000
+  [compartment] OnChange {5B1D7C10-1111-4222-8333-010203040506}
+SetValue bad client hr=00000000
+  [compartment] OnChange {5B1D7C10-1111-4222-8333-010203040506}
+SetValue BSTR hr=00000000
+GetValue 00000000 vt 8 text
+  [compartment] OnChange {5B1D7C10-1111-4222-8333-010203040506}
+SetValue IUnknown hr=00000000
+refs +1
+SetValue vt 0 80070057
+SetValue vt 1 80070057
+SetValue vt 2 80070057
+SetValue vt 11 80070057
+SetValue vt 5 80070057
+SetValue vt 19 80070057
+SetValue vt 9 80070057
+SetValue NULL hr=80070057
+EnumCompartments hr=00000000
+mine listed 1
+ClearCompartment bad client hr=00000000
+ClearCompartment hr=80040200
+ClearCompartment again hr=80040200
+GetValue on the cleared object 8000ffff vt 13
+SetValue on the cleared object hr=8000ffff
+sink refs 1
+- global
+GetCompartment hr=00000000
+same object 1
+GetCompartment NULL hr=80070057
+compartment: IUnknown= ITfCompartment= ITfSource | identity same
+GetValue unset 00000001 vt 0
+GetValue NULL hr=80070057
+advise hr=00000000
+advise wrong hr=80040202
+  [compartment] OnChange {5B1D7C10-1111-4222-8333-010203040506}
+SetValue 5 hr=00000000
+  [compartment] OnChange {5B1D7C10-1111-4222-8333-010203040506}
+SetValue 5 again hr=00000000
+GetValue 00000000 vt 3 5
+  [compartment] OnChange {5B1D7C10-1111-4222-8333-010203040506}
+SetValue client 0 hr=00000000
+  [compartment] OnChange {5B1D7C10-1111-4222-8333-010203040506}
+SetValue bad client hr=00000000
+SetValue BSTR hr=00000001
+GetValue 00000000 vt 3 6
+SetValue IUnknown hr=00000001
+refs +0
+  [compartment] OnChange {5B1D7C10-1111-4222-8333-010203040506}
+SetValue vt 0 00000000
+SetValue vt 1 80070057
+SetValue vt 2 80070057
+SetValue vt 11 80070057
+SetValue vt 5 80070057
+SetValue vt 19 80070057
+SetValue vt 9 80070057
+SetValue NULL hr=80070057
+EnumCompartments hr=00000000
+mine listed 1
+ClearCompartment bad client hr=00000000
+ClearCompartment hr=80040200
+ClearCompartment again hr=80040200
+GetValue on the cleared object 8000ffff vt 13
+SetValue on the cleared object hr=8000ffff
+sink refs 1
+- document
+GetCompartment hr=00000000
+same object 1
+GetCompartment NULL hr=80070057
+compartment: IUnknown= ITfCompartment= ITfSource | identity same
+GetValue unset 00000001 vt 0
+GetValue NULL hr=80070057
+advise hr=00000000
+advise wrong hr=80040202
+  [compartment] OnChange {5B1D7C10-1111-4222-8333-010203040506}
+SetValue 5 hr=00000000
+  [compartment] OnChange {5B1D7C10-1111-4222-8333-010203040506}
+SetValue 5 again hr=00000000
+GetValue 00000000 vt 3 5
+  [compartment] OnChange {5B1D7C10-1111-4222-8333-010203040506}
+SetValue client 0 hr=00000000
+  [compartment] OnChange {5B1D7C10-1111-4222-8333-010203040506}
+SetValue bad client hr=00000000
+  [compartment] OnChange {5B1D7C10-1111-4222-8333-010203040506}
+SetValue BSTR hr=00000000
+GetValue 00000000 vt 8 text
+  [compartment] OnChange {5B1D7C10-1111-4222-8333-010203040506}
+SetValue IUnknown hr=00000000
+refs +1
+SetValue vt 0 80070057
+SetValue vt 1 80070057
+SetValue vt 2 80070057
+SetValue vt 11 80070057
+SetValue vt 5 80070057
+SetValue vt 19 80070057
+SetValue vt 9 80070057
+SetValue NULL hr=80070057
+EnumCompartments hr=00000000
+mine listed 1
+ClearCompartment bad client hr=00000000
+ClearCompartment hr=80040200
+ClearCompartment again hr=80040200
+GetValue on the cleared object 8000ffff vt 13
+SetValue on the cleared object hr=8000ffff
+sink refs 1
+- context
+GetCompartment hr=00000000
+same object 1
+GetCompartment NULL hr=80070057
+compartment: IUnknown= ITfCompartment= ITfSource | identity same
+GetValue unset 00000001 vt 0
+GetValue NULL hr=80070057
+advise hr=00000000
+advise wrong hr=80040202
+  [compartment] OnChange {5B1D7C10-1111-4222-8333-010203040506}
+SetValue 5 hr=00000000
+  [compartment] OnChange {5B1D7C10-1111-4222-8333-010203040506}
+SetValue 5 again hr=00000000
+GetValue 00000000 vt 3 5
+  [compartment] OnChange {5B1D7C10-1111-4222-8333-010203040506}
+SetValue client 0 hr=00000000
+  [compartment] OnChange {5B1D7C10-1111-4222-8333-010203040506}
+SetValue bad client hr=00000000
+  [compartment] OnChange {5B1D7C10-1111-4222-8333-010203040506}
+SetValue BSTR hr=00000000
+GetValue 00000000 vt 8 text
+  [compartment] OnChange {5B1D7C10-1111-4222-8333-010203040506}
+SetValue IUnknown hr=00000000
+refs +1
+SetValue vt 0 80070057
+SetValue vt 1 80070057
+SetValue vt 2 80070057
+SetValue vt 11 80070057
+SetValue vt 5 80070057
+SetValue vt 19 80070057
+SetValue vt 9 80070057
+SetValue NULL hr=80070057
+EnumCompartments hr=00000000
+mine listed 1
+ClearCompartment bad client hr=00000000
+ClearCompartment hr=80040200
+ClearCompartment again hr=80040200
+GetValue on the cleared object 8000ffff vt 13
+SetValue on the cleared object hr=8000ffff
+sink refs 1
+KEYBOARD_DISABLED 00000001 vt 0
+KEYBOARD_OPENCLOSE 00000001 vt 0
+HANDWRITING_OPENCLOSE 00000001 vt 0
+SPEECH_DISABLED 00000001 vt 0
+SPEECH_OPENCLOSE 00000001 vt 0
+SPEECH_GLOBALSTATE 00000001 vt 0
+PERSISTMENUENABLED 00000001 vt 0
+EMPTYCONTEXT 00000001 vt 0
+TIPUISTATUS 00000001 vt 0
+INPUTMODE_CONVERSION 00000001 vt 0
+INPUTMODE_SENTENCE 00000001 vt 0
+TRANSITORYEXTENSION 00000001 vt 0
+ENABLED_PROFILES_UPDATED 00000001 vt 0
+== profiles
+current layout 04090409
+GetCurrentLanguage hr=00000000
+language 0409
+GetCurrentLanguage NULL hr=80070057
+GetLanguageList hr=00000000
+languages 1: 0409
+GetLanguageList NULL list hr=80070057
+count 1
+GetLanguageList NULL count hr=80070057
+ChangeCurrentLanguage same hr=00000000
+ChangeCurrentLanguage absent 0x0439 hr=80004005
+ChangeCurrentLanguage 0 hr=80004005
+GetDefaultLanguageProfile 00000000 GUID_NULL {04090409-0000-0000-0000-000000000000}
+GetDefaultLanguageProfile other 00000000 GUID_NULL GUID_NULL
+GetDefaultLanguageProfile NULL hr=80070057
+GetActiveLanguageProfile unknown 00000001 0000 GUID_NULL
+GetActiveLanguageProfile null clsid 00000001 0000 GUID_NULL
+GetActiveLanguageProfile keyboard cat 00000000 0409 GUID_NULL
+GetLanguageProfileDescription unknown 80004005 set
+IsEnabledLanguageProfile unknown 00000000 0
+ActivateLanguageProfile unknown hr=80004005
+EnableLanguageProfile unknown hr=00000000
+RemoveLanguageProfile unknown hr=80004005
+SetDefaultLanguageProfile unknown hr=80004005
+Unregister unknown hr=80004005
+EnumInputProcessorInfo hr=00000000
+EnumLanguageProfiles hr=00000000
+language profiles for current: 0 keyboard 0
+Next at end hr=00000001
+fetched 0
+EnumLanguageProfiles 0 hr=00000000
+EnumLanguageProfiles NULL hr=80070057
+profiles AdviseSink ITfLanguageProfileNotifySink 00000000 refs 2 unadvise 00000000 refs 1
+ChangeCurrentLanguage with sink hr=00000000
+GetSubstituteKeyboardLayout unknown 80004005 00000000
+sizeof profile 88
+GetActiveProfile keyboard 00000000 type 2 lang 0409 clsid GUID_NULL prof GUID_NULL cat TIP_KEYBOARD sub 00000000 caps 0 hkl 04090409 flags 3
+GetActiveProfile speech 80070057 type 0 lang 0000 clsid GUID_NULL prof GUID_NULL cat GUID_NULL sub 00000000 caps 0 hkl 00000000 flags 0
+GetActiveProfile null 80070057 type 0 lang 0000 clsid GUID_NULL prof GUID_NULL cat GUID_NULL sub 00000000 caps 0 hkl 00000000 flags 0
+GetActiveProfile NULL out hr=80070057
+GetProfile layout 00000000 type 2 lang 0409 clsid GUID_NULL prof GUID_NULL cat TIP_KEYBOARD sub 00000000 caps 0 hkl 04090409 flags 3
+GetProfile absent layout 80070057 type 0 lang 0000 clsid GUID_NULL prof GUID_NULL cat GUID_NULL sub 00000000 caps 0 hkl 00000000 flags 0
+GetProfile unknown tip 80004005 type 0 lang 0000 clsid GUID_NULL prof GUID_NULL cat GUID_NULL sub 00000000 caps 0 hkl 00000000 flags 0
+GetProfile type 3 hr=80070057
+EnumProfiles current 00000000
+ layout 00000000 type 2 lang 0409 clsid GUID_NULL prof GUID_NULL cat TIP_KEYBOARD sub 00000000 caps 0 hkl 04090409 flags 3
+ tips some layouts 1
+ Next at end hr=00000001
+ fetched 0
+ Reset hr=00000000
+ Skip 1000 hr=00000001
+EnumProfiles all 00000000
+ layout 00000000 type 2 lang 0409 clsid GUID_NULL prof GUID_NULL cat TIP_KEYBOARD sub 00000000 caps 0 hkl 04090409 flags 3
+ tips some layouts 1
+ Next at end hr=00000001
+ fetched 0
+ Reset hr=00000000
+ Skip 1000 hr=00000001
+EnumProfiles absent 00000000
+ tips some layouts 0
+ Next at end hr=00000001
+ fetched 0
+ Reset hr=00000000
+ Skip 1000 hr=00000001
+ActivateProfile current layout, process hr=00000000
+ActivateProfile current layout, no flags hr=00000000
+ActivateProfile absent layout hr=80004005
+ActivateProfile unknown tip hr=80004005
+ActivateProfile type 3 hr=80070057
+DeactivateProfile unknown tip hr=80004005
+ReleaseInputProcessor unknown hr=00000000
+release 0
+== keys
+TestKeyDown inactive hr=00000000
+eaten 0
+key call 0 00000000 eaten 0
+key call 1 00000000 eaten 0
+key call 2 00000000 eaten 0
+key call 3 00000000 eaten 0
+TestKeyDown NULL hr=80070057
+GetForeground 00000001 GUID_NULL
+AdviseKeyEventSink hr=80070057
+AdviseKeyEventSink twice hr=80070057
+AdviseKeyEventSink bad client hr=80070057
+GetForeground 00000001 GUID_NULL
+KeyDown no focus 00000000 0
+TestKeyDown 00000000 0
+KeyDown 00000000 0
+KeyUp 00000000 0
+TestKeyDown 00000000 0
+KeyDown 00000000 0
+KeyUp 00000000 0
+IsPreservedKey none 00000001 0
+GetPreservedKey none 00000001 GUID_NULL
+PreserveKey hr=80070057
+PreserveKey twice hr=80070057
+PreserveKey bad client hr=80070057
+IsPreservedKey 00000001 0
+GetPreservedKey 00000001 GUID_NULL
+GetPreservedKeyDescription 80070057 (null)
+SetPreservedKeyDescription hr=80070057
+SimulatePreservedKey 00000000 0
+UnpreserveKey hr=80040200
+UnpreserveKey again hr=80040200
+GetPreservedKeyDescription gone hr=80070057
+SimulatePreservedKey gone hr=00000000
+UnadviseKeyEventSink hr=80070057
+UnadviseKeyEventSink again hr=80070057
+sink refs 1
+== ui elements
+EnumUIElements hr=00000000
+Next hr=00000001
+fetched 0
+GetUIElement 0 80070057 set
+GetUIElement 5 hr=80070057
+UpdateUIElement 5 hr=80070057
+EndUIElement 5 hr=80070057
+Begin without sink hr=00000000
+show 1 id set
+End hr=00000000
+  [ui] BeginUIElement id=0 show=0
+Begin hr=00000000
+show 0 refs 2
+  [ui] BeginUIElement id=nonzero show=0
+Begin same hr=00000000
+ids equal 0
+GetUIElement 00000000 mine
+  [ui] UpdateUIElement
+Update hr=00000000
+  [ui] EndUIElement
+End hr=00000000
+End again hr=80070057
+  [ui] EndUIElement
+End second hr=00000000
+refs 1
+Begin NULL hr=80070057
+== categories
+RegisterGUID hr=00000000
+RegisterGUID hr=00000000
+same atom 1 nonzero 1
+RegisterGUID null 00000000 nonzero
+RegisterGUID NULL hr=80004005
+GetGUID 00000000 mine
+GetGUID 0 80004005 GUID_NULL
+GetGUID unknown 80004005 GUID_NULL
+IsEqualTfGuidAtom 00000000 1
+IsEqualTfGuidAtom other 00000000 0
+IsEqualTfGuidAtom unknown 80004005 0
+GetGUIDDescription unknown 80004005 NULL
+GetGUIDDWORD unknown 80004005 0
+EnumCategoriesInItem unknown 00000000 set
+Next hr=00000001
+fetched 0
+EnumItemsInCategory unknown 00000000 set
+Next hr=00000001
+fetched 0
+FindClosestCategory 00000000 GUID_NULL
+UnregisterCategory unknown hr=80004005
+UnregisterGUIDDescription unknown hr=80004005
+UnregisterGUIDDWORD unknown hr=80004005
+release 0
+DisplayAttributeMgr OnUpdateInfo hr=00000000
+EnumDisplayAttributeInfo hr=00000000
+display attributes some
+GetDisplayAttributeInfo unknown 80004005 NULL
+release 0
+== language bar
+GetShowFloatingStatus hr=00000000
+floating nonzero 1
+GetShowFloatingStatus NULL hr=80070057
+AdviseEventSink NULL hr=80070057
+UnadviseEventSink unknown hr=80004005
+GetInputProcessorProfiles hr=80004005
+NULL tid other
+GetThreadLangBarItemMgr hr=80004005
+NULL
+GetItemNum hr=00000000
+items 4
+GetItemNum NULL hr=80070057
+GetItem unknown 00000001 NULL
+EnumItems hr=00000000
+Next hr=00000000
+fetched 1
+AddItem NULL hr=80070057
+RemoveItem NULL hr=80070057
+GetItemsStatus unknown hr=80004005
+status 55
+UnadviseItemSink unknown hr=80004005
+GetItemFloatingRect unknown hr=00000000
+GetItems hr=00000000
+fetched 2
+== lifetime
+release active manager 0
+next manager same
+flags 0
+GetFocus 00000001 NULL
+SetFocus old document hr=00000000
+document release 1
+done
+exit 0 

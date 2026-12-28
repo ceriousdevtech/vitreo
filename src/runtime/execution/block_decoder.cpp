@@ -39,43 +39,21 @@ namespace {
 // ---------------------------------------------------------------------------
 // Process-wide decoded-block memo.
 //
-// `BlockCache` is per guest thread, so without this every thread that reaches
-// an address decodes it again and holds its own 144-bytes-per-instruction
-// copy. The same library code runs on dozens of threads across
-// several processes, which showed up as ~838k live allocations and ~350 MB of
-// malloc in one process, plus decode outweighing compile 105:16 in the CPU
-// profile.
+// `BlockCache` is per guest thread. Without this memo every thread that reaches
+// an address would decode it again and hold its own copy, 104 bytes per
+// instruction, and a process may run the same library code on dozens of
+// threads.
 //
-// The entry originally held only a WEAK reference, which made the memo
-// almost useless in practice. `publish_compiled` releases the IR of a
-// FULLY-NATIVE block -- the common, desirable case -- so its weak reference
-// expired as soon as the first thread compiled it, and every one of the other
-// 39 threads that later reached the same address missed and re-decoded from
-// scratch. Measured on a live run: `decode_basic_block` was
-// 30.5% of the execution loop's inclusive samples, and translation outweighed
-// execution 5:1.
+// An entry holds a weak reference and, while the budget allows, a strong one.
+// A weak one alone is not enough: `publish_compiled` releases the array of the
+// block it publishes, so the reference would expire with the first compile and
+// the next thread would decode again. Strong references are charged against a
+// budget (VITREO_DECODE_MEMO_IR_MB). Over it, a CLOCK (second-chance) scan
+// drops cold strong entries, and an array that still has no room is held weakly
+// only.
 //
-// The entry now holds a BOUNDED STRONG reference as well, charged against a
-// retained-IR budget of the same shape as the compile memo's
-// (`cpu::jit::memo_ir_admit`), capped by VITREO_DECODE_MEMO_IR_MB. That is
-// what protects against the ~350 MB / ~838k live allocations the weak
-// reference was guarding: over budget, a CLOCK (second-chance) scan evicts
-// cold strong entries, and a publish that still cannot be admitted falls back
-// to the old weak-only behaviour.
-//
-// The counter is deliberately SEPARATE from the compile memo's. That one is
-// zeroed outright by `JitCompileMemo::clear_compile_memo`, on the (correct, for
-// it) grounds that clearing the index drops every record it accounts for. A
-// shared counter would be zeroed out from under this memo's live entries, and
-// their later releases would underflow an unsigned counter into a value that
-// permanently refuses admission.
-//
-// Dropping a strong reference is always safe for lifetime purposes: it only
-// releases the MEMO's claim. A delegating block whose generated code baked
-// `&instructions[i]` holds its own strong reference through its cache entry
-// (see `publish_compiled` / `compiled_from_cache`), so eviction here can never
-// leave live code pointing at freed IR, and never produces the documented
-// null-array hazard -- the memo only ever hands out a complete array or misses.
+// Dropping a strong reference is always safe: generated code never points into
+// a decoded array, and the memo hands out a complete array or misses.
 //
 // Correctness rests on `decode_basic_block` being a pure function of
 // (addr, is_64bit, block bytes): the memo re-hashes the guest bytes over the
@@ -94,9 +72,7 @@ struct DecodeMemoEntry {
     /// Every environment flag that can change what a
     /// decode produces belongs here: this memo is addressed by guest ADDRESS,
     /// so an entry decoded under one configuration is otherwise served to
-    /// another. That was latent while the flags were process-constant
-    /// statics; making them refreshable so tests can reach both arms is what
-    /// exposed it.
+    /// another.
     u32 decode_flags{0};
     /// Bytes charged to the retained-IR budget. 0 when weak-only.
     usize ir_bytes{0};
@@ -113,7 +89,7 @@ struct DecodeMemoEntry {
 
 /// One of the memo's parts. Every thread that meets code for the first time
 /// looks up, decodes and publishes: behind one lock, twelve threads doing so
-/// at once spent 63% of their time waiting for it. An address belongs to one
+/// at once spend 63% of their time waiting (measured). An address belongs to one
 /// part, and no caller holds two parts' locks except to try the second
 /// (memo_evict_one).
 struct alignas(128) DecodeMemoPart {
@@ -139,8 +115,8 @@ DecodeMemoPart& decode_memo_part(GuestAddr addr) noexcept {
 
 /// Entries whose weak reference has expired cost a bucket each. Past this many
 /// entries in a part, every insertion looks at its next few buckets for them.
-/// Going over the whole map now and then instead held the lock, and every
-/// other thread that had a block to decode, for tens of milliseconds.
+/// Going over the whole map now and then instead would hold the lock, and every
+/// other thread that has a block to decode, for tens of milliseconds.
 constexpr usize kDecodeMemoSweepAt = (1u << 17) / kDecodeMemoParts;
 constexpr usize kDecodeMemoSweepBuckets = 4;
 
@@ -214,10 +190,10 @@ void decode_memo_stats_dump() noexcept;
 // ---------------------------------------------------------------------------
 // Cached environment-derived decode flags.
 //
-// `getenv` takes a global lock and linear-scans `environ`; `__findenv_locked`
-// measured 3.0% of running CPU in a live run purely because this was
-// read on every decode. Index 0 is the 32-bit default, index 1 the 64-bit one,
-// because the flag's default differs by mode. -1 means "not yet read".
+// `getenv` takes a global lock and linear-scans `environ`: a read on every
+// decode would cost 3.0% of running CPU (measured, `__findenv_locked`).
+// Index 0 is the 32-bit default, index 1 the 64-bit one, because the flag's
+// default differs by mode. -1 means "not yet read".
 std::atomic<i8> g_guarded_islands[2] = {std::atomic<i8>{-1},
                                         std::atomic<i8>{-1}};
 
@@ -236,17 +212,13 @@ bool guarded_terminal_islands_flag(bool is_64bit) noexcept {
 
 /// 32-bit traces: default ON.
 ///
-/// They were opt-in against a recorded hazard -- "cold forward-Jcc exits can
-/// carry the wrong continuation through long 32-bit transform walks, turning
-/// finite map-load work into an unbounded CPU loop". That hazard was the
-/// x64 trace bug, and the fix for it covered both bitnesses:
-/// compute_omit_lazy_flags no longer models a forward Jcc whose target is
-/// in-block as REJOINING the translation, and `flag_liveness.cpp` gates the
-/// only remaining admission of that model on `block.is_64bit`. 32-bit has
-/// been taking the conservative escaping rule ever since. Nobody re-measured
-/// until now.
+/// A forward Jcc whose target is in this block still leaves a 32-bit
+/// translation through a cold exit, so its taken edge must not be modelled as
+/// REJOINING the translation: the lazy record that edge needs would be omitted
+/// and the successor would evaluate a stale condition. flag_liveness.cpp admits
+/// that model only for a 64-bit block (`block.is_64bit`).
 ///
-/// Worth it, and the reason is the block boundary, not the transition -- a
+/// The gain comes from the block boundary, not from the transition -- a
 /// linked hop already bypasses the prologue (`CompiledBlock::link_entry`) and
 /// costs ~28.7 ns, but the lazy-flag PUBLICATION at a block boundary is paid
 /// in full. Differenced 60M-30M on tools/jit_bench/out32: cmp_jcc
@@ -261,8 +233,7 @@ bool guarded_terminal_islands_flag(bool is_64bit) noexcept {
 // Index 0 is the 32-bit flag, index 1 the 64-bit one, matching
 // g_guarded_islands. Cached in a refreshable slot rather than a function-local
 // static for one reason: a `static const bool` reads the environment exactly
-// once per process, so no test can ever exercise both arms, and the only test
-// this gate had asserted its DEFAULT rather than its behaviour.
+// once per process, so no test could exercise both arms.
 std::atomic<i8> g_trace_blocks[2] = {std::atomic<i8>{-1}, std::atomic<i8>{-1}};
 
 bool trace_blocks_flag(bool is_64bit) noexcept {
@@ -631,40 +602,20 @@ bool decode_block_instructions(Reader& reader, GuestAddr addr,
     // is a second copy, while the jump it saves is spread over more of them.
     constexpr u32 MAX_EXTENDED_INSNS = 64;
     const bool trace_blocks = trace_blocks_32();
-    // DEFAULT OFF, and the reason is measured, not inherited. x64 traces are
-    // a large, real win on the bench kernels -- cmp_jcc 14.1 -> 6.7 ns
-    // (3.8x -> 1.8x the host runner), cmp_mov_jcc 6.1x -> 4.1x, CMP 11.00 -> 4.84
-    // emitted ARM/x86, blocks 133 -> 100 -- because an x64 block otherwise
-    // ENDS at its first conditional branch, so `cmp; jcc` pays a 12-word
-    // prologue, a full lazy-flag publication and an epilogue per TWO guest
-    // instructions.
+    // On by default. Without traces an x64 block ENDS at its first conditional
+    // branch, so `cmp; jcc` pays a 12-word prologue, a full lazy-flag publication
+    // and an epilogue per two guest instructions. Measured with traces: cmp_jcc
+    // 14.1 -> 6.8 ns (3.7x -> 1.7x the host runner), cmp_mov_jcc 6.5x -> 4.9x,
+    // many_blocks 2.4x -> 2.1x, CMP 11.00 -> 4.84 emitted ARM/x86.
     //
-    // And they break a real application. A multi-process launcher dies
-    // 16,368 instructions in with a null dereference at RIP=0x14009ea3b,
-    // reproducibly, under both memory models; the same binary with this flag
-    // off reaches 17 processes and paints windows. Bisected away from the 64-bit lazy-flag deferral
-    // (VITREO_JIT_NO_DEFER64=1 does not change it), so the fault is in trace
-    // formation itself -- the same "cold forward-Jcc exits can carry the
-    // wrong continuation" hazard recorded above for 32-bit, now confirmed to
-    // apply to x64.
-    //
-    // On by default. The fault this once had was not in trace
-    // formation itself but in a disagreement it exposed: compute_omit_lazy_flags
-    // modelled a forward Jcc whose target is in-block as REJOINING the
-    // translation, so a later in-block full-flag writer was taken to dominate
-    // both edges and the publisher's lazy record was omitted. control.cpp
-    // compiles every such Jcc as queue_mid_block_jcc_exit -- the block EXITS
-    // there -- so the taken edge left with AF/PF live only in the record that
-    // had just been dropped, and the successor could evaluate a condition off
-    // stale flags. Before traces a Jcc's target was never in-block, so the
-    // path never ran; the same mismatch is the recorded 32-bit trace hazard.
-    // Guarded by JitParity64Test.TracedForwardJccIntoBlockKeepsPublisherFlags,
-    // which is verified to FAIL against the restored bug.
-    //
-    // Worth it: cmp_jcc 14.1 -> 6.8 ns (3.7x -> 1.7x the host runner), cmp_mov_jcc
-    // 6.5x -> 4.9x, many_blocks 2.4x -> 2.1x, CMP 11.00 -> 4.84 emitted
-    // ARM/x86; the same launcher reaches the same 17 processes and windows
-    // as with traces off. VITREO_JIT_TRACES64=0 to bisect.
+    // A trace puts the target of a forward Jcc inside the block. Unless
+    // flag_liveness.cpp marks it as an internal join, such a Jcc is compiled as
+    // queue_mid_block_jcc_exit: the block EXITS there. So compute_omit_lazy_flags
+    // must not take a later in-block full-flag writer to dominate both edges and
+    // omit the publisher's lazy record: the taken edge would leave with AF/PF live
+    // only in that record, and the successor could evaluate a condition off stale
+    // flags. JitParity64Test.TracedForwardJccIntoBlockKeepsPublisherFlags guards
+    // this. VITREO_JIT_TRACES64=0 turns traces off for bisecting.
     const bool trace_blocks64 = trace_blocks_64();
     const bool reuse_instructions = dynamic_code && decode_memo_enabled();
     auto mode = is_64bit ? cpu::DecodeMode::Mode64 : cpu::DecodeMode::Mode32;
@@ -744,13 +695,10 @@ bool decode_block_instructions(Reader& reader, GuestAddr addr,
                 // continue to terminate blocks below.
                 continue;
             }
-            // 64-bit traces are gated separately from the 32-bit ones: the
-            // recorded hazard (cold forward-Jcc exits carrying the wrong
-            // continuation through long 32-bit transform walks) was measured
-            // on 32-bit map-load code, and x64 blocks pay far more for
-            // stopping here -- a 2-instruction `cmp; jcc` block spends a
-            // 12-word prologue, a full lazy-flag publication and an epilogue
-            // per two guest instructions. VITREO_JIT_TRACES64=1 to measure.
+            // 64-bit traces have a switch of their own (VITREO_JIT_TRACES64), apart
+            // from the 32-bit one: x64 blocks pay far more for stopping here -- a
+            // 2-instruction `cmp; jcc` block spends a 12-word prologue, a full
+            // lazy-flag publication and an epilogue per two guest instructions.
             const bool traces_here = is_64bit ? trace_blocks64 : trace_blocks;
             // A short forward JMP (the end of an if arm, the entry of a loop
             // that tests at the bottom) goes on at its target: a jump to
@@ -761,7 +709,7 @@ bool decode_block_instructions(Reader& reader, GuestAddr addr,
             // write to the skipped bytes retires the block like any other.
             // A Jcc into the skipped bytes leaves the block, as every target
             // that is not one of its instructions does.
-            if (trace_blocks64 && is_64bit && trace_jmps < MAX_TRACE_JMPS &&
+            if (traces_here && trace_jmps < MAX_TRACE_JMPS &&
                 block.instruction_count <= MAX_EXTENDED_INSNS &&
                 (instr.opcode == cpu::Opcode::JMP_REL8 ||
                  instr.opcode == cpu::Opcode::JMP_REL32) &&
@@ -793,7 +741,7 @@ bool decode_block_instructions(Reader& reader, GuestAddr addr,
                 // Generated code often branches to a distant shared slow
                 // path. Splitting there pays another compile and link for
                 // each guard. Keep local backedges as block terminators.
-                // VITREO_JIT_TRACE_SPAN=0 keeps the old unlimited span.
+                // VITREO_JIT_TRACE_SPAN=0 gives an unlimited span.
                 static const bool explicit_span = std::getenv("VITREO_JIT_TRACE_SPAN") != nullptr;
                 static const u64 kSpan = []() -> u64 {
                     const char* e = std::getenv("VITREO_JIT_TRACE_SPAN");
@@ -862,9 +810,11 @@ bool decode_block_instructions(Reader& reader, GuestAddr addr,
 void publish_decode_memo(GuestMemory& memory, GuestAddr addr, bool is_64bit,
                          u32 decode_flags, cpu::jit::BasicBlock& block) {
     u64 code_hash = 0;
+    const std::optional<u64> source = block.instructions.source_hash();
+    if (source) code_hash = *source;
     auto shared = block.instructions.share();
-    if (shared && hash_block_bytes(memory, addr, block.byte_length,
-                                   code_hash)) {
+    if (shared && (source || hash_block_bytes(memory, addr, block.byte_length,
+                                              code_hash))) {
         const usize ir_bytes =
             shared->size() * sizeof(cpu::DecodedInstruction);
         DecodeMemoPart& part = decode_memo_part(addr);
@@ -934,8 +884,8 @@ cpu::jit::BasicBlock decode_basic_block(GuestMemory& memory, GuestAddr addr,
     // fall-through arm when the immediately preceding forward Jcc skips it
     // exactly. The JIT can then branch directly to the instruction after the
     // island while preserving the terminal instruction for the untaken path.
-    // Cached: reading this with getenv on every decode cost 3.0% of running
-    // CPU in a live run. Same-process A/B tests call
+    // Cached: reading this with getenv on every decode would cost 3.0% of running
+    // CPU (measured). Same-process A/B tests call
     // refresh_decode_env_flags() after mutating the environment.
     const bool guarded_terminal_islands =
         guarded_terminal_islands_flag(is_64bit);
@@ -954,6 +904,13 @@ cpu::jit::BasicBlock decode_basic_block(GuestMemory& memory, GuestAddr addr,
     cpu::GuestMappedByteReader reader(memory, addr);
     const bool decode_failed = decode_block_instructions(
         reader, addr, is_64bit, guarded_terminal_islands, origin, block);
+    // Another thread may have written the code since the reader took its copy.
+    // Under the hash of what memory holds now, these instructions and every
+    // translation of them would pass each later check of the bytes, and all
+    // threads would run the replaced code until its next rewrite.
+    if (u64 hash = 0; block.byte_length != 0 && reader.hash_read(block.byte_length, hash)) {
+        block.instructions.set_source_hash(hash);
+    }
 
     // A failed decode depends on bytes/protection after the successful
     // prefix, which its hash does not cover. Do not memoize that prefix:

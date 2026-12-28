@@ -50,13 +50,13 @@ using namespace vitreo::graphics;
 
 // A pipeline's rebuild source is interned and held compressed; reading it
 // back gives the exact text, for compressible, incompressible and empty text.
-TEST(PackedMslSource, InternsByContentAndRoundTripsExactly) {
+TEST(PackedShaderText, InternsByContentAndRoundTripsExactly) {
     std::string msl;
     for (int i = 0; i < 2000; ++i) {
         msl += "float4 v" + std::to_string(i) + " = in.v * float4(1.0);\n";
     }
-    const auto a = vitreo::graphics::intern_msl_source(msl);
-    const auto b = vitreo::graphics::intern_msl_source(std::string(msl));
+    const auto a = vitreo::graphics::intern_packed(msl);
+    const auto b = vitreo::graphics::intern_packed(std::string(msl));
     EXPECT_EQ(a.get(), b.get()) << "same text shares one entry";
     EXPECT_EQ(a->str(), msl);
     std::string noise(4096, '\0');
@@ -65,10 +65,10 @@ TEST(PackedMslSource, InternsByContentAndRoundTripsExactly) {
         state = state * 1103515245u + 12345u;
         c = static_cast<char>(state >> 24);
     }
-    const auto c = vitreo::graphics::intern_msl_source(noise);
+    const auto c = vitreo::graphics::intern_packed(noise);
     EXPECT_NE(c.get(), a.get());
     EXPECT_EQ(c->str(), noise);
-    EXPECT_EQ(vitreo::graphics::intern_msl_source(std::string())->str(), "");
+    EXPECT_EQ(vitreo::graphics::intern_packed(std::string())->str(), "");
 }
 
 TEST(ScalarTempStoreMetal, OverlappingSourcesAndUntouchedNanBitsStayExact) {
@@ -574,7 +574,7 @@ TEST_F(GeneratedMslTest, FixedFunctionDotProduct3Combiner) {
 }
 
 TEST_F(GeneratedMslTest, FixedFunctionD3dtopEnumMatchesMsdn) {
-    // Guard against regressing the off-by-one that remapped Blend* / AddSmooth.
+    // An off-by-one in the enum would remap Blend* / AddSmooth.
     EXPECT_EQ(static_cast<int>(TexStageOp::AddSigned2x), 9);
     EXPECT_EQ(static_cast<int>(TexStageOp::AddSmooth), 11);
     EXPECT_EQ(static_cast<int>(TexStageOp::BlendDiffuseAlpha), 12);
@@ -1265,8 +1265,8 @@ TEST_F(GeneratedMslTest, FixedFunctionTextureMatrixInPureFf) {
 }
 
 TEST_F(GeneratedMslTest, FixedFunctionArgComplementAndAlphaReplicate) {
-    // RCT3 lightmaps often use D3DTA_COMPLEMENT / D3DTA_ALPHAREPLICATE on
-    // stage args; stripping those bits made modulate look neon/wrong.
+    // Lightmap stages often use D3DTA_COMPLEMENT / D3DTA_ALPHAREPLICATE on
+    // stage args; without those bits modulate gives wrong, far too bright colours.
     constexpr u32 kComplement = 0x10u;
     constexpr u32 kAlphaReplicate = 0x20u;
     FFPipelineState state{};
@@ -1486,6 +1486,38 @@ TEST_F(GeneratedMslTest, Sm3MinimalPair) {
                          {{0, 0, BackendVertexFormat::Float3}}, 12));
 }
 
+TEST_F(GeneratedMslTest, Sm3PixelDepthOutput) {
+    // vs_3_0: dcl_position v0; m4x4 oPos, v0, c0
+    const std::vector<u32> vertex_tokens{
+        0xFFFE0300u,
+        op(31, 2), 0, dst(1, 0),
+        op(20, 3), dst(4, 0), src(1, 0), src(2, 0),
+        END,
+    };
+    // ps_3_0: mov r0, c0; mul oDepth, r0, r0 (full write mask, as fxc emits
+    // it); mov_sat oDepth, c0; mov oC0, r0
+    constexpr u32 SATURATE = 1u << 20;
+    const std::vector<u32> pixel_tokens{
+        0xFFFF0300u,
+        op(1, 2), dst(0, 0), src(2, 0),
+        op(5, 3), dst(9, 0), src(0, 0), src(0, 0),
+        op(1, 2), dst(9, 0) | SATURATE, src(2, 0),
+        op(1, 2), dst(8, 0), src(0, 0),
+        END,
+    };
+    const Sm3Shader vertex =
+        translate_sm3_to_msl(vertex_tokens.data(), vertex_tokens.size());
+    ASSERT_TRUE(vertex.ok) << vertex.failure;
+    const Sm3Shader pixel =
+        translate_sm3_to_msl(pixel_tokens.data(), pixel_tokens.size());
+    ASSERT_TRUE(pixel.ok) << pixel.failure;
+
+    EXPECT_TRUE(compiles(vertex.msl, pixel.msl, vertex.entry_point,
+                         pixel.entry_point,
+                         {{0, 0, BackendVertexFormat::Float3}}, 12,
+                         /*depth=*/true));
+}
+
 TEST_F(GeneratedMslTest, Sm3TexturedPairWithVaryings) {
     // vs_3_0: dcl_position v0; dcl_texcoord0 v1; dcl_position o0;
     //         dcl_texcoord0 o1; m4x4 o0, v0, c0; mov o1, v1
@@ -1520,6 +1552,107 @@ TEST_F(GeneratedMslTest, Sm3TexturedPairWithVaryings) {
                          {{0, 0, BackendVertexFormat::Float3},
                           {1, 12, BackendVertexFormat::Float2}},
                          20));
+}
+
+TEST_F(GeneratedMslTest, FixedFunctionVertexGivesAPixelShaderEveryTexcoordComponent) {
+    // D3DFVF_TEXCOORDSIZEn: n floats per set; the ones a set lacks read 0, 0, 1.
+    FFPipelineState state{};
+    state.fvf_flags = FVF_XYZ | (4u << 8) /* D3DFVF_TEX4 */ | (3u << 16) | (0u << 18) |
+                      (1u << 20) | (2u << 22);
+    state.lighting_enabled = false;
+    const std::string vertex = generate_ff_vertex_for_sm3_varyings(state, {}, {0, 1, 2, 3});
+    for (const char* line : {"out.texcoord0 = float4(in.texcoord0, 0.0, 0.0, 1.0);",
+                             "out.texcoord1 = float4(in.texcoord1, 0.0, 1.0);",
+                             "out.texcoord2 = float4(in.texcoord2, 1.0);",
+                             "out.texcoord3 = in.texcoord3;"}) {
+        EXPECT_NE(vertex.find(line), std::string::npos) << line << "\n" << vertex;
+    }
+    // ps_3_0: dcl_texcoord0..3 v0..v3; add r0, v0, v1; ... mov oC0, r0
+    std::vector<u32> tokens{0xFFFF0300u};
+    for (u32 i = 0; i < 4; ++i) {
+        tokens.insert(tokens.end(), {op(31, 2), 5u | (i << 16), dst(1, i)});
+    }
+    tokens.insert(tokens.end(), {op(2, 3), dst(0, 0), src(1, 0), src(1, 1),
+                                 op(2, 3), dst(0, 0), src(0, 0), src(1, 2),
+                                 op(2, 3), dst(0, 0), src(0, 0), src(1, 3),
+                                 op(1, 2), dst(8, 0), src(0, 0), END});
+    const Sm3Shader pixel = translate_sm3_to_msl(tokens.data(), tokens.size());
+    ASSERT_TRUE(pixel.ok) << pixel.failure;
+    unsigned stride = 0;
+    const auto attributes = ff_attributes(state.fvf_flags, stride);
+    EXPECT_TRUE(compiles(vertex, pixel.msl, "ff_vertex", pixel.entry_point, attributes, stride));
+}
+
+TEST_F(GeneratedMslTest, Sm3SamplerLodBiasOnEverySampleForm) {
+    // vs_3_0: dcl_position v0; dcl_texcoord0 v1; dcl_2d s1; dcl_position o0;
+    //         dcl_texcoord0 o1; texldl r0, v1, s1; add o0, v0, r0; mov o1, v1
+    const std::vector<u32> vertex_tokens{
+        0xFFFE0300u,
+        op(31, 2), 0, dst(1, 0),
+        op(31, 2), 5, dst(1, 1),
+        op(31, 2), (2u << 27), dst(10, 1),
+        op(31, 2), 0, dst(6, 0),
+        op(31, 2), 5, dst(6, 1),
+        op(95, 3), dst(0, 0), src(1, 1), src(10, 1),
+        op(2, 3), dst(6, 0), src(1, 0), src(0, 0),
+        op(1, 2), dst(6, 1), src(1, 1),
+        END,
+    };
+    // ps_3_0: dcl_2d s0; dcl_cube s1; dcl_volume s2; dcl_texcoord0 v1; then
+    // texld, texldb, texldp, texldl and texldd of each kind of texture.
+    std::vector<u32> pixel_tokens{
+        0xFFFF0300u,
+        op(31, 2), (2u << 27), dst(10, 0),
+        op(31, 2), (3u << 27), dst(10, 1),
+        op(31, 2), (4u << 27), dst(10, 2),
+        op(31, 2), 5, dst(1, 1),
+        op(1, 2), dst(0, 1), src(2, 0),
+    };
+    const auto add = [&](std::initializer_list<u32> words) {
+        pixel_tokens.insert(pixel_tokens.end(), words);
+    };
+    for (u32 sampler = 0; sampler < 3; ++sampler) {
+        add({op(66, 3), dst(0, 0), src(1, 1), src(10, sampler)});
+        add({op(2, 3), dst(0, 1), src(0, 1), src(0, 0)});
+        add({op(66, 3) | (2u << 16), dst(0, 0), src(1, 1), src(10, sampler)});
+        add({op(2, 3), dst(0, 1), src(0, 1), src(0, 0)});
+        add({op(66, 3) | (1u << 16), dst(0, 0), src(1, 1), src(10, sampler)});
+        add({op(2, 3), dst(0, 1), src(0, 1), src(0, 0)});
+        add({op(95, 3), dst(0, 0), src(1, 1), src(10, sampler)});
+        add({op(2, 3), dst(0, 1), src(0, 1), src(0, 0)});
+        add({op(93, 5), dst(0, 0), src(1, 1), src(10, sampler), src(2, 0),
+             src(2, 1)});
+        add({op(2, 3), dst(0, 1), src(0, 1), src(0, 0)});
+    }
+    add({op(1, 2), dst(8, 0), src(0, 1), END});
+    const Sm3Shader vertex =
+        translate_sm3_to_msl(vertex_tokens.data(), vertex_tokens.size());
+    ASSERT_TRUE(vertex.ok) << vertex.failure;
+    const Sm3Shader pixel =
+        translate_sm3_to_msl(pixel_tokens.data(), pixel_tokens.size());
+    ASSERT_TRUE(pixel.ok) << pixel.failure;
+    const std::string pixel_msl = apply_sm3_sampler_lod_bias(pixel.msl);
+    EXPECT_NE(pixel_msl.find("gradientcube("), std::string::npos);
+    EXPECT_NE(pixel_msl.find("gradient3d("), std::string::npos);
+    EXPECT_TRUE(compiles(apply_sm3_sampler_lod_bias(vertex.msl), pixel_msl,
+                         vertex.entry_point, pixel.entry_point,
+                         {{0, 0, BackendVertexFormat::Float3},
+                          {1, 12, BackendVertexFormat::Float2}},
+                         20))
+        << pixel_msl;
+    // The same reads of a depth texture on s0: comparisons, biased alike.
+    const Sm3Shader shadow =
+        translate_sm3_to_msl(pixel_tokens.data(), pixel_tokens.size(), nullptr, 0, nullptr, 1u);
+    ASSERT_TRUE(shadow.ok) << shadow.failure;
+    const std::string shadow_msl = apply_sm3_sampler_lod_bias(shadow.msl);
+    EXPECT_EQ(shadow_msl.find("tex0.sample("), std::string::npos) << shadow_msl;
+    EXPECT_NE(shadow_msl.find("tex0.sample_compare("), std::string::npos) << shadow_msl;
+    EXPECT_TRUE(compiles(apply_sm3_sampler_lod_bias(vertex.msl), shadow_msl,
+                         vertex.entry_point, shadow.entry_point,
+                         {{0, 0, BackendVertexFormat::Float3},
+                          {1, 12, BackendVertexFormat::Float2}},
+                         20))
+        << shadow_msl;
 }
 
 TEST_F(GeneratedMslTest, Sm3EveryTranslatedArithmeticOpcode) {
@@ -1895,7 +2028,7 @@ TEST_F(GeneratedMslTest, LoweredGeometryShaderCompilesAsAComputeKernel) {
                        std::to_string(BACKEND_GS_EXPANSION_BUFFER_BASE + 3) + ")]]"),
               std::string::npos) << msl;
     // A compute kernel has no stage output struct. A surviving BuiltIn
-    // Position made SPIRV-Cross emit one and Metal rejected the kernel.
+    // Position makes SPIRV-Cross emit one, and Metal rejects the kernel.
     EXPECT_EQ(msl.find("gl_Position"), std::string::npos) << msl;
 }
 
@@ -2328,9 +2461,9 @@ namespace {
 // buffer bound at input slot 0, must write what vertex fetch delivered into the
 // capture buffer and leave the vertex buffer alone.
 //
-// The translator once gave the vertex stage the compute stage's set-4 mapping,
-// which put the capture buffer on [[buffer(22)]] -- vertex buffer 0. Nothing
-// failed: two bindings at one index, one of them silently lost. Only reading
+// With the compute stage's set-4 mapping in the vertex stage, the capture
+// buffer would land on [[buffer(22)]] -- vertex buffer 0. Nothing would
+// fail: two bindings at one index, one of them silently lost. Only reading
 // both buffers back tells a capture that worked from one that fetched its own
 // output.
 TEST_F(GeneratedMslTest, CaptureDrawWritesFetchedVerticesBesideTheVertexBuffer) {
@@ -2740,7 +2873,7 @@ fragment float4 main0(In in [[stage_in]]) { return in.color; }
 }
 
 // =============================================================================
-// Area 07 fixed function: pipeline state legal in D3D that Metal would reject
+// Fixed function: pipeline state legal in D3D that Metal would reject
 // or abort on, and the translator's fixed-function epilogues, compiled by the
 // real Metal compiler from the probes' own fxc output.
 // =============================================================================

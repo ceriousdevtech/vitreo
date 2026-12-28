@@ -2,10 +2,10 @@
 /// @file test_verify_certificate_signature.cpp
 /// @brief CryptVerifyCertificateSignatureEx must actually check the signature.
 ///
-/// The export used to return TRUE for every input, so a caller (Chromium's
-/// Windows certificate verifier among them) accepted chains that were never
-/// checked. These cases use a real leaf/intermediate pair captured from an
-/// account.battle.net handshake.
+/// A caller, such as a browser's certificate verifier, accepts a chain on the
+/// strength of this result: TRUE without a check accepts forged chains. These
+/// cases use a real leaf/intermediate pair captured from the TLS handshake of a
+/// public server.
 
 #include <gtest/gtest.h>
 #include <vitreo/common.hpp>

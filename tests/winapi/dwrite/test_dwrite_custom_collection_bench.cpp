@@ -18,7 +18,7 @@ using namespace vitreo::winapi::dwrite_test;
 
 // Repeated CreateCustomFontCollection over the same guest-loader keys, then
 // each face's GetFiles and a whole-file read of it through the local loader
-// (the Chromium renderer + Skia pattern). Run with
+// (the call sequence of a browser engine's renderer). Run with
 // --gtest_also_run_disabled_tests --gtest_filter='*BenchRepeatedCustomCollection*'.
 TEST_F(DWriteManagerTest, DISABLED_BenchRepeatedCustomCollection) {
     char pattern[] = "/tmp/vitreo-dwrite-bench-XXXXXX";

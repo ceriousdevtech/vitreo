@@ -25,6 +25,7 @@
 #include "hot_block_dump.hpp"
 #include "../../memory/jit_region_registry.hpp"
 #include "core/cpu/lock_prefix.hpp"
+#include "core/cpu/seh/seh32.hpp"
 #include "../../memory/mem_watch.hpp"
 #include "core/memory/write_watch_traps.hpp"
 #include "core/math/host_fenv.hpp"
@@ -99,7 +100,11 @@ namespace {
 /// register that host register pins. A descriptor naming an unpinned host
 /// register cannot be published, so failing to find one leaves the state as
 /// it is rather than guessing.
-void rebuild_flags_after_software_raise(uintptr_t block_pc, CpuState& cpu) {
+///
+/// The raise exit has published W22 as `jit_iters`; @p loop_entry_hops is what a
+/// looping block stored of it on entry (JitFlagRecovery::kLoopCarried).
+void rebuild_flags_after_software_raise(uintptr_t block_pc, CpuState& cpu,
+                                        u64 loop_entry_hops) {
     JitFaultMetadata md{};
     if (!jit_flag_recovery_for_guest_rip(block_pc, cpu.rip, md) ||
         !md.has_guest_rip) {
@@ -117,26 +122,29 @@ void rebuild_flags_after_software_raise(uintptr_t block_pc, CpuState& cpu) {
         }
     }
     if (!md.flags.active()) return;
-    const auto guest_value = [&](u8 host, u64& value) {
-        if (host == JitFlagRecovery::kImmediate) { value = 0; return true; }
+    const bool iterated = cpu.jit_iters != static_cast<u32>(loop_entry_hops);
+    bool found = true;
+    const auto guest_value = [&](u8 host) -> u64 {
+        if (!JitFlagRecovery::names_register(host)) return 0;
+        host = JitFlagRecovery::register_of(host);
         if (JitFlagRecovery::is_cpu_state_gpr(host)) {
-            value = cpu.gpr.get64(host - JitFlagRecovery::kCpuStateGpr);
-            return true;
+            return cpu.gpr.get64(host - JitFlagRecovery::kCpuStateGpr);
         }
         for (u8 guest = 0; guest < 16; ++guest) {
             if (md.pins.host_reg[guest] == host) {
-                value = cpu.gpr.get64(guest);
-                return true;
+                return cpu.gpr.get64(guest);
             }
         }
-        return false;
+        found = false;
+        return 0;
     };
-    u64 src = 0, dst = 0;
-    if (!guest_value(md.flags.src_reg, src) ||
-        !guest_value(md.flags.dst_reg, dst)) {
-        return;
-    }
-    (void)jit_rebuild_flag_record(md.flags, src, dst, cpu);
+    (void)guest_value(md.flags.src_reg);
+    (void)guest_value(md.flags.dst_reg);
+    if ((md.flags.mode & JitFlagRecovery::kLoopCarried) != 0 &&
+        (md.flags.mode & JitFlagRecovery::kModeMask) == JitFlagRecovery::MergeCf)
+        (void)guest_value(jit_carried_record(md.flags).dst_reg);
+    if (!found) return;
+    (void)jit_recover_flag_record(md.flags, iterated, guest_value, cpu);
 }
 }  // namespace
 
@@ -205,6 +213,7 @@ void JitCompiler::bind_execute_thread_state() {
         switches::core_jit::jit_sse_env_guard.enabled();
     m_jit_ctx.installed_sse_environment = sse_environment_guard
         ? math::installed_sse_environment_key() : &kNoInstalledSseKey;
+    m_jit_ctx.installed_x87_rounding = math::installed_x87_rounding();
     m_sse_dirty_binding = math::sse_dirty_binding();
     static const bool sse_at_dispatch =
         switches::core_jit::jit_sse_key_no_entry.enabled();
@@ -466,6 +475,9 @@ void JitCompiler::clear_memory_caches_for_no_jitcache() {
     if (u8* linear = m_memory.linear_base(); m_jit_ctx.linear_base != linear) {
         m_jit_ctx.linear_base = linear;
     }
+    if (const u64 view = m_memory.linear_jit_view_base(); m_jit_ctx.linear32_view_base != view) {
+        m_jit_ctx.linear32_view_base = view;
+    }
     // x64 code runs on the stack window's copy of the base. The window belongs
     // to the thread that proved it. 32-bit code reads neither.
     if (cpu.is_64bit()) {
@@ -503,6 +515,27 @@ void JitCompiler::clear_memory_caches_for_no_jitcache() {
     }
 }
 
+/// Whether the pending exception is a read fault of an instruction that reads
+/// and writes its memory operand. The native code reads first, the processor
+/// asks for write access first: another access type and, for an operand across
+/// two pages, possibly another address. The state is the one before the
+/// instruction, so the interpreter can run it and record what Windows reports.
+[[gnu::cold, gnu::noinline]] static bool is_read_fault_of_rewrite(
+    const CpuState& cpu, GuestMemory& memory) {
+    const auto& pending = cpu.pending_raise;
+    if (!pending.from_helper || pending.code != STATUS_ACCESS_VIOLATION ||
+        pending.num_args != 2 || pending.args[0] != 0 ||
+        pending.args[1] == ~u64{0}) {
+        return false;
+    }
+    GuestMappedByteReader reader(memory, cpu.rip, kMaxInstructionLength);
+    DecodedInstruction instr{};
+    const auto mode = cpu.is_64bit() ? DecodeMode::Mode64 : DecodeMode::Mode32;
+    return decode_instruction(reader, mode, instr) == DecodeError::Success &&
+           instr.operand_count > 0 && is_memory_operand(instr.operands[0].type) &&
+           opcode_rewrites_destination(instr.opcode);
+}
+
 /// Leave the proof leases and settle the raise / cold-side-exit requests the
 /// native chain left behind.
 [[gnu::always_inline]] void JitCompiler::finish_native_exit(
@@ -536,7 +569,7 @@ void JitCompiler::clear_memory_caches_for_no_jitcache() {
         m_jit_ctx.raise_block_pc = 0;
         if (cpu.pending_raise.active || m_jit_ctx.cold_side_exit) {
             rebuild_flags_after_software_raise(
-                static_cast<uintptr_t>(raise_pc), cpu);
+                static_cast<uintptr_t>(raise_pc), cpu, m_jit_ctx.loop_entry_hops);
         }
     }
     // A lazy slow path that could not be materialized left the block at its
@@ -545,7 +578,8 @@ void JitCompiler::clear_memory_caches_for_no_jitcache() {
     // same way, with nothing written (jit_store_rewrites_running_code) and
     // has named the instruction in cold_side_exit_rip.
     if (cpu.pending_raise.active && cpu.pending_raise.from_helper &&
-        cpu.pending_raise.code == CpuState::kPendingReinterpretInstruction)
+        (cpu.pending_raise.code == CpuState::kPendingReinterpretInstruction ||
+         is_read_fault_of_rewrite(cpu, m_memory)))
         [[unlikely]] {
         cpu.pending_raise.clear();
         // An exchange helper has no JitContext: the instruction is the one
@@ -813,6 +847,7 @@ JitExecResult JitCompiler::execute(CompiledBlock& block, CpuState& cpu) {
     ++m_execute_depth;
     const u64 outer_native_sp_base = m_jit_ctx.native_sp_base;
     const u64 outer_native_sp_floor = m_jit_ctx.native_sp_floor;
+    const u64 outer_loop_entry_hops = m_jit_ctx.loop_entry_hops;
     m_jit_ctx.native_sp_floor = m_cfg.native_callret_enabled
                                     ? current_native_sp_floor()
                                     : kNativeCallNoFrames;
@@ -883,6 +918,7 @@ JitExecResult JitCompiler::execute(CompiledBlock& block, CpuState& cpu) {
     m_jit_ctx.native_sp_floor = outer_native_sp_floor;
 
     finish_native_exit(cpu, protection_lease);
+    m_jit_ctx.loop_entry_hops = outer_loop_entry_hops;
     if (m_jit_ctx.ic_demote_head != 0) [[unlikely]] service_ic_demote();
 
     restore_execute_jit_and_heartbeat(cpu, previous_execute_jit);

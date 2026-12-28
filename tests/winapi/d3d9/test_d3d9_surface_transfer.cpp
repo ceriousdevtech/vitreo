@@ -268,6 +268,53 @@ TEST_F(D3D9ManagerTest, GetRenderTargetDataReadsCreateRenderTarget) {
     EXPECT_EQ(invoke(D3D9InterfaceId::Surface, 14, {dest}), D3D_OK);
 }
 
+TEST_F(D3D9ManagerTest, GetRenderTargetDataCopiesEveryRenderTargetFormat) {
+    // The formats d3d9_format_caps.cpp lists as render targets whose texels
+    // Metal stores as D3DFORMAT lays them out. The fake texture reads back
+    // the bytes 1, 2, 3 ...
+    const auto [factory, device] = create_device();
+    ASSERT_NE(device, 0u);
+    const std::array<std::pair<u32, u32>, 12> formats{{
+        {28 /* A8 */, 1}, {31 /* A2B10G10R10 */, 4}, {34 /* G16R16 */, 4}, {36 /* A16B16G16R16 */, 8},
+        {50 /* L8 */, 1}, {81 /* L16 */, 2}, {111 /* R16F */, 2}, {112 /* G16R16F */, 4},
+        {113 /* A16B16G16R16F */, 8}, {114 /* R32F */, 4}, {115 /* G32R32F */, 8},
+        {116 /* A32B32G32R32F */, 16},
+    }};
+    for (const auto& [format, bytes] : formats) {
+        ASSERT_EQ(invoke(D3D9InterfaceId::Device, 28,
+                         {device, 4, 2, format, 0, 0, 0, static_cast<u32>(SCRATCH_ADDR), 0}),
+                  D3D_OK)
+            << format;
+        const u32 rt = memory_.read_u32(SCRATCH_ADDR).value();
+        // A system-memory texture's level: L8 and L16 are no offscreen plain
+        // surfaces on the RTX 4080 (d3d9_format_probe32).
+        ASSERT_EQ(invoke(D3D9InterfaceId::Device, 23,
+                         {device, 4, 2, 1, 0, format, 2 /* D3DPOOL_SYSTEMMEM */,
+                          static_cast<u32>(SCRATCH_ADDR + 4), 0}),
+                  D3D_OK)
+            << format;
+        ASSERT_EQ(invoke(D3D9InterfaceId::Texture, 18,
+                         {memory_.read_u32(SCRATCH_ADDR + 4).value(), 0,
+                          static_cast<u32>(SCRATCH_ADDR + 8)}),
+                  D3D_OK);
+        const u32 dest = memory_.read_u32(SCRATCH_ADDR + 8).value();
+        ASSERT_EQ(invoke(D3D9InterfaceId::Device, 32, {device, rt, dest}), D3D_OK) << format;
+        ASSERT_EQ(invoke(D3D9InterfaceId::Surface, 13,
+                         {dest, static_cast<u32>(SCRATCH_ADDR + 0x20), 0, 0}),
+                  D3D_OK);
+        const u32 pitch = memory_.read_u32(SCRATCH_ADDR + 0x20).value();
+        const u32 bits = memory_.read_u32(SCRATCH_ADDR + 0x24).value();
+        for (u32 y = 0; y < 2; ++y) {
+            for (u32 x = 0; x < 4 * bytes; ++x) {
+                ASSERT_EQ(memory_.read_u8(bits + y * pitch + x).value(),
+                          static_cast<u8>(y * 4 * bytes + x + 1))
+                    << format << " row " << y << " byte " << x;
+            }
+        }
+        EXPECT_EQ(invoke(D3D9InterfaceId::Surface, 14, {dest}), D3D_OK);
+    }
+}
+
 TEST_F(D3D9ManagerTest, GetRenderTargetDataPacksR5G6B5FromBackend) {
     // Backend readback is always BGRA8; GetRenderTargetData packs into
     // SYSTEMMEM D3DFMT_R5G6B5 (same format as the RT).

@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 /// @file inbox_components.hpp
-/// @brief Windows system DLLs that Vitreo does not implement and Microsoft
-///        publishes for download.
+/// @brief System DLLs that Vitreo does not implement and Microsoft publishes
+///        for download.
 ///
 /// Every Windows installation since 8.1 has d3dcompiler_47.dll in its system
 /// directory, and programs rely on that instead of shipping a copy. Vitreo
 /// has no HLSL compiler, so the first time a program loads the DLL and the
 /// capsule's system directory lacks it, Microsoft's own file is fetched from
-/// the Windows SDK's installer cabinets on download.microsoft.com (user
-/// decision: use Microsoft's file from a real download). The file is
+/// the Windows SDK's installer cabinets on download.microsoft.com. The file is
 /// installed only when its SHA-256 is the one recorded here. Nothing ships
 /// with Vitreo.
 ///
@@ -18,6 +17,13 @@
 /// Microsoft.ICU.ICU4C.Runtime.win-{x64,x86} 72.1.0.3 (a .nupkg is a ZIP
 /// archive). One download installs every component of the package that is
 /// missing.
+///
+/// The Visual C++ runtime (msvcp140.dll, vcruntime140.dll and the rest of the
+/// v14 redistributable) is not part of Windows, but programs count on it: a
+/// store or an installer put it there, and a program started from its own
+/// folder has neither. It comes out of Microsoft's VC_redist.{x64,x86}.exe, a
+/// WiX Burn installer (burn_bundle.hpp). A program's own copy comes first, as
+/// for every DLL, and its installer replaces older files as on Windows.
 ///
 /// A component can also live outside the system directory (`directory`)
 /// and come out of a 7z archive or a cabinet inside one (`archive`,
@@ -45,6 +51,7 @@ enum class InboxArchive : u8 {
     Cabinet,   ///< Windows SDK installer cabinet on download.microsoft.com
     Zip,       ///< NuGet package (.nupkg) on api.nuget.org
     SevenZip,  ///< 7z archive, also inside a self-extracting installer
+    BurnBundle,  ///< WiX Burn installer; `member` is a cabinet in its payload
 };
 
 struct InboxComponent {

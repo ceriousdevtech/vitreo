@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// SSE shuffle and unpack instruction execution (CPU-038)
+// SSE shuffle and unpack instruction execution
 //
 // Integration checklist (modifications to existing files):
 //

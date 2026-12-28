@@ -75,6 +75,11 @@ public:
     /// captured pass counted into is never reused, since the generation the
     /// list will run in is not known.
     virtual void retire_completed() noexcept {}
+    /// The command list that captured every pass counting into this counter
+    /// has just been submitted by this thread, and is never submitted again:
+    /// recorded_generation() is that submission's from now on, and the
+    /// counter's storage is reused once it has completed.
+    virtual void list_submitted() noexcept {}
 };
 
 /// GraphicsBackendDevice::draw_encode_counts.
@@ -118,6 +123,13 @@ public:
     /// Stop accepting operations. D3D11 `FinishCommandList`, D3D12 `Close`.
     [[nodiscard]] virtual bool close() = 0;
     [[nodiscard]] virtual bool is_closed() const noexcept = 0;
+    /// Join the passes of this closed list now, on this thread, by the rules
+    /// that submitting it applies: the submission then has little left to do
+    /// on the thread that orders the lists. It changes no result, and a list
+    /// submitted without it is joined then. Positions operation_count() gave
+    /// before are no longer valid. Refused by an open list, by one captured
+    /// relocated, and where a backend has nothing to do ahead.
+    [[nodiscard]] virtual bool join_passes() { return false; }
 
     /// Discard the recording and accept operations again. D3D12 `Reset`.
     [[nodiscard]] virtual bool reset() = 0;
@@ -294,6 +306,19 @@ public:
     /// released by the host. The value is SET, even below the current one
     /// (ID3D12Fence::Signal does; d12core_facts_probe).
     [[nodiscard]] virtual bool signal_cpu(u64 value) = 0;
+
+    /// The GPU's half of a signal whose other half the CPU does later: work
+    /// that waits for @p value on the GPU (wait_gpu, called after this) goes on
+    /// once all work recorded before this call has completed, while
+    /// completed_value and waits of the CPU reach it only with finish_signal.
+    /// False: the GPU waits for finish_signal as well.
+    [[nodiscard]] virtual bool signal_gpu(u64 value) {
+        (void)value;
+        return false;
+    }
+    /// The CPU's half, once the work before signal_gpu(@p value) has
+    /// completed.
+    [[nodiscard]] virtual bool finish_signal(u64 value) { return signal_cpu(value); }
 
     /// Block the calling thread until the timeline reaches @p value, or the
     /// timeout elapses. Returns whether the value was reached.

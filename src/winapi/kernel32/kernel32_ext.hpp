@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 #pragma once
 
+#include "winapi/common/object_access.hpp"
 #include "core/sync/timed_condition.hpp"
 #include "winapi/common/sxs/sxs_section.hpp"
 
@@ -115,6 +116,11 @@ class DirectoryChangeService;
 /// Extended kernel32 API surface.
 ///
 /// String and comparison operations work directly on guest memory.
+/// A process's working set limits until SetProcessWorkingSetSize changes
+/// them (Learn: 50 and 345 pages).
+inline constexpr u64 kDefaultMinimumWorkingSet = 50 * 4096;
+inline constexpr u64 kDefaultMaximumWorkingSet = 345 * 4096;
+
 class Kernel32ExtManager {
 public:
     using GuestCall = std::function<u64(GuestAddr, const u64*, usize, bool)>;
@@ -436,14 +442,10 @@ public:
         m_pre_process_launch = std::move(callback);
     }
     /// Learn SetForegroundWindow: a process "started by the foreground
-    /// process" may set the foreground. @p may_grant says whether this process
-    /// can pass that on now; the child gets VITREO_FOREGROUND_GRANT=1 or =0
-    /// (never the parent's own inherited value), and @p granted is told the
-    /// child's host pid after a granted launch.
-    void set_foreground_grant_hooks(std::function<bool()> may_grant,
-                                    std::function<void(int)> granted) {
-        m_foreground_may_grant = std::move(may_grant);
-        m_foreground_granted = std::move(granted);
+    /// process" may set the foreground. @p entry gives the environment entry
+    /// (VITREO_FOREGROUND_GRANT) that says whether a child launched now may.
+    void set_foreground_grant_entry(std::function<std::string()> entry) {
+        m_foreground_grant_entry = std::move(entry);
     }
     void set_elevation_context(
         const GuestElevationState* state,
@@ -789,7 +791,17 @@ public:
     // -------------------------------------------------------------------------
     // Memory
     // -------------------------------------------------------------------------
+    /// How many of the `size` bytes at `address` the caller can read (or
+    /// write), from the front. An armed guard page counts as not accessible
+    /// and loses its guard, as when the program touches it (bad_pointer.cpp).
+    [[nodiscard]] u64 accessible_bytes(Marshaler& m, u64 address, u64 size, bool write);
+    [[nodiscard]] bool bad_range(Marshaler& m, u64 address, u64 size, bool write);
+    [[nodiscard]] bool bad_string(Marshaler& m, u64 address, u64 limit, u32 unit);
+    void impl_IsBadReadPtr(Marshaler& m);
     void impl_IsBadWritePtr(Marshaler& m);
+    void impl_IsBadCodePtr(Marshaler& m);
+    void impl_IsBadStringPtrA(Marshaler& m);
+    void impl_IsBadStringPtrW(Marshaler& m);
     void impl_GlobalMemoryStatusEx(Marshaler& m);
 
     // -------------------------------------------------------------------------
@@ -963,6 +975,7 @@ public:
     // -------------------------------------------------------------------------
     void impl_ReleaseSemaphore(Marshaler& m);
     void impl_CreateSemaphoreW(Marshaler& m);
+    void create_semaphore(Marshaler& m, bool wide);
     void impl_QueueUserAPC(Marshaler& m);
 
     // -------------------------------------------------------------------------
@@ -1068,8 +1081,7 @@ private:
     SecurityStubs* m_security_stubs{nullptr};
     ipc::ProcessSession* m_process_session{nullptr};
     std::function<void()> m_pre_process_launch;
-    std::function<bool()> m_foreground_may_grant;
-    std::function<void(int)> m_foreground_granted;
+    std::function<std::string()> m_foreground_grant_entry;
     const GuestElevationState* m_elevation{nullptr};
     platform::ElevationAuthorizer* m_elevation_authorizer{nullptr};
     SyncManager* m_sync_manager{nullptr};
@@ -1506,6 +1518,8 @@ public:
         const std::optional<std::vector<Handle>>& selected);
     [[nodiscard]] bool import_inherited_job_handles(std::string_view descriptors);
     [[nodiscard]] bool watch_shared_job_member(u64 identity);
+    /// Lets the observers of watch_shared_job_member see m_shutdown at once.
+    void wake_job_observers();
     void impl_ReadProcessMemory(Marshaler& m);
     void impl_WriteProcessMemory(Marshaler& m);
     void impl_VirtualAllocEx(Marshaler& m);
@@ -1654,7 +1668,13 @@ private:
         bool in_accounting_period{true};
     };
     struct JobState {
+        JobState() = default;
+        JobState(const JobState&) = delete;
+        JobState& operator=(const JobState&) = delete;
+        ~JobState();   ///< drops the security set on the job
+
         std::shared_ptr<ipc::SharedJob> shared;
+        object_access::Descriptor security;   ///< as its creator passed it
         std::vector<u8> extended_limits;
         u32 ui_restrictions{0};
         std::vector<JobMember> members;
@@ -1666,6 +1686,7 @@ private:
             std::make_shared<std::atomic<bool>>(false);
     };
     void create_or_open_job(Marshaler& m, bool create, bool wide);
+    void keep_job_security(Handle handle, const JobState& job);
     [[nodiscard]] std::shared_ptr<JobState> job_from_handle(Handle handle, u32 required,
                                                            bool allow_current = false);
     void query_job_accounting(Marshaler& m, Handle handle, GuestAddr info,

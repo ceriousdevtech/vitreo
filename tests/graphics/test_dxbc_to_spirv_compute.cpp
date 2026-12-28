@@ -282,7 +282,7 @@ TEST(DxbcToSpirvTest, ComputeTypedTexture2DUavStoreWritesFloat4) {
             /*Texture3D=*/5u));
     EXPECT_TRUE(volume_shape.valid()) << volume_shape.failure;
     // Dimension 8 is how a CUBE uav arrives -- D3D exposes the six faces as
-    // array slices -- so UE5's skylight convolution needs it. It is an
+    // array slices -- so a shader that writes a cube map needs it. It is an
     // arrayed Dim2D storage image, and its coordinate and bounds check are
     // three-wide exactly as a volume's are.
     const auto array_shape = translate_dxbc_to_spirv(
@@ -328,6 +328,48 @@ TEST(DxbcToSpirvTest, ComputeTypedTexture2DUavLoadReadsOrReturnsZero) {
     EXPECT_NE(msl.find(".read("), std::string::npos);
     EXPECT_NE(msl.find("float4(0.0)"), std::string::npos);
     EXPECT_NE(msl.find(".write("), std::string::npos);
+}
+
+// uav_texture_bounds_in_hardware: the GPU itself reads 0 and drops stores
+// past a texture view, so neither the size query nor the branch is there.
+// A buffer view keeps its check: its elements lie inside a larger texture.
+TEST(DxbcToSpirvTest, TextureUavsLeaveTheirBoundsToTheHardwareWhenItMatches) {
+    DxbcTranslationOptions hardware{};
+    hardware.uav_texture_bounds_in_hardware = true;
+    const auto text = [](const DxbcToSpirvResult& result) {
+        MslCompileOptions options{};
+        options.argument_buffers = false;
+        const auto compiled = compile_spirv_to_msl(
+            result.spirv.data(), result.spirv.size(), ShaderStage::Compute, options);
+        return compiled.valid() ? std::string(compiled.msl_text()) : std::string();
+    };
+    const auto load = translate_dxbc_to_spirv(
+        create_synthetic_typed_uav_load_compute_shader(), hardware);
+    ASSERT_TRUE(load.valid()) << load.failure;
+    EXPECT_FALSE(spirv_contains_opcode(load.spirv, /*OpPhi=*/245u));
+    EXPECT_FALSE(spirv_contains_opcode(load.spirv, /*OpSelectionMerge=*/247u));
+    const std::string load_msl = text(load);
+    EXPECT_NE(load_msl.find(".read("), std::string::npos) << load_msl;
+    EXPECT_NE(load_msl.find(".write("), std::string::npos) << load_msl;
+    EXPECT_EQ(load_msl.find("get_width()"), std::string::npos) << load_msl;
+    for (const u32 dimension : {/*Texture2D=*/3u, /*Texture3D=*/5u, /*Texture2DArray=*/8u}) {
+        SCOPED_TRACE(dimension);
+        const auto shader = create_synthetic_typed_uav_store_compute_shader(dimension);
+        const auto checked = translate_dxbc_to_spirv(shader);
+        const auto unchecked = translate_dxbc_to_spirv(shader, hardware);
+        ASSERT_TRUE(checked.valid()) << checked.failure;
+        ASSERT_TRUE(unchecked.valid()) << unchecked.failure;
+        EXPECT_TRUE(spirv_contains_opcode(checked.spirv, /*OpSelectionMerge=*/247u));
+        EXPECT_FALSE(spirv_contains_opcode(unchecked.spirv, /*OpSelectionMerge=*/247u));
+        const std::string msl = text(unchecked);
+        EXPECT_NE(msl.find(".write("), std::string::npos) << msl;
+        EXPECT_EQ(msl.find("get_width()"), std::string::npos) << msl;
+    }
+    const auto buffer = create_synthetic_typed_uav_store_compute_shader(/*Buffer=*/1u);
+    const auto checked = translate_dxbc_to_spirv(buffer);
+    const auto unchecked = translate_dxbc_to_spirv(buffer, hardware);
+    ASSERT_TRUE(checked.valid()) << checked.failure;
+    EXPECT_EQ(checked.spirv, unchecked.spirv);
 }
 
 TEST(DxbcToSpirvTest, ComputeGroupSystemValuesUseExactUintBuiltins) {

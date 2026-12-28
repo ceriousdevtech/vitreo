@@ -10,6 +10,7 @@
 #include <ctime>
 #include <mutex>
 #include <utility>
+#include <vector>
 
 namespace vitreo::graphics {
 
@@ -59,7 +60,8 @@ RecentGpuBusy recent_gpu_busy(double now_s) noexcept {
     // The overlay and frame profiler can sample concurrently. Only the
     // interval snapshot is under g_mutex; sorting and merging must use
     // private storage too (concurrent std::sort on one array is undefined).
-    thread_local std::pair<double, double> scratch[kSlots];
+    // Only the threads that sample allocate it, once and outside the lock.
+    thread_local std::vector<std::pair<double, double>> scratch(kSlots);
     usize n = 0;
     {
         std::lock_guard<std::mutex> lock(g_mutex);
@@ -71,7 +73,7 @@ RecentGpuBusy recent_gpu_busy(double now_s) noexcept {
         }
     }
     recent.command_buffers = static_cast<u32>(n);
-    std::sort(scratch, scratch + n);
+    std::sort(scratch.begin(), scratch.begin() + static_cast<std::ptrdiff_t>(n));
     double busy = 0.0;
     double covered_to = window_start;
     for (usize i = 0; i < n; ++i) {

@@ -4,10 +4,10 @@
 /// @brief ExecuteCommandLists: a closed list's recording translated into
 /// backend work, with root signatures and descriptor tables resolved now.
 ///
-/// PLAN decision 6. For each draw or dispatch, the bound root signature, the
-/// root arguments and the descriptor heaps are resolved into the backend's
-/// descriptor tables -- one per register class (set 0 = b#, 1 = t#, 2 = s#,
-/// 3 = u#; slot = register), sized to what the pipeline's shaders declare. A
+/// For each draw or dispatch, the bound root signature, the root arguments and
+/// the descriptor heaps are resolved into the backend's descriptor tables --
+/// one per register class (set 0 = b#, 1 = t#, 2 = s#, 3 = u#; slot =
+/// register), sized to what the pipeline's shaders declare. A
 /// descriptor is read here, when the list executes, never when it was
 /// recorded: D3D12 lets an application write a descriptor after recording the
 /// draw that reads it (the 1.0 default, and DESCRIPTORS_VOLATILE).
@@ -120,10 +120,15 @@ void Replayer::execute_indirect(ReplayState& st, const cmd::ExecuteIndirect& c) 
         call.buffer_offsets[::vitreo::graphics::INDIRECT_COUNT_COUNT_INDEX] =
             count_resource->offset + c.count_offset;
         call.buffers[::vitreo::graphics::INDIRECT_COUNT_DEST_INDEX] = scratch.get();
+        ::vitreo::graphics::GpuWriteMark* const written = ::vitreo::graphics::next_gpu_write_mark();
+        const auto access = new_access();
+        access->write(written);
+        call.access = access;
         if (!f.m_backend.dispatch(call)) {
             d3d12_dropped("ExecuteIndirect: the count kernel was refused");
             return;
         }
+        indirect_marks_ = std::span(&written, 1);
         for (u32 index = 0; index < c.max_count; ++index) {
             ::vitreo::graphics::BackendIndirectArgs indirect{};
             indirect.buffer = scratch.get();
@@ -137,6 +142,7 @@ void Replayer::execute_indirect(ReplayState& st, const cmd::ExecuteIndirect& c) 
                      cmd::DrawIndexed{}, &indirect);
             }
         }
+        indirect_marks_.reset();
         // The backend retains the scratch for the work recorded from it
         // (as draw_lowered's transient buffers).
         return;
@@ -144,6 +150,7 @@ void Replayer::execute_indirect(ReplayState& st, const cmd::ExecuteIndirect& c) 
     if (signature->arguments.size() == 1 && c.count == 0 &&
         action != D3D12_INDIRECT_ARGUMENT_TYPE_DISPATCH_RAYS &&
         last <= 0xFFFFFFFFull) {
+        if (args->writes_marked) indirect_marks_ = std::span(args->write_marks);
         for (u32 index = 0; index < c.max_count; ++index) {
             ::vitreo::graphics::BackendIndirectArgs indirect{};
             indirect.buffer = args->buffer();
@@ -158,6 +165,7 @@ void Replayer::execute_indirect(ReplayState& st, const cmd::ExecuteIndirect& c) 
                      cmd::DrawIndexed{}, &indirect);
             }
         }
+        indirect_marks_.reset();
         return;
     }
     // Otherwise the commands also set root arguments or buffer views, or
@@ -727,6 +735,7 @@ void Replayer::run(const CommandStore& commands, ReplayState& st,
                     Resource* src = resource(c.src, c.src_serial);
                     if (dst == nullptr || src == nullptr || c.bytes == 0) return;
                     if (!order_readback_write(dst, c.dst_serial)) return;
+                    const WritesOnly writes(dst);
                     if (!f.m_backend.copy_buffer_region(
                             dst->buffer(), dst->offset + c.dst_offset,
                             src->buffer(), src->offset + c.src_offset, c.bytes)) {
@@ -741,10 +750,12 @@ void Replayer::run(const CommandStore& commands, ReplayState& st,
                                               c.dst.serial)) {
                         return;
                     }
+                    const WritesOnly writes(resource(c.dst.resource, c.dst.serial));
                     copy_texture_region(c);
                 } else if constexpr (std::is_same_v<T, cmd::CopyResource>) {
                     if (st.predicated_off) return;
                     if (!order_readback_write(resource(c.dst, c.dst_serial), c.dst_serial)) return;
+                    const WritesOnly writes(resource(c.dst, c.dst_serial));
                     copy_resource(c);
                 } else if constexpr (std::is_same_v<T, cmd::CopyTiles>) {
                     if (st.predicated_off) return;
@@ -772,6 +783,7 @@ void Replayer::run(const CommandStore& commands, ReplayState& st,
                         return;
                     }
                     if (st.predicated_off) return;
+                    const WritesOnly writes(resource(c.rtv.resource, c.rtv.resource_serial));
                     clear_render_target(c);
                 } else if constexpr (std::is_same_v<T, cmd::ClearDepthStencil>) {
                     if (st.skip_pass_clears > 0) {
@@ -779,15 +791,18 @@ void Replayer::run(const CommandStore& commands, ReplayState& st,
                         return;
                     }
                     if (st.predicated_off) return;
+                    const WritesOnly writes(resource(c.dsv.resource, c.dsv.resource_serial));
                     clear_depth_stencil(c);
                 } else if constexpr (std::is_same_v<T,
                                                     cmd::ClearUnorderedAccess>) {
                     if (st.predicated_off) return;
+                    const WritesOnly writes(resource(c.uav.resource, c.uav.resource_serial));
                     clear_unordered_access(c);
                 } else if constexpr (std::is_same_v<T, cmd::DiscardResource>) {
                     // Skipping a discard keeps the contents, a defined
                     // outcome, so a predicated-off one is simply dropped.
                     if (st.predicated_off) return;
+                    const WritesOnly writes(resource(c.resource, c.serial));
                     discard_resource(c);
                 } else if constexpr (std::is_same_v<T, cmd::Event>) {
                     if (c.kind == 0) {
@@ -816,6 +831,9 @@ void Replayer::run(const CommandStore& commands, ReplayState& st,
                 } else if constexpr (std::is_same_v<T, cmd::WriteImmediate>) {
                     write_immediate(c);
                 } else if constexpr (std::is_same_v<T, cmd::Barrier>) {
+                    // What later draws reach is their own: the passes before
+                    // need not wait for it.
+                    st.pass_memo.access.reset();
                     // Ordering is the backend's hazard tracking (see
                     // d3d12_command_list.cpp, ResourceBarrier), except for
                     // attachments and alias activation: an encoder that kept rendering to a

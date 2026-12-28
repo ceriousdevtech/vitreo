@@ -106,7 +106,7 @@ bool Replayer::raster_pass_c(ReplayState& st, const SharedText& msl,
     // reported unmeasured, not invented.
     const bool edges_in_buffer = pso->raster.ps.edges_in_buffer;
     const std::shared_ptr<::vitreo::graphics::BackendBuffer> statistics =
-        pso->ps.present && !edges_in_buffer ? statistics_record(st) : nullptr;
+        pso->ps->present && !edges_in_buffer ? statistics_record(st) : nullptr;
     if (edges_in_buffer && pipeline_statistics_open(st)) {
         statistics_unmeasured(st, 1u << ::vitreo::graphics::STAT_PS_INVOCATIONS,
                               "PSInvocations of a raster-emulated pixel shader "
@@ -148,6 +148,7 @@ bool Replayer::raster_pass_c(ReplayState& st, const SharedText& msl,
     auto param_buffer = f.m_backend.create_buffer(desc, &params);
     if (!param_buffer || !param_buffer->valid()) return false;
     ::vitreo::graphics::BackendDrawCall draw{};
+    draw.binds_samplers = draw.binds_textures = false;  // they are in the tables
     draw.pipeline = pipeline;
     draw.topology = ::vitreo::graphics::BackendPrimitiveTopology::TriangleList;
     draw.vertex_count =
@@ -219,7 +220,7 @@ bool Replayer::submit_mesh_raster(
     // max_primitives; an object group launches at most
     // kMeshSlotsPerObjectGroup mesh groups (Metal's mesh grid limit).
     u64 groups = u64{call.mesh->grid[0]} * call.mesh->grid[1] * call.mesh->grid[2];
-    if (pso->mesh.as.present) groups *= ::vitreo::graphics::kMeshSlotsPerObjectGroup;
+    if (pso->mesh.as->present) groups *= ::vitreo::graphics::kMeshSlotsPerObjectGroup;
     const u64 capacity = groups * std::max(l.state.max_primitives, 1u);
     const u64 primitive_bytes = 3u * u64{l.capture.size()} * 16u;
     constexpr u64 kMaxCaptureBytes = 256ull << 20;
@@ -300,7 +301,7 @@ bool Replayer::submit_mesh_indirect_chunks(ReplayState& st, ::vitreo::graphics::
     // D3D12 allows. The kernel writes each chunk's grid (0 past the
     // dispatch) and origin on the GPU timeline: nothing is read back.
     constexpr u64 kScratchBytes = 256ull << 20;
-    const u64 slot_bytes = u64{pso->mesh.ms_layout.device_staging_words()} * 4u;
+    const u64 slot_bytes = u64{pso->mesh.ms_layout->device_staging_words()} * 4u;
     const u64 chunk = std::min<u64>(kMaxDispatchMeshGroups,
                                     std::max<u64>(1, kScratchBytes / slot_bytes));
     const u64 chunks = (kMaxDispatchMeshGroups + chunk - 1) / chunk;

@@ -28,11 +28,6 @@
 
 namespace vitreo::graphics::dxbc_spirv_detail {
 
-/// The bitmask names input registers constant within one instance.
-[[nodiscard]] bool vertex_cull_distances_constant_per_instance(
-    const DxbcContainer& container, u32 instance_inputs);
-
-
 /// The ids the tiled-status helpers need from the module that calls them
 /// (DxbcTranslator fills it from its own types; another front end -- DXIL --
 /// supplies its equivalents).
@@ -97,6 +92,11 @@ struct TiledStatus {
 
 [[nodiscard]] DxbcMathContract math_contract_of(const DxbcContainer& container);
 
+/// The token positions of the LOOP instructions that end, whatever the
+/// shader's inputs are, after a constant number of iterations not above
+/// `most` (dxbc_to_spirv_loop_bounds.cpp).
+[[nodiscard]] std::set<usize> loops_with_constant_bound(const DxbcContainer& container, u32 most);
+
 // =============================================================================
 // DXBC to SPIR-V Translator
 // =============================================================================
@@ -108,6 +108,7 @@ public:
         : m_container(container),
           m_options(options),
           m_safe_math(math_contract_of(container).requires_safe_math()),
+          m_denormals_optional(math_contract_of(container).denormals_optional),
           m_decoder(container.bytecode.data(), container.bytecode.size()) {
         m_immediate_constants = decode_immediate_constant_buffer(
             container.bytecode, &m_immediate_constants_failure, &m_readonly_indexable_words);
@@ -383,19 +384,24 @@ private:
     }
 
     u32 get_temp_variable(u32 index);
+    /// Register r# as a vector, swizzled.
+    [[nodiscard]] u32 load_temp(u32 index, u32 swizzle = 0xE4u);
+    /// The variable of component @p lane of a register in m_lane_temps, 0
+    /// for a component the program never names.
+    [[nodiscard]] u32 temp_lane_variable(u32 index, u32 lane) const;
+    void declare_temp_lanes(u32 index, u32 lanes);
+    [[nodiscard]] std::map<u32, u32> scan_lane_temps() const;
     u32 get_float_type(u32 components);
-    // Float-rule helpers (D3D11.3 3.1.3): NaN lanes of a loaded source (0
-    // when the source is an immediate with no NaN), denormal flush, and the
-    // Inf-or-NaN lanes (exponent all ones), all on the integer bits.
-    [[nodiscard]] u32 source_nan_lanes(const Sm4Operand& operand, u32 value);
+    // Float-rule helpers (D3D11.3 3.1.3): denormal flush, and the Inf-or-NaN
+    // lanes (exponent all ones), all on the integer bits.
     [[nodiscard]] u32 flush_denormals(u32 value);
     [[nodiscard]] static bool immediate_has_magnitude(const Sm4Operand& operand,
                                                       float magnitude,
                                                       u32 write_mask);
     [[nodiscard]] u32 non_finite_lanes(u32 value);
-    [[nodiscard]] u32 float_compare_result(Sm4Opcode opcode,
-                                           const Sm4Operand& a, u32 va,
-                                           const Sm4Operand& b, u32 vb);
+    [[nodiscard]] u32 float_compare_result(Sm4Opcode opcode, u32 va, u32 vb);
+    /// The program compares floats and may be compiled Relaxed.
+    bool m_ieee_compares{false};
     [[nodiscard]] u32 f32_to_f16_bits(u32 value);
     [[nodiscard]] u32 make_vec4_imm(float x, float y, float z, float w);
     [[nodiscard]] u32 make_uvec4_imm(u32 x, u32 y, u32 z, u32 w);
@@ -630,6 +636,16 @@ private:
     /// Word @p word of the side-buffer entry of t#/u# @p slot (0 when the
     /// translation has no side buffer for that class).
     [[nodiscard]] u32 typed_raw_word(bool uav, u32 slot, u32 word);
+    /// Loads every word of the entry here, for the reads this block
+    /// dominates.
+    void load_typed_raw_words(bool uav, u32 slot);
+    /// Whether typed buffer view @p slot is a heap window's, which holds every
+    /// typed buffer view as raw memory (Replayer::bind_view_typed_buffer). Its
+    /// accesses need neither the texture half nor the split around it.
+    [[nodiscard]] bool typed_view_is_memory(bool uav, u32 slot) const {
+        return (uav ? m_uav_typed_bias_var : m_srv_typed_bias_var) != 0 &&
+               heap_window_key(uav, slot);
+    }
     /// An if (entry is raw) { ... } else { ... } split around existing code.
     struct TypedRawSplit {
         u32 raw_end{0};
@@ -640,9 +656,18 @@ private:
         bool active{false};
     };
     /// Opens the split when this translation can see a raw view at that
-    /// slot; the code after it is the raw branch.
-    [[nodiscard]] TypedRawSplit typed_raw_begin(bool uav, u32 slot);
+    /// slot; the code after it is the raw branch. `reads`: that branch reads
+    /// an element (typed_raw_load), so its entry words are loaded in front.
+    [[nodiscard]] TypedRawSplit typed_raw_begin(bool uav, u32 slot, bool reads = false);
     [[nodiscard]] TypedRawSplit begin_typed_view_split(u32 condition);
+    /// As typed_raw_begin, for `ld` of a heap window's typed buffer SRV: the
+    /// code after it is the branch of a view with a texture buffer of the
+    /// declared @p return_type's class (kTypedBufferTexture*).
+    [[nodiscard]] TypedRawSplit typed_texture_begin(u32 slot, u32 return_type);
+    /// That branch's read of @p element: a @p result_type vector from the
+    /// view's texture buffer, past the view (0, 0, 0, default alpha).
+    [[nodiscard]] u32 typed_texture_load(u32 slot, u32 element, u32 return_type,
+                                         u32 result_type, u32 image_type);
     /// Ends the raw branch (with @p raw_value, 0 for none) and opens the
     /// texture branch.
     void typed_raw_else(TypedRawSplit& split, u32 raw_value);
@@ -687,21 +712,21 @@ private:
     /// same word offsets either way); false when the translation has none.
     [[nodiscard]] bool typed_raw_entry(bool uav, u32 slot, u32& variable,
                                        u32& base);
-    /// One load / store helper per side-buffer variable, which reads the
-    /// entry's words from `base` itself.
-    [[nodiscard]] u32 typed_raw_load_function(u32 variable);
+    /// One store helper per side-buffer variable, which reads the entry's
+    /// words from `base` itself; the load helper takes them as arguments.
     [[nodiscard]] u32 typed_raw_store_function(u32 variable);
     /// An SRV's Shader4ComponentMapping applied to a loaded value.
     [[nodiscard]] u32 typed_raw_srv_mapping_function();
-    std::vector<std::pair<u32, u32>> m_typed_raw_load_fns;   // variable, fn
+    u32 m_typed_raw_load_fn{0};
     std::vector<std::pair<u32, u32>> m_typed_raw_store_fns;  // variable, fn
     u32 m_typed_raw_srv_mapping_fn{0};
     bool emit_typed_raw_helpers();
-    void emit_typed_raw_load_helper(u32 variable, u32 function, usize index);
+    void emit_typed_raw_load_helper(u32 function);
     void emit_typed_raw_store_helper(u32 variable, u32 function, usize index);
     void emit_typed_raw_srv_mapping_helper();
 
     u32 m_type_ptr_physical_uint{0};
+    std::array<u32, 3> m_type_ptr_physical_uints{};  ///< to uvec2, uvec3, uvec4
     u32 m_type_add_carry{0};
     /// The element bias in a typed_buffer_entry (kTypedBufferBiasMask); 0
     /// (no id) for no entry.
@@ -751,12 +776,26 @@ private:
     /// adjacent so MSL can widen them. A span that crosses the view uses the
     /// per-word guard (out-of-view reads 0, and a load must not run past the
     /// allocation).
+    /// `one_element`: the words lie in one structure, so they are all in the
+    /// view or all outside it.
     void load_guarded_word_span(bool uav, u32 slot, u32 variable,
                                 u32 pointer_type, bool indexed_through_member,
-                                u32 base_word, u32 count, u32* out_words);
+                                bool one_element, u32 base_word, u32 count,
+                                u32* out_words);
+    /// load_guarded_word_span on a heap window's element: the loads run
+    /// unconditionally, from the window's buffer of zeros when the last word
+    /// is outside the view.
+    void load_window_word_span(const ResourceRange& range, bool uav, u32 slot,
+                               u32 variable, u32 pointer_type, bool one_element,
+                               u32 base_word, u32 count, u32* out_words);
+    /// Descriptor indices decorated NonUniform (NonUniformResourceIndex).
+    std::set<u32> m_nonuniform_slots;
     /// Store one word only when `in_bounds` (D3D drops out-of-view writes).
     void guarded_buffer_word_store(u32 variable, u32 pointer_type, u32 word,
                                    u32 value, u32 in_bounds);
+    /// The word address of byte @p offset in structure @p element.
+    [[nodiscard]] bool structured_word(const Sm4Operand& element, const Sm4Operand& offset,
+                                       u32 stride, u32& word);
     [[nodiscard]] bool resolve_structured_operand(
         const Sm4Operand& resource, const char* opcode_name,
         u32& variable, u32& stride, u32& word_pointer_type,
@@ -801,6 +840,8 @@ private:
     const DxbcTranslationOptions& m_options;
     /// The MSL is compiled MTLMathModeSafe (DxbcMathContract).
     const bool m_safe_math;
+    /// DxbcMathContract::denormals_optional: flush_denormals does nothing.
+    const bool m_denormals_optional;
     DxbcDecoder m_decoder;
     DxbcToSpirvResult m_result;
     SpirvBuilder m_builder;
@@ -926,6 +967,11 @@ private:
     // Variable IDs
     u32 m_main_func{0};
     std::map<u32, u32> m_temp_vars;
+    /// The registers whose components are variables of their own, with the
+    /// components in use (scan_lane_temps), and those variables:
+    /// register * 4 + component.
+    std::map<u32, u32> m_lane_temps;
+    std::map<u32, u32> m_temp_lane_vars;
     struct IndexableTempVar {
         u32 variable; u32 type; u32 components; u32 pointer_type;
         std::vector<u32> readonly_strides{};
@@ -960,6 +1006,42 @@ private:
     std::vector<PulledVertexInput> m_pulled_vertex_inputs;
     /// The pull table (set 4, VERTEX_PULL_TABLE_BINDING); 0 until declared.
     u32 m_vertex_pull_table{0};
+    /// DxbcTranslationOptions::vertex_direct (dxbc_to_spirv_vertex_direct.cpp):
+    /// the draw's record (its length in uvec4s, a word's pointer type) and the
+    /// window's typed views, 0 until declared; the place in the entry block
+    /// where a loop's loads of them go, and that block's mark.
+    u32 m_vertex_record_var{0};
+    SpirvBuilder::OpenConstant m_vertex_record_length;
+    u32 m_type_ptr_uniform_uint{0};
+    u32 m_vertex_typed_views_var{0};
+    u32 m_type_ptr_storage_buffer_uvec2{0};
+    usize m_vertex_record_begin{0};
+    SpirvBuilder::DominanceMark m_vertex_record_mark;
+    /// What was loaded of a view: its index in the window table, its
+    /// NumElements, and its bias and alpha bits; and where.
+    struct DirectView {
+        u32 index{0};
+        u32 count{0};
+        u32 entry{0};
+        SpirvBuilder::DominanceMark mark;
+    };
+    /// One list for each of DxbcToSpirvResult::vertex_direct_views.
+    std::vector<std::vector<DirectView>> m_vertex_direct_views;
+    /// Called in the entry block, when every pulled element is read.
+    void begin_vertex_record();
+    [[nodiscard]] u32 vertex_record_word(u32 word);
+    void finalize_vertex_record();
+    /// The dwords from byte -@p skip of @p element (@p bytes long) on, at fetch
+    /// index @p index; 0 where the element is outside its slot's view. The
+    /// last one is whole.
+    [[nodiscard]] std::array<u32, 4> vertex_direct_dwords(const VertexPullElement& element,
+                                                          u32 bytes, u32 skip, u32 index);
+    /// The record's view for the t# range @p range_id as this instruction
+    /// names it; null when it is not read through the record.
+    [[nodiscard]] const DirectView* vertex_direct_view(u32 range_id, u32 return_type);
+    /// `ld` of that view, a @p result_type vector; 0 for a null one above.
+    [[nodiscard]] u32 vertex_direct_load(u32 range_id, u32 element, u32 return_type,
+                                         u32 result_type, u32 image_type);
     /// emit_vertex_pull_prologue: fill every pulled register.
     [[nodiscard]] bool emit_vertex_pull_prologue();
     /// One pulled element's four lanes as uint bits.
@@ -1011,10 +1093,14 @@ private:
         SpirvBuilder::DominanceMark mark;
     };
     std::map<std::pair<u32, u32>, std::vector<DominatingValue>> m_guarded_cb_elements;
-    /// Runtime-owned immutable view limits, by (buffer, index SSA ID).
+    /// Runtime-owned immutable view limits, by (buffer, index SSA ID); buffer
+    /// 0 is the heap window's side buffer.
     /// Reuse only a dominating load; descriptor-array indices remain part
     /// of the key and no load is hoisted out of its original branch.
     std::map<std::pair<u32, u32>, std::vector<DominatingValue>> m_view_size_values;
+    /// Typed buffer entry words, likewise (typed_raw_word), by (side buffer,
+    /// or 0 for the heap window's; index SSA ID; word).
+    std::map<std::tuple<u32, u32, u32>, std::vector<DominatingValue>> m_typed_raw_words;
     /// Sampler-state record vectors (uvec4), by (record index id, vector),
     /// reused where a load dominates: the records are runtime-owned and
     /// immutable for the draw, like the view limits above.
@@ -1170,6 +1256,9 @@ private:
         /// A 5.1 range of more than one register: a descriptor array.
         bool is_array{false};
         bool heap_window_uint_alias{false};
+        /// An array texture in the heap window: its views are in
+        /// kDescriptorHeapWindowArrayRegion.
+        bool heap_window_array_view{false};
         u32 uint_alias_variable{0};
         u32 uint_alias_pointer_type{0};
         u32 variable{0};
@@ -1222,9 +1311,12 @@ private:
     /// uint alias regions the shader may read.
     [[nodiscard]] u32 heap_window_length();
     i32 m_heap_window_length{-1};
+    /// A heap window is declared as typed buffer SRVs.
+    bool m_heap_window_typed_srv{false};
     /// The heap's descriptor count `limit` (params word 0). 0 after fail().
     [[nodiscard]] u32 heap_window_limit();
-    /// Heap slot @p slot's auxiliary slot, limit + 1 + slot.
+    /// Heap slot @p slot's auxiliary slot: limit +
+    /// kDescriptorHeapWindowExtraSlots + slot.
     [[nodiscard]] u32 heap_window_aux_index(u32 slot);
     /// Declare @p name, an array of the window's length of @p element_pointer
     /// 's pointee in the window set at kDescriptorHeapWindowAuxBinding + @p
@@ -1249,6 +1341,8 @@ private:
     /// @p range that covers @p element maps it to, or the sentinel slot
     /// `limit` (DxbcTranslationOptions::heap_window). 0 after fail().
     [[nodiscard]] u32 heap_window_slot(const ResourceRange& range, u32 element);
+    /// Slot @p slot's place in region @p region of the window's table.
+    [[nodiscard]] u32 heap_window_region_index(u32 slot, u32 region);
     [[nodiscard]] u32 heap_window_slot_uncached(const ResourceRange& range, u32 element);
     /// heap_window_slot's results by (window array variable, element id),
     /// reused where one dominates: the heap's parameters are immutable for
@@ -1257,6 +1351,8 @@ private:
     std::set<u32> m_literal_direct_heap_ranges;
     bool m_unproven_direct_heap_access{false};
     void finalize_direct_heap_indices();
+    /// DxbcToSpirvResult::side_buffer_reads, from the finished module.
+    void finalize_side_buffer_reads();
     struct TableHeapUses {
         std::vector<u32> offsets;
         bool dynamic{false};
@@ -1346,6 +1442,11 @@ private:
     std::vector<LoopFrame> m_loop_stack;
     /// Per-loop iteration counters (Private, per invocation) -- see LOOP.
     std::vector<u32> m_loop_guard_vars;
+    /// loops_with_constant_bound of this program, found at its first loop.
+    std::optional<std::set<usize>> m_bounded_loops;
+    /// VX_LOOP_COUNT: the most iterations of the loop that follows, 0 for
+    /// not known.
+    u32 m_next_loop_count{0};
     /// The entry point, written by run() after every function body (see
     /// emit_function): its model, interface, and how many loop guards the
     /// interface already lists.
@@ -1886,6 +1987,8 @@ private:
                                                  const Sm4Operand& address,
                                                  const Sm4Operand& resource,
                                                  u32 buffer_var);
+    [[nodiscard]] u32 load_typed_buffer_view(u32 slot, u32 coordinate, u32 return_type,
+                                             u32 result_type, u32 image_type, u32 buffer_var);
     [[nodiscard]] bool translate_ld_ms(u32 sample_controls);
     [[nodiscard]] bool translate_ld_uav_typed(u32 opcode_token,
                                               u32 sample_controls);

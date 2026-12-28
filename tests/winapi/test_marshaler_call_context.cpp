@@ -253,9 +253,9 @@ TEST_F(MarshalerStdcallTest, SetReturn32BitValueUnchanged) {
 }
 
 // A 64-bit return on x86 travels in the EDX:EAX pair. set_return_i64 must
-// populate both halves; the regression it guards is GetTickCount64 leaving EDX
-// stale, which fed a garbage high dword into curl's 64-bit divide and made
-// every Battle.net connect appear to time out.
+// populate both halves: a GetTickCount64 that leaves EDX stale feeds a garbage
+// high dword into the 64-bit divide of a caller that computes a timeout, and
+// every connect then appears to time out.
 TEST_F(MarshalerStdcallTest, SetReturnI64SplitsAcrossEdxEax) {
     Marshaler m(memory);
     m.attach_cpu(cpu);

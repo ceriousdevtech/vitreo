@@ -53,7 +53,11 @@ bool CommandDispatcher::has_command(std::string_view name) const {
 // --- VersionCommand ---
 
 CommandResult VersionCommand::execute(const ParsedArgs& /*args*/) {
+#ifdef VITREO_VERSION_LABEL
+    return CommandResult::success("Vitreo " VITREO_VERSION_LABEL);
+#else
     return CommandResult::success(std::string("Vitreo ") + vitreo::VERSION_STRING);
+#endif
 }
 
 // --- HelpCommand ---

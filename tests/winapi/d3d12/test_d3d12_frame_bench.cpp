@@ -4,7 +4,7 @@
 /// @brief A synthetic deferred SM5 frame through d3d12.dll on the GPU: where
 /// the CPU time of a steady-state D3D12 frame goes.
 ///
-/// The frame has the shape of an Unreal Engine SM5 deferred renderer, the
+/// The frame has the shape of a game engine's SM5 deferred renderer, the
 /// workload the D3D12 path is slow on: a depth prepass, a four-target base
 /// pass recorded on four lists, shadow cascades (one depth slice each), a
 /// point light's cube faces through a vertex shader that selects the slice and
@@ -21,7 +21,7 @@
 ///
 /// Run as a benchmark with VITREO_D3D12_FRAME_BENCH=<frames>; otherwise it
 /// runs two small frames as a smoke test. Shaders: tests/oracle_data/
-/// d3d12_frame_bench (fxc on winoracle-gpu).
+/// d3d12_frame_bench (compiled by fxc).
 ///
 /// UnrealFrame / UnrealFrameThreaded (VITREO_D3D12_UE_BENCH=<frames>) are the
 /// replay calibration bench: hand-assembled SM 5.0 shaders, every draw's tile
@@ -368,11 +368,11 @@ public:
 
     // ---- the multithreaded frame (VITREO_D3D12_FRAME_BENCH_THREADS) -------
     //
-    // As Unreal's parallel RHI translate: the eight lists of a frame are
-    // recorded on worker threads, each list with its own allocator and its
-    // own slices of the descriptor and upload rings; the main (RHI submit)
-    // thread submits each group the moment its lists are closed, and the
-    // workers record frame n + 1 while frame n executes.
+    // As an engine that records in parallel does it: the eight lists of a frame
+    // are recorded on worker threads, each list with its own allocator and its
+    // own slices of the descriptor and upload rings; the main thread submits
+    // each group the moment its lists are closed, and the workers record frame
+    // n + 1 while frame n executes.
 
     void start_workers(u32 threads) {
         workers_stop = false;
@@ -1653,13 +1653,16 @@ void run_frame_bench(u32 threads) {
     const double gpu_ms = frames_in_window > 0 ? busy.busy_ms / frames_in_window : 0.0;
     std::printf(
         "[d3d12-frame-bench] frames=%u threads=%u timestamps=%u resolve-each=%u wall=%.2fms/frame record=%.2f "
-        "execute=%.2f (replay=%.2f flush=%.2f) encode=%.2f cpu-wait=%.2f "
+        "execute=%.2f (replay=%.2f flush=%.2f; replay wait=%.2f windows=%.2f submit=%.2f "
+        "serial=%.2f) encode=%.2f cpu-wait=%.2f "
         "lock{wait=%.2f contended=%.0f} gpu=%.2f "
         "variants=%.1f/%.2fms draws=%.0f disp=%.0f encoded=%.0f render-enc=%.1f "
         "compute-enc=%.1f blit-enc=%.1f begun=%.1f merged=%.1f residency=%.0f "
         "window-resolves=%.0f cbv-size-scans=%.0f cbv-payload-hits=%.0f upload=%.1fKB\n  %s\n",
         measured, threads, shape.timestamps_per_frame, unsigned(shape.resolve_each_timestamp), static_cast<double>(wall) / 1e6 / per, ms(fp::Time::ApiRecord),
         ms(fp::Time::ApiExecute), ms(fp::Time::Replay), ms(fp::Time::BackendFlush),
+        ms(fp::Time::ReplayWait), ms(fp::Time::ReplayWindows), ms(fp::Time::ReplaySubmit),
+        ms(fp::Time::ReplaySerial),
         ms(fp::Time::Encode), ms(fp::Time::CpuWait), ms(fp::Time::LockWait),
         count(fp::Counter::LockContended), gpu_ms,
         count(fp::Counter::VariantCompiles), ms(fp::Time::VariantCompile),
@@ -1754,7 +1757,7 @@ TEST_F(D3D12FrameBench, RecordExecuteAndCreateConcurrently) {
 
 // ---- UnrealFrame: the D3D12 replay calibration bench -------------------------
 //
-// A frame of an Unreal Engine SM5 D3D12 renderer as its replay sees it: 2,260
+// A frame of a game engine's SM5 D3D12 renderer as its replay sees it: 2,260
 // draws (700 prepass, 1,100 base pass, 400 shadow, 60 misc), a pipeline change
 // about every four draws, shader model 5.0 shaders (DXBC 5.0, the engine's SM5
 // feature level: no register spaces, no arrays), a root signature 1.0 with one
@@ -1774,13 +1777,13 @@ TEST_F(D3D12FrameBench, RecordExecuteAndCreateConcurrently) {
 // and u# a table supplies reads the heap in place (a heap window) and only
 // the sampler tables and root CBVs are bound per slot.
 //
-// Calibration (S0) against the game's own [d3d12-profile] log and replay-thread
-// sample (Satisfactory world view): beside the doc's per-stage shape, the
-// frame's working set (1,500 meshes, 400 materials, 4,096 textures), 64 lists
-// in 13 ExecuteCommandLists calls (the game: 68 and 13), 90 dispatches (the
-// game: 75-100) and 28 64-KiB UAV clears (the game's clear share, 8.8% of
-// replay). The game's root-CBV size scans (cbv-size, about 10,100 a frame)
-// confirm the doc's 3 VS + 4 PS root CBVs.
+// Calibrated against the [d3d12-profile] log and a replay-thread sample of an
+// open-world game: beside the per-stage shape above, the frame's working set
+// (1,500 meshes, 400 materials, 4,096 textures), 64 lists in 13
+// ExecuteCommandLists calls (the game: 68 and 13), 90 dispatches (the game:
+// 75-100) and 28 64-KiB UAV clears (the game's clear share, 8.8% of replay).
+// The game's root-CBV size scans (cbv-size, about 10,100 a frame) confirm the
+// 3 VS + 4 PS root CBVs of UeShape.
 //
 // Switches (VITREO_D3D12_UE_BENCH_<name>): DRAWS (total, in the frame's
 // proportions), SHADERS (sm50 or sm51h; UnrealFrame and UnrealFrameThreaded
@@ -1788,7 +1791,7 @@ TEST_F(D3D12FrameBench, RecordExecuteAndCreateConcurrently) {
 // (scattered or simple), MATERIAL_RUN, LISTS, EXECS, THREADS, STATIC, CHURN,
 // and the shape: MESHES, MATERIALS, TEXTURES, EXTRA, PSOS, PS_SRVS,
 // PS_SAMPLERS, PS_CBVS, VS_CBVS, VS_TYPED, VS_STRUCTURED, VS_RAW, DISPATCHES,
-// CLEARS, CLEAR_WORDS.
+// CLEARS, CLEAR_WORDS, QUERY_LISTS.
 
 /// One pass of the frame, in submission order.
 enum class UePass : u8 { Prepass, Base, Shadow, Misc };
@@ -1814,7 +1817,8 @@ struct UeShape {
     bool scattered{true};      ///< CopyDescriptors of single ranges, else Simple
     bool static_tables{false}; ///< tables built once; draws only set handles
     u32 churn{0};              ///< create/release rounds per frame
-    u32 cpu_signals{0};        ///< ID3D12Fence::Signal calls per frame (a UE RHI thread makes one)
+    u32 cpu_signals{0};        ///< ID3D12Fence::Signal calls per frame (a submit thread makes one)
+    u32 query_lists{0};        ///< last lists of the frame with an occlusion query around each draw
     bool churn_heaps{false};   ///< churn rounds also place buffers in a heap and drop a descriptor heap
     bool sm51{false};          ///< shader model 5.1 (SHADERS=sm51h), else 5.0
     u32 variants[kUePasses]{4, 24, 4, 2};  ///< pipelines of each pass
@@ -2068,6 +2072,18 @@ public:
         make_resources();
         if (::testing::Test::HasFatalFailure()) return;
         make_descriptors();
+        if (s.query_lists != 0) {
+            const u32 slots = static_cast<u32>(draws.size()) * kUeFramesInFlight;
+            const auto& q = layout::D3D12_QUERY_HEAP_DESC[1];
+            g.zero(g.ctx().desc, q.size);
+            g.w32(g.ctx().desc + q.Type, D3D12_QUERY_HEAP_TYPE_OCCLUSION);
+            g.w32(g.ctx().desc + q.Count, slots);
+            queries = g.made(g.com(dev, DeviceSlot::CreateQueryHeap, g.ctx().desc,
+                                   g.iid(IID_ID3D12QUERYHEAP), g.ctx().out));
+            ASSERT_NE(queries, 0u);
+            query_readback = buffer(u64{slots} * 8u, D3D12_HEAP_TYPE_READBACK,
+                                    D3D12_RESOURCE_STATE_COPY_DEST);
+        }
         for (u32 f = 0; f < kUeFramesInFlight; ++f) {
             for (u32 l = 0; l < s.lists; ++l) {
                 allocators[f][l] = allocator();
@@ -2174,6 +2190,29 @@ public:
         const u64 ns = create_ns.exchange(0);
         const u64 calls = create_calls.exchange(0);
         return calls != 0 ? static_cast<double>(ns) / 1e3 / static_cast<double>(calls) : 0.0;
+    }
+
+    /// The samples each occlusion query of frame @p n (complete) counted,
+    /// against its draw's whole tile: the number that differ.
+    u32 check_queries(u64 n) {
+        if (s.query_lists == 0) return 0;
+        const u32 first_step =
+            static_cast<u32>(u64{steps.size()} * (s.lists - s.query_lists) / s.lists);
+        const u64 base = (n % kUeFramesInFlight) * draws.size();
+        EXPECT_EQ(g.com(query_readback, ResourceSlot::Map, 0u, 0u, g.ctx().out2), S_OK);
+        const GuestAddr data = g.r64(g.ctx().out2);
+        u32 bad = 0;
+        u32 checked = 0;
+        for (usize i = first_step; i < steps.size(); ++i) {
+            if (steps[i].kind != UeItem::Draw) continue;
+            ++checked;
+            const u64 got = g.r64(data + (base + steps[i].index) * 8u);
+            if (got == u64{kUeTile} * kUeTile) continue;
+            if (bad++ < 8) ADD_FAILURE() << "query of draw " << steps[i].index << ": " << got;
+        }
+        (void)g.com(query_readback, ResourceSlot::Unmap, 0u, 0u);
+        EXPECT_NE(checked, 0u);
+        return bad;
     }
 
     /// Read every target back and compare each draw's tile with
@@ -3145,6 +3184,10 @@ private:
         GuestAddr pso = 0;
         u32 material = ~0u;
         bool compute_root_set = false;
+        const bool queried = l + s.query_lists >= s.lists;
+        const u32 query_base = f * static_cast<u32>(draws.size());
+        u32 first_query = ~0u;
+        u32 last_query = 0;
         u64 sources[64];
         for (u32 i = first; i < last; ++i) {
             if (steps[i].kind != UeItem::Draw) {
@@ -3262,7 +3305,23 @@ private:
             g.w32(scr() + 0x480 + ib.SizeInBytes, 12);
             g.w32(scr() + 0x480 + ib.Format, DXGI_FORMAT_R16_UINT);
             (void)g.com(list, GraphicsCommandListSlot::IASetIndexBuffer, scr() + 0x480);
+            if (queried) {
+                (void)g.com(list, GraphicsCommandListSlot::BeginQuery, queries,
+                            D3D12_QUERY_TYPE_OCCLUSION, query_base + steps[i].index);
+            }
             (void)g.com(list, GraphicsCommandListSlot::DrawIndexedInstanced, 6u, 1u, 0u, 0u, 0u);
+            if (queried) {
+                (void)g.com(list, GraphicsCommandListSlot::EndQuery, queries,
+                            D3D12_QUERY_TYPE_OCCLUSION, query_base + steps[i].index);
+                first_query = std::min(first_query, steps[i].index);
+                last_query = steps[i].index;
+            }
+        }
+        if (first_query != ~0u) {
+            (void)g.com(list, GraphicsCommandListSlot::ResolveQueryData, queries,
+                        D3D12_QUERY_TYPE_OCCLUSION, query_base + first_query,
+                        last_query - first_query + 1u, query_readback,
+                        u64{query_base + first_query} * 8u);
         }
         ASSERT_EQ(g.com(list, GraphicsCommandListSlot::Close), S_OK);
     }
@@ -3446,6 +3505,7 @@ private:
     u64 churn_budget{0}, churn_done{0};
     bool churn_stop{false};
     std::atomic<u64> create_ns{0}, create_calls{0};
+    GuestAddr queries{0}, query_readback{0};
 };
 
 /// VITREO_D3D12_UE_BENCH_<name> as an unsigned number, or @p fallback.
@@ -3465,7 +3525,7 @@ u32 ue_env_u32(const char* name, u32 fallback) {
 /// checked), else that many measured frames after 30 warm-up frames, one
 /// [d3d12-ue-bench] line, and every tile checked after the last.
 void run_ue_bench(u32 threads, bool sm51, u32 cpu_signals = 0, u32 churn = ~0u,
-                  bool churn_heaps = false) {
+                  bool churn_heaps = false, u32 query_lists = 0) {
     const char* frames_env = std::getenv("VITREO_D3D12_UE_BENCH");
     const u32 frames = frames_env != nullptr ? static_cast<u32>(std::atoi(frames_env)) : 0u;
     if (const char* shaders = std::getenv("VITREO_D3D12_UE_BENCH_SHADERS");
@@ -3541,6 +3601,7 @@ void run_ue_bench(u32 threads, bool sm51, u32 cpu_signals = 0, u32 churn = ~0u,
     shape.churn = ue_env_u32("CHURN", churn != ~0u ? churn : threads != 0 ? 4u : 0u);
     shape.churn_heaps = ue_env_u32("CHURN_HEAPS", churn_heaps ? 1u : 0u) != 0;
     shape.cpu_signals = std::min(ue_env_u32("CPU_SIGNALS", cpu_signals), 64u);
+    shape.query_lists = std::min(ue_env_u32("QUERY_LISTS", query_lists), shape.lists);
     fp::set_enabled_for_testing(true);
     auto bench = std::make_unique<UeBench>(shape);
     bench->build();
@@ -3613,8 +3674,11 @@ void run_ue_bench(u32 threads, bool sm51, u32 cpu_signals = 0, u32 churn = ~0u,
         count(fp::Counter::PassesMerged));
     // Per frame, as VITREO_D3D12_PROFILE reports them; the reasons are
     // totals over the measured frames.
-    std::printf("[d3d12-ue-bench] per-frame encoders=%.1f index-clamp{dispatches=%.1f "
+    std::printf("[d3d12-ue-bench] per-frame replay{wait=%.2f windows=%.2f submit=%.2f "
+                "serial=%.2f} encoders=%.1f index-clamp{dispatches=%.1f "
                 "records=%.1f hits=%.1f} reasons(total, %u frames){%s}\n",
+                ms(fp::Time::ReplayWait), ms(fp::Time::ReplayWindows),
+                ms(fp::Time::ReplaySubmit), ms(fp::Time::ReplaySerial),
                 count(fp::Counter::RenderEncoders), count(fp::Counter::IndexClampDispatches),
                 count(fp::Counter::IndexClampRecords), count(fp::Counter::IndexClampCacheHits),
                 measured, reasons);
@@ -3631,6 +3695,7 @@ void run_ue_bench(u32 threads, bool sm51, u32 cpu_signals = 0, u32 churn = ~0u,
     EXPECT_EQ(shape.sm51 ? lowered : window, 0u);
     EXPECT_EQ(snap.counters[static_cast<usize>(fp::Counter::StageFlatDraws)], 0u);
     if (shape.sm51) EXPECT_GT(window, lowered);
+    EXPECT_EQ(bench->check_queries(n), 0u) << "occlusion queries differ from their tiles";
     EXPECT_EQ(bench->check_tiles(), 0u) << "tiles differ from the closed form";
     fp::set_enabled_for_testing(false);
 }
@@ -3671,6 +3736,14 @@ TEST_F(D3D12FrameBench, UnrealFrameSm51) { run_ue_bench(0, true); }
 TEST_F(D3D12FrameBench, UnrealFrameThreadedSm51) {
     const u32 threads = ue_env_u32("THREADS", 4);
     run_ue_bench(std::clamp(threads, 1u, kMaxThreads - 2), true);
+}
+
+/// UnrealFrameThreadedSm51 with an occlusion query around every draw of the
+/// frame's last two lists, resolved into a READBACK buffer by the same list:
+/// each counts its draw's whole tile.
+TEST_F(D3D12FrameBench, UnrealFrameThreadedSm51Queries) {
+    run_ue_bench(std::clamp(ue_env_u32("THREADS", 4), 1u, kMaxThreads - 2), true, 0, ~0u, false,
+                 2);
 }
 
 }  // namespace

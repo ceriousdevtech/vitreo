@@ -45,6 +45,7 @@ void impl_NtClose(Marshaler& m, NtdllExtManager& mgr);
 void impl_NtDelayExecution(Marshaler& m, NtdllExtManager& mgr);
 void impl_NtWaitForSingleObject(Marshaler& m, NtdllExtManager& mgr);
 void impl_NtCreateFile(Marshaler& m, NtdllExtManager& mgr);
+void impl_RtlCreateUserThread(Marshaler& m, NtdllExtManager& mgr);
 void impl_NtQuerySecurityObject(Marshaler& m, NtdllExtManager& mgr);
 void impl_NtSetSecurityObject(Marshaler& m, NtdllExtManager& mgr);
 void impl_NtOpenFile(Marshaler& m, NtdllExtManager& mgr);

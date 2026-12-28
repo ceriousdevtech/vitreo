@@ -46,6 +46,10 @@ struct JitCompiler::IrSnapshotEmitState {
         usize branch_pos; u64 target; int arm;
         IrSnapshotDeferredRecord record{};
         u16 xmm_dirty{0};
+        // The recipe (IrBlock::flag_recovery index + 1; 0: none) the stub
+        // makes the record with. An index: a template's exits belong to every
+        // block of its shape, and each has its own constants.
+        u32 recipe{0};
     };
     // CondExit taken edges to a `Join` further on in this block, until it is
     // bound (ir_snap_bind_join), with the emission-order state they carry.
@@ -53,6 +57,7 @@ struct JitCompiler::IrSnapshotEmitState {
         usize branch_pos; u64 target; int arm;   // `arm` as in ColdExit
         IrSnapshotDeferredRecord record;
         u16 xmm_live, xmm_dirty;
+        u32 recipe;                              // as in ColdExit
     };
     // An edge with work left to do before the join: publish its record, store
     // the dirty homes the join does not keep. Emitted after the body.
@@ -60,6 +65,7 @@ struct JitCompiler::IrSnapshotEmitState {
         usize branch_pos; int arm;
         IrSnapshotDeferredRecord record;
         u16 xmm_store; usize join_pos;
+        u32 recipe;                              // as in ColdExit
     };
     // ---- Written-register forwarding ---------------------------------
     //
@@ -124,6 +130,22 @@ struct JitCompiler::IrSnapshotEmitState {
     bool xmm_homes_persist{false};
     u16 xmm_live{0};
     u16 xmm_dirty{0};
+    // ---- A block that branches back to its own start ---------------------
+    //
+    // Its last branch goes to `loop.label`, behind code that ran once on the
+    // way in, and not to the block's start: what the body keeps in host
+    // registers stays there from one iteration to the next. `xmm` are the homes
+    // that hold their register at the label, loaded on the way in; `written`
+    // are the ones of them the body writes, dirty at the label because on every
+    // iteration but the first they are. Any other edge back to the start comes
+    // in like a new entry.
+    struct SelfLoop {
+        bool active{false};
+        usize label{0};
+        u16 xmm{0};
+        u16 written{0};
+    };
+    SelfLoop loop{};
     std::vector<ColdExit> cold_exits;
     std::vector<JoinEdge> join_edges;
     std::vector<JoinStub> join_stubs;
@@ -143,6 +165,10 @@ struct JitCompiler::IrSnapshotEmitState {
     // exit that reads it (or anything the deferral did not plan for) is
     // reached. Publishing it is always correct; deferring is the saving.
     IrSnapshotDeferredRecord pending_record{};
+    // The current definition's recipe (index + 1) while CpuState does not have
+    // its record: a branch's taken edge makes it, and so does anything here
+    // that turns out to read it.
+    u32 owed_recipe{0};
     std::array<WrittenReg, 16> written{};
     // ---- Zero constants need no register ---------------------------
     //
@@ -268,7 +294,7 @@ struct JitCompiler::IrSnapshotOp {
     bool imm1_negated{false};
     u32 imm1_bits{0};
     /// AND/ORR/EOR (immediate): `imm1` is also set, and the constant is a
-    /// bitmask immediate (VITREO_JIT_IR_IMM_FOLD).
+    /// bitmask immediate.
     bool imm1_logical{false};
     u64 imm1_logical_bits{0};
     /// A flag record's constant source, written without a register of its

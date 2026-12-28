@@ -13,14 +13,6 @@
 namespace vitreo::winapi::inline d2d1 {
 using namespace d2d1_contract;
 namespace {
-void unsupported_bitmap(const char *method, const char *reason) {
-  static std::mutex mutex;
-  static std::unordered_set<std::string> seen;
-  std::lock_guard lock(mutex);
-  if (seen.insert(std::string(method) + reason).second)
-    std::fprintf(stderr, "[vitreo] UNIMPLEMENTED d2d1.dll!%s: %s\n", method,
-                 reason);
-}
 struct Scratch {
   GuestMemory &memory;
   GuestAddr address{};
@@ -40,9 +32,41 @@ struct ScopeExit {
   std::function<void()> action;
   ~ScopeExit() { action(); }
 };
+std::unique_ptr<::vitreo::graphics::BackendTexture2D>
+upload(::vitreo::graphics::GraphicsBackendDevice &backend, u32 width, u32 height,
+       u32 format, const std::vector<u8> &pixels) {
+  ::vitreo::graphics::BackendTexture2DDesc desc{};
+  desc.width = width;
+  desc.height = height;
+  desc.shader_resource = true;
+  desc.pixel_format = format == DXGI_FORMAT_B8G8R8A8_UNORM
+                          ? ::vitreo::graphics::PixelFormat::BGRA8Unorm
+                          : ::vitreo::graphics::PixelFormat::RGBA8Unorm;
+  auto texture = backend.create_texture_2d(desc, pixels.data(), width * 4);
+  return texture && texture->valid() ? std::move(texture) : nullptr;
+}
 } // namespace
+std::shared_ptr<D2DManager::Bitmap>
+D2DManager::make_bitmap(bool gpu, u32 width, u32 height, u32 format, u32 alpha,
+                        float dpi_x, float dpi_y, std::vector<u8> pixels) {
+  auto bitmap = std::make_shared<Bitmap>();
+  bitmap->gpu = gpu;
+  bitmap->width = width;
+  bitmap->height = height;
+  bitmap->format = format;
+  bitmap->alpha = alpha;
+  bitmap->dpi_x = dpi_x;
+  bitmap->dpi_y = dpi_y;
+  if (!gpu) {
+    bitmap->bytes = std::move(pixels);
+  } else if (!pixels.empty()) {
+    bitmap->texture = upload(*m_backend, width, height, format, pixels);
+    if (!bitmap->texture)
+      return nullptr;
+  }
+  return bitmap;
+}
 GuestAddr D2DManager::allocate_bitmap(GuestAddr factory,
-                                      std::shared_ptr<Target> target,
                                       std::shared_ptr<Bitmap> bitmap) {
   const auto base = m_memory.map_first_fit(0x60000000, GUEST_PAGE_SIZE,
                                            MemoryProtection::ReadWrite);
@@ -62,7 +86,6 @@ GuestAddr D2DManager::allocate_bitmap(GuestAddr factory,
   }
   Resource resource;
   resource.factory = factory;
-  resource.target = std::move(target);
   resource.bitmap = std::move(bitmap);
   m_resources.emplace(base, std::move(resource));
   ++m_factories.at(factory).references;
@@ -101,7 +124,6 @@ void D2DManager::create_bitmap_from_wic(Marshaler &m, GuestAddr self) {
   std::shared_ptr<Target> target;
   GuestAddr factory = 0;
   GuestInterfaceCall callback;
-  ::vitreo::graphics::GraphicsBackendDevice *backend = nullptr;
   {
     std::lock_guard lock(m_mutex);
     auto it = m_resources.find(self);
@@ -112,7 +134,6 @@ void D2DManager::create_bitmap_from_wic(Marshaler &m, GuestAddr self) {
     target = it->second.target;
     factory = it->second.factory;
     callback = m_guest_interface_call;
-    backend = m_backend;
     ++m_factories.at(factory).references;
   }
   ScopeExit pin{[&] {
@@ -120,7 +141,7 @@ void D2DManager::create_bitmap_from_wic(Marshaler &m, GuestAddr self) {
     release_factory(factory);
   }};
   if (!callback) {
-    unsupported_bitmap("ID2D1RenderTarget::CreateBitmapFromWicBitmap",
+    unsupported("ID2D1RenderTarget::CreateBitmapFromWicBitmap",
                        "guest WIC interface bridge unavailable");
     m.set_return(E_NOTIMPL);
     return;
@@ -143,7 +164,7 @@ void D2DManager::create_bitmap_from_wic(Marshaler &m, GuestAddr self) {
   if (!read_data(m, base, guid.data(), guid.size()))
     return;
   if (guid == GUID_WICPixelFormat8bppAlpha) {
-    unsupported_bitmap("ID2D1RenderTarget::CreateBitmapFromWicBitmap",
+    unsupported("ID2D1RenderTarget::CreateBitmapFromWicBitmap",
                        "A8 bitmap storage and sampling");
     m.set_return(E_NOTIMPL);
     return;
@@ -206,7 +227,7 @@ void D2DManager::create_bitmap_from_wic(Marshaler &m, GuestAddr self) {
   const u64 bytes = u64(width.value()) * height.value() * 4;
   if (width.value() > std::numeric_limits<u32>::max() / 4 ||
       bytes > std::numeric_limits<u32>::max() - 64) {
-    unsupported_bitmap("ID2D1RenderTarget::CreateBitmapFromWicBitmap",
+    unsupported("ID2D1RenderTarget::CreateBitmapFromWicBitmap",
                        "oversized bitmap transport");
     m.set_return(E_NOTIMPL);
     return;
@@ -230,55 +251,33 @@ void D2DManager::create_bitmap_from_wic(Marshaler &m, GuestAddr self) {
     m.set_return(E_INVALIDARG);
     return;
   }
-  auto bitmap = std::make_shared<Bitmap>();
-  bitmap->width = width.value();
-  bitmap->height = height.value();
-  bitmap->format = format;
-  bitmap->alpha = alpha;
-  bitmap->dpi_x = dx;
-  bitmap->dpi_y = dy;
-  bitmap->bytes.resize(static_cast<usize>(bytes));
-  if (bytes && !read_data(m, pixels.address + 64, bitmap->bytes.data(),
-                          bitmap->bytes.size()))
+  std::vector<u8> copied(static_cast<usize>(bytes));
+  if (bytes && !read_data(m, pixels.address + 64, copied.data(), copied.size()))
     return;
-  if (target->gpu && bytes) {
-    ::vitreo::graphics::BackendTexture2DDesc desc{};
-    desc.width = bitmap->width;
-    desc.height = bitmap->height;
-    desc.shader_resource = true;
-    desc.pixel_format = format == DXGI_FORMAT_B8G8R8A8_UNORM
-                            ? ::vitreo::graphics::PixelFormat::BGRA8Unorm
-                            : ::vitreo::graphics::PixelFormat::RGBA8Unorm;
-    bitmap->texture =
-        backend ? backend->create_texture_2d(desc, bitmap->bytes.data(),
-                                             bitmap->width * 4)
-                : nullptr;
-    if (!bitmap->texture || !bitmap->texture->valid()) {
-      unsupported_bitmap(
-          "ID2D1RenderTarget::CreateBitmapFromWicBitmap",
-          "backend texture allocation/format failure detail unavailable");
-      m.set_return(E_NOTIMPL);
-      return;
-    }
+  const auto bitmap = make_bitmap(bool(target->gpu), width.value(), height.value(),
+                                  format, alpha, dx, dy, std::move(copied));
+  if (!bitmap) {
+    unsupported("ID2D1RenderTarget::CreateBitmapFromWicBitmap",
+                "backend texture allocation/format failure detail unavailable");
+    m.set_return(E_NOTIMPL);
+    return;
   }
   {
     std::lock_guard lock(m_mutex);
     auto current = m_resources.find(self);
     if (current == m_resources.end() || current->second.target != target) {
-      unsupported_bitmap("ID2D1RenderTarget::CreateBitmapFromWicBitmap",
+      unsupported("ID2D1RenderTarget::CreateBitmapFromWicBitmap",
                          "target released during guest callback");
       m.set_return(E_NOTIMPL);
       return;
     }
-    const auto object = allocate_bitmap(factory, target, bitmap);
+    const auto object = allocate_bitmap(factory, bitmap);
     if (!object) {
       m.set_return(E_OUTOFMEMORY);
       return;
     }
     if (!write_pointer(m, out, object)) {
-      m_resources.erase(object);
-      (void)m_memory.unmap_region(object, GUEST_PAGE_SIZE);
-      release_factory(factory);
+      (void)release_resource(object);
       return;
     }
   }
@@ -299,13 +298,13 @@ void D2DManager::draw_bitmap(Marshaler &m, Resource &resource) {
     t.latch(D2DERR_WRONG_FACTORY);
     return;
   }
-  if (bool(it->second.target->gpu) != bool(t.gpu)) {
+  if (it->second.bitmap->gpu != bool(t.gpu)) {
     t.latch(D2DERR_WRONG_RESOURCE_DOMAIN);
     return;
   }
   auto bitmap = it->second.bitmap;
   const auto fail = [&](const char *reason) {
-    unsupported_bitmap("ID2D1RenderTarget::DrawBitmap", reason);
+    unsupported("ID2D1RenderTarget::DrawBitmap", reason);
     t.latch(E_NOTIMPL);
   };
   const float opacity = m.arg_f32(3);
@@ -362,43 +361,26 @@ void D2DManager::draw_bitmap(Marshaler &m, Resource &resource) {
     fail("source rectangle outside bitmap");
     return;
   }
-  destination = {(destination[0] * t.transform[0] + t.transform[4]) * t.dpi_x /
-                     dip_screen_dpi,
-                 (destination[1] * t.transform[3] + t.transform[5]) * t.dpi_y /
-                     dip_screen_dpi,
-                 (destination[2] * t.transform[0] + t.transform[4]) * t.dpi_x /
-                     dip_screen_dpi,
-                 (destination[3] * t.transform[3] + t.transform[5]) * t.dpi_y /
-                     dip_screen_dpi};
+  destination = t.device_rectangle(destination);
   for (float value : destination)
-    if (!std::isfinite(value) || value != std::floor(value)) {
-      fail("fractional bitmap destination rasterization");
+    if (!std::isfinite(value)) {
+      fail("destination beyond the device range");
       return;
     }
   if (!t.width || !t.height || !bitmap->width || !bitmap->height)
     return;
-  std::array<i32, 4> clip{0, 0, static_cast<i32>(t.width),
-                          static_cast<i32>(t.height)};
-  if (!t.clips.empty()) {
-    const auto &c = t.clips.back();
-    clip = {static_cast<i32>(std::ceil(c[0] - .5f)),
-            static_cast<i32>(std::ceil(c[1] - .5f)),
-            static_cast<i32>(std::ceil(c[2] - .5f)),
-            static_cast<i32>(std::ceil(c[3] - .5f))};
-  }
+  const bool antialias = t.antialias != D2D1_ANTIALIAS_MODE_ALIASED;
   if (t.gpu) {
     if (!bitmap->texture) {
       fail("hardware bitmap texture unavailable");
       return;
     }
-    const std::array<float, 4> uv{
-        source[0] / bitmap->width, source[1] / bitmap->height,
-        source[2] / bitmap->width, source[3] / bitmap->height};
     t.pending_bitmaps.push_back(bitmap);
     if (!t.gpu->draw_bitmap(
-            *bitmap->texture, destination, uv, opacity,
+            *bitmap->texture, destination, source, opacity,
             bitmap->alpha == D2D1_ALPHA_MODE_IGNORE,
-            interpolation == D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, clip)) {
+            interpolation == D2D1_BITMAP_INTERPOLATION_MODE_LINEAR,
+            t.clip_box(), antialias)) {
       t.latch(D2DERR_RECREATE_TARGET);
       return;
     }
@@ -422,12 +404,13 @@ void D2DManager::draw_bitmap(Marshaler &m, Resource &resource) {
     return (lower + (fraction > .5f || (fraction == .5f && (lower & 1)))) /
            255.f;
   };
-  for (u32 y = 0; y < t.height; ++y)
-    for (u32 x = 0; x < t.width; ++x) {
-      if (x + .5f < destination[0] || x + .5f >= destination[2] ||
-          y + .5f < destination[1] || y + .5f >= destination[3] ||
-          i32(x) < clip[0] || i32(x) >= clip[2] || i32(y) < clip[1] ||
-          i32(y) >= clip[3])
+  const auto edges = antialias ? destination : aliased_edges(destination);
+  const auto box = t.clipped({std::floor(edges[0]), std::floor(edges[1]),
+                              std::ceil(edges[2]), std::ceil(edges[3])});
+  for (i32 y = box[1]; y < box[3]; ++y)
+    for (i32 x = box[0]; x < box[2]; ++x) {
+      const float coverage = pixel_area(edges, x, y);
+      if (coverage <= 0)
         continue;
       const float sx = source[0] + (x + .5f - destination[0]) *
                                        (source[2] - source[0]) /
@@ -450,7 +433,7 @@ void D2DManager::draw_bitmap(Marshaler &m, Resource &resource) {
               (c[channel] * (1 - fx) + d[channel] * fx) * fy;
       }
       for (float &channel : sampled)
-        channel = quantized(channel * opacity);
+        channel = quantized(channel * opacity) * coverage;
       float *destination_pixel = t.pixels.get() + (usize(y) * t.width + x) * 4;
       for (usize channel = 0; channel < 4; ++channel)
         destination_pixel[channel] =
@@ -495,13 +478,182 @@ void D2DManager::bitmap_method(Marshaler &m, usize slot) {
       return;
     (void)write_data(m, m.arg(2), &bitmap.dpi_y, 4);
     return;
-  default: {
-    const auto method =
-        std::string("ID2D1Bitmap::") + bitmap_methods[slot].name;
-    unsupported_bitmap(method.c_str(), "bitmap update method unsupported");
+  case bitmap_CopyFromBitmap:
+  case bitmap_CopyFromRenderTarget:
+  case bitmap_CopyFromMemory:
+    copy_into_bitmap(m, resource, slot);
+    return;
+  }
+}
+void D2DManager::create_bitmap(Marshaler &m, const Resource &resource) {
+  constexpr const char *method = "ID2D1RenderTarget::CreateBitmap";
+  // D2D1_SIZE_U is one register on x64 and two stack slots on x86.
+  const usize next = m_is_64bit ? 2 : 3;
+  const u32 width = static_cast<u32>(m.arg(1)),
+            height = static_cast<u32>(m_is_64bit ? m.arg(1) >> 32 : m.arg(2)),
+            pitch = static_cast<u32>(m.arg(next + 1));
+  const GuestAddr data = m.arg(next), properties = m.arg(next + 2),
+                  out = m.arg(next + 3);
+  if (!write_pointer(m, out, 0))
+    return;
+  std::array<u8, bitmap_layout_properties> raw{};
+  if (!read_data(m, properties, raw.data(), raw.size()))
+    return;
+  u32 format, alpha;
+  float dx, dy;
+  std::memcpy(&format, raw.data() + bitmap_layout_format, 4);
+  std::memcpy(&alpha, raw.data() + bitmap_layout_alpha, 4);
+  std::memcpy(&dx, raw.data() + bitmap_layout_dpiX, 4);
+  std::memcpy(&dy, raw.data() + bitmap_layout_dpiY, 4);
+  if (format == DXGI_FORMAT_A8_UNORM &&
+      (alpha == D2D1_ALPHA_MODE_PREMULTIPLIED ||
+       alpha == D2D1_ALPHA_MODE_STRAIGHT)) {
+    unsupported(method, "A8 bitmap storage and sampling");
     m.set_return(E_NOTIMPL);
     return;
   }
+  if ((format != DXGI_FORMAT_B8G8R8A8_UNORM &&
+       format != DXGI_FORMAT_R8G8B8A8_UNORM) ||
+      (alpha != D2D1_ALPHA_MODE_PREMULTIPLIED &&
+       alpha != D2D1_ALPHA_MODE_IGNORE)) {
+    m.set_return(WINCODEC_ERR_UNSUPPORTEDPIXELFORMAT);
+    return;
   }
+  if (dx == 0 && dy == 0)
+    dx = dy = dip_screen_dpi;
+  if (!(dx > 0) || !(dy > 0) || (data && !pitch)) {
+    m.set_return(E_INVALIDARG);
+    return;
+  }
+  const u32 maximum = maximum_size(*resource.target);
+  if (width > maximum || height > maximum) {
+    m.set_return(D2DERR_EXCEEDS_MAX_BITMAP_SIZE);
+    return;
+  }
+  const u64 bytes = u64{width} * height * 4;
+  if (bytes > std::numeric_limits<i32>::max()) {
+    m.set_return(E_OUTOFMEMORY);
+    return;
+  }
+  std::vector<u8> pixels(static_cast<usize>(bytes));
+  if (data && !read_rows(m, data, pitch, width, height, pixels))
+    return;
+  const auto bitmap = make_bitmap(bool(resource.target->gpu), width, height, format,
+                                  alpha, dx, dy, std::move(pixels));
+  const auto object = bitmap ? allocate_bitmap(resource.factory, bitmap) : 0;
+  if (!object) {
+    m.set_return(E_OUTOFMEMORY);
+    return;
+  }
+  if (!write_pointer(m, out, object)) {
+    (void)release_resource(object);
+    return;
+  }
+  m.set_return(S_OK);
+}
+bool D2DManager::read_rows(Marshaler &m, GuestAddr data, u32 pitch, u32 width,
+                           u32 height, std::vector<u8> &pixels) {
+  const usize row = usize{width} * 4;
+  for (u32 y = 0; row && y < height; ++y)
+    if (!read_data(m, data + u64{y} * pitch, pixels.data() + y * row, row))
+      return false;
+  return true;
+}
+/// CopyFromBitmap, CopyFromRenderTarget and CopyFromMemory. Rectangles are
+/// cut to both images; nothing left to copy is a success.
+void D2DManager::copy_into_bitmap(Marshaler &m, Resource &resource, usize slot) {
+  Bitmap &to = *resource.bitmap;
+  std::array<u32, 2> at{}, size{};
+  std::array<u32, 4> r{0, 0, ~0u, ~0u};
+  std::vector<u8> pixels;
+  const u8 *bytes = nullptr;
+  const ::vitreo::graphics::BackendTexture2D *texture = nullptr;
+  std::unique_ptr<::vitreo::graphics::BackendTexture2D> staged;
+  if (slot == bitmap_CopyFromMemory) {
+    if (m.arg(1) && !read_data(m, m.arg(1), r.data(), sizeof(r)))
+      return;
+    r[2] = std::min(r[2], to.width);
+    r[3] = std::min(r[3], to.height);
+    if (r[0] >= r[2] || r[1] >= r[3]) {
+      m.set_return(S_OK);
+      return;
+    }
+    at = {r[0], r[1]};
+    size = {r[2] - r[0], r[3] - r[1]};
+    r = {0, 0, size[0], size[1]};
+    pixels.resize(usize{size[0]} * size[1] * 4);
+    if (!read_rows(m, m.arg(2), static_cast<u32>(m.arg(3)), size[0], size[1], pixels))
+      return;
+    bytes = pixels.data();
+    if (to.gpu) {
+      staged = upload(*m_backend, size[0], size[1], to.format, pixels);
+      texture = staged.get();
+    }
+  } else {
+    if ((m.arg(1) && !read_data(m, m.arg(1), at.data(), sizeof(at))) ||
+        (m.arg(3) && !read_data(m, m.arg(3), r.data(), sizeof(r))))
+      return;
+    const auto it = m_resources.find(m.arg(2));
+    const bool bitmaps = slot == bitmap_CopyFromBitmap;
+    if (it == m_resources.end() || it->second.brush ||
+        bool(it->second.bitmap) != bitmaps) {
+      (void)m.raise_access_violation(false, m.arg(2));
+      return;
+    }
+    if (it->second.factory != resource.factory) {
+      m.set_return(D2DERR_WRONG_FACTORY);
+      return;
+    }
+    const Bitmap *from = it->second.bitmap.get();
+    const Target *target = it->second.target.get();
+    if ((bitmaps ? from->gpu : bool(target->gpu)) != to.gpu) {
+      m.set_return(D2DERR_WRONG_RESOURCE_DOMAIN);
+      return;
+    }
+    if (!bitmaps && !target->clips.empty()) {
+      m.set_return(D2DERR_RENDER_TARGET_HAS_LAYER_OR_CLIPRECT);
+      return;
+    }
+    if (from == &to || (bitmaps ? from->alpha : target->alpha) != to.alpha ||
+        (bitmaps ? from->format : u32{DXGI_FORMAT_B8G8R8A8_UNORM}) != to.format) {
+      m.set_return(E_INVALIDARG);
+      return;
+    }
+    // Between batches a compatible target is its bitmap.
+    if (!bitmaps && target->backing && !target->drawing)
+      from = target->backing.get();
+    if (from) {
+      size = {from->width, from->height};
+      bytes = from->bytes.data();
+      texture = from->texture.get();
+    } else {
+      size = {target->width, target->height};
+      if (target->gpu) {
+        texture = target->gpu->texture();
+      } else {
+        pixels.resize(usize{size[0]} * size[1] * 4);
+        for (usize i = 0; i < pixels.size(); i += 4)
+          for (usize c = 0; c < 4; ++c)
+            pixels[i + (c == 3 ? 3 : 2 - c)] = static_cast<u8>(std::nearbyint(
+                std::clamp(target->pixels[i + c], 0.f, 1.f) * 255.f));
+        bytes = pixels.data();
+      }
+    }
+  }
+  const u32 right = std::min(r[2], size[0]), bottom = std::min(r[3], size[1]);
+  m.set_return(S_OK);
+  if (r[0] >= right || r[1] >= bottom || at[0] >= to.width || at[1] >= to.height)
+    return;
+  const u32 width = std::min(right - r[0], to.width - at[0]),
+            height = std::min(bottom - r[1], to.height - at[1]);
+  if (to.gpu) {
+    if (!texture || !m_backend->copy_texture_2d_region(
+                        to.texture.get(), at[0], at[1], texture, r[0], r[1], width, height))
+      m.set_return(D2DERR_RECREATE_TARGET);
+    return;
+  }
+  for (u32 y = 0; y < height; ++y)
+    std::memcpy(to.bytes.data() + ((usize{at[1]} + y) * to.width + at[0]) * 4,
+                bytes + ((usize{r[1]} + y) * size[0] + r[0]) * 4, usize{width} * 4);
 }
 } // namespace vitreo::winapi::d2d1

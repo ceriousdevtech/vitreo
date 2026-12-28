@@ -21,16 +21,17 @@ jobs:
     # The same image as the release build: the code uses std::jthread and
     # std::stop_token, which the Xcode 16 toolchain on macos-15 does not ship.
     runs-on: macos-26
-    timeout-minutes: 120
+    # The build alone takes up to 80 minutes on the runner's three cores.
+    timeout-minutes: 240
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Install Ninja
         run: brew install ninja
 
       - name: Cache FetchContent sources
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: build/_deps/*-src
           key: deps-${{ runner.os }}-${{ hashFiles('CMakeLists.txt') }}
@@ -42,6 +43,7 @@ jobs:
             -DCMAKE_OSX_ARCHITECTURES=arm64
 
       - name: Build
+        id: build
         run: cmake --build build --parallel
 
       - name: Check engine architecture
@@ -50,15 +52,23 @@ jobs:
       - name: Test
         run: |
           set -euo pipefail
-          # Anchored, escaped alternation of the quarantined test names.
-          quarantine=$(grep -v '^[[:space:]]*\(#\|$\)' .github/ci-quarantine.txt \
-            | sed 's/[][\.*^$+?(){}|]/\\&/g' | paste -sd'|' -)
+          # Anchored, escaped alternation of the quarantined test names. Older
+          # CMake versions keep "  # GetParam() = ..." in a test's name.
+          quarantine=$({ grep -v '^[[:space:]]*\(#\|$\)' .github/ci-quarantine.txt || true; } \
+            | sed -e 's/[[:space:]]*#.*$//' -e 's/[][\.*^$+?(){}|]/\\&/g' | paste -sd'|' -)
           exclude='[Oo]racle'
           if [ -n "${quarantine}" ]; then
-            exclude="${exclude}|^(${quarantine})\$"
+            exclude="${exclude}|^(${quarantine})( +#.*)?\$"
           fi
           ctest --test-dir build --output-on-failure \
+            --output-junit "${RUNNER_TEMP}/tests.xml" \
             -j "$(sysctl -n hw.ncpu)" --timeout 120 -E "${exclude}"
 
+      # The log is long and needs a sign-in; the names also go to the run's page.
+      - name: List failed tests
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
+        run: python3 .github/scripts/list-failed-tests.py "${RUNNER_TEMP}/tests.xml"
+
       - name: Build manager app
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: VITREO_ENGINE="$PWD/build/src/vitreo" manager/build.sh release

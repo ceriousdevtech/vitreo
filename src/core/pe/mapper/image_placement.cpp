@@ -5,6 +5,7 @@
 
 #include "image_placement.hpp"
 
+#include "core/memory/low_image_reserve.hpp"
 #include "core/base/runtime_shared_switches.hpp"
 #include "core/pe/loader/teb_setup.hpp"
 
@@ -105,9 +106,21 @@ bool moved_by_aslr(const ParsedPe& pe) noexcept {
 
 } // namespace
 
+UnmovableImageRange unmovable_image_range(const ParsedPe& pe) noexcept {
+    if (!pe.is_64bit || pe.size_of_image == 0 || moved_by_aslr(pe) ||
+        pe.image_base < memory::kLowImageFloor || pe.image_base >= memory::kLowImageCeiling ||
+        pe.size_of_image > memory::kLowImageCeiling - pe.image_base ||
+        (pe.image_base & (kAllocGranularity - 1)) != 0) {
+        return {};
+    }
+    return {pe.image_base,
+            pe.image_base + align_up<GuestAddr>(pe.size_of_image, kAllocGranularity)};
+}
+
 bool wants_linear_jit_view(const ParsedPe& pe) noexcept {
     constexpr u16 kHighEntropyVa = 0x0020;
-    return moved_by_aslr(pe) && (pe.dll_characteristics & kHighEntropyVa) != 0 &&
+    return (moved_by_aslr(pe) || unmovable_image_range(pe)) &&
+           (pe.dll_characteristics & kHighEntropyVa) != 0 &&
            switches::runtime_shared::jit_view.read_now();
 }
 
@@ -119,11 +132,11 @@ GuestAddr primary_teb_address(const ParsedPe& pe) noexcept {
 GuestAddr aslr_main_image_base(const ParsedPe& pe) noexcept {
     if (!moved_by_aslr(pe)) return 0;
     // Windows uses 0x7FF6'0000'0000 .. 0x7FF8'0000'0000. Vitreo mirrors it
-    // one bit lower, the way its system DLLs sit at 0x3FFA... rather than
-    // 0x7FFA...: the guest-base reservation that gives direct memory access
-    // covers the first 2^46 bytes (a 47-bit host cannot back more), and an
-    // image above it would send every access to its own code and data
-    // through the checked path (core/memory/x64_high_arena.hpp).
+    // one bit lower: the guest-base reservation that gives direct memory
+    // access covers the first 2^46 bytes (a 47-bit host cannot back more),
+    // and an image above it would send every access to its own code and data
+    // through the checked path. (Its system DLLs sit lower still, where every
+    // process has them: core/memory/x64_high_arena.hpp.)
     // Diagnostic: VITREO_MAIN_IMAGE_BASE=<hex> places every relocatable
     // 64-bit executable at that (64 KB aligned) base instead.
     if (const char* forced = std::getenv("VITREO_MAIN_IMAGE_BASE");

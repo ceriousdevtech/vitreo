@@ -1,9 +1,21 @@
-# Builds the macOS arm64 disk image. Publishing is opt-in and creates a draft
-# release only; the draft stays unpublished until someone publishes it.
+# Builds the macOS arm64 disk image and releases it.
+#
+# Pushing a tag such as v0.1.0-beta.4 builds the DMG and publishes a GitHub
+# Release with it. The notes are the tag's message, or the commit's when the tag
+# has none of its own. If the tag already has a release (written on GitHub's
+# Releases page), its title and notes stay and it only gets the files.
+#
+# Running the workflow by hand builds a DMG from any branch. With "publish" on,
+# it also opens a draft release, which stays unpublished until someone
+# publishes it. For that the commit needs the same workflow files as the default
+# branch: GitHub lets no workflow point a release at other ones.
+#
 # A beta is a pre-release: GitHub lists it but never marks it "Latest".
 name: Release
 
 on:
+  push:
+    tags: ['v[0-9]*']
   workflow_dispatch:
     inputs:
       version:
@@ -22,7 +34,11 @@ on:
         type: boolean
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
   dmg:
@@ -30,34 +46,64 @@ jobs:
     # Apple Silicon only. macos-26-intel is a different product and is not built.
     runs-on: macos-26
     timeout-minutes: 180
+    outputs:
+      version: ${{ steps.version.outputs.version }}
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           fetch-depth: 0
 
-      - name: Check publish inputs
-        if: inputs.publish
+      - name: Determine the version
+        id: version
         env:
-          VERSION: ${{ inputs.version }}
+          INPUT_VERSION: ${{ inputs.version }}
+          PUBLISH: ${{ inputs.publish }}
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         run: |
           set -euo pipefail
-          if [ -z "${VERSION}" ]; then
-            echo "error: version is required when publish is on" >&2
-            exit 1
+          release_version='^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$'
+          if [ "${GITHUB_EVENT_NAME}" = "push" ]; then
+            version="${GITHUB_REF_NAME#v}"
+            if [[ ! "${version}" =~ ${release_version} ]]; then
+              echo "::error::${GITHUB_REF_NAME} is not a release tag. Use v1.0.0 or v0.1.0-beta.4."
+              exit 1
+            fi
+          else
+            version="${INPUT_VERSION#v}"
+            if [ -z "${version}" ] && [ "${PUBLISH}" = "true" ]; then
+              echo "::error::version is required when publish is on"
+              exit 1
+            fi
+            if [ -n "${version}" ] && [[ ! "${version}" =~ ^[0-9A-Za-z][0-9A-Za-z._+-]*$ ]]; then
+              echo "::error::version must be a filename-safe label such as 1.0.0"
+              exit 1
+            fi
+            # What would stop the draft release, before the long build.
+            if [ "${PUBLISH}" = "true" ]; then
+              if [[ ! "${version}" =~ ${release_version} ]]; then
+                echo "::error::a release needs a version such as 1.0.0 or 0.1.0-beta.4"
+                exit 1
+              fi
+              if git ls-remote --exit-code origin "refs/tags/v${version}" >/dev/null; then
+                echo "::error::the tag v${version} exists. Run the tag's own workflow again, or use a new version."
+                exit 1
+              fi
+              if ! git diff --quiet "origin/${DEFAULT_BRANCH}" HEAD -- .github/workflows; then
+                echo "::error::a draft release needs a commit with the workflow files of ${DEFAULT_BRANCH}"
+                exit 1
+              fi
+            fi
           fi
-          if [[ ! "${VERSION}" =~ ^[0-9A-Za-z][0-9A-Za-z._+-]*$ ]]; then
-            echo "error: version must be a filename-safe label such as 1.0.0" >&2
-            exit 1
-          fi
+          echo "version=${version}" >> "${GITHUB_OUTPUT}"
 
       - name: Build the disk image
         env:
-          VITREO_VERSION: ${{ inputs.version }}
+          VITREO_VERSION: ${{ steps.version.outputs.version }}
         run: manager/package-dmg.sh
 
       - name: Upload DMG
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: Vitreo-arm64-dmg
           path: |
@@ -65,53 +111,31 @@ jobs:
             dist/*.sha256
           if-no-files-found: error
 
-      - name: Create draft release
-        if: inputs.publish
+  # A job of its own: if only this part fails, "Re-run failed jobs" releases the
+  # DMG that is already built.
+  release:
+    name: Release
+    needs: dmg
+    if: github.event_name == 'push' || inputs.publish
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+
+      - name: Download DMG
+        uses: actions/download-artifact@v8
+        with:
+          name: Vitreo-arm64-dmg
+          path: dist
+
+      - name: Create the release
         env:
           GH_TOKEN: ${{ github.token }}
-          VERSION: ${{ inputs.version }}
+          GH_REPO: ${{ github.repository }}
+          VERSION: ${{ needs.dmg.outputs.version }}
           PRERELEASE: ${{ inputs.prerelease }}
-        run: |
-          set -euo pipefail
-          dmg=""
-          sum=""
-          dmg_count=0
-          sum_count=0
-          for path in dist/*.dmg; do
-            [ -f "${path}" ] || continue
-            dmg="${path}"
-            dmg_count=$((dmg_count + 1))
-          done
-          for path in dist/*.sha256; do
-            [ -f "${path}" ] || continue
-            sum="${path}"
-            sum_count=$((sum_count + 1))
-          done
-          if [ "${dmg_count}" -ne 1 ] || [ "${sum_count}" -ne 1 ]; then
-            echo "error: expected exactly one DMG and one checksum under dist/" >&2
-            exit 1
-          fi
-          # A SemVer pre-release suffix (1.0.0-beta.1) is never published as
-          # the latest release, whatever the checkbox says.
-          kind="release"
-          prerelease_flag=""
-          if [ "${PRERELEASE}" = "true" ] || [[ "${VERSION}" == *-* ]]; then
-            kind="pre-release (beta)"
-            prerelease_flag="--prerelease"
-          fi
-          cat > dist/release-notes.txt <<EOF
-          Draft macOS arm64 disk image for Vitreo ${VERSION}, published as a ${kind}.
-
-          This build is ad-hoc signed and is not notarized. Gatekeeper will not treat a downloaded copy as a trusted app until it is signed with a Developer ID certificate and notarized.
-
-          The .sha256 file is the SHA-256 of the disk image.
-          EOF
-          # A draft creates no tag: GitHub shows it as "untagged-<id>" and
-          # creates v${VERSION} on publish, at --target. Pin the target to the
-          # commit this DMG was built from, not the branch tip at publish time.
-          gh release create "v${VERSION}" "${dmg}" "${sum}" \
-            --draft \
-            --target "${GITHUB_SHA}" \
-            ${prerelease_flag:+"${prerelease_flag}"} \
-            --title "Vitreo ${VERSION}" \
-            --notes-file dist/release-notes.txt
+          DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
+        run: .github/scripts/create-release.sh

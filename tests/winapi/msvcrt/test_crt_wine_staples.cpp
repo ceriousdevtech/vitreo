@@ -1,5 +1,5 @@
 /// @file test_crt_wine_staples.cpp
-/// @brief The msvcrt.dll exports VLC and 7-Zip import: the data exports
+/// @brief msvcrt.dll exports that programs often import: the data exports
 ///        (_sys_errlist/_sys_nerr, _daylight/_timezone/_tzname, x64 __argv),
 ///        _swab, _lfind, _getmaxstdio/_setmaxstdio, _commit, _pipe, tmpnam,
 ///        _wstat/_stat, system, _popen and _pclose, both ABIs.

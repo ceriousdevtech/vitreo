@@ -124,6 +124,7 @@ ReadResult stream_read(capsule::Vfs& vfs, VfsFile& vf, std::span<u8> dst) {
 }
 
 ReadResult stream_write(capsule::Vfs& vfs, VfsFile& vf, std::span<const u8> src) {
+    vf.written = true;
     const capsule::FileHandle handle = stream_write_handle(vfs, vf);
     if (!stream_is_kernel(vf)) return vfs.write(handle, src);
     if (!capsule::has_access(vf.access, capsule::AccessMode::Write)) {
@@ -181,6 +182,7 @@ ReadResult stream_write(capsule::Vfs& vfs, VfsFile& vf, std::span<const u8> src)
 Result<u64, capsule::VfsError> stream_seek(capsule::Vfs& vfs, VfsFile& vf,
                                            i64 offset, capsule::SeekOrigin origin) {
     const capsule::FileHandle handle = stream_handle(vfs, vf);
+    vf.end_writing();
     if (!stream_is_kernel(vf)) return vfs.seek(handle, offset, origin);
     vf.kernel_block = 0;
     return Result<u64, capsule::VfsError>::ok(0);

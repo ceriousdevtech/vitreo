@@ -144,7 +144,7 @@ protected:
         FrontendLock lock(frontend);
         const PipelineState* pso = frontend.find<PipelineState>(address, Kind::PipelineState);
         if (pso == nullptr) return {};
-        return pso->vs.msl.str() + "|" + pso->ps.msl.str() + "|" + pso->cs.msl.str();
+        return pso->vs->msl.str() + "|" + pso->ps->msl.str() + "|" + pso->cs->msl.str();
     }
 
     std::unique_ptr<Replayer> replayer;

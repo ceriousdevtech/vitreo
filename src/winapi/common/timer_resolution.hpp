@@ -43,13 +43,40 @@ constexpr u32 TIMER_PERIOD_DEFAULT = 16;
 /// use this to decide whether tight timing is worth spending CPU on.
 [[nodiscard]] bool timer_resolution_is_high() noexcept;
 
+/// PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION, as the process set it
+/// with SetProcessInformation(ProcessPowerThrottling).
+enum class TimerRequests : u8 {
+    SystemManaged, ///< Not in ControlMask: Windows decides.
+    Ignored,       ///< In ControlMask and StateMask.
+    Honored,       ///< In ControlMask only: requests count whatever happens.
+};
+void timer_resolution_set_requests(TimerRequests requests);
+
+/// Whether the user can neither see nor hear this process while a game is in
+/// front (ipc::WindowActivity::Background).
+///
+/// Learn, timeBeginPeriod: "Starting with Windows 11, if a window-owning
+/// process becomes fully occluded, minimized, or otherwise invisible or
+/// inaudible to the end user, Windows does not guarantee a higher resolution
+/// than the default system resolution." Vitreo's timeouts otherwise end on
+/// time in every process, so a hidden window that animates on a timer would keep
+/// taking processor time from the program in front.
+///
+/// While the process is out of sight (unless TimerRequests::Honored applies) or
+/// its requests are TimerRequests::Ignored, timeouts end on the system's 15.625 ms
+/// tick (core/sync/timer_tick.hpp), as measured on Windows 11 for ignored requests
+/// (tools/oracle_probe/hidden_timer_probe.c): Sleep, object, address, message
+/// and completion-port waits, condition variables, timer queues, multimedia
+/// and waitable timers, but not CREATE_WAITABLE_TIMER_HIGH_RESOLUTION.
+void timer_resolution_set_out_of_sight(bool out_of_sight);
+
 /// Suspend the calling thread until @p deadline, never less (Learn, Sleep),
-/// and about 0.1 ms more at any timer resolution (suspend_until,
-/// timed_condition.hpp). Never polls: threads that wait for each other in
+/// and about 0.1 ms more, or until the timer tick after it where that applies
+/// (suspend_until, timed_condition.hpp). Never polls: threads that wait for each other in
 /// Sleep(1) need the cores.
 void sleep_until_deadline(std::chrono::steady_clock::time_point deadline);
 
-/// Drop every outstanding request. For test isolation only.
+/// Drop every outstanding request and setting. For test isolation only.
 void timer_resolution_reset_for_testing() noexcept;
 
 } // namespace vitreo::winapi

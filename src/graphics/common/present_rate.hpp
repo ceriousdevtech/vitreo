@@ -91,6 +91,19 @@ usize recent_frame_intervals_ms(u64 now_ns, u64 window_ns, float* out,
 /// The monotonic clock presents are timed on, in nanoseconds.
 [[nodiscard]] u64 present_clock_ns() noexcept;
 
+/// A picture went to the display while frame generation is on
+/// (frame_generation.hpp): a frame, or one made between two frames. Presents
+/// are counted apart from these, by note_present, and only for real frames.
+void note_shown_picture(bool generated) noexcept;
+
+/// The pictures shown in the second before @p now_ns, and how many of them
+/// were generated. Both 0 while frame generation is off.
+struct ShownPictures {
+    u32 all = 0;
+    u32 generated = 0;
+};
+[[nodiscard]] ShownPictures shown_pictures(u64 now_ns) noexcept;
+
 /// Forget every recorded present (tests).
 void reset_present_rate_for_testing() noexcept;
 

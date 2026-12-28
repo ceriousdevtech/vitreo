@@ -277,7 +277,7 @@ protected:
         std::memcpy(&pe[raw], entry, sizeof(entry));
 
         // IMAGE_TLS_DIRECTORY64 at RVA 0x1100. The 0x485-byte template ends
-        // with MSVC's _Init_thread_epoch at offset 0x480, matching Steam.
+        // with MSVC's _Init_thread_epoch at offset 0x480.
         constexpr u32 tls_dir_file = raw + 0x100;
         write64(tls_dir_file + 0, image_base + 0x1180);
         write64(tls_dir_file + 8, image_base + 0x1605);

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// x87 FPU instruction decoding (CPU-030)
+// x87 FPU instruction decoding
 
 #include "decode_ops.hpp"
 

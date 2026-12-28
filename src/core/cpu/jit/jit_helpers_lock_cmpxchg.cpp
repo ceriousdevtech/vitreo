@@ -69,7 +69,7 @@ extern "C" void jit_lock_cmpxchg32(CpuState* cpu, GuestMemory* mem,
         }
         auto result = mem->read_u32(addr);
         if (!result.is_ok()) {
-            jit_lock_raise_av(cpu, addr, true);
+            jit_lock_raise_av(cpu, mem, addr, 4, true);
             return;
         }
         const u32 rm_val = result.value();
@@ -77,7 +77,7 @@ extern "C" void jit_lock_cmpxchg32(CpuState* cpu, GuestMemory* mem,
             static_cast<u32>(cpu->gpr.get64(static_cast<u8>(RegIndex::RAX)));
         if (eax == rm_val) {
             if (mem->write_u32(addr, reg_val).is_err()) {
-                jit_lock_raise_av(cpu, addr, true);
+                jit_lock_raise_av(cpu, mem, addr, 4, true);
                 return;
             }
         } else {
@@ -135,7 +135,7 @@ extern "C" void jit_lock_cmpxchg16b(CpuState* cpu, GuestMemory* mem, u64 addr) {
     if (host == nullptr ||
         (reinterpret_cast<uintptr_t>(host) & 0xFu) != 0) {
         if (!jit_cmpxchg_dest_faults(cpu, mem, addr, 16)) {
-            jit_lock_raise_av(cpu, addr, true);
+            jit_lock_raise_av(cpu, mem, addr, 16, true);
         }
         return;
     }
@@ -250,14 +250,14 @@ extern "C" void jit_lock_cmpxchg64(CpuState* cpu, GuestMemory* mem,
         }
         auto result = mem->read_u64(addr);
         if (!result.is_ok()) {
-            jit_lock_raise_av(cpu, addr, true);
+            jit_lock_raise_av(cpu, mem, addr, 8, true);
             return;
         }
         const u64 rm_val = result.value();
         const u64 rax = cpu->gpr.get64(static_cast<u8>(RegIndex::RAX));
         if (rax == rm_val) {
             if (mem->write_u64(addr, reg_val).is_err()) {
-                jit_lock_raise_av(cpu, addr, true);
+                jit_lock_raise_av(cpu, mem, addr, 8, true);
                 return;
             }
         } else {

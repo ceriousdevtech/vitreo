@@ -84,6 +84,12 @@ u64 FFPipelineState::hash() const {
     fnv1a_pod(h, alpha_test_func);
     fnv1a_pod(h, srgb_texture_mask);
     fnv1a_pod(h, static_cast<u8>(srgb_write_enable));
+    // Only a state with a depth texture hashes the mask: the others keep
+    // their hash (goldens).
+    if (depth_compare_mask != 0) {
+        fnv1a_pod(h, static_cast<u8>('Z'));
+        fnv1a_pod(h, depth_compare_mask);
+    }
     // The OpenGL fields enter the hash only when one of them differs from its
     // Direct3D default, so every Direct3D state keeps its hash (goldens).
     if (ff_uses_gl_fields(*this)) {
@@ -665,6 +671,27 @@ struct FFVertexShape {
 };
 } // namespace
 
+/// D3DFVF_TEXCOORDSIZEn of coordinate set @p set.
+static u32 texcoord_components(const FFPipelineState& state, u32 set) {
+    switch ((state.fvf_flags >> (16u + set * 2u)) & 0x3u) {
+    case 1u: return 3u;
+    case 2u: return 4u;
+    case 3u: return 1u;
+    default: return 2u;
+    }
+}
+
+/// Coordinate set @p set as a float4: absent components read 0, 0, 1.
+static std::string texcoord_float4_expr(const FFPipelineState& state, u32 set) {
+    const std::string in = "in.texcoord" + std::to_string(set);
+    switch (texcoord_components(state, set)) {
+    case 1u: return "float4(" + in + ", 0.0, 0.0, 1.0)";
+    case 2u: return "float4(" + in + ", 0.0, 1.0)";
+    case 3u: return "float4(" + in + ", 1.0)";
+    default: return in;
+    }
+}
+
 /// The `FFUniforms` struct.
 static void emit_vs_uniforms_struct(std::ostringstream& ss, const FFPipelineState& state, const FFVertexShape& v) {
     // Uniform buffer for transforms and lighting
@@ -801,11 +828,7 @@ static void emit_vs_input_struct(std::ostringstream& ss, const FFPipelineState& 
     }
     v.tex_count = state.texcoord_count();
     for (u32 i = 0; i < v.tex_count; ++i) {
-        const u32 comps =
-            ((state.fvf_flags >> (16u + i * 2u)) & 0x3u) == 1u   ? 3u
-            : ((state.fvf_flags >> (16u + i * 2u)) & 0x3u) == 2u ? 4u
-            : ((state.fvf_flags >> (16u + i * 2u)) & 0x3u) == 3u ? 1u
-                                                                  : 2u;
+        const u32 comps = texcoord_components(state, i);
         if (comps == 1) {
             ss << "    float texcoord" << i << " [[attribute(" << attr_idx++
                << ")]];\n";
@@ -833,8 +856,10 @@ static void emit_vs_input_struct(std::ostringstream& ss, const FFPipelineState& 
 static void emit_vs_output_struct(std::ostringstream& ss, const FFPipelineState& state, const FFVertexShape& v) {
     // Vertex output / fragment input -- float4 so TCI xyz and texture
     // transforms (COUNT3/4 + PROJECTED) survive into the fragment stage.
+    // The position is invariant: a second pass over the same vertices tests
+    // the depth of the first, whatever else differs between the two shaders.
     ss << "struct FFVertexOut {\n"
-       << "    float4 position [[position]];\n"
+       << "    float4 position [[position, invariant]];\n"
        << (state.point_size_output
                ? "    float point_size [[point_size]];\n"
                : "")
@@ -998,23 +1023,7 @@ static void emit_vs_texcoords(std::ostringstream& ss, const FFPipelineState& sta
     // Pass through mesh UVs as float4, then overwrite any set that a stage
     // requests via D3DTSS_TCI_CAMERASPACE* (projected lightmaps, env maps).
     for (u32 i = 0; i < v.tex_count; ++i) {
-        const u32 comps =
-            ((state.fvf_flags >> (16u + i * 2u)) & 0x3u) == 1u   ? 3u
-            : ((state.fvf_flags >> (16u + i * 2u)) & 0x3u) == 2u ? 4u
-            : ((state.fvf_flags >> (16u + i * 2u)) & 0x3u) == 3u ? 1u
-                                                                  : 2u;
-        if (comps == 1) {
-            ss << "    out.texcoord" << i << " = float4(in.texcoord" << i
-               << ", 0.0, 0.0, 1.0);\n";
-        } else if (comps == 2) {
-            ss << "    out.texcoord" << i << " = float4(in.texcoord" << i
-               << ", 0.0, 1.0);\n";
-        } else if (comps == 3) {
-            ss << "    out.texcoord" << i << " = float4(in.texcoord" << i
-               << ", 1.0);\n";
-        } else {
-            ss << "    out.texcoord" << i << " = in.texcoord" << i << ";\n";
-        }
+        ss << "    out.texcoord" << i << " = " << texcoord_float4_expr(state, i) << ";\n";
     }
     if (!v.pretransformed) {
         bool need_view = false;
@@ -1392,8 +1401,36 @@ static void emit_bump_offset(std::ostringstream& ss,
     return std::string("tc.xy / tc.") + kLast[count <= 4u ? count : 0u];
 }
 
+/// The depth a projected read of a depth texture compares: `tc`'s z, divided
+/// like its x and y.
+[[nodiscard]] static std::string projected_reference_expr(u32 count) {
+    static constexpr const char* kLast[] = {"w", "x", "y", "z", "w"};
+    return std::string("tc.z / tc.") + kLast[count <= 4u ? count : 0u];
+}
+
+/// The type of stage @p stage's texture parameter.
+[[nodiscard]] static const char* stage_texture_type(const FFPipelineState& state, u32 stage) {
+    return ((state.depth_compare_mask >> stage) & 1u) != 0 ? "depth2d<float>"
+                                                           : "texture2d<float>";
+}
+
+/// A read of stage @p stage at @p uv with its LOD bias; a depth texture
+/// compares @p reference, clamped to the range of its UNORM depths.
+[[nodiscard]] static std::string stage_sample_expr(const FFPipelineState& state, u32 stage,
+                                                   const std::string& uv,
+                                                   const std::string& reference) {
+    const std::string index = std::to_string(stage);
+    const std::string bias = ", bias(cb.lod_biases[" + index + "]))";
+    if (((state.depth_compare_mask >> stage) & 1u) != 0) {
+        return "float4(tex" + index + ".sample_compare(samp" + index + ", " + uv +
+               ", saturate(" + reference + ")" + bias + ")";
+    }
+    return "tex" + index + ".sample(samp" + index + ", " + uv + bias;
+}
+
 /// Emit a texture sample that applies D3DTS_TEXTUREn + D3DTTFF_* when set.
-static void emit_texture_sample(std::ostringstream& ss, u32 stage_index,
+static void emit_texture_sample(std::ostringstream& ss, const FFPipelineState& state,
+                                u32 stage_index,
                                 const TextureStageState& stage,
                                 const std::string& tc_expr,
                                 bool apply_texture_matrix,
@@ -1416,9 +1453,10 @@ static void emit_texture_sample(std::ostringstream& ss, u32 stage_index,
     if (apply_bump_offset) {
         ss << "      uv += bump_offset;\n";
     }
-    ss << "      tex_sample = tex" << stage_index << ".sample(samp"
-       << stage_index << ", uv, bias(cb.lod_biases[" << stage_index
-       << "]));\n"
+    ss << "      tex_sample = "
+       << stage_sample_expr(state, stage_index, "uv",
+                            projected ? projected_reference_expr(count) : "tc.z")
+       << ";\n"
        << "    }\n";
 }
 
@@ -1541,7 +1579,8 @@ static std::string generate_fragment_shader(const FFPipelineState& state) {
 
     // Texture arguments
     for (u32 i = 0; i < state.active_texture_stages; ++i) {
-        ss << ",\n    texture2d<float> tex" << i << " [[texture(" << i << ")]]";
+        ss << ",\n    " << stage_texture_type(state, i) << " tex" << i << " [[texture(" << i
+           << ")]]";
         // GL sampling fetches texels itself (gl_texture_sampling).
         if (!state.gl_texture_sampling) ss << ",\n    sampler samp" << i << " [[sampler(" << i << ")]]";
     }
@@ -1617,7 +1656,7 @@ static std::string generate_fragment_shader(const FFPipelineState& state) {
             ss << "    tex_sample = gl_sample(tex" << i << ", gl_st" << i << ", gl_lambda" << i
                << ", cb.gl_tex[" << i << "]);\n";
         } else {
-            emit_texture_sample(ss, i, stage, ff_texcoord_expr(tc, tex_count),
+            emit_texture_sample(ss, state, i, stage, ff_texcoord_expr(tc, tex_count),
                                 /*apply_texture_matrix=*/true, apply_bump_offset);
         }
         if (((state.srgb_texture_mask >> i) & 1u) != 0) {
@@ -1762,7 +1801,7 @@ void append_sm3_varying_fields(std::ostringstream& ss, bool fragment_position,
     if (fragment_position) {
         ss << "    float4 frag_position [[position]];\n";
     } else {
-        ss << "    float4 position [[position]];\n";
+        ss << "    float4 position [[position, invariant]];\n";
         if (point_size_output) {
             ss << "    float point_size [[point_size]];\n";
         }
@@ -1839,7 +1878,8 @@ std::string generate_ff_fragment_for_sm3_varyings(
        << "    Sm3Varyings in [[stage_in]],\n"
        << "    constant FFFragUniforms& cb [[buffer(0)]]";
     for (u32 i = 0; i < state.active_texture_stages; ++i) {
-        ss << ",\n    texture2d<float> tex" << i << " [[texture(" << i << ")]]"
+        ss << ",\n    " << stage_texture_type(state, i) << " tex" << i << " [[texture(" << i
+           << ")]]"
            << ",\n    sampler samp" << i << " [[sampler(" << i << ")]]";
     }
     ss << ")\n{\n";
@@ -1902,28 +1942,34 @@ std::string generate_ff_fragment_for_sm3_varyings(
                 if (apply_bump_offset) {
                     ss << "      uv += bump_offset;\n";
                 }
-                ss << "      tex_sample = tex" << i << ".sample(samp" << i
-                   << ", uv, bias(cb.lod_biases[" << i << "]));\n"
+                ss << "      tex_sample = "
+                   << stage_sample_expr(state, i, "uv", projected_reference_expr(count))
+                   << ";\n"
                    << "    }\n";
             } else {
+                const std::string z = "in.texcoord" + std::to_string(sample_tc) + ".z";
                 if (apply_bump_offset) {
                     ss << "    {\n"
                        << "      float2 uv = in.texcoord" << sample_tc
                        << ".xy + bump_offset;\n"
-                       << "      tex_sample = tex" << i << ".sample(samp" << i
-                       << ", uv, bias(cb.lod_biases[" << i << "]));\n"
+                       << "      tex_sample = "
+                       << stage_sample_expr(state, i, "uv", z) << ";\n"
                        << "    }\n";
                 } else {
-                    ss << "    tex_sample = tex" << i << ".sample(samp" << i
-                       << ", in.texcoord" << sample_tc
-                       << ".xy, bias(cb.lod_biases[" << i << "]));\n";
+                    ss << "    tex_sample = "
+                       << stage_sample_expr(
+                              state, i,
+                              "in.texcoord" + std::to_string(sample_tc) + ".xy", z)
+                       << ";\n";
                 }
             }
         } else {
-            ss << "    tex_sample = tex" << i << ".sample(samp" << i
-               << ", float2(0.0)"
-               << (apply_bump_offset ? " + bump_offset" : "")
-               << ", bias(cb.lod_biases[" << i << "]));\n";
+            ss << "    tex_sample = "
+               << stage_sample_expr(state, i,
+                                    std::string("float2(0.0)") +
+                                        (apply_bump_offset ? " + bump_offset" : ""),
+                                    "0.0")
+               << ";\n";
         }
         if (((state.srgb_texture_mask >> i) & 1u) != 0) {
             ss << "    tex_sample = vitreo_srgb_decode(tex_sample);\n";
@@ -2132,8 +2178,9 @@ std::string generate_ff_vertex_for_sm3_varyings(
     }
     const u32 tex_count = state.texcoord_count();
     for (u32 i = 0; i < tex_count; ++i) {
-        ss << "    float2 texcoord" << i << " [[attribute(" << attr_idx++
-           << ")]];\n";
+        const u32 comps = texcoord_components(state, i);
+        ss << "    float" << (comps == 1 ? "" : std::to_string(comps)) << " texcoord" << i
+           << " [[attribute(" << attr_idx++ << ")]];\n";
     }
     ss << "};\n\n";
 
@@ -2266,8 +2313,8 @@ std::string generate_ff_vertex_for_sm3_varyings(
     }
     for (u32 texcoord : texcoord_varyings) {
         if (texcoord < tex_count) {
-            ss << "    out.texcoord" << texcoord << " = float4(in.texcoord"
-               << texcoord << ", 0.0, 1.0);\n";
+            ss << "    out.texcoord" << texcoord << " = "
+               << texcoord_float4_expr(state, texcoord) << ";\n";
         } else {
             ss << "    out.texcoord" << texcoord << " = float4(0.0, 0.0, 0.0, 1.0);\n";
         }

@@ -706,11 +706,11 @@ TEST_F(HostInChainRegistryTest, ClassifiedExportsGetEntriesOnlyTheInChainCrossin
     const GuestAddr yield = registry.get_thunk_address("kernel32.dll",
                                                        "SwitchToThread").value();
     const GuestAddr gateway = yield + winapi::ThunkRegistry::STUB_SIZE;
-    bool is_stub = false;
+    usize sled = 0;
     const winapi::DirectThunk* entry =
-        registry.in_chain_candidate(yield, is_stub);
+        registry.in_chain_candidate(yield, sled);
     ASSERT_NE(entry, nullptr);
-    EXPECT_TRUE(is_stub);
+    EXPECT_EQ(sled, winapi::ThunkRegistry::STUB_SIZE);
     EXPECT_TRUE(entry->in_chain_only);
     EXPECT_TRUE(entry->sync_last_error);
     EXPECT_EQ(entry->in_chain, InChainClass::A);
@@ -722,7 +722,7 @@ TEST_F(HostInChainRegistryTest, ClassifiedExportsGetEntriesOnlyTheInChainCrossin
     for (const char* name : {"SleepEx", "ExitThread"}) {
         const GuestAddr stub =
             registry.get_thunk_address("kernel32.dll", name).value();
-        EXPECT_EQ(registry.in_chain_candidate(stub, is_stub), nullptr) << name;
+        EXPECT_EQ(registry.in_chain_candidate(stub, sled), nullptr) << name;
         EXPECT_EQ(slot_byte(registry, stub), 0u) << name;
     }
 }
@@ -735,8 +735,8 @@ TEST_F(HostInChainRegistryTest, L3KOffBuildsNothingAndComDirectOffMarksNoDirectS
         ASSERT_TRUE(registry.register_dll("kernel32.dll", exports()).is_ok());
         const GuestAddr yield = registry.get_thunk_address(
             "kernel32.dll", "SwitchToThread").value();
-        bool is_stub = false;
-        EXPECT_EQ(registry.in_chain_candidate(yield, is_stub), nullptr);
+        usize sled = 0;
+        EXPECT_EQ(registry.in_chain_candidate(yield, sled), nullptr);
         EXPECT_EQ(slot_byte(registry, yield), 0u);
     }
     {
@@ -843,7 +843,9 @@ winapi::ExportEntry handler_export(const char* name, u16 stdcall_bytes,
 /// process; IAT slot i is the i-th export link() names.
 class L3kRig {
 public:
-    explicit L3kRig(bool is64_bit) : is64(is64_bit) {
+    /// @p linear: the flat 4 GB reservation a 32-bit program runs in.
+    explicit L3kRig(bool is64_bit, bool linear = false) : is64(is64_bit) {
+        if (linear) EXPECT_TRUE(memory.enable_linear_reservation(usize{1} << 32));
         EXPECT_TRUE(memory.map_region(kMemBase, kMemSize,
                                       MemoryProtection::ReadWrite).is_ok());
     }
@@ -1835,9 +1837,9 @@ TEST_F(InChainKernel32TablesTest, RegisterAllDllsMarksEveryRuleAndTheCrtMath) {
                         << "not registered";
                     continue;
                 }
-                bool is_stub = false;
+                usize sled = 0;
                 const winapi::DirectThunk* entry =
-                    reg.in_chain_candidate(stub.value(), is_stub);
+                    reg.in_chain_candidate(stub.value(), sled);
                 ASSERT_NE(entry, nullptr) << dll;
                 EXPECT_TRUE(entry->in_chain_only) << dll;
                 EXPECT_TRUE(entry->sync_last_error) << dll;
@@ -1853,9 +1855,9 @@ TEST_F(InChainKernel32TablesTest, RegisterAllDllsMarksEveryRuleAndTheCrtMath) {
                 SCOPED_TRACE(std::string(dll) + "!" + name);
                 const auto stub = reg.get_thunk_address(dll, name);
                 ASSERT_TRUE(stub.is_ok());
-                bool is_stub = false;
+                usize sled = 0;
                 const winapi::DirectThunk* entry =
-                    reg.in_chain_candidate(stub.value(), is_stub);
+                    reg.in_chain_candidate(stub.value(), sled);
                 ASSERT_NE(entry, nullptr);
                 EXPECT_EQ(entry->in_chain, InChainClass::AGuestCallback);
                 EXPECT_EQ(slot_byte_in(map, stub.value(), reg.thunk_base()),
@@ -1874,9 +1876,9 @@ TEST_F(InChainKernel32TablesTest, RegisterAllDllsMarksEveryRuleAndTheCrtMath) {
 
 // kernel32's guest-visible names are exactly Windows' (dumpbin /exports of
 // the real kernel32.dll, both bitnesses, committed beside the probes). A name
-// Windows publishes only in KernelBase stays reachable there: VLC 3 probes
-// kernel32 for WaitOnAddress and only sets up its condition-variable
-// fallback when the lookup fails.
+// Windows publishes only in KernelBase stays reachable there: a program may
+// probe kernel32 for WaitOnAddress and set up its condition-variable
+// fallback only when the lookup fails.
 namespace {
 std::set<std::string> dumpbin_export_names(const std::string& path) {
     std::ifstream in(path);
@@ -1942,7 +1944,7 @@ TEST_F(InChainKernel32WithdrawTest, AcceleratedSledsAreWithdrawnFromEveryMap) {
         GTEST_SKIP() << "VITREO_NO_CS_ACCEL: no critical-section accelerators";
     }
     winapi::ThreadManager::set_current_thread_id(kGuestTid);
-    L3kRig rig(false);
+    L3kRig rig(false, /*linear=*/true);
     winapi::CriticalSectionManager cs(rig.memory);
     cs.note_bitness(false);
     ASSERT_FALSE(cs.initialize(kCs).has_value());
@@ -1956,6 +1958,7 @@ TEST_F(InChainKernel32WithdrawTest, AcceleratedSledsAreWithdrawnFromEveryMap) {
     k32.entries.push_back(handler_export("TryEnterCriticalSection", 4, slow));
     k32.entries.push_back(handler_export("__vitreo_cs_enter_slow", 4, slow));
     k32.entries.push_back(handler_export("__vitreo_cs_leave_wake", 4, slow));
+    k32.entries.push_back(handler_export("__vitreo_cs_leave", 4, slow));
     winapi::kernel32::apply_in_chain_classes(k32);
     rig.add("kernel32.dll", std::move(k32));
     // Every tail-jump target the accelerator code names must exist, or the
@@ -2057,8 +2060,8 @@ TEST_F(HostInChainRegistryTest, FullPathDiagnosticsBuildNoInChainOnlyEntry) {
         ASSERT_TRUE(registry.register_dll("kernel32.dll", exports()).is_ok());
         const GuestAddr yield = registry.get_thunk_address(
             "kernel32.dll", "SwitchToThread").value();
-        bool is_stub = false;
-        EXPECT_EQ(registry.in_chain_candidate(yield, is_stub), nullptr);
+        usize sled = 0;
+        EXPECT_EQ(registry.in_chain_candidate(yield, sled), nullptr);
         EXPECT_EQ(slot_byte(registry, yield), 0u);
         if (before != nullptr) {
             ::setenv(var, saved.c_str(), 1);

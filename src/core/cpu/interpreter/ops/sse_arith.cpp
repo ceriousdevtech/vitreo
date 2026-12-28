@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// SSE arithmetic instruction execution (CPU-032)
+// SSE arithmetic instruction execution
 
 #include "exec_ops.hpp"
 #include "core/math/host_fenv.hpp"

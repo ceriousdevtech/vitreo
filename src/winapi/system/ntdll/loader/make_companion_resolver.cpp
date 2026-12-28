@@ -83,8 +83,8 @@ pe::ImportCallback ModuleManager::make_companion_resolver(std::string companion_
     // searched by module name even when their parent was loaded by full path.
     // Omitting the system directories makes an installed redistributable
     // invisible to dynamically loaded plug-ins; omitting PATH hides a
-    // dependency a launcher puts on its child's PATH (a game's
-    // UplinkSteamAuth.dll importing Steam.dll from the Steam directory).
+    // dependency a launcher puts on its child's PATH (a program's DLL that
+    // imports one from the launcher's own directory).
     // Returns 0 to signal "not handled here" -- PeLoader then falls back to
     // its thunk-registry path. Recursion is bounded because load_library()
     // returns the cached base on a second call.

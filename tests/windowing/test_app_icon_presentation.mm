@@ -2,7 +2,10 @@
 
 #import <Cocoa/Cocoa.h>
 
+#include <array>
 #include <cstdlib>
+#include <cstring>
+#include <vector>
 
 #include <gtest/gtest.h>
 
@@ -14,7 +17,7 @@ TEST(AppIconPresentationTest, GeometryCentersPlateAndArtwork) {
     const AppIconPresentationGeometry geometry =
         app_icon_presentation_geometry(512.0, 512.0);
 
-    EXPECT_DOUBLE_EQ(geometry.plate_size, 512.0 * 0.84);
+    EXPECT_DOUBLE_EQ(geometry.plate_size, 412.0);
     EXPECT_DOUBLE_EQ(geometry.plate_x, geometry.plate_y);
     EXPECT_DOUBLE_EQ(geometry.plate_x * 2.0 + geometry.plate_size, 512.0);
     EXPECT_DOUBLE_EQ(geometry.artwork_x, geometry.artwork_y);
@@ -80,6 +83,35 @@ TEST(AppIconPresentationTest, RenderingAddsNeutralPlateAndPreservesArtwork) {
         EXPECT_LT([artwork redComponent], 0.08);
         EXPECT_GT([artwork greenComponent], 0.40);
         EXPECT_GT([artwork blueComponent], 0.75);
+
+        // The bundle icon of a system that shows the artwork bare holds the
+        // same picture in every size.
+        NSData* artwork_file = [source TIFFRepresentation];
+        const std::vector<vitreo::u8> file = macos_presented_icon_file(
+            {static_cast<const vitreo::u8*>([artwork_file bytes]), [artwork_file length]});
+        ASSERT_GT(file.size(), 8u);
+        EXPECT_EQ(std::memcmp(file.data(), "icns", 4), 0);
+        NSImage* icns = [[[NSImage alloc]
+            initWithData:[NSData dataWithBytes:file.data() length:file.size()]] autorelease];
+        ASSERT_NE(icns, nil);
+        for (const NSInteger size : {1024, 512, 256, 128, 32, 16}) {
+            SCOPED_TRACE(size);
+            NSBitmapImageRep* found = nil;
+            for (NSImageRep* rep in [icns representations]) {
+                if ([rep pixelsWide] == size && [rep isKindOfClass:[NSBitmapImageRep class]]) {
+                    found = static_cast<NSBitmapImageRep*>(rep);
+                }
+            }
+            ASSERT_NE(found, nil);
+            EXPECT_LT([[found colorAtX:0 y:0] alphaComponent], 0.02);
+            NSColor* center = [[found colorAtX:size / 2 y:size / 2]
+                colorUsingColorSpace:[NSColorSpace sRGBColorSpace]];
+            EXPECT_LT([center redComponent], 0.12);
+            EXPECT_GT([center blueComponent], 0.70);
+        }
+        EXPECT_TRUE(macos_presented_icon_file({}).empty());
+        const std::array<vitreo::u8, 4> no_icon{1, 2, 3, 4};
+        EXPECT_TRUE(macos_presented_icon_file(no_icon).empty());
 
         if (const char* preview_path =
                 std::getenv("VITREO_MACOS_ICON_PREVIEW");

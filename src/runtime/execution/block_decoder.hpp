@@ -44,7 +44,7 @@ namespace vitreo::cli {
 ///
 /// This is the read side of the release: `BasicBlock` keeps the cheap scalars
 /// (`instruction_count`, `byte_length`, `ends_with_branch`) but gives the
-/// 144-bytes-per-instruction array back, and any reader that needs the array
+/// 104-bytes-per-instruction array back, and any reader that needs the array
 /// again calls this first.
 ///
 /// Rebuilding is legitimate because `decode_basic_block` is a pure function of

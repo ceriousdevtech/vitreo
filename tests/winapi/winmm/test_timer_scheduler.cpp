@@ -1,5 +1,6 @@
 #include <gtest/gtest.h>
 
+#include <core/sync/timed_condition.hpp>
 #include <winapi/common/timer_resolution.hpp>
 #include <winapi/media/winmm/timer_scheduler.hpp>
 
@@ -86,6 +87,57 @@ TEST_F(TimerResolutionTest, RejectsOutOfRangeAndUnbalancedRelease) {
     EXPECT_FALSE(timer_resolution_acquire(TIMER_PERIOD_MAX + 1));
     EXPECT_FALSE(timer_resolution_release(7));  // never acquired
     EXPECT_EQ(timer_resolution_effective(), TIMER_PERIOD_DEFAULT);
+}
+
+/// Whether timeouts of this process end on the system's tick.
+bool on_the_tick() { return g_timer_tick_ns.load() == kSystemTimerTick.count(); }
+
+TEST_F(TimerResolutionTest, OnlyAnUnseenProcessOrIgnoredRequestsUseTheTick) {
+    EXPECT_FALSE(on_the_tick());
+    timer_resolution_set_out_of_sight(true);
+    EXPECT_TRUE(on_the_tick());
+    // "Windows does not guarantee a higher resolution", request or not ...
+    ASSERT_TRUE(timer_resolution_acquire(1));
+    EXPECT_TRUE(on_the_tick());
+    // ... but "always honor timer resolution requests" is the process's call.
+    timer_resolution_set_requests(TimerRequests::Honored);
+    EXPECT_FALSE(on_the_tick());
+    ASSERT_TRUE(timer_resolution_release(1));
+    EXPECT_TRUE(on_the_tick()) << "there is no request to honour";
+    timer_resolution_set_out_of_sight(false);
+    EXPECT_FALSE(on_the_tick());
+    timer_resolution_set_requests(TimerRequests::Ignored);
+    EXPECT_TRUE(on_the_tick()) << "ignored in a process everybody sees, too";
+    timer_resolution_set_requests(TimerRequests::SystemManaged);
+    EXPECT_FALSE(on_the_tick());
+}
+
+// hidden_timer_probe.c, "shown, requests ignored": 15.8 ms for a 1 ms wait of
+// every kind but a high-resolution waitable timer (sync tests).
+TEST_F(TimerResolutionTest, ShortTimeoutsLastATickWhenRequestsAreIgnored) {
+    ASSERT_TRUE(timer_resolution_acquire(1));
+    timer_resolution_set_requests(TimerRequests::Ignored);
+    const auto start = std::chrono::steady_clock::now();
+    for (int i = 0; i < 6; ++i) {
+        const auto deadline = std::chrono::steady_clock::now() + 1ms;
+        sleep_until_deadline(deadline);
+        EXPECT_GE(std::chrono::steady_clock::now(), end_on_timer_tick(deadline));
+    }
+    EXPECT_GE(std::chrono::steady_clock::now() - start, 5 * kSystemTimerTick);
+
+    TimedCondition condition;
+    std::mutex mutex;
+    std::unique_lock lock(mutex);
+    const auto again = std::chrono::steady_clock::now();
+    for (int i = 0; i < 6; ++i) {
+        EXPECT_FALSE(condition.wait_for(lock, 1ms, [] { return false; }));
+    }
+    EXPECT_GE(std::chrono::steady_clock::now() - again, 5 * kSystemTimerTick - 1ms);
+    // The past is over at once, tick or not.
+    const auto now = std::chrono::steady_clock::now();
+    for (int i = 0; i < 50; ++i) sleep_until_deadline(now);
+    EXPECT_FALSE(condition.wait_until(lock, now, [] { return false; }));
+    EXPECT_LT(std::chrono::steady_clock::now() - now, 10ms);
 }
 
 // -----------------------------------------------------------------------------

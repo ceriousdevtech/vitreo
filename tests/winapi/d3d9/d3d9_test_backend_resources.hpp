@@ -47,21 +47,50 @@ struct BackendRecord {
     bool fail_timestamps{false};
     bool fail_occlusion{false};
     unsigned counted_passes{0};
+    /// Submission generations. A counter reads as recorded into the one open
+    /// when its last draw arrived; flush() submits it, and nothing completes
+    /// past `completed_generation`. Untracked (0) unless a test sets them.
+    std::atomic<u64> recording_generation{0};
+    std::atomic<u64> completed_generation{0};
+    unsigned flushes{0};
+    bool wants_early_submit{false};
     unsigned swap_chains_created{0};
     unsigned presents{0};
     unsigned back_buffer_clears{0};
     unsigned texture_render_target_clears{0};
     unsigned texture_updates{0};
+    unsigned buffers_created{0};
     unsigned buffer_updates{0};
     unsigned pipelines_created{0};
     unsigned render_passes_begun{0};
     unsigned render_passes_ended{0};
+    /// Every depth/stencil clear, in order: of the whole subresource, or of a
+    /// rectangle (x, y, width, height).
+    struct DepthClear {
+        const void* texture{nullptr};
+        bool depth{false};
+        bool stencil{false};
+        float depth_value{0.0f};
+        unsigned stencil_value{0};
+        std::array<unsigned, 4> rect{};
+    };
+    std::vector<DepthClear> depth_clears;
+    struct ColorFill {
+        const void* texture{nullptr};
+        std::vector<u8> texel;
+        std::array<unsigned, 4> rect{};
+    };
+    std::vector<ColorFill> color_fills;
+    /// Passes asked to clear depth as they begin.
     unsigned depth_clearing_passes{0};
-    float last_depth_clear{0.0f};
     unsigned draws{0};
     unsigned standalone_passes{0};
     unsigned last_swapchain_color_target_count{0};
     bool last_standalone_had_depth{false};
+    const void* last_standalone_depth_target{nullptr};
+    const void* last_standalone_color_target{nullptr};
+    const void* swap_chain_depth_target{nullptr};
+    const void* swap_chain_color_target{nullptr};
     ::vitreo::graphics::PixelFormat last_standalone_depth_format{::vitreo::graphics::PixelFormat::Unknown};
     bool last_standalone_cleared_depth{false};
     unsigned last_standalone_color_slice{0};
@@ -73,6 +102,8 @@ struct BackendRecord {
     /// valid during the draw, so anything asserted later must be kept here.
     std::vector<std::vector<u8>> draw_vertex_constants;
     std::vector<std::vector<u8>> draw_fragment_constants;
+    /// The last draw's s8..s15, empty when it named none.
+    ::vitreo::graphics::BackendUpperFragmentTextures last_upper_textures{};
     /// Set to make the next create_pipeline fail.
     bool fail_pipeline{false};
     std::array<float, 4> last_clear{};
@@ -146,10 +177,16 @@ public:
             m_record.draws_finished.load();
         const auto* bytes = static_cast<const u8*>(data);
         m_record.last_buffer_update.assign(bytes, bytes + length);
+        if (m_contents.empty()) m_contents.resize(m_desc.byte_width);
+        std::copy(bytes, bytes + length,
+                  m_contents.begin() + static_cast<std::ptrdiff_t>(offset));
         return true;
     }
+    /// What the updates so far left in the buffer (empty: none yet).
+    const std::vector<u8>& contents() const noexcept { return m_contents; }
 
 private:
+    std::vector<u8> m_contents;
     ::vitreo::graphics::BackendBufferDesc m_desc;
     BackendRecord& m_record;
 };
@@ -193,8 +230,31 @@ public:
         m_pixels.clear();
         return true;
     }
-    bool clear_depth_stencil(float, u8) override {
-        return m_desc.depth_stencil;
+    bool clear_depth_stencil(float depth, u8 stencil) override {
+        return clear_depth_stencil_aspects(depth, stencil, true, true, 0, 0, 1);
+    }
+    bool clear_depth_stencil_aspects(float depth, u8 stencil, bool clear_depth,
+                                     bool clear_stencil, unsigned, unsigned,
+                                     unsigned) override {
+        if (!m_desc.depth_stencil) return false;
+        m_record.depth_clears.push_back(
+            {this, clear_depth, clear_stencil, depth, stencil, {}});
+        return true;
+    }
+    bool fill_depth_stencil(bool stencil_plane, float depth, u8 stencil, unsigned,
+                            unsigned, unsigned, unsigned x, unsigned y, unsigned width,
+                            unsigned height) override {
+        if (!m_desc.depth_stencil) return false;
+        m_record.depth_clears.push_back({this, !stencil_plane, stencil_plane, depth,
+                                         stencil, {x, y, width, height}});
+        return true;
+    }
+    bool fill_texels(const void* texel, unsigned texel_bytes, unsigned, unsigned, unsigned,
+                     unsigned x, unsigned y, unsigned width, unsigned height) override {
+        const auto* bytes = static_cast<const u8*>(texel);
+        m_record.color_fills.push_back(
+            {this, std::vector<u8>(bytes, bytes + texel_bytes), {x, y, width, height}});
+        return true;
     }
     bool update(unsigned mip_level, const void* data,
                 unsigned row_pitch) override {
@@ -228,10 +288,18 @@ public:
     }
     bool readback(unsigned mip_level, void* data,
                   unsigned row_pitch) override {
-        if (data == nullptr || mip_level != 0 || row_pitch < m_desc.width * 4u ||
-            m_desc.pixel_format != ::vitreo::graphics::PixelFormat::BGRA8Unorm) {
-            return false;
+        if (data == nullptr || mip_level != 0) return false;
+        if (m_desc.pixel_format != ::vitreo::graphics::PixelFormat::BGRA8Unorm) {
+            // Every other format reads back the bytes 1, 2, 3 ...
+            const usize row = static_cast<usize>(m_desc.width) *
+                              ::vitreo::graphics::format_table(m_desc.pixel_format).bytes_per_pixel;
+            if (row == 0 || row_pitch < row) return false;
+            for (usize i = 0; i < row * m_desc.height; ++i) {
+                static_cast<u8*>(data)[i / row * row_pitch + i % row] = static_cast<u8>(i + 1);
+            }
+            return true;
         }
+        if (row_pitch < m_desc.width * 4u) return false;
         auto* out = static_cast<u8*>(data);
         if (m_has_clear) {
             const u8 px[4] = {

@@ -69,7 +69,10 @@ void Replayer::query(ReplayState& st, const cmd::Query& c) {
         if (translation_ != nullptr) {
             // The slot is this list's once it executes, not at Close.
             if (timestamp) {
-                translation_->query_ops.push_back({c.heap, c.serial, c.index, std::move(timestamp)});
+                translation_->query_ops.push_back({.heap = c.heap,
+                                                   .serial = c.serial,
+                                                   .index = c.index,
+                                                   .timestamp = std::move(timestamp)});
             }
             return;
         }
@@ -110,7 +113,19 @@ void Replayer::query(ReplayState& st, const cmd::Query& c) {
         if (!st.occlusion) {
             unimplemented("ExecuteCommandLists",
                           "occlusion queries on this backend");
+        } else if (translation_ != nullptr) {
+            // One run's samples: a list that runs again is replayed.
+            translation_->occlusion_counters.push_back(st.occlusion);
+            translation_->once = true;
         }
+        return;
+    }
+    if (translation_ != nullptr) {
+        translation_->query_ops.push_back({.heap = c.heap,
+                                           .serial = c.serial,
+                                           .index = c.index,
+                                           .occlusion = std::move(st.occlusion)});
+        st.occlusion.reset();
         return;
     }
     slot.occlusion = std::move(st.occlusion);
@@ -203,8 +218,15 @@ bool Frontend::resolves_unfinished() {
     if (m_resolves_handed == 0) return false;
     if (m_resolve_fence->completed_value() < m_resolves_handed) return true;
     m_resolves_handed = 0;
+    m_independent_resolves_handed = 0;
     m_resolve_targets.clear();
     return false;
+}
+
+bool Frontend::signal_follows_resolves() {
+    if (!resolves_unfinished()) return false;
+    return !m_independent_work || !m_deferred_resolves.empty() ||
+           m_resolve_fence->completed_value() < m_independent_resolves_handed;
 }
 
 void Frontend::finish_resolves(
@@ -213,6 +235,7 @@ void Frontend::finish_resolves(
     (void)resolve_fence();
     const u64 done = ++m_resolve_value;
     m_resolves_handed = m_resolve_fence ? done : 0u;
+    if (m_independent_work) m_independent_resolves_handed = m_resolves_handed;
     for (auto& target : m_resolve_targets) {
         if (target.second == 0) target.second = done;
     }
@@ -227,7 +250,7 @@ void Frontend::finish_resolves(
             }
             if (own) (void)own->signal_cpu(done);
             // Refused when the CPU has raised the fence past it meanwhile.
-            if (fence) (void)fence->signal_cpu(value);
+            if (fence) (void)fence->finish_signal(value);
         });
 }
 
@@ -239,12 +262,29 @@ void Frontend::order_after_resolves(const ::vitreo::graphics::BackendBuffer* buf
     (void)m_resolve_fence->wait_gpu(target->second);
 }
 
+namespace {
+
+/// Whether two READBACK buffers share bytes (Learn, CreatePlacedResource:
+/// placed resources may overlap).
+[[nodiscard]] bool readback_overlap(const Resource& a, const Resource& b) {
+    const u8* const first = Frontend::readback_host(a);
+    const u8* const second = Frontend::readback_host(b);
+    return first == nullptr || second == nullptr ||
+           (first < second + b.desc.width && second < first + a.desc.width);
+}
+
+}  // namespace
+
 bool Replayer::order_readback_write(const Resource* r, u64 serial) {
     if (r == nullptr || Frontend::readback_host(*r) == nullptr) return true;
     if (translation_ != nullptr) {
-        // Values this list resolves are written after all its copies.
+        // Values this list resolves are written after all its copies. Where
+        // both write the same buffer only the replay orders them.
         for (const auto& op : translation_->query_ops) {
-            if (op.timestamp == nullptr) {
+            if (op.kind != CloseTranslation::QueryOp::Kind::Resolve) continue;
+            const Resource* const resolved = f.find_serial<Resource>(
+                op.resolve.dst, op.resolve.dst_serial, Kind::Resource);
+            if (resolved == nullptr || readback_overlap(*resolved, *r)) {
                 translation_->refusal = "close-fallback:resolve-overwritten";
                 if (t_parallel_replay_abort != nullptr) *t_parallel_replay_abort = true;
                 return false;
@@ -271,7 +311,8 @@ void Replayer::resolve_query(const cmd::ResolveQuery& c) {
     if (heap == nullptr || dst == nullptr || dst->buffer() == nullptr) return;
     if (Frontend::readback_host(*dst) != nullptr) {
         if (translation_ != nullptr) {
-            translation_->query_ops.push_back({.resolve = c});
+            translation_->query_ops.push_back(
+                {.kind = CloseTranslation::QueryOp::Kind::Resolve, .resolve = c});
         } else {
             f.defer_resolve(c);
         }

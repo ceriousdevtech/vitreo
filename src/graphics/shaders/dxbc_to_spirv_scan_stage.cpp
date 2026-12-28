@@ -143,12 +143,9 @@ bool vertex_cull_distances_never_reject(const DxbcContainer& container) {
     return prove_cull_distance_writes(container);
 }
 
-} // namespace vitreo::graphics
-
-namespace vitreo::graphics::dxbc_spirv_detail {
-
 bool vertex_cull_distances_constant_per_instance(const DxbcContainer& container,
                                                  u32 instance_inputs) {
+    using namespace dxbc_spirv_detail;
     if (container.stage != ShaderStage::Vertex) return false;
     using Lanes = std::array<usize, 4>;
     using Registers = std::map<u64, Lanes>;
@@ -302,6 +299,9 @@ bool vertex_cull_distances_constant_per_instance(const DxbcContainer& container,
         case Sm4Opcode::F16TOF32: case Sm4Opcode::F32TOF16:
         case Sm4Opcode::ROUND_NE: case Sm4Opcode::ROUND_NI:
         case Sm4Opcode::ROUND_PI: case Sm4Opcode::ROUND_Z:
+        case Sm4Opcode::COUNTBITS: case Sm4Opcode::FIRSTBIT_HI:
+        case Sm4Opcode::FIRSTBIT_LO: case Sm4Opcode::FIRSTBIT_SHI:
+        case Sm4Opcode::BFREV:
             sources = 1;
             break;
         case Sm4Opcode::SINCOS:
@@ -315,6 +315,7 @@ bool vertex_cull_distances_constant_per_instance(const DxbcContainer& container,
             sources = 2;
             break;
         case Sm4Opcode::IMUL: case Sm4Opcode::UMUL: case Sm4Opcode::UDIV:
+        case Sm4Opcode::UADDC: case Sm4Opcode::USUBB:
             destinations = 2;
             sources = 2;
             break;
@@ -330,6 +331,13 @@ bool vertex_cull_distances_constant_per_instance(const DxbcContainer& container,
             break;
         case Sm4Opcode::MAD: case Sm4Opcode::IMAD: case Sm4Opcode::UMAD:
         case Sm4Opcode::MOVC: case Sm4Opcode::UBFE: case Sm4Opcode::IBFE:
+            sources = 3;
+            break;
+        case Sm4Opcode::BFI:
+            sources = 4;
+            break;
+        case Sm4Opcode::SWAPC:
+            destinations = 2;
             sources = 3;
             break;
         case Sm4Opcode::LD: case Sm4Opcode::LD_RAW: case Sm4Opcode::LD_STRUCTURED:
@@ -406,6 +414,10 @@ bool vertex_cull_distances_constant_per_instance(const DxbcContainer& container,
     }
     return false;
 }
+
+}  // namespace vitreo::graphics
+
+namespace vitreo::graphics::dxbc_spirv_detail {
 
 const char* DxbcTranslator::prove_ordered_workgroups() const {
     // D3D11 sync only rendezvouses the group when _t is present. A legacy
@@ -1170,6 +1182,8 @@ DxbcMathContract math_contract_of(const DxbcContainer& container) {
             // D3D10_SB_GLOBAL_FLAG_REFACTORING_ALLOWED (measured with fxc:
             // `dcl_globalFlags refactoringAllowed` is 0x0100086a).
             contract.refactoring_allowed = (token & (1u << 11)) != 0u;
+            contract.denormals_optional =
+                (token & dxbc_vitreo_ext::kGlobalFlagDenormalsOptional) != 0u;
         } else if (!is_declaration(opcode) && ((token >> 19) & 0xFu) != 0u) {
             contract.uses_precise = true;
         }

@@ -48,6 +48,8 @@
 ///       held for the whole of a shared ExecuteCommandLists / Signal / Wait
 ///       (one backend queue: submissions are ordered there anyway). An
 ///       exclusive holder excludes every replay and does not take it.
+///   MakeResident and Evict only look their objects up, and
+///   EnqueueMakeResident signals its fence as Fence Signal does: shared.
 ///   Resource GetDesc also runs shared: its description is immutable after
 ///   creation, and the shared hold protects the resource's lifetime.
 ///   Fence GetCompletedValue runs shared with m_remove_mutex, protecting
@@ -57,10 +59,18 @@
 ///   events under the same mutex; with a NULL event it flushes the backend
 ///   under m_replay_mutex and waits with the hold given up. Heap and
 ///   CommandQueue GetDesc run shared: both descriptions are fixed at
-///   creation. CreateHeap, CreateCommittedResource and CreatePlacedResource
+///   creation. A Present the submission thread shows runs there like a
+///   submission (shared, with m_replay_mutex), unless its queue is held
+///   behind a fence wait or exclusive work has waited for some Presents
+///   (Frontend::tidy_due). CreateHeap, CreateCommittedResource and
+///   CreatePlacedResource
 ///   run shared in their ordinary forms: the new object and its GPU VA range
 ///   are staged (m_staged_objects, m_staged_va_ranges) until the next
-///   exclusive caller merges them. Each exclusive call made while a replay holds the lock
+///   exclusive caller merges them. So do the pipeline creations
+///   (CreateGraphicsPipelineState, CreateComputePipelineState,
+///   CreatePipelineState), whose translation holds no lock at all, and
+///   ID3D12PipelineLibrary's calls, which take the library's own mutex.
+///   Each exclusive call made while a replay holds the lock
 ///   waits for that replay, and its raised writer flag holds back every
 ///   recording thread meanwhile, so calls a game makes every frame stay
 ///   off the exclusive path when they can.
@@ -84,6 +94,7 @@
 /// (suspend(), FrontendWaitUnlock), and guest code that may block never runs
 /// under the lock (Frontend::call_guest_unlocked).
 
+#include "vitreo/wait_trace.hpp"
 #include <vitreo/common.hpp>
 
 #include <atomic>
@@ -133,6 +144,17 @@ public:
     /// thread had to wait for another holder.
     bool lock(Mode mode);
     void unlock();
+
+    /// A hold try_lock_shared() took. Null: it took none.
+    struct Brief {
+        void* thread{nullptr};
+        std::atomic<u32>* readers{nullptr};
+        explicit operator bool() const noexcept { return thread != nullptr; }
+    };
+    /// Acquire in Shared or Recording mode for a thread that has no hold, or
+    /// do nothing when it has one or would have to wait.
+    [[nodiscard]] Brief try_lock_shared(Mode mode);
+    void unlock_shared(Brief brief);
 
     /// The calling thread's hold: its depth and mode (None at depth 0).
     [[nodiscard]] u32 depth() const;
@@ -184,13 +206,15 @@ private:
     std::atomic<bool> m_writer{false};
     std::atomic<bool> m_recording_window{false};
     std::mutex m_admission_mutex;
-    std::condition_variable m_admission_cv;
+    diagnostics::wait_trace::Condition<std::condition_variable> m_admission_cv{
+        diagnostics::wait_trace::Kind::HostLock};
     void notify_readers();
     /// Held by the exclusive owner for its whole hold.
     std::mutex m_writer_mutex;
     /// The writer's wait for readers to drain.
     std::mutex m_drain_mutex;
-    std::condition_variable m_drain_cv;
+    diagnostics::wait_trace::Condition<std::condition_variable> m_drain_cv{
+        diagnostics::wait_trace::Kind::HostLock};
     std::chrono::microseconds m_recording_drain_window;
     std::atomic<u64> m_upgrades{0};
 };

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// Rotate instruction execution (ROL, ROR, RCL, RCR) - CPU-023
+// Rotate instruction execution (ROL, ROR, RCL, RCR)
 
 #include "core/cpu/rotate_flags.hpp"
 #include "exec_ops.hpp"

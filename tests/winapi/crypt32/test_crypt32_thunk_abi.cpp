@@ -99,9 +99,9 @@ TEST_F(Crypt32FullTest, WinTrustExportsUseProviderStateImplementation) {
 }
 
 TEST_F(Crypt32FullTest, ChainEngineAndOidInstallHaveCorrectStdcallArity) {
-    // Battle.net NetworkService: missing-export stubs for these APIs used
-    // stdcall_bytes=0, which corrupted the x86 stack after ServerHello
-    // (STATUS_ACCESS_VIOLATION near address 0x2a).
+    // An x86 stdcall function pops its own arguments. The missing-export stub
+    // has stdcall_bytes=0, so it cannot stand in for these APIs: the caller's
+    // stack would be wrong after the call.
     auto exports = create_crypt32_thunks(*m_mgr);
     auto find = [&](const char* name) {
         return std::find_if(exports.entries.begin(), exports.entries.end(),

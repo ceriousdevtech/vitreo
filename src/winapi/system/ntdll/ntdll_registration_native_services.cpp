@@ -18,6 +18,7 @@
 #include "winapi/core/export_table.hpp"
 #include "winapi/system/ntdll/nt_query_attributes_file.hpp"
 #include "winapi/system/ntdll/io/file.hpp"
+#include "winapi/advapi32/security/object_security.hpp"
 #include "winapi/advapi32/security/security.hpp"
 #include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/system/ntdll/vm/file_mapping.hpp"
@@ -62,10 +63,7 @@ void ntdll_NtDuplicateObject(Marshaler& m, NtdllExtManager& mgr) {
 
             if (handles == nullptr || target_ptr == 0 ||
                 source_process != kCurrentProcess ||
-                target_process != kCurrentProcess ||
-                (options & ~(kDuplicateCloseSource |
-                             kDuplicateSameAccess |
-                             kDuplicateSameAttributes)) != 0) {
+                target_process != kCurrentProcess) {
                 m.set_return(nt_status::STATUS_INVALID_PARAMETER);
                 return;
             }
@@ -75,9 +73,15 @@ void ntdll_NtDuplicateObject(Marshaler& m, NtdllExtManager& mgr) {
                 : ((attributes & kObjInherit) != 0
                        ? HandleFlags::Inherit
                        : 0);
-            const u32 access = (options & kDuplicateSameAccess) != 0
-                ? handles->get_access(source)
-                : desired_access;
+            SecurityStubs* const security =
+                mgr.file_manager() != nullptr ? mgr.file_manager()->security_stubs() : nullptr;
+            // The pseudo handle for the current thread holds every right.
+            u32 access = source == kCurrentThread ? HandleAccess::All : handles->get_access(source);
+            u32 access_error = error_codes::ERROR_SUCCESS;
+            if ((options & kDuplicateSameAccess) == 0) {
+                access_error = object_security::duplicate_access(security, *handles, source,
+                                                                 desired_access, access);
+            }
             Handle duplicate = NULL_HANDLE;
             const HandleType type = handles->get_type(source);
             VITREO_TRACE(
@@ -88,7 +92,9 @@ void ntdll_NtDuplicateObject(Marshaler& m, NtdllExtManager& mgr) {
                 static_cast<unsigned>(source),
                 static_cast<unsigned>(target_process), access, attributes,
                 options, handle_type_to_string(type));
-            if (type == HandleType::FileMapping &&
+            if (access_error != error_codes::ERROR_SUCCESS) {
+                // Refused: no duplicate, *TargetHandle is NULL.
+            } else if (type == HandleType::FileMapping &&
                 mgr.file_mapping_manager() != nullptr) {
                 duplicate = mgr.file_mapping_manager()->duplicate_handle(
                     source, flags, access);
@@ -105,24 +111,29 @@ void ntdll_NtDuplicateObject(Marshaler& m, NtdllExtManager& mgr) {
             } else if ((type == HandleType::Thread ||
                         source == kCurrentThread) &&
                        mgr.thread_manager() != nullptr) {
-                // With or without DUPLICATE_SAME_ACCESS: duplicating the
-                // current-thread pseudo-handle with an explicit DesiredAccess
-                // is how a thread obtains a real handle to itself (Learn,
-                // DuplicateHandle / GetCurrentThread). Thread handles carry
-                // no per-handle access mask here, so the duplicate is not
-                // narrowed to DesiredAccess.
+                // Duplicating the current-thread pseudo-handle is how a
+                // thread obtains a real handle to itself (Learn,
+                // DuplicateHandle / GetCurrentThread).
                 duplicate = mgr.thread_manager()->duplicate_thread_handle(
-                    source);
+                    source, flags, access);
                 if (duplicate == INVALID_HANDLE) duplicate = NULL_HANDLE;
+            } else if (type == HandleType::Token && security != nullptr) {
+                if (!security->duplicate_token_handle(source, access, flags, duplicate)) {
+                    duplicate = NULL_HANDLE;
+                }
             }
 
             if ((options & kDuplicateCloseSource) != 0) {
                 (void)handles->close(source);
             }
             if (duplicate == NULL_HANDLE) {
-                m.set_return(type == HandleType::Invalid
-                    ? nt_status::STATUS_INVALID_HANDLE
-                    : nt_status::STATUS_NOT_SUPPORTED);
+                (void)m.write_ptr(target_ptr, 0);
+                u32 status = nt_status::STATUS_NOT_SUPPORTED;
+                if (type == HandleType::Invalid) status = nt_status::STATUS_INVALID_HANDLE;
+                if (access_error == error_codes::ERROR_ACCESS_DENIED) status = nt_status::STATUS_ACCESS_DENIED;
+                if (access_error == 1314u) status = 0xC0000061u;   // STATUS_PRIVILEGE_NOT_HELD
+                if (access_error == error_codes::ERROR_INVALID_ACL) status = 0xC0000077u;   // STATUS_INVALID_ACL
+                m.set_return(status);
                 return;
             }
             const auto wrote = m.cpu_is_64bit()

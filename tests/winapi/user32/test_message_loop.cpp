@@ -1,5 +1,5 @@
 /// @file test_message_loop.cpp
-/// @brief Tests for MessageLoopManager (WIN32-053)
+/// @brief Tests for MessageLoopManager
 
 #include <gtest/gtest.h>
 #include <vitreo/common.hpp>
@@ -549,9 +549,8 @@ TEST_F(MessageLoopManagerTest, TranslateMessageProducesControlCharForCtrlLetter)
 // ============================================================================
 //
 // Windows produces a WM_CHAR carrying the ASCII control code for Escape,
-// Backspace, Tab and Return. Escape was previously absent, so applications
-// that cancel on WM_CHAR 0x1B -- StarCraft's in-game menu among them -- saw the
-// key as dead.
+// Backspace, Tab and Return. A program that cancels a menu or a dialog on
+// WM_CHAR 0x1B sees a dead key when Escape produces none.
 
 TEST_F(MessageLoopManagerTest, TranslateMessageProducesCharForEscape) {
     auto mlm = make_mlm();
@@ -592,9 +591,8 @@ TEST_F(MessageLoopManagerTest, TranslateMessageProducesControlCharsForEditingKey
 // ---------------------------------------------------------------------------
 //
 // Workers own per-thread queues (HWND owner_thread_id / PostThreadMessage).
-// MsgWait must still consult object handles (StarCraft Modem) *and* wake when
-// a matching message is posted (Chromium MessagePumpForUI on a non-tid=1 UI
-// thread).
+// MsgWait must still consult object handles *and* wake when a matching message
+// is posted: a program's UI thread can be any thread, not only tid 1.
 
 class WorkerMsgWaitTest : public MessageLoopManagerTest {
 protected:
@@ -1038,11 +1036,11 @@ TEST_F(WorkerMsgWaitTest, DelayedSetEventWakesBlockingWait) {
 }
 
 TEST_F(WorkerMsgWaitTest, PostedMessageWakesHandleWaitWithoutSliceDelay) {
-    // Chromium's UI thread (not tid 1) waits in MsgWaitForMultipleObjectsEx
-    // with one event handle and QS_ALLINPUT. The wait parks on ntsync, which
-    // a PostMessage cannot see, so before the per-thread message event it
-    // was only discovered at the next 16 ms re-check. Every wake must now be
-    // event-driven: the post has to end the wait within a few milliseconds.
+    // A UI thread that is not tid 1 waits in MsgWaitForMultipleObjectsEx with
+    // one event handle and QS_ALLINPUT. The wait parks on ntsync, which does
+    // not see a PostMessage by itself, so the thread's message event is
+    // waited on beside the handles. Every wake must be event-driven: the post
+    // has to end the wait within a few milliseconds, not at a 16 ms re-check.
     auto mlm = make_mlm();
     mlm.set_sync_manager(&sync_);
 
@@ -1065,7 +1063,7 @@ TEST_F(WorkerMsgWaitTest, PostedMessageWakesHandleWaitWithoutSliceDelay) {
     std::this_thread::sleep_for(std::chrono::milliseconds(30));
     windowing::MSG work{};
     work.hwnd = NULL_HWND;
-    work.message = 0x0401; // kMsgHaveWork
+    work.message = 0x0401; // WM_USER + 1
     work.target_thread_id = 5;
     posted_at = std::chrono::steady_clock::now();
     ASSERT_TRUE(queue.post(work));
@@ -1082,13 +1080,13 @@ TEST_F(WorkerMsgWaitTest, PostedMessageWakesHandleWaitWithoutSliceDelay) {
 }
 
 TEST_F(WorkerMsgWaitTest, PostedThreadMessageWakesMsgWait) {
-    // Chromium MessagePumpForUI WaitForWork: nCount can be 0 with QS_ALLINPUT.
+    // nCount can be 0 with QS_ALLINPUT: the call then waits for messages alone.
     auto mlm = make_mlm();
     mlm.set_sync_manager(&sync_);
 
     windowing::MSG work{};
     work.hwnd = NULL_HWND;
-    work.message = 0x0401; // kMsgHaveWork
+    work.message = 0x0401; // WM_USER + 1
     work.target_thread_id = 5;
     ASSERT_TRUE(queue.post(work));
 
@@ -1125,7 +1123,7 @@ TEST_F(WorkerMsgWaitTest, SeenInputIgnoredUnlessInputAvailable) {
 }
 
 // MWMO_WAITALL must surface WAIT_ABANDONED_0 after acquiring an abandoned
-// mutex (08c M7); swallowing it leaves ownership taken and the wait stuck.
+// mutex; swallowing it leaves ownership taken and the wait stuck.
 TEST_F(WorkerMsgWaitTest, WaitAllReportsAbandonedMutex) {
     auto mlm = make_mlm();
     mlm.set_sync_manager(&sync_);
@@ -1184,8 +1182,8 @@ TEST_F(WorkerMsgWaitTest, PostedMessageWakesAlongsideUnsignaledHandle) {
 }
 
 TEST_F(MessageLoopManagerTest, MainThreadMsgWaitWakesOnSetEventWithoutMessage) {
-    // tid=1 path must park on ntsync (not message-CV alone) so Mojo trap
-    // SetEvent wakes MsgWait even when no WM_* is posted.
+    // tid=1 path must park on ntsync (not message-CV alone) so a SetEvent from
+    // another thread wakes MsgWait even when no WM_* is posted.
     auto mlm = make_mlm();
     HandleTable handles;
     SyncManager sync{handles};
@@ -1225,8 +1223,8 @@ TEST_F(MessageLoopManagerTest, MainThreadMsgWaitWakesOnSetEventWithoutMessage) {
 // hWnd and message-range filters to them. Reporting a synthesized message the
 // filter excludes turns a filtered drain such as
 // `while (PeekMessage(&m, hwnd, min, max, PM_REMOVE))` into an infinite spin,
-// which is exactly what a Chromium message pump does while asking whether a
-// character message is pending.
+// and a message pump may use exactly such a drain to ask whether a character
+// message is pending.
 
 TEST_F(MessageLoopManagerTest, MsgWaitSeesPendingPaintWithoutValidatingIt) {
     PaintingManager paint_mgr{&hwnd_mgr};
@@ -1310,8 +1308,8 @@ TEST_F(MessageLoopManagerTest, SynthesizedPaintHonoursTheWindowFilter) {
 
 TEST_F(MessageLoopManagerTest, RepeatedFilteredPeekTerminates) {
     // The storm this guards against: a dirty window plus a filtered drain.
-    // On Windows the loop below ends immediately; before the filter was
-    // honoured it ran forever.
+    // On Windows the loop below ends immediately; if the filter is not
+    // honoured it runs forever.
     constexpr u32 WM_CHAR_FIRST = 0x0102;
     constexpr u32 WM_CHAR_LAST  = 0x0103;
 

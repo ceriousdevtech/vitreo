@@ -1041,9 +1041,12 @@ bool Frontend::state_object_build_kernel(StateObjectBuild& b, Device& device, Gu
             else d3d12_diag("%s: %s", api, program.failure.c_str());
             built = E_INVALIDARG;
         } else {
+            CompiledShader kernel;
             built = compile_shader(program.container, ::vitreo::graphics::ShaderStage::Compute,
-                                   pso->cs, api, pso->root.get(),
+                                   kernel, api, pso->root.get(),
                                    D3D12_SHADER_VISIBILITY_ALL);
+            kernel.rt_samplers = std::move(local_samplers);
+            pso->cs = std::move(kernel);
             if (built == S_OK) built = finish_compute_pipeline(*pso, api);
         }
     }
@@ -1055,7 +1058,6 @@ bool Frontend::state_object_build_kernel(StateObjectBuild& b, Device& device, Gu
         m.set_return(built);
         return false;
     }
-    pso->cs.rt_samplers = std::move(local_samplers);
     so->local_views = program.local_views;
     so->record_views.clear();
     for (const auto& [owner, list] : program.owner_views) {

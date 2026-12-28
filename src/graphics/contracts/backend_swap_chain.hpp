@@ -71,13 +71,6 @@ public:
     [[nodiscard]] virtual bool clear_back_buffer(
         const std::array<float, 4>& color) = 0;
 
-    /// Clear the swap-chain depth/stencil attachment. Default is unsupported
-    /// so test backends keep using the next-pass load-action path.
-    [[nodiscard]] virtual bool clear_depth(float depth) {
-        (void)depth;
-        return false;
-    }
-
     [[nodiscard]] virtual bool present(unsigned sync_interval,
                                        unsigned flags) = 0;
 
@@ -229,6 +222,13 @@ public:
     /// swap chain this is the multisample texture, not the 1x resolve.
     /// Lifetime is the swap chain. Default is no distinct colour target.
     [[nodiscard]] virtual BackendTexture2D* color_target() noexcept {
+        return nullptr;
+    }
+
+    /// The depth-stencil attachment of begin_render_pass, as a texture other
+    /// passes can attach and clear (multisampled when the colour target is).
+    /// Lifetime is the swap chain. Null when the chain has no depth.
+    [[nodiscard]] virtual BackendTexture2D* depth_target() noexcept {
         return nullptr;
     }
 };

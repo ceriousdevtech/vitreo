@@ -406,7 +406,7 @@ TEST_F(MessageQueueTest, PostedInputMessageIsPostedClass) {
 
 TEST_F(MessageQueueTest, GetQueueStatusReportsPostedWork) {
     // Learn: high word = present types; low word = changed-since-last-call.
-    // Chromium MessagePumpForUI relies on a non-zero hint for kMsgHaveWork.
+    // A message pump can rely on a non-zero result as the sign of posted work.
     HwndManager hwnd_mgr;
     EXPECT_EQ(queue.get_queue_status(QS::ALLINPUT, 1, hwnd_mgr), 0u);
 

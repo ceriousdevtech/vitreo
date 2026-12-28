@@ -136,11 +136,51 @@
     void unbind_outputs_overlapping(ContextState& state,
                                     const BoundSubresources& written,
                                     u32 classes);
-    /// OMSetRenderTargets (NumUAVs 0) and
-    /// OMSetRenderTargetsAndUnorderedAccessViews, with Learn's three cases and
-    /// the measured validation that drops the whole call.
-    void set_output_merger(GuestAddr context, u32 num_rtvs, GuestAddr rtvs,
-                           GuestAddr dsv, u32 uav_start, u32 num_uavs,
-                           GuestAddr uavs, GuestAddr initial_counts);
+    /// The output merger's views.
+    struct BoundOutputs {
+        std::array<GuestAddr, 8> rtvs{};
+        GuestAddr dsv{0};
+        std::array<GuestAddr, d3d11::UAV_SLOTS> uavs{};
+    };
+    /// OMSetRenderTargetsAndUnorderedAccessViews' arguments but the initial
+    /// counts; OMSetRenderTargets is the form with NumUAVs 0.
+    struct OutputMergerCall {
+        u32 num_rtvs{0};
+        GuestAddr rtvs{0};
+        GuestAddr dsv{0};
+        u32 uav_start{0};
+        u32 num_uavs{0};
+        GuestAddr uavs{0};
+    };
+    /// What such a call does.
+    struct OutputMergerPlan {
+        /// The views bound after it.
+        BoundOutputs outputs{};
+        /// The ones it names, as far as they are valid.
+        GuestAddr new_dsv{0};
+        std::array<GuestAddr, d3d11::UAV_SLOTS> new_uavs{};
+        /// Index into ppUnorderedAccessViews (and pUAVInitialCounts) per u#
+        /// slot.
+        std::array<u32, d3d11::UAV_SLOTS> uav_index{};
+        /// The subresources they cover: the render targets', then the UAVs'
+        /// (with room for the depth-stencil view's).
+        std::array<BoundSubresources, 8 + d3d11::UAV_SLOTS + 1> written{};
+        usize written_count{0};
+    };
+    /// Work out what @p call does to @p context with @p current bound:
+    /// Learn's three cases and the measured validation. False: the call is
+    /// dropped whole. Changes nothing, and reads nothing but the arguments
+    /// and what the named views were created with.
+    [[nodiscard]] bool plan_output_merger(GuestAddr context,
+                                          const OutputMergerCall& call,
+                                          const BoundOutputs& current,
+                                          OutputMergerPlan& plan);
+    /// OMSetRenderTargets and OMSetRenderTargetsAndUnorderedAccessViews.
+    void set_output_merger(GuestAddr context, const OutputMergerCall& call,
+                           GuestAddr initial_counts);
+    /// Move @p outputs, the views bound after every call recorded so far
+    /// (nullopt: not known), past the call at @p slot that is recorded now.
+    void follow_bound_outputs(Marshaler& m, usize slot, GuestAddr context,
+                              std::optional<BoundOutputs>& outputs);
     [[nodiscard]] GuestAddr create_query(
         GuestAddr device_owner, u32 query_type, u32 misc_flags);

@@ -30,8 +30,9 @@ using namespace vitreo::graphics::dxbc_spirv_test;
 // Microsoft Learn (dcl_resource_raw / ByteAddressBuffer.Load): a raw buffer
 // has no element type and no format -- it is addressed by byte offset and read
 // as 32-bit words. Unlike a typed buffer there is nothing for the sampler to
-// decode, so it stays a storage buffer rather than becoming a texture. UE5's
-// RHI creates one during initialisation, so refusing the declaration is fatal.
+// decode, so it stays a storage buffer rather than becoming a texture. A
+// program may create such a shader during initialisation, where a refused
+// declaration is fatal.
 // Learn (StructuredBuffer / ByteAddressBuffer, resource bounds checking):
 // a load past the view returns 0 and a store is dropped. With the frontend's
 // guard option the translator reads the view's word count from the push
@@ -40,8 +41,8 @@ using namespace vitreo::graphics::dxbc_spirv_test;
 // against Windows with tools/oracle_probe/oob_read_cs.hlsl.
 // D3D11 functional spec / HLSL `precise`: OpcodeToken0 bits 22:19 mark an
 // instruction the driver may not fuse, reassociate or otherwise refactor.
-// UE marks every clip-position op precise so its depth prepass and base
-// pass (different shaders) produce bit-identical z for the GREATER_EQUAL
+// A renderer can mark every clip-position op precise so that its depth prepass and
+// base pass (different shaders) produce bit-identical z for the GREATER_EQUAL
 // depth test. SPIR-V carries that as NoContraction, which the MSL compiler
 // lowers to optnone helpers: SPIRV-Cross's spvFAdd, and vitreoFMul for the
 // multiply -- fma(l, r, -0.0), because spvFMul's fma(l, r, 0) turns a -0
@@ -254,10 +255,10 @@ TEST(DxbcToSpirvTest, DivisionIsTheGpusOwnOnRequest) {
     EXPECT_NE(same.find("in.POSITION0 / in.POSITION0"), std::string::npos) << same;
 }
 
-// DxbcMathContract::requires_safe_math: only a Relaxed library's compares
-// need the NaN tests written out (ShaderAluGpu.SelfComparesSeeNaNInEveryMathMode
-// has the results).
-TEST(DxbcToSpirvTest, ComparesTestForNaNOnlyWhereTheLibraryIsRelaxed) {
+// DxbcMathContract::requires_safe_math: a Relaxed library's compares go
+// through the helper that keeps their NaN results
+// (ShaderAluGpu.ComparesSeeNaNOperandsInEveryMathMode runs them).
+TEST(DxbcToSpirvTest, ComparesAreIeeeWhereTheLibraryIsRelaxed) {
     for (const bool refactoring : {false, true}) {
         DxbcContainer container{};
         container.shader_model_major = 5;
@@ -282,17 +283,36 @@ TEST(DxbcToSpirvTest, ComparesTestForNaNOnlyWhereTheLibraryIsRelaxed) {
         const auto result = translate_dxbc_to_spirv(container);
         ASSERT_TRUE(result.valid()) << result.failure;
         EXPECT_TRUE(spirv_contains_opcode(result.spirv, /*OpFOrdLessThan=*/184u));
-        EXPECT_EQ(spirv_contains_opcode(result.spirv, /*OpIsNan=*/156u), refactoring);
+        EXPECT_FALSE(spirv_contains_opcode(result.spirv, /*OpIsNan=*/156u));
+        MslCompileOptions msl_options{};
+        msl_options.argument_buffers = false;
+        const auto msl = compile_spirv_to_msl(result.spirv.data(), result.spirv.size(),
+                                              ShaderStage::Vertex, msl_options);
+        ASSERT_TRUE(msl.valid());
+        const std::string text(msl.msl_text());
+        const bool helper = text.find("vitreoLess(", text.find("main0(")) != std::string::npos;
+        EXPECT_EQ(helper, refactoring) << text;
+        // The mode inside the helper (or its isnan() form) is what makes it
+        // IEEE-754's. The results alone do not show it is there: Metal gets a
+        // four-lane compare right without it, a scalar one wrong.
+        if (refactoring) {
+            const auto body = text.find("vitreoLess(T l, T r) {\n");
+            ASSERT_NE(body, std::string::npos) << text;
+            const std::string helper_text = text.substr(body, text.find("\n}", body) - body);
+            EXPECT_TRUE(helper_text.find("#pragma METAL fp math_mode(safe)\n") != std::string::npos ||
+                        helper_text.find("metal::isnan(l) || metal::isnan(r)") != std::string::npos)
+                << helper_text;
+        }
     }
 }
 
 // A depth prepass and a later pass over the same geometry run different
 // vertex shaders with the same position code, and D3D gives both the same
-// bits (engines depth-test the second pass EQUAL / GREATER_EQUAL against the
+// bits (the second pass can be depth-tested EQUAL / GREATER_EQUAL against the
 // first). The rasterized position is therefore [[invariant]] in every vertex
 // shader -- including one with nothing precise, compiled under
-// refactoringAllowed, which is how fxc ships UE4's base-pass and depth-only
-// shaders -- and the frontends compile it with preserveInvariance.
+// refactoringAllowed, the flag fxc sets by default -- and the frontends
+// compile it with preserveInvariance.
 TEST(DxbcToSpirvTest, RasterizedPositionIsInvariantWithoutPrecise) {
     DxbcContainer container{};
     container.shader_model_major = 5;
@@ -328,7 +348,7 @@ TEST(DxbcToSpirvTest, RasterizedPositionIsInvariantWithoutPrecise) {
 }
 
 // The guard's size table has one entry per slot: t9's load is checked
-// against entry 9 (not t1's, as a `slot & 7` index did) and u1 against the
+// against entry 9 (a `slot & 7` index would read t1's) and u1 against the
 // first UAV entry after all 128 t# entries.
 // D3D11.3 22.3.2 / 22.19.2: refactoring is allowed only under
 // dcl_globalFlags refactoringAllowed (fxc: 0x0100086a) and never on a
@@ -384,10 +404,10 @@ TEST(DxbcToSpirvTest, MathContractReadsRefactoringFlagAndInstructionPrecise) {
 //   sqrt r0.x, |r0.y|
 //   frc r0.x, -r0.y
 //   ftoi r0.y, -r0.y
-// Source operand modifiers on these instructions were silently dropped:
-// UE's FFT bloom flips its twiddle angle with exactly that movc, so the
-// inverse transform ran forward and the game's bloom was garbage. Measured
-// against a real D3D11 runtime with tools/oracle_probe/d3d11_dxbc_compute_probe.c.
+// The source operand modifiers on these instructions must be honoured: an
+// FFT shader can flip its twiddle angle with exactly that movc, and without
+// the negation the inverse transform would run forward. Measured against a
+// real D3D11 runtime with tools/oracle_probe/d3d11_dxbc_compute_probe.c.
 static const u8 cs_operand_modifiers[] = {
     0x44, 0x58, 0x42, 0x43, 0x84, 0x6f, 0x01, 0x62, 0xc2, 0xe2, 0x67, 0x19,
     0x09, 0xb7, 0x8c, 0x1d, 0xd4, 0xc3, 0x82, 0x60, 0x01, 0x00, 0x00, 0x00,

@@ -2,7 +2,7 @@
 // Vitreo - Windows Runtime Engine for macOS ARM64
 
 /// @file jit_compiler.cpp
-/// @brief Copy-and-patch JIT compiler implementation (CPU-040)
+/// @brief Copy-and-patch JIT compiler implementation
 ///
 /// Compiles decoded x86 BasicBlocks into ARM64 machine code using
 /// direct instruction encoding. Uses lazy flag evaluation to avoid
@@ -16,6 +16,7 @@
 ///   X30 = LR (saved/restored in prologue/epilogue for BLR calls)
 
 #include "direct_access.hpp"
+#include "jit_tier_queue.hpp"
 #include "jit_crash_breadcrumbs.hpp"
 constinit thread_local volatile vitreo::cpu::jit::JitCrashBreadcrumbs
     vitreo::cpu::jit::jit_crash_breadcrumbs{};
@@ -184,11 +185,9 @@ struct CompileWindowTimer {
 JitCompiler::SelectedPinLayout JitCompiler::select_pin_layout(
     const BasicBlock& block) const noexcept {
     // Fixed pins for both bitnesses: the low eight guest GPRs, ESP/EBP in
-    // X12/X13. Per-block x64 selection (VITREO_JIT_DYNAMIC_PINS) paid a layout
-    // compare on every linked hop and a spill/reload wherever neighbouring
-    // blocks chose differently; on a 64-bit title menu the fixed layout
-    // measured 18.2 FPS against 16.8 dynamic on the same build (and 18.1-18.8
-    // vs 15.1-15.8). Removed.
+    // X12/X13. A layout chosen per block would cost a layout compare on every
+    // linked hop and a spill/reload wherever neighbouring blocks chose
+    // differently (measured on one build: 18.2 FPS fixed, 16.8 per block).
     SelectedPinLayout selected;
     selected.arm.fill(0xFF);
 
@@ -219,6 +218,9 @@ JitCompiler::SelectedPinLayout JitCompiler::select_pin_layout(
     if (block.is_64bit && m_cfg.linear64 && selected.linear_base_pinned) {
         selected.id |= u64{1} << 42;
     }
+    if (!block.is_64bit && m_cfg.linear32_jit_view && selected.linear_base_pinned) {
+        selected.id |= u64{1} << 43;  // X15 is the view base
+    }
     return selected;
 }
 
@@ -233,7 +235,7 @@ CompiledBlock* JitCompiler::compile(const BasicBlock& source_block,
         explicit StoreOnlyScope(bool& f) : flag(f), saved(f) { flag = false; }
         ~StoreOnlyScope() { flag = saved; }
     } store_only_scope{m_store_only};
-    m_direct_given_up = m_cfg.linear64_jit_view && direct_access_given_up();
+    m_direct_given_up = m_cfg.jit_view() && direct_access_given_up();
     const bool ts_counting = tstats::measuring();
     const bool ts_timing = tstats::timing();
     const u64 ts_start = ts_timing ? tstats::now_ticks() : 0;
@@ -296,6 +298,17 @@ namespace {
 std::atomic<bool> g_reach_knobs_loaded{false};
 std::atomic<bool> g_reach_knob_fatal{false};
 std::atomic<i64> g_reach_knob_words{0};
+}  // namespace
+
+namespace {
+/// A word of an emitted block that linking may write (jit_direct_link.cpp): a
+/// slot's guard, a branch, or the place of one that is not known yet.
+constexpr bool is_link_word(u32 w) noexcept {
+    constexpr u32 kGuard = arm64::ldr_w_uoff(
+        17, REG_JIT_CTX, static_cast<u32>(offsetof(JitContext, link_generation)) >> 2);
+    return w == 0 || w == kGuard || (w & 0xFF000010u) == 0x54000000u ||
+           (w & 0x7C000000u) == 0x14000000u;
+}
 }  // namespace
 
 void JitCompiler::reload_branch_reach_test_knobs_for_test() noexcept {
@@ -535,7 +548,7 @@ void trace_block_instruction(const BasicBlock& block, u32 i, u64 rip,
                                               u64 source_hash) {
     std::array<Byte, usize{1} << GuestImageRegistry::kPageShift> current;
     return block.byte_length <= current.size() &&
-           memory.copy_executable_bytes(block.start_addr, current.data(), block.byte_length) &&
+           memory.fetch_bytes(block.start_addr, current.data(), block.byte_length) &&
            fnv1a64_bytes(current.data(), block.byte_length) == source_hash;
 }
 
@@ -546,7 +559,19 @@ void JitCompiler::compile_hash_block(CompileAttempt& a) {
     u64& code_hash = a.code_hash;
     bool& have_hash = a.have_hash;
     u32& hot_dump_variant = a.hot_dump_variant;
-    if (block.byte_length != 0) {
+    if (const std::optional<u64> decoded = block.instructions.source_hash();
+        decoded && block.byte_length != 0) {
+        // The code goes by what it was decoded from. Memory may hold other
+        // bytes by now, and under their hash every thread would adopt it.
+        code_hash = *decoded;
+        have_hash = true;
+        if (const Byte* mapped = m_store_only ? nullptr : m_memory.host_ptr(
+                block.start_addr, block.byte_length)) {
+            hot_dump_variant = hot_dump::record_compile(
+                block.start_addr, mapped, static_cast<u32>(block.byte_length),
+                block.instruction_count, false);
+        }
+    } else if (block.byte_length != 0) {
         if (const Byte* mapped = m_memory.host_ptr(
                 block.start_addr, block.byte_length)) {
             have_hash = guarded_fnv1a64(mapped, block.byte_length, code_hash);
@@ -676,7 +701,7 @@ void JitCompiler::compile_build_memo_key(CompileAttempt& a) {
                                        m_cont_limit != 0,
                                    m_cfg.native_callret_arena_enabled,
                                    ir_key_policy(),
-                                   m_cfg.linear64_jit_view,
+                                   m_cfg.jit_view(),
                                    inchain_thunks_codegen(),
                                    m_residency_variant,
                                    m_cold_eager_variant};
@@ -697,29 +722,17 @@ CompiledBlock* JitCompiler::compile_adopt_memo(CompileAttempt& a,
     g_memo_compile_probes.fetch_add(1, std::memory_order_relaxed);
     JitCompileMemo::Shard& shard = JitCompileMemo::shard_for(block.start_addr);
     std::shared_lock<JitMemoLock> rlock(shard.lock);
-    const JitCompileMemo::CompiledEntry* entry = nullptr;
-    const JitCompileMemo::CompiledList* list = nullptr;
-    if (auto lit = shard.compiled.find(block.start_addr);
-        lit != shard.compiled.end()) {
-        list = &lit->second;
-        entry = lit->second.find(compiled_key);
-    }
-    if (entry != nullptr &&
-        JitCodeArena::arena_code_live(entry->record.code, entry->record.arena_generation) &&
-        // A delegate-bearing record is only reusable for a block whose
-        // decode has the same shape as the one its stencils point into.
-        // The key already pins (address, bytes, size, mode), so this can
-        // only differ if decoding is not the pure function of those the
-        // memo assumes -- in which case reuse would silently execute the
-        // wrong instruction, so refuse and compile locally.
-        (!entry->record.insns ||
-         entry->record.instruction_count == block.instruction_count) &&
+    JitCompileMemo::CompiledEntry entry;
+    const bool have_entry = shard.compiled.find(compiled_key, entry);
+    if (have_entry &&
+        JitCodeArena::arena_code_live(entry.record.code, entry.record.arena_generation) &&
         // A store-only block's shape comes from the unauthenticated
         // address index; the memo record's is a decode's.
         (!m_store_only ||
-         (entry->record.instruction_count == block.instruction_count &&
-          entry->record.ends_with_branch == block.ends_with_branch))) {
-        JitCompileMemo::CompiledRecord rec = entry->record;
+         (entry.record.instruction_count == block.instruction_count &&
+          entry.record.ends_with_branch == block.ends_with_branch))) {
+        JitCompileMemo::CompiledRecord rec{entry.record, {}};
+        shard.compiled.copy_links(entry, rec.links);
         rlock.unlock();
         g_memo_compile_hits.fetch_add(1, std::memory_order_relaxed);
         std::unique_lock<std::mutex> lock(m_compile_mutex, std::defer_lock);
@@ -729,10 +742,10 @@ CompiledBlock* JitCompiler::compile_adopt_memo(CompileAttempt& a,
             rec.code_size,
             block.start_addr,
             block.byte_length,
-            rec.arena_generation,
-            {}
+            rec.arena_generation
         });
         m_compiled_blocks.back().native_insns = rec.native_insns;
+        m_compiled_blocks.back().has_delegate = rec.has_delegate;
         m_compiled_blocks.back().terminal_opcode = rec.terminal_opcode;
         m_compiled_blocks.back().hot_dump_variant = hot_dump_variant;
         m_compiled_blocks.back().link_code_offset = rec.link_code_offset;
@@ -742,15 +755,11 @@ CompiledBlock* JitCompiler::compile_adopt_memo(CompileAttempt& a,
         m_compiled_blocks.back().cold_offset = rec.cold_offset;
         m_compiled_blocks.back().cold_size = rec.cold_size;
         m_compiled_blocks.back().pin_layout = compiled_key.pin_layout;
-        // Carry the array the shared code dereferences. publish_compiled
-        // adopts it into this thread's cache entry, so the baked pointers
-        // stay valid even if the memo is later cleared.
-        m_compiled_blocks.back().delegate_insns = std::move(rec.insns);
         symbol_map::record(m_compiled_blocks.back());
         if (!rec.links.empty()) {
-            m_direct_links[block.start_addr] = rec.links;
+            m_direct_links[block.start_addr] = std::move(rec.links);
         }
-        if (m_compiled_blocks.back().delegate_insns) {
+        if (rec.has_delegate) {
             g_memo_delegate_reuses.fetch_add(1, std::memory_order_relaxed);
         } else {
             g_memo_native_reuses.fetch_add(1, std::memory_order_relaxed);
@@ -764,14 +773,14 @@ CompiledBlock* JitCompiler::compile_adopt_memo(CompileAttempt& a,
     if (inval_stats::g_enabled) {
         using namespace inval_stats;
         u32 miss = kMissNoList;
-        if (entry != nullptr) {
-            miss = JitCodeArena::arena_code_live(entry->record.code,
-                                                 entry->record.arena_generation)
+        if (have_entry) {
+            miss = JitCodeArena::arena_code_live(entry.record.code,
+                                                 entry.record.arena_generation)
                        ? kMissShape
                        : kMissDead;
-        } else if (list != nullptr) {
+        } else if (shard.compiled.contains(block.start_addr)) {
             miss = kMissNoSameBytes;
-            list->for_each([&](const JitCompileMemo::CompiledEntry& prior) {
+            shard.compiled.for_each_at(block.start_addr, [&](const JitCompileMemo::CompiledEntry& prior) {
                 const auto& k = prior.key;
                 if (k.code_hash != compiled_key.code_hash || miss != kMissNoSameBytes) return;
                 if (k.ir_policy != compiled_key.ir_policy) { miss = kMissKeyPolicy; return; }
@@ -785,16 +794,14 @@ CompiledBlock* JitCompiler::compile_adopt_memo(CompileAttempt& a,
     }
     // Physical retire cleanup can lag a fresh compile. Preserve the
     // working-set feedback for this guest byte identity before re-emitting.
-    if (list != nullptr) {
-        list->for_each([&](const JitCompileMemo::CompiledEntry& prior) {
-            if (prior.key.code_hash == compiled_key.code_hash &&
-                !JitCodeArena::arena_code_live(prior.record.code,
-                                              prior.record.arena_generation)) {
-                JitCodeArena::note_retired_translation(prior.key.start_addr,
-                                                       prior.key.code_hash);
-            }
-        });
-    }
+    shard.compiled.for_each_at(block.start_addr, [&](const JitCompileMemo::CompiledEntry& prior) {
+        if (prior.key.code_hash == compiled_key.code_hash &&
+            !JitCodeArena::arena_code_live(prior.record.code,
+                                          prior.record.arena_generation)) {
+            JitCodeArena::note_retired_translation(prior.key.start_addr,
+                                                   prior.key.code_hash);
+        }
+    });
     // The read lock orders this miss against complete publications. A
     // later identical sequence means no new adoption candidate exists.
     observed_publications = shard.publication_sequence.load(std::memory_order_relaxed);
@@ -1096,6 +1103,7 @@ void JitCompiler::compile_reset_emit_state(CompileAttempt& a) {
     m_x87_d0_forward_in = false;
     m_x87_d0_forward_out = false;
     m_has_predecoded_delegate = false;
+    m_delegate_sites.clear();
     m_block_native_insns = 0;
     m_block_terminal_opcode = block.instructions.size() != 0
         ? static_cast<u16>(block.instructions[block.instructions.size() - 1].opcode)
@@ -1197,7 +1205,9 @@ void JitCompiler::compile_scan_flag_joins(const BasicBlock& block,
         const bool is_jcc = jcc_condition_code(instruction.opcode) != 0xFF;
         const bool is_loop = instruction.opcode == Opcode::LOOP_REL8 ||
                              instruction.opcode == Opcode::LOOPE_REL8 ||
-                             instruction.opcode == Opcode::LOOPNE_REL8;
+                             instruction.opcode == Opcode::LOOPNE_REL8 ||
+                             instruction.opcode == Opcode::JCXZ_REL8 ||
+                             instruction.opcode == Opcode::JECXZ_REL8;
         if ((is_jcc || is_loop) && instruction.operand_count != 0) {
             const OperandType type = instruction.operands[0].type;
             const bool relative = type == OperandType::Rel8 ||
@@ -1239,7 +1249,7 @@ JitCompiler::CompileStep JitCompiler::compile_tier1_seam(CompileAttempt& a) {
     const u64 code_hash = a.code_hash;
     const bool have_compiled_key = a.have_compiled_key;
     const u64& observed_publications = a.observed_publications;
-    // ---- Seam A: the Tier 1 boundary (ADR-0001) ----------------------------
+    // ---- The Tier 1 boundary (ADR-0001) ------------------------------------
     //
     // This is the last point at which the decoded instructions, the
     // instruction count and the selected pin ABI are all valid while
@@ -1248,32 +1258,19 @@ JitCompiler::CompileStep JitCompiler::compile_tier1_seam(CompileAttempt& a) {
     // so it must decide before Tier 0 has emitted anything it would have to
     // unwind.
     //
-    // The verdict is recorded for coverage and then DISCARDED. This milestone
-    // ships the IR frontend and its decline path, not an ARM64 backend, so
-    // every block continues to Tier 0 immediately below regardless of what the
-    // frontend said. When the backend lands (M6) this becomes the branch that
-    // returns Tier 1 code, and the accept rate this telemetry is collecting now
-    // is what says which opcode families are worth teaching it first.
+    // ir_attempt_block sets m_ir_emit_active when the IR backend can lower the
+    // block. A block it declines goes to the mixed plan or to Tier 0.
     //
-    // Cost when the gate is off (the default): one relaxed load of a cached
-    // static inside `ir_enabled_for`, before any instruction is touched.
     // X15 caches `linear_base + ESP` for ESP-relative stack accesses, and
     // `m_esp_frame_live` says whether the ADD that establishes it has been
     // emitted. It is COMPILE-TIME state describing a RUNTIME register, so it
     // has to be false at the start of every block -- a block is entered fresh
     // from the dispatcher with X15 undefined.
     //
-    // It was not reset here. Every other reset lives inside a memory emitter,
-    // so the invariant held only by accident: a block reaching an ESP-disp
-    // access had almost always executed some other memory op first, and that
-    // cleared the flag. When it did not, `try_esp_disp_load32` saw a stale
-    // true left by the PREVIOUS block, skipped the establisher, and emitted a
-    // bare `LDR Wd,[X15,#disp]` against an undefined register.
-    //
-    // Host SIGSEGV at guest address 0x30. The crash dump decodes it as
-    // `LDR W0,[X15,#44]` with X15 = 4. The fault is pre-existing and belongs
-    // to Tier 0; the 8/16-bit tranche only changes which blocks take which
-    // path, and therefore how often an unset frame register is consumed.
+    // The resets inside the emitters do not cover a block whose first memory
+    // access is ESP-relative: a stale true left by the PREVIOUS block would
+    // let an emitter that trusts the flag address `[X15,#disp]` with an
+    // undefined register.
     m_esp_frame_live = false;
 
     m_ir_emit_active = false;
@@ -1546,7 +1543,7 @@ void JitCompiler::compile_span_stack_proof(const BasicBlock& block,
         span_max - span_min < (1 << kLinearHostPageShift)) {
         // On unless VITREO_JIT_SPAN_STACK=0. The lease is inline (no
         // host call): a call there clobbers caller-saved state a
-        // linked guest RET still needs, and Steam branched to 0.
+        // linked guest RET still needs, and the RET can branch to 0.
         static const bool span_on = switches::core_jit::jit_span_stack.enabled();
         m_span_stack_proof = span_on;
         stack_min = span_min;
@@ -1937,6 +1934,7 @@ JitCompiler::CompileStep JitCompiler::compile_emit_body(
     attr_set(EmitAttribution::Body);
     const u32 site_base = segment != nullptr ? m_insn_pos_count : 0u;
     if (segment == nullptr) m_insn_pos_count = 0;
+    m_part_first_insn = m_insn_pos_count;
     // Recovery descriptors are per block; a stale one would tell the fault
     // handler to rebuild a record this block never elided. The stencil
     // emitter records at most one site per decoded instruction. IR can add
@@ -1973,8 +1971,8 @@ JitCompiler::CompileStep JitCompiler::compile_emit_body(
     u32 next_idiom = 0;
 
     // Tier 1 (ADR-0002) lowers the whole body instead of the stencil loop.
-    // The decision was taken at Seam A, before the prologue; by here it is
-    // final, and the loop below is skipped in its entirety rather than
+    // The decision is taken in compile_tier1_seam, before the prologue; by here
+    // it is final, and the loop below is skipped in its entirety rather than
     // consulted per instruction.
     if (m_ir_emit_active) ir_emit_block(block);
 
@@ -2230,6 +2228,7 @@ CompiledBlock* JitCompiler::compile_finish_block(CompileAttempt& a,
     const JitCompileMemo::CompiledKey& compiled_key = a.compiled_key;
     const bool have_compiled_key = a.have_compiled_key;
     const u32 hot_dump_variant = a.hot_dump_variant;
+    const Tier1Queue::Urgent urgent(m_queued_tier1 != nullptr);
     // VITREO_JIT_IND_IC_COLD: a path that skipped compile_flush_block_tails
     // must not leave deferred inline-cache rests unemitted.
     if (!m_cold_ic_rests.empty()) emit_flush_cold_ic_rests();
@@ -2321,13 +2320,13 @@ CompiledBlock* JitCompiler::compile_finish_block(CompileAttempt& a,
         }
         // Image emission ends here: nothing is placed, published or stored.
         // The words are shareable only when nothing in them is per-process:
-        // no host immediate, no decoded array baked into stencils, a live
+        // no host immediate, no delegate record outside them, a live
         // pin layout, no lazy slot (patched in place), and no
         // counter site bound to this process. Image mode counts nothing, so
         // the binders turn every tier / residency counter site into its
         // fixed branch-over form, the same in every process.
         bind_cold_counters(block.start_addr);
-        bind_tier_counter(block.start_addr);
+        bind_tier_counter(block.start_addr, block.is_64bit);
         // cont_plan_segments() never plans inline continuations on the
         // image thread: image code cannot be failed closed.
         assert(m_inline_conts.empty());
@@ -2388,10 +2387,6 @@ CompiledBlock* JitCompiler::compile_finish_block(CompileAttempt& a,
         compiled->native_insns = m_block_native_insns;
         compiled->terminal_opcode = m_block_terminal_opcode;
         compiled->hot_dump_variant = hot_dump_variant;
-        if (m_has_predecoded_delegate) {
-            compiled->decoded_owner =
-                std::make_shared<BasicBlock>(std::move(block));
-        }
         compile_timer.success = true;
         compile_timer.native_bytes = compiled->code_size;
         // Compile-record bookkeeping only: report the instructions actually
@@ -2437,7 +2432,7 @@ CompiledBlock* JitCompiler::compile_attempt(const BasicBlock& source_block,
     // is nothing to emit and -- more importantly -- nothing to emit a terminal
     // branch for: compiling one produces a bare prologue whose execution runs
     // off the end into unwritten arena and kills the host with SIGILL.
-    // A 64-bit title does this live: a guest thread calls through a null
+    // A program can reach this: a guest thread calls through a null
     // function pointer, and the rip=0 block that reaches this point is a
     // zeroed husk (0 instructions, 0 bytes). Refusing it permanently, rather
     // than deferring it, routes the dispatcher to the interpreter, which
@@ -2451,17 +2446,15 @@ CompiledBlock* JitCompiler::compile_attempt(const BasicBlock& source_block,
     // a guest callback (cli::run_guest_callback) does exactly that, on any
     // thread.
     //
-    // Measured: SIGSEGV in compute_omit_lazy_flags reading block.instructions,
-    // under JitCompiler::compile <- run_guest_callback, when a launcher UI
-    // callback ran mid-compile. flag_liveness, idiom_detector and the emit
-    // loops all index by instruction_count and trust the array behind it.
+    // The result would be a SIGSEGV in compute_omit_lazy_flags reading
+    // block.instructions, under JitCompiler::compile <- run_guest_callback:
+    // flag_liveness, idiom_detector and the emit loops all index by
+    // instruction_count and trust the array behind it.
     //
     // Copying unconditionally is cheap and is what makes this safe: BasicBlock
     // is POD fields plus a shared_ptr to the decoded array, so this is a
     // refcount bump -- NOT a clone of the instructions -- and that reference
-    // keeps the array alive even if the cache entry disappears underneath us.
-    // (The old "a cold compile storm must not clone every decoded block"
-    // reasoning predates DecodedInsns holding the array by shared_ptr.)
+    // keeps the array alive even if the cache entry disappears underneath it.
     const BasicBlock stable_block = source_block;
     const BasicBlock& block = stable_block;
     CompileWindowTimer compile_timer(block);
@@ -2505,7 +2498,8 @@ CompiledBlock* JitCompiler::compile_attempt(const BasicBlock& source_block,
     const SelectedPinLayout& selected_pins = a.selected_pins;
     const bool memo_on = a.memo_on;
     if (source_hash) {
-        if (!snapshot_still_matches(m_memory, block, *source_hash)) {
+        if (block.instructions.source_hash().value_or(*source_hash) != *source_hash ||
+            !snapshot_still_matches(m_memory, block, *source_hash)) {
             m_compile_source_changed = true;
             return nullptr;
         }
@@ -2555,7 +2549,7 @@ CompiledBlock* JitCompiler::compile_attempt(const BasicBlock& source_block,
 
     if (CompileStep done = compile_skip_gate(block)) return *done;
 
-    // Stage A2: process-wide compile memo.  If another thread (or this
+    // Process-wide compile memo.  If another thread (or this
     // thread on a previous block-cache eviction) already compiled this
     // guest VA, reuse the existing arena code without re-decoding or
     // re-emitting ARM64.  The arena is immutable RX, so sharing the
@@ -2578,7 +2572,8 @@ CompiledBlock* JitCompiler::compile_attempt(const BasicBlock& source_block,
     CompileStoreProbe ts;
     // A prediction warms this process's memo only. Persisting predictions
     // would train the translation store on code the guest may never reach.
-    if (CompileStep done = compile_probe_translation_store(a, ts, !source_hash)) {
+    const bool persistent = !source_hash || m_queued_tier1 != nullptr;
+    if (CompileStep done = compile_probe_translation_store(a, ts, persistent)) {
         if (*done != nullptr) inval_stats_timer.outcome = inval_stats::kStoreHit;
         return *done;
     }
@@ -2665,6 +2660,10 @@ CompiledBlock* JitCompiler::compile_attempt(const BasicBlock& source_block,
         ic.edge = m_cont_pending_edge;
         ic.hop_cap = m_cont_pending_hop_cap;
         m_inline_conts.push_back(ic);
+        // The part fails closed by its first word, and only while that word is
+        // the one it was filed with: it is never one that a direct link writes
+        // as well (jit_direct_link.cpp, the head of a slot).
+        if (part_may_begin_with_link(seg)) emit(arm64::nop());
         const bool delegate_before = m_has_predecoded_delegate;
         m_trace_part = m_cont_seg_next;
         m_trace_landings.push_back({seg.start_addr,
@@ -2697,11 +2696,11 @@ CompiledBlock* JitCompiler::compile_attempt(const BasicBlock& source_block,
             return nullptr;
         }
         if (!delegate_before && m_has_predecoded_delegate) {
-            // Its stencils would point into a decoded array nothing keeps.
+            // A segment takes no delegate (compile_interpreter_delegate).
             m_retry_no_cont = true;
             return nullptr;
         }
-        if (m_code_buf.size() == m_inline_conts.back().first_word) {
+        if (m_code_buf.size() == ic.first_word || is_link_word(m_code_buf[ic.first_word])) {
             m_retry_no_cont = true;
             return nullptr;
         }
@@ -2728,8 +2727,8 @@ void JitCompiler::emit_span_proof_lease(bool enter) {
     // and the caller-saved vector file, and a linked tail still needs X0 (the
     // guest target), NZCV, the pins, and XMM. execute() publishes this
     // thread's shard counter and the writer word in JitContext, so the
-    // lease is one LDR + LDADDAL either way (it used to hash TPIDRRO_EL0
-    // inline: ~13 words on every entry and exit), and execute()'s own drop
+    // lease is one LDR + LDADDAL either way (hashing TPIDRRO_EL0 inline would
+    // take ~13 words on every entry and exit), and execute()'s own drop
     // meets the same counter.
     constexpr u32 kFlag = static_cast<u32>(offsetof(JitContext, linear_proof_lease_held));
     constexpr u32 kShard = static_cast<u32>(offsetof(JitContext, linear_proof_shard));

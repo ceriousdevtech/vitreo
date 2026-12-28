@@ -287,6 +287,7 @@ bool MetalSubmitQueue::fold_buffer_blit(const Op& op) {
         u32 value, pad;
     } args{copy ? op.blit_src_offset : 0, op.blit_dst_offset, op.blit_size,
            op.fill_value, 0};
+    const MarkedWrites marked(*this, op.access);
     // Ordered after the dispatches before it and before the ones after it,
     // as a blit encoder between them was (serial or concurrent encoder).
     m_recorder->memory_barrier_compute();
@@ -311,7 +312,9 @@ bool MetalSubmitQueue::encode_compute(const CsCompute& compute,
                                      const CsCompute* previous, bool keep) {
     const bool barrier_pending = m_compute_barrier_pending;
     m_compute_barrier_pending = false;
-    if (!m_recorder || compute.pipeline == nullptr) {
+    // Null too for one built in the background and refused by Metal.
+    void* const pipeline = m_recorder ? metal_pipeline_state_of(compute.pipeline) : nullptr;
+    if (pipeline == nullptr) {
         if (m_recorder && previous) m_recorder->end_compute();
         return false;
     }
@@ -320,9 +323,10 @@ bool MetalSubmitQueue::encode_compute(const CsCompute& compute,
         close_open_pass();
         m_recorder->ensure_begun();
         // A batch that opens with an explicitly ordered dispatch runs
-        // concurrent: D3D12 orders dispatches only at its barriers.
+        // concurrent: D3D12 orders dispatches only at its barriers. So does
+        // one that opens with a group of independent dispatches.
         const bool concurrent =
-            compute.explicit_order &&
+            (compute.explicit_order || compute.independent_group != 0) &&
             switches::graphics_metal::metal_concurrent_compute.enabled();
         m_recorder->begin_compute(concurrent);
         if (concurrent) {
@@ -330,14 +334,17 @@ bool MetalSubmitQueue::encode_compute(const CsCompute& compute,
         }
     } else {
         // Ordered after the dispatch before it (a serial encoder already is,
-        // and ignores the barrier) unless both are explicitly ordered and no
-        // barrier was recorded between them. Immediate-context work,
-        // internal kernels, ordered workgroups and indirect arguments keep
-        // that order, including aliasing, atomics and compute-written
-        // indirect arguments.
-        if (!compute.explicit_order || !previous->explicit_order ||
-            barrier_pending) {
+        // and ignores the barrier) unless both are explicitly ordered, or of
+        // one independent group, and no barrier was recorded between them.
+        // Immediate-context work, internal kernels, ordered workgroups and
+        // indirect arguments keep that order, including aliasing, atomics and
+        // compute-written indirect arguments.
+        const bool independent = compute.independent_group != 0 &&
+                                 compute.independent_group == previous->independent_group;
+        if (barrier_pending ||
+            !(independent || (compute.explicit_order && previous->explicit_order))) {
             m_recorder->memory_barrier_compute();
+            m_dispatch_barriers.fetch_add(1, std::memory_order_relaxed);
         }
         const ComputeSlots left = compute_slots(*previous);
         for_each_slot(left.buffers & ~slots.buffers, [&](u32 i) { m_recorder->set_compute_buffer(nullptr, 0, i); });
@@ -347,7 +354,8 @@ bool MetalSubmitQueue::encode_compute(const CsCompute& compute,
     // Closing a preceding render pass can itself consume the last budget
     // unit, so apply the cap HERE, after close_open_pass, before this dispatch.
     keep = keep && m_encoders_since_commit < kMaxEncodersPerCommit - 1;
-    m_recorder->set_compute_pipeline(compute.pipeline);
+    const MarkedWrites marked(*this, compute.access);
+    m_recorder->set_compute_pipeline(pipeline);
     // At an index two sources fill, the tables win over inline bytes, and
     // those over a direct buffer.
     for_each_slot(slots.direct, [&](u32 i) { m_recorder->set_compute_buffer(compute.buffers[i], compute.buffer_off[i], i); });
@@ -369,7 +377,7 @@ bool MetalSubmitQueue::encode_compute(const CsCompute& compute,
     }
     if (compute.ordered_workgroup_base_offset != 0) {
         const long sample = m_recorder->begin_compute_profile(
-            compute.pipeline, gpu_profile::ComputeDispatch::Ordered,
+            pipeline, gpu_profile::ComputeDispatch::Ordered,
             static_cast<u64>(compute.gx) * compute.gy * compute.gz);
         auto constants = compute.constants;
         auto* base = constants.data() + compute.ordered_workgroup_base_offset;
@@ -397,7 +405,7 @@ bool MetalSubmitQueue::encode_compute(const CsCompute& compute,
         if (switches::graphics_metal::gpu_profile_dispatch.enabled()) [[unlikely]] {
             const auto kind = indirect ? gpu_profile::ComputeDispatch::Indirect
                                        : gpu_profile::ComputeDispatch::Direct;
-            sample = m_recorder->begin_compute_profile(compute.pipeline, kind, 1);
+            sample = m_recorder->begin_compute_profile(pipeline, kind, 1);
         }
         if (indirect) {
             m_recorder->dispatch_indirect(compute.indirect_args,
@@ -484,6 +492,7 @@ struct BoundTextures {
     void* ps_uav_table{nullptr};
     bool counter_write{false};
     bool valid{false};
+    u32 uav_texture_base{graphics::BACKEND_UAV_TEXTURE_BASE};
 
     /// draw_writes for the texture and buffer fields this walker tracks. A
     /// counter stays "writing" until the next keyframe: a later delta that
@@ -497,7 +506,7 @@ struct BoundTextures {
         for (void* buffer : uav_buffer) {
             if (buffer != nullptr) return true;
         }
-        for (u32 i = graphics::BACKEND_UAV_TEXTURE_BASE; i < tex.size(); ++i) {
+        for (u32 i = uav_texture_base; i < tex.size(); ++i) {
             if (tex[i] != nullptr) return true;
         }
         return false;
@@ -567,7 +576,7 @@ void* HandleRootMemo::root_of(void* handle) {
             break;
         }
     }
-    if (empty != kSlots && m_count >= kSlots / 4 * 3) {
+    if (empty != kSlots && m_used.size() >= kSlots / 4 * 3) {
         flush();
         empty = home;
     }
@@ -583,18 +592,16 @@ void* HandleRootMemo::root_of(void* handle) {
     }
     retain_draw_handle(handle);
     m_slots[empty] = Slot{handle, root};
-    ++m_count;
+    m_used.push_back(static_cast<u32>(empty));
     return root;
 }
 
 void HandleRootMemo::flush() {
-    if (m_slots == nullptr || m_count == 0) return;
-    for (usize i = 0; i < kSlots; ++i) {
-        if (m_slots[i].key == nullptr) continue;
-        release_draw_handle(m_slots[i].key);
-        m_slots[i] = Slot{};
+    for (const u32 at : m_used) {
+        release_draw_handle(m_slots[at].key);
+        m_slots[at] = Slot{};
     }
-    m_count = 0;
+    m_used.clear();
 }
 
 HandleRootMemo& encode_root_memo() {
@@ -617,6 +624,7 @@ bool consume_draw_textures(const u8* record, u32 bytes, BoundTextures& bound) {
     if ((head.flags & kDeltaKeyframe) != 0) {
         bound.tex.fill(nullptr);
         bound.vtex.fill(nullptr);
+        bound.uav_texture_base = graphics::BACKEND_UAV_TEXTURE_BASE;
         bound.resident.clear();
         bound.clear_writes();
         bound.valid = true;
@@ -643,6 +651,8 @@ bool consume_draw_textures(const u8* record, u32 bytes, BoundTextures& bound) {
             void* handle = nullptr;
             std::memcpy(&handle, payload, sizeof(handle));
             bound.vtex[entry.field - kFVTex] = handle;
+        } else if (entry.field == kFUavTextureBase) {
+            bound.uav_texture_base = entry.a;
         } else if (entry.field == kFResident) {
             if (entry.a > 4096u ||
                 static_cast<usize>(entry.a) * sizeof(void*) > entry.bytes) {
@@ -1386,7 +1396,7 @@ bool MetalSubmitQueue::start_immediate() {
     }
     if (!m_recorder) {
         m_recorder = std::make_unique<MetalCommandRecorder>(
-            MetalDevice::instance().command_queue_ptr());
+            native_queue());
     }
     m_delta_valid = false;
     m_list_committed = false;
@@ -1396,6 +1406,9 @@ bool MetalSubmitQueue::start_immediate() {
 std::unique_ptr<BackendImmediateExecution> MetalSubmitQueue::begin_immediate() {
     // A nested or captured scope cannot acquire the same native encoder twice.
     if (t_immediate != nullptr || t_capture != nullptr) return nullptr;
+    // A lease records nothing, so its work could not wait for the independent
+    // stream's, nor that for its own (order_recording_locked).
+    if (independent_queue() != nullptr) return nullptr;
     if (!start_immediate()) return nullptr;
     return std::make_unique<ImmediateLease>(*this);
 }
@@ -1541,6 +1554,8 @@ bool MetalSubmitQueue::wait_immediate(u64 generation) {
         m_open_pass = op.pass_id;
         m_open_pass_ended = false;
         m_open_begin = &*op.begin;
+        m_recorder->add_vertex_access(pass_access(*op.begin, true));
+        mark_pass_writes(*op.begin);
         m_passes_continued.fetch_add(1, std::memory_order_relaxed);
         if (profile) {
             frame_profile::add(frame_profile::Counter::PassesMerged);
@@ -1757,6 +1772,8 @@ void MetalSubmitQueue::encode_op(Op& op, u64 gpu_gen,
                 ++m_clamp_epoch;
                 if (profile) [[unlikely]] m_clamp_epoch_reason = clamp_miss_label(op.kind);
             }
+            std::optional<MarkedWrites> marked;
+            if (op.access) marked.emplace(*this, op.access);
             switch (op.kind) {
             case OpKind::BeginPass:
                 encode_op_begin_pass(op, profile, discard_colors, discard_depth, begins);
@@ -1922,10 +1939,12 @@ void MetalSubmitQueue::encode_op(Op& op, u64 gpu_gen,
                 close_open_pass();
                 auto& tiled = MetalTiled::instance();
                 if (m_recorder && tiled.available()) {
-                    const u64 value = tiled.take_event_values();
+                    void* const event = m_native_queue != nullptr ? m_barrier.event : tiled.event();
+                    const u64 value =
+                        m_native_queue != nullptr ? ++m_barrier.value : tiled.take_event_values();
                     m_recorder->ensure_begun();
-                    m_recorder->signal_event(tiled.event(), value);
-                    m_recorder->wait_for_event(tiled.event(), value);
+                    m_recorder->signal_event(event, value);
+                    m_recorder->wait_for_event(event, value);
                 }
                 break;
             }
@@ -2025,8 +2044,9 @@ void MetalSubmitQueue::dump_ops(const OpList& ops, u64 gpu_gen) {
     }
     std::fprintf(file, "== list %llu, %zu ops\n", static_cast<unsigned long long>(gpu_gen), ops.size());
     const auto draw_line = [&](const CsDraw& d) {
-        const char* label = d.pipeline != nullptr
-            ? [(__bridge id<MTLRenderPipelineState>)d.pipeline label].UTF8String : nullptr;
+        void* const state = metal_pipeline_state_of(d.pipeline);
+        const char* label = state != nullptr
+            ? [(__bridge id<MTLRenderPipelineState>)state label].UTF8String : nullptr;
         std::fprintf(file, "  Draw %s x%u verts %u idx %u", label != nullptr ? label : "?", d.repetitions,
                      d.vertex_count, d.index_count);
         for (usize i = 0; i < d.vs_descriptor_tables.size(); ++i) {
@@ -2071,8 +2091,19 @@ void MetalSubmitQueue::dump_ops(const OpList& ops, u64 gpu_gen) {
             std::fprintf(file, "BlitRegion %p -> %p %ux%u\n", op.blit_src, op.blit_dst, op.width, op.height);
             break;
         case OpKind::Compute:
-            std::fprintf(file, "Compute %s\n", op.compute && op.compute->pipeline != nullptr
-                ? [(__bridge id<MTLComputePipelineState>)op.compute->pipeline label].UTF8String : "?");
+            if (op.compute) {
+                // Waits for a pipeline still compiling in the background.
+                void* const state = metal_pipeline_state_of(op.compute->pipeline);
+                const char* const label = state != nullptr
+                    ? [(__bridge id<MTLComputePipelineState>)state label].UTF8String : nullptr;
+                std::fprintf(file, "Compute %s", label != nullptr ? label : "?");
+                if (op.compute->indirect_args != nullptr) {
+                    std::fprintf(file, " indirect %p+%zx", op.compute->indirect_args, op.compute->indirect_offset);
+                } else {
+                    std::fprintf(file, " groups %ux%ux%u", op.compute->gx, op.compute->gy, op.compute->gz);
+                }
+                std::fprintf(file, "%s\n", op.compute->explicit_order ? "" : " in turn");
+            }
             break;
         case OpKind::AttachmentBarrier: std::fprintf(file, "AttachmentBarrier %p\n", op.blit_src); break;
         case OpKind::OrderingBarrier: std::fprintf(file, "OrderingBarrier\n"); break;
@@ -2096,7 +2127,7 @@ void MetalSubmitQueue::encode_draws(OpList& ops, u64 gpu_gen) {
     @autoreleasepool {
         if (!m_recorder) {
             m_recorder = std::make_unique<MetalCommandRecorder>(
-                MetalDevice::instance().command_queue_ptr());
+                native_queue());
         }
         m_list_committed = false;
         // delta-record: every list starts from its first keyframe.
@@ -2259,21 +2290,10 @@ void MetalSubmitQueue::encode_draws(OpList& ops, u64 gpu_gen) {
         if (ends != 0) {
             m_end_passes_encoded.fetch_add(ends, std::memory_order_relaxed);
         }
-        if (present != nullptr && present->present_src != nullptr &&
-            ensure_staging(present->swapchain, present->present_src,
-                           present->width, present->height)) {
-            if (present->swapchain != nullptr) {
-                present->swapchain->claim_staging(
-                    &m_staging_current->held[m_staging_current->slot]);
-            }
-            m_recorder->ensure_begun();
-            m_recorder->blit_copy_texture_region(
-                present->present_src, present->present_src_x,
-                present->present_src_y,
-                m_staging_current->textures[m_staging_current->slot]->handle(),
-                0, 0, present->width, present->height, 0, 0, 0, 0);
-        }
-        const bool host_only = gpu_gen != 0 && !m_lane && !m_list_committed &&
+        if (present != nullptr) stage_present(*present);
+        // An independent list's completion stands for those before it.
+        const bool independent = m_native_queue != nullptr;
+        const bool host_only = gpu_gen != 0 && !m_lane && !independent && !m_list_committed &&
             present == nullptr && !has_carries && m_recorder &&
             !m_recorder->has_command_buffer() &&
             switches::graphics_metal::metal_retire_host_only_lists.enabled() &&
@@ -2294,9 +2314,13 @@ void MetalSubmitQueue::encode_draws(OpList& ops, u64 gpu_gen) {
             // Worker must not waitUntilCompleted here: a park-load CB is
             // huge, and blocking this thread on the GPU deadlocks Present
             // behind nextDrawable and has aborted the process.
-            m_recorder->commit_with_handler(
-                [](u64 gen) { MetalSubmitQueue::instance().list_completed(gen); },
-                gpu_gen);
+            void (*completed)(u64) = [](u64 gen) { MetalSubmitQueue::instance().list_completed(gen); };
+            if (independent) {
+                completed = [](u64 gen) { MetalSubmitQueue::instance().independent_completed(gen); };
+            }
+            m_recorder->commit_with_handler(completed, gpu_gen);
+        } else if (independent) {
+            instance().independent_completed(gpu_gen);
         } else {
             list_completed(gpu_gen);
         }

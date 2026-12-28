@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// CMP/TEST instruction tests - CPU-015
+// CMP/TEST instruction tests
 
 #include "core/cpu/decode/decoder.hpp"
 #include "core/cpu/interpreter/interpreter.hpp"
@@ -301,8 +301,7 @@ TEST_F(CmpTestInterpreterTest, TestSetsSign) {
 
 // JIT records FlagOp lazily; interpreter CMP/TEST write rflags eagerly.
 // exec_jcc rematerializes any pending FlagOp -- if CMP does not retire it,
-// a stale non-zero FlagOp makes equal CMP + JNE take the branch (observed
-// skipping Spotify FullSetup extract when package version == 0x201).
+// a stale non-zero FlagOp makes equal CMP + JNE take the branch.
 TEST_F(CmpTestInterpreterTest, CmpRetiresStaleLazyFlagOpBeforeJne) {
     m_cpu->gpr.set64(static_cast<u8>(RegIndex::RBP), 0x2000);
     ASSERT_TRUE(m_memory->write_u32(0x2000 - 0x19, 0x201u).is_ok());

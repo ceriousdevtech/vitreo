@@ -354,7 +354,7 @@ struct D3D11Manager::DrawExec {
     // draw_input_assembly.
     const ResolvedVbs* vb_memo{};
     std::vector<::vitreo::graphics::BackendVertexAttribute> attributes_built{};
-    // R4c: the attributes a draw uses -- the ia-memo's own list on a hit (no
+    // The attributes a draw uses -- the ia-memo's own list on a hit (no
     // per-draw copy), else attributes_built.
     const std::vector<::vitreo::graphics::BackendVertexAttribute>* attributes_in_use{};
     std::array<unsigned, ::vitreo::graphics::BACKEND_MAX_VERTEX_BUFFERS> strides{};
@@ -472,12 +472,12 @@ struct D3D11Manager::DrawEmit {
 
     DrawExec& d;
     ::vitreo::graphics::BackendDrawCall call{};
-    // ---- R3c native-state: name prebuilt sampler / depth-stencil states.
+    // ---- native-state: name prebuilt sampler / depth-stencil states.
     bool native_states{};
     // The states the call names (call.native_states, set by
     // settle_native_states); lives until the draw is recorded.
     ::vitreo::graphics::BackendNativeStates native{};
-    // ---- end R3c
+    // ---- end of native-state
     PushConstants fragment_push{};
     PushConstants vertex_push{};
     std::vector<u32> mesh_push{};  // The mesh stage's push block
@@ -504,7 +504,7 @@ struct D3D11Manager::DrawEmit {
     d3d11::ShaderBindingLayout vs_layout{};
     d3d11::ShaderBindingLayout ps_layout{};
     bool sampler_memo{};
-    // ---- R3c native-state: the bound depth-stencil object, for
+    // ---- native-state: the bound depth-stencil object, for
     // settle_native_states (null: the NULL default state).
     const DepthStencilState* draw_dss{};
 };
@@ -631,7 +631,7 @@ bool D3D11Manager::draw_emulated_stages_servable(ContextState& state) {
     return true;
 }
 
-/// The attachments the bound RTVs and DSV resolve to (R4 om-memo).
+/// The attachments the bound RTVs and DSV resolve to (om-memo).
 void D3D11Manager::draw_resolve_attachments(DrawExec& d) {
     DrawVariant* const variant = d.variant;
     ImmediateScratch& scratch = d.scratch;
@@ -659,7 +659,7 @@ void D3D11Manager::draw_resolve_attachments(DrawExec& d) {
         color_targets[0] = variant->target;
         color_formats[0] = ::vitreo::graphics::PixelFormat::RGBA8Unorm;
     }
-    // ---- R4 om-memo (d3d11_draw_memo.hpp): the attachments the bound
+    // ---- om-memo (d3d11_draw_memo.hpp): the attachments the bound
     // RTVs and DSV resolve to, keyed by their stamps and the texture-backend
     // generation (a texture's backend object replaced under a live view).
     const bool om_memo =
@@ -728,12 +728,12 @@ void D3D11Manager::draw_resolve_attachments(DrawExec& d) {
             // [FirstWSlice, FirstWSlice + WSize) of one mip. A draw renders into
             // FirstWSlice unless its vertex/geometry stage writes
             // SV_RenderTargetArrayIndex, which then selects a slice relative to
-            // FirstWSlice (an index outside the view renders slice 0 of it). UE
-            // builds its colour-grading LUT this way: one instanced quad per W
-            // slice, routed by the index.
+            // FirstWSlice (an index outside the view renders slice 0 of it). A
+            // renderer can fill a colour-grading LUT this way: one instanced quad
+            // per W slice, routed by the index.
             if (rtv->view_dimension == kD3D11RtvDimensionTexture3D) {
                 if (!tex->backend_3d) continue;
-                rt_diag[slot] = &(*tex);  // R4 om-memo replays these
+                rt_diag[slot] = &(*tex);  // om-memo replays these
                 note_rt_diag((*tex));
                 color_targets_3d[slot] = tex->backend_3d.get();
                 color_depth_planes[slot] = rtv->first_array_slice;
@@ -744,7 +744,7 @@ void D3D11Manager::draw_resolve_attachments(DrawExec& d) {
                 continue;
             }
             if (tex->backend) {
-                rt_diag[slot] = &(*tex);  // R4 om-memo replays these
+                rt_diag[slot] = &(*tex);  // om-memo replays these
                 note_rt_diag((*tex));
                 color_formats[slot] = backend_format(rtv->format);
                 // A chroma view of a planar video texture renders into its
@@ -758,7 +758,7 @@ void D3D11Manager::draw_resolve_attachments(DrawExec& d) {
             }
         }
     }
-    // ---- end R4 (the DSV half follows)
+    // ---- end of the memo (the DSV half follows)
     Texture2D* depth_diag = nullptr;
     if (om_hit) {
         depth_diag = om.depth_diag;
@@ -786,7 +786,7 @@ void D3D11Manager::draw_resolve_attachments(DrawExec& d) {
     if (depth_diag != nullptr && m_diag_draw_pairs_armed) [[unlikely]] {
         note_diag_draw_pair(*depth_diag, state);
     }
-    // ---- R4 om-memo: keep what this draw resolved (verify: compare first).
+    // ---- om-memo: keep what this draw resolved (verify: compare first).
     if (om_memo && !om_hit) {
         if (om_verify && om_keys_match &&
             (om.color_targets != color_targets ||
@@ -833,7 +833,7 @@ void D3D11Manager::draw_resolve_attachments(DrawExec& d) {
                      static_cast<unsigned long long>(scratch.r4.om_hits),
                      static_cast<unsigned long long>(scratch.r4.om_misses));
     }
-    // ---- end R4
+    // ---- end of the memo
 }
 
 /// What the attachments and bound state ask of the shaders: UAV-only
@@ -881,8 +881,8 @@ bool D3D11Manager::draw_output_merger_plan(DrawExec& d) {
     // rendering", D3D11_RASTERIZER_DESC1::ForcedSampleCount): a draw with no
     // RTV and no DSV still rasterizes. The viewport bounds it, the pixel
     // shader's UAV writes are its output, and it runs at ForcedSampleCount
-    // samples (one when that is zero). Dropping these draws left UE's
-    // lighting/compositing targets unwritten -- read back as magenta.
+    // samples (one when that is zero). Dropping such a draw would leave the
+    // resources that its UAV writes fill unwritten.
     const bool attachmentless =
         primary_target == nullptr && !any_color_bound && !capture_offscreen;
     if (primary_target == nullptr && !color0_bound && !attachmentless) {
@@ -1333,7 +1333,7 @@ bool D3D11Manager::draw_target_extents(DrawExec& d) {
 }
 
 /// The vertex attributes, strides and stream mapping the input layout and
-/// the vertex shader's signature give (R4 ia-memo, R4c vb-memo). False
+/// the vertex shader's signature give (ia-memo, vb-memo). False
 /// when the draw is skipped.
 bool D3D11Manager::draw_input_assembly(DrawExec& d) {
     ImmediateScratch& scratch = d.scratch;
@@ -1348,12 +1348,12 @@ bool D3D11Manager::draw_input_assembly(DrawExec& d) {
     auto& step_rates = d.step_rates;
     auto& constant_slots = d.constant_slots;
     auto& stream_slot = d.stream_slot;
-    // ---- R4c vb-memo: the backend buffer behind each IA slot.
+    // ---- vb-memo: the backend buffer behind each IA slot.
     const ResolvedVbs* vb_memo =
         scratch.memo_on(d3d11::draw_memo::Part::VbMemo)
             ? &resolved_vertex_buffers(scratch, state.vertex_buffers)
             : nullptr;
-    // ---- end R4c
+    // ---- end of the vb-memo
     const auto vertex_slot_bound = [&](u32 slot) {
         if (slot >= state.vertex_buffers.size() ||
             state.vertex_buffers[slot] == 0) {
@@ -1363,7 +1363,7 @@ bool D3D11Manager::draw_input_assembly(DrawExec& d) {
         const auto found = m_buffers.find_live(state.vertex_buffers[slot]);
         return found != nullptr && found->backend != nullptr;
     };
-    // R4c: the attributes a draw uses -- the ia-memo's own list on a hit (no
+    // The attributes a draw uses -- the ia-memo's own list on a hit (no
     // per-draw copy), else attributes_built.
     const std::vector<::vitreo::graphics::BackendVertexAttribute>* attributes_in_use =
         &attributes_built;
@@ -1389,7 +1389,7 @@ bool D3D11Manager::draw_input_assembly(DrawExec& d) {
         if (layout != nullptr) {
             std::array<unsigned, ::vitreo::graphics::BACKEND_MAX_VERTEX_BUFFERS>
                 inferred{};
-            // ---- R4 ia-memo (d3d11_draw_memo.hpp): what the layout and
+            // ---- ia-memo (d3d11_draw_memo.hpp): what the layout and
             // the vertex shader's input signature make of each element,
             // kept on the layout (immutable) for the shader it last met
             // (VertexShader::serial, never reused).
@@ -1454,7 +1454,7 @@ bool D3D11Manager::draw_input_assembly(DrawExec& d) {
                         });
                         pipeline_diag("Draw skipped: IA slot %u has no backend "
                                       "vertex stream", el.input_slot);
-                        if (ia_memo) {  // R4 ia-memo
+                        if (ia_memo) {  // keep the refusal too
                             ia.valid = true;
                             ia.vs_serial = vs->serial;
                             ia.unservable = true;
@@ -1531,15 +1531,14 @@ bool D3D11Manager::draw_input_assembly(DrawExec& d) {
                              static_cast<unsigned long long>(scratch.r4.ia_hits),
                              static_cast<unsigned long long>(scratch.r4.ia_misses));
             }
-            // ---- end R4
+            // ---- end of the memo
             for (unsigned slot = 0; slot < strides.size(); ++slot) {
                 // A slot the layout reads that the guest bound with stride 0
                 // is a constant stream (IASetVertexBuffers accepts 0): every
                 // vertex and instance reads the element at the offset.
-                // Inferring a stride from the layout made each instance
-                // step through the buffer instead -- UE's per-draw instance
-                // offset stream then handed every instance another mesh's
-                // scene data.
+                // Inferring a stride from the layout would make each instance
+                // step through the buffer instead: a per-draw instance offset
+                // stream would hand every instance another mesh's data.
                 if (strides[slot] == 0 && inferred[slot] != 0) {
                     constant_slots[slot] = true;
                 }
@@ -1560,8 +1559,8 @@ bool D3D11Manager::draw_input_assembly(DrawExec& d) {
         // and a patch draw's vertex function (the domain shader) reads its
         // control points from the hull kernel's buffers: no input layout, no
         // vertex streams. Matching the guest's layout against the domain
-        // shader instead "specialized" a record with no bytecode, and every
-        // patch-list draw whose layout had an integer element was skipped
+        // shader instead would "specialize" a record with no bytecode and
+        // skip every patch-list draw whose layout has an integer element
         // (d3d11_a07_ia_probe `D patchlist`).
         attributes_built.clear();
         attributes_in_use = &attributes_built;
@@ -1686,7 +1685,7 @@ void D3D11Manager::draw_blend_state(DrawExec& d) {
     }
 }
 
-/// The pipeline key (R4 key-memo) and the context's pipeline for it,
+/// The pipeline key (key-memo) and the context's pipeline for it,
 /// created on first use. False when the draw is skipped.
 bool D3D11Manager::draw_find_pipeline(DrawExec& d) {
     DrawVariant* const variant = d.variant;
@@ -1732,7 +1731,7 @@ bool D3D11Manager::draw_find_pipeline(DrawExec& d) {
     auto& alpha_to_coverage = d.alpha_to_coverage;
     auto& write_mask = d.write_mask;
     u64 pipeline_key = 0;
-    // ---- R4 key-memo (d3d11_draw_memo.hpp): the key's inputs are gathered
+    // ---- key-memo (d3d11_draw_memo.hpp): the key's inputs are gathered
     // first and the key mixed from them only when they differ from the last
     // draw's -- the same inputs give the same key, so this needs no
     // invalidation at all. The mixing is a serial dependency chain over ~150
@@ -1883,7 +1882,7 @@ bool D3D11Manager::draw_find_pipeline(DrawExec& d) {
                          static_cast<unsigned long long>(scratch.r4.key_misses));
         }
     }
-    // ---- end R4
+    // ---- end of the memo
     const bool pulling_layout = input_layout != nullptr &&
                                 input_layout->vertex_pulling &&
                                 !is_geometry_output;
@@ -2042,10 +2041,10 @@ bool D3D11Manager::draw_create_pipeline(DrawExec& d,
         const auto spirv = ::vitreo::graphics::translate_dxbc_to_spirv(
             container, translation_options);
         // The same binding model as the shader's first compile: a vertex
-        // shader whose b#/t# exceed the flat windows was compiled with
-        // descriptor tables, and a flat recompile here put cb4 at buffer 6
-        // on top of t0 ("cannot reserve 'buffer' resource location at
-        // index 6"), so the specialised draw silently never ran.
+        // shader whose b#/t# exceed the flat windows is compiled with
+        // descriptor tables, and a flat recompile here would put cb4 at
+        // buffer 6 on top of t0 ("cannot reserve 'buffer' resource location
+        // at index 6"), so the specialised draw would never run.
         ::vitreo::graphics::MslCompileOptions msl_options = msl_options_for(
             spirv.valid() ? shader_binding_layout(spirv)
                           : d3d11::ShaderBindingLayout{},
@@ -2171,6 +2170,10 @@ bool D3D11Manager::draw_create_pipeline(DrawExec& d,
     {
         const PureWorkUnlock unlocked(
             *this, guest_draw && draw_compile_may_release_lock(context));
+        // Learn, CreateVertexShader and the draws: nothing lets a guest see
+        // when its shaders finish compiling, so the draw is recorded now and
+        // waits for them when it is encoded.
+        desc.deferred_compile = true;
         created = m_backend.create_pipeline(desc);
     }
     vs = m_vertex_shaders.find_live(state.vertex_shader);
@@ -2208,7 +2211,7 @@ void D3D11Manager::draw_push_constants(DrawEmit& e) {
     auto& fragment_push = e.fragment_push;
     auto& vertex_push = e.vertex_push;
     using PushConstants = DrawEmit::PushConstants;
-    // ---- R3c native-state: name prebuilt sampler / depth-stencil states.
+    // ---- native-state: name prebuilt sampler / depth-stencil states.
     const bool native_states = ::vitreo::graphics::delta_record::active(
         ::vitreo::graphics::delta_record::Part::NativeState);
     // D3D11.3 3.5.6.2-3 (D3D11_OPTIONS.MultisampleRTVWithForcedSampleCountOne):
@@ -2359,16 +2362,16 @@ bool D3D11Manager::draw_vertex_streams(DrawEmit& e) {
     call.topology = topology_from_d3d11(state.primitive_topology);
     ::vitreo::graphics::BackendBuffer* vb = nullptr;
     if (vb_memo != nullptr) {
-        vb = vb_memo->buffers[0];  // R4c vb-memo
+        vb = vb_memo->buffers[0];  // resolved once per stamp
     } else if (state.vertex_buffers[0] != 0) {
         auto buf = m_buffers.find_live(state.vertex_buffers[0]);
         if (buf != nullptr) vb = buf->backend.get();
     }
     // No vertex buffer is a legal draw, not a broken one: Microsoft Learn
     // (SV_VertexID) lets a vertex shader synthesise its vertices from the
-    // index alone, with nothing bound to the input assembler. UE5 draws every
-    // fullscreen pass that way, so skipping these silently dropped the final
-    // composite and left the window black.
+    // index alone, with nothing bound to the input assembler. Engines draw
+    // fullscreen passes that way, so skipping these would silently drop the
+    // final composite and leave the window black.
     call.vertex_buffer = vb;
     call.vertex_buffer_offset = state.vertex_buffer_offsets[0];
     if (statistics_capture) {
@@ -2395,7 +2398,7 @@ bool D3D11Manager::draw_vertex_streams(DrawEmit& e) {
         if (!::vitreo::graphics::vertex_stream_bindable(stream)) break;
         const u32 slot = stream_slot[stream];
         if (state.vertex_buffers[slot] == 0) continue;
-        if (vb_memo != nullptr) {  // R4c vb-memo
+        if (vb_memo != nullptr) {  // resolved once per stamp
             if (vb_memo->buffers[slot] == nullptr) continue;
             call.vertex_buffers[stream] = vb_memo->buffers[slot];
             call.vertex_buffer_offsets[stream] =
@@ -2510,7 +2513,7 @@ bool D3D11Manager::draw_vertex_streams(DrawEmit& e) {
     // draw's StartInstanceLocation with SV_InstanceID biased by k. Its
     // per-instance elements are StartInstanceLocation + k / step (D3D11.3
     // 8.3.1; a step of 0 never advances), which the slot's offset carries:
-    // re-basing the instance instead fetched element + k for every step.
+    // re-basing the instance instead would fetch element + k for every step.
     if (is_capture && variant->instance_id_bias != 0) {
         const u32 k = variant->instance_id_bias;
         for (u32 slot = 0; slot < ::vitreo::graphics::BACKEND_MAX_VERTEX_BUFFERS; ++slot) {
@@ -3302,7 +3305,7 @@ bool D3D11Manager::draw_stage_resources(DrawEmit& e) {
     // Both SRV resolvers leave their outputs untouched for an empty slot, so
     // an empty slot skips them; the sampler resolves regardless (a null
     // sampler slot still binds the default sampler).
-    // ---- R4 sampler-memo: each stage's s# as resolve_sampler leaves them,
+    // ---- sampler-memo: each stage's s# as resolve_sampler leaves them,
     // keyed by the sampler array's stamp.
     const bool sampler_memo =
         scratch.memo_on(d3d11::draw_memo::Part::SamplerMemo);
@@ -3351,7 +3354,7 @@ bool D3D11Manager::draw_stage_resources(DrawEmit& e) {
             if (native_states) native.vertex_samplers = r.natives;
         }
     }
-    // ---- end R4
+    // ---- end of the memo
     for (u32 i = 0; i < ::vitreo::graphics::BACKEND_MAX_TEXTURE_SLOTS; ++i) {
         if (!ps_layout.uses_descriptor_tables) {
             if (!srv_memo && state.pixel_shader_resources[i] != 0) {
@@ -3367,7 +3370,7 @@ bool D3D11Manager::draw_stage_resources(DrawEmit& e) {
                 (void)resolve_sampler(state.pixel_samplers[i],
                                       call.samplers[i], nullptr,
                                       native_states ? &native.samplers[i]
-                                                    : nullptr);  // R3c
+                                                    : nullptr);  // native-state
             }
         }
         if (!vs_layout.uses_descriptor_tables) {
@@ -3385,7 +3388,7 @@ bool D3D11Manager::draw_stage_resources(DrawEmit& e) {
                                       call.vertex_samplers[i], nullptr,
                                       native_states
                                           ? &native.vertex_samplers[i]
-                                          : nullptr);  // R3c
+                                          : nullptr);  // native-state
             }
         }
     }
@@ -4036,8 +4039,8 @@ void D3D11Manager::draw_dump_inputs(DrawExec& d, const char* draw_dump_prefix) {
         (!switches::d3d11::d3d11_dump_draw_with_dsv.read_now() ||
          state.depth_stencil_view != 0) &&
         // VITREO_D3D11_DUMP_DRAW_WITH_STENCIL=1: only draws whose
-        // depth-stencil state enables the stencil test (UE's base pass
-        // writes lighting-channel stencil; its prepass does not).
+        // depth-stencil state enables the stencil test (a base pass that
+        // writes stencil, not a prepass that does not).
         (!switches::d3d11::d3d11_dump_draw_with_stencil.read_now() ||
          [&] {
              const auto dss = m_depth_stencil_states.find_live(state.depth_stencil_state);
@@ -4472,10 +4475,10 @@ bool D3D11Manager::draw_depth_stencil_state(DrawEmit& e) {
     const auto refuse_translation = [&scratch](const char* why) {
         if (scratch.translate_reject == nullptr) scratch.translate_reject = why;
     };
-    // ---- R3c native-state: the bound depth-stencil object, for
+    // ---- native-state: the bound depth-stencil object, for
     // settle_native_states (null: the NULL default state).
     const DepthStencilState* draw_dss = nullptr;
-    // ---- end R3c
+    // ---- end of native-state
     if (state.depth_stencil_state == 0) {
         // Learn OMSetDepthStencilState / D3D11_DEPTH_STENCIL_DESC: NULL binds
         // the default state -- DepthEnable TRUE, DepthWriteMask all,
@@ -4500,7 +4503,7 @@ bool D3D11Manager::draw_depth_stencil_state(DrawEmit& e) {
     if (state.depth_stencil_state != 0) {
         auto dss = m_depth_stencil_states.find_live(state.depth_stencil_state);
         if (dss != nullptr) {
-            draw_dss = &(*dss);  // R3c
+            draw_dss = &(*dss);  // native-state
             call.depth_test_enabled = dss->desc.depth_enable != 0;
             // D3D11.3 17.9: "When DepthEnable is false, depth test and depth
             // buffer write are not performed, regardless of any other
@@ -4806,12 +4809,12 @@ void D3D11Manager::draw_submit(DrawEmit& e) {
                             pass_desc, call);
     }
     // ---- end state census
-    // ---- R3c native-state: last, after every override of the call.
+    // ---- native-state: last, after every override of the call.
     if (native_states) {
         settle_native_states(scratch, call, native, draw_dss,
                              sampler_memo && !d3d11::draw_memo::verify());
     }
-    // ---- end R3c
+    // ---- end of native-state
     // Certify descriptor-table resources from the original DXBC proofs.
     // Vertex-input specialization and the dedicated statistics/capture
     // buffers do not write those tables. useResource(Write) on a table the
@@ -4945,7 +4948,7 @@ void D3D11Manager::execute_draw(GuestAddr context, bool indexed,
     // The context's own scratch: a nested emulation draw finds the same one,
     // since it draws on the same context.
     ImmediateScratch& scratch = scratch_for(context);
-    scratch.draw_memo_mask = d3d11::draw_memo::active_mask();  // R4
+    scratch.draw_memo_mask = d3d11::draw_memo::active_mask();  // d3d11_draw_memo.hpp
     // Deferred translation (translate_deferred_draw): what would read or
     // write a record field another context owns, or needs work only the
     // executing context may do, ends the translation instead; the draw is

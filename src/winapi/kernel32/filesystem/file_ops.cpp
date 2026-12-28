@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
 /// @file file_ops.cpp
-/// @brief Extended file and system operation stubs for kernel32 (7-Zip installer)
+/// @brief Extended kernel32 file and system operations
 
 #include "winapi/kernel32/filesystem/file_ops.hpp"
 #include "capsule/vfs/path_encoding.hpp"

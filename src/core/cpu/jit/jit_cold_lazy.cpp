@@ -145,13 +145,13 @@ namespace {
 // Instruction RIPs whose lazy stub could not be materialized. Ordered, so a
 // block's range query is one lower_bound. Grows by at most one entry per
 // failing site; read on every compile only once it is non-empty, so readers
-// share the lock: an exclusive mutex here serialized every compiling thread
-// of a CEF guest (the top JIT mutex wait in a Spotify cold-start sample).
+// share the lock: an exclusive mutex here would serialize every compiling
+// thread (measured as the top JIT mutex wait of a browser engine's cold start).
 // Leaked on purpose: guest threads still compile while static destructors
 // run at process exit, and a destroyed lock throws from under them.
 // libc++'s std::shared_mutex takes a plain mutex for each shared hold too, and
-// every block a thread adopts asks here: with twenty threads entering new code
-// at once they slept in line for it.
+// every block a thread adopts asks here: twenty threads that enter new code at
+// once would sleep in line for it.
 StripedRwLock& g_cold_eager_mu = *new StripedRwLock();
 std::set<GuestAddr>& g_cold_eager_rips = *new std::set<GuestAddr>();
 std::atomic<bool> g_cold_eager_any{false};
@@ -583,10 +583,11 @@ uintptr_t JitCompiler::cold_lazy_take(const u32* record, u64* frame) {
         // The far-island cost is per access, so it is worth a recompile only
         // for a block that runs hot. One still counting towards its tier
         // decision has a compile coming if it is (cold_mixed_requested), and
-        // none if it is not: a CEF renderer takes ~150k such sites, nearly
-        // all in blocks that run a handful of times (allocator metadata next
-        // to guard pages), and recompiling each of their blocks was half of
-        // its fresh compiles. A block past its decision is recompiled now.
+        // none if it is not: a browser engine's renderer takes ~150k such
+        // sites, nearly all in blocks that run a handful of times (allocator
+        // metadata next to guard pages), and recompiling each of their blocks
+        // would be half of its fresh compiles. A block past its decision is
+        // recompiled now.
         note_cold_mixed_rip(md.guest_rip);
         if (cold_mixed_take_defers(md.guest_rip)) {
             g_lazy_mixed_deferred.fetch_add(1, std::memory_order_relaxed);

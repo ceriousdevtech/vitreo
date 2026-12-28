@@ -178,7 +178,8 @@ TEST_P(RegistryKeySecurityOracle, AclapiPropagatesAndLowLevelDoesNot) {
     const KeyPath c = create(L"HKEY_LOCAL_MACHINE\\Software\\VitreoProbe\\B\\C", 0x100);
     constexpr u32 kDacl = 4, kProtected = 0x80000000u, kUnprotected = 0x20000000u;
 
-    // Chromium's shape: the inherited DACL plus one inherit-only ACE.
+    // The inherited DACL plus one inherit-only ACE: what a program sets that
+    // reads the key's DACL and adds an entry.
     named_sd::Parts in;
     ASSERT_TRUE(model->effective(b, in));
     in.dacl.insert(in.dacl.begin(), aces("D:(A;OICIIO;0x2001f;;;IU)").dacl.front());

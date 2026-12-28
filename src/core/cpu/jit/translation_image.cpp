@@ -316,6 +316,20 @@ const LoadedImage* load_image(const std::string& path, const u8 mac_key[16],
         error = "bad tables";
         return nullptr;
     }
+    if (h.code_ranges_offset % alignof(CodeRange) != 0 || h.code_ranges_offset > tables.size() ||
+        h.code_range_count > (tables.size() - h.code_ranges_offset) / sizeof(CodeRange)) {
+        error = "bad code ranges";
+        return nullptr;
+    }
+    const std::span<const CodeRange> ranges{
+        reinterpret_cast<const CodeRange*>(tables.data() + h.code_ranges_offset),
+        h.code_range_count};
+    for (usize i = 0; i < ranges.size(); ++i) {
+        if (ranges[i].block >= h.count || (i != 0 && ranges[i - 1].begin >= ranges[i].begin)) {
+            error = "bad code ranges";
+            return nullptr;
+        }
+    }
     if (h.helper_list_hash != host_helper_list_hash()) {
         error = "built against another host helper list";
         return nullptr;
@@ -348,7 +362,11 @@ const LoadedImage* load_image(const std::string& path, const u8 mac_key[16],
               static_cast<u64>(e.code_offset) + e.cold_offset + e.cold_size >
                   map->code_size())) ||
             static_cast<u64>(e.guest_bytes_offset) + e.guest_size > tables.size() ||
-            static_cast<u64>(e.meta_offset) + e.meta_len > tables.size()) {
+            static_cast<u64>(e.meta_offset) + e.meta_len > tables.size() ||
+            (e.rip_map_offset != 0 &&
+             (e.rip_map_offset % 8 != 0 || e.rip_map_offset > tables.size() ||
+              !packed_rip_map_fits(tables.data() + e.rip_map_offset,
+                                   tables.size() - e.rip_map_offset)))) {
             error = "bad block entry";
             return nullptr;
         }
@@ -364,6 +382,7 @@ const LoadedImage* load_image(const std::string& path, const u8 mac_key[16],
     img->header = h;
     img->entries = entries;
     img->tables = tables;
+    img->code_ranges = ranges;
     img->map = std::move(map);
     const LoadedImage* published = nullptr;
     const auto publish = [&] {
@@ -486,6 +505,28 @@ bool code_in_any_image(const void* code) noexcept {
         if (img != nullptr && code_in(*img, code)) return true;
     }
     return false;
+}
+
+const void* rip_map_for(uintptr_t pc, u32& offset) noexcept {
+    const usize n = g_image_count.load(std::memory_order_acquire);
+    for (usize i = 0; i < n; ++i) {
+        const LoadedImage* img = g_images[i].load(std::memory_order_acquire);
+        if (img == nullptr || !code_in(*img, reinterpret_cast<const void*>(pc))) continue;
+        const u32 at = static_cast<u32>(pc - reinterpret_cast<uintptr_t>(img->map->code()));
+        const auto next = std::upper_bound(
+            img->code_ranges.begin(), img->code_ranges.end(), at,
+            [](u32 a, const CodeRange& r) { return a < r.begin; });
+        if (next == img->code_ranges.begin()) return nullptr;
+        const BlockEntry& e = img->entries[(next - 1)->block];
+        if (at < e.code_offset || e.rip_map_offset == 0) return nullptr;
+        const u32 in = at - e.code_offset;
+        if (in >= e.code_size && (in < e.cold_offset || in - e.cold_offset >= e.cold_size)) {
+            return nullptr;
+        }
+        offset = in;
+        return img->tables.data() + e.rip_map_offset;
+    }
+    return nullptr;
 }
 
 void note_guest_range_unclean(u64 lo, u64 hi) noexcept {

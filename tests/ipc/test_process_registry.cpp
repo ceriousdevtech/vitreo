@@ -47,6 +47,14 @@ TEST(ProcessRegistryTest, PublishesProcessForRegistrationLifetime) {
         EXPECT_EQ(processes[0].primary_thread_id, 101u);
         EXPECT_EQ(primary_thread_owner(101), static_cast<u32>(::getpid()));
         EXPECT_FALSE(primary_thread_owner(102).has_value());
+        const auto host = static_cast<u32>(::getpid());
+        EXPECT_EQ(windows_process_id_for_host(host), processes[0].pid);
+        EXPECT_EQ(windows_process_id_for_host(host + 1), 0u);
+        // A record says itself whose it is.
+        fs::copy_file(root / "runtime/processes" / std::to_string(host),
+                      root / "runtime/processes" / "1", ec);
+        EXPECT_EQ(windows_process_id_for_host(1), 0u);
+        fs::remove(root / "runtime/processes" / "1", ec);
         EXPECT_EQ(processes[0].parent_pid, 0u);
         EXPECT_EQ(processes[0].image_name, "Agent.exe");
         EXPECT_EQ(processes[0].image_path,

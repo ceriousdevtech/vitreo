@@ -262,6 +262,7 @@ bool DxbcTranslator::translate_instruction(u32 opcode_token,
                 m_builder.emit_capability(
                     SpvCapability::StorageBufferArrayNonUniformIndexing);
                 m_builder.emit_decorate(slot, SpvDecoration::NonUniform);
+                m_nonuniform_slots.insert(slot);
             }
             // These per-instruction side-buffer slots share range IDs
             // across resource classes. An overwritten slot cannot prove

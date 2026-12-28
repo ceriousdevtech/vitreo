@@ -129,14 +129,15 @@ constexpr u64 RFLAGS_RF = 1ull << 16;
 /// Intel SDM Vol. 3 17.3.1.1: the processor sets RF in the EFLAGS image it
 /// saves for a fault (so the restarted instruction does not re-trigger an
 /// instruction breakpoint), not for a trap. Measured: #UD and an access
-/// violation report RF=1, int3 and RaiseException RF=0.
+/// violation report RF=1, int3 and RaiseException RF=0. A 64-bit process has no
+/// INTO, so its STATUS_INTEGER_OVERFLOW is a divide and a fault
+/// (rmw_divide_fault_probe.expected).
 static bool is_fault_class(u32 code, u32 flags) {
     if ((flags & EXCEPTION_SOFTWARE_ORIGINATE_FLAG) != 0) return false;
     switch (code) {
         case 0x80000003u:  // STATUS_BREAKPOINT (int3, trap)
         case cpu::STATUS_ASSERTION_FAILURE: // INT2C: instruction-start IP, RF=0 (native probe)
         case 0x80000004u:  // STATUS_SINGLE_STEP (trap)
-        case 0xC0000095u:  // STATUS_INTEGER_OVERFLOW (INTO, trap)
             return false;
         default:
             return true;

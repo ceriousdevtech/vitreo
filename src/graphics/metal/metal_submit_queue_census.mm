@@ -136,7 +136,10 @@ void census_note_seen(std::vector<void*>& seen, void* object) {
 }  // namespace
 
 [[gnu::noinline, gnu::cold]] void census_record_draw(const CsDraw& d) {
-    static thread_local DrawCensus c;
+    // Allocated here: every thread pays for thread-local storage, and only a
+    // diagnostic run counts.
+    static thread_local const auto census = std::make_unique<DrawCensus>();
+    DrawCensus& c = *census;
     // Retains: release_draw's fields, one per non-null handle.
     u64 retains = (d.pipeline != nullptr) + (d.depth_stencil != nullptr) +
                   (d.index_buffer != nullptr) + (d.indirect_args != nullptr) +

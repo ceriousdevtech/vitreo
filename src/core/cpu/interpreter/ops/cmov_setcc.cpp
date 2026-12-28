@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// CMOVcc/SETcc execution (CPU-021)
+// CMOVcc/SETcc execution
 
 #include "core/cpu/core_cpu_switches.hpp"
 #include "exec_ops.hpp"

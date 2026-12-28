@@ -141,6 +141,9 @@ void write_delta_fields(DeltaWriter& w, const CsDraw& cur, const CsDraw& base) {
         w.entry(kFIndirectReadOnly, cur.indirect_resources_read_only ? 1u : 0u,
                 nullptr, 0);
     }
+    if (cur.uav_texture_base != base.uav_texture_base) {
+        w.entry(kFUavTextureBase, cur.uav_texture_base, nullptr, 0);
+    }
     if (cur.resident_read_count != base.resident_read_count) {
         w.entry(kFResidentReadCount, cur.resident_read_count, nullptr, 0);
     }
@@ -434,6 +437,7 @@ bool MetalSubmitQueue::record_draw_delta(u64 gen, u64 pass_id) {
     const bool verify = delta_record::verify();
     const u64 hash = verify ? cs_draw_state_hash(cur) : 0;
     std::unique_lock<std::mutex> lock(m_mu);
+    join_work_locked(lock);
     if (m_submit_gen + 1 != gen || !appends_in_place()) {
         // The recording this draw's stamps were taken for has been handed
         // to the encoder (another thread submitted), or the stream now needs

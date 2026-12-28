@@ -220,7 +220,7 @@ bool build_one(const Request& r, bool early) {
         ? max_workers : 1;
     struct Counts {
         usize declined{};
-        usize reasons[9]{};
+        usize reasons[10]{};
     } counts[max_workers];
     std::vector<JitCompiler::ImageBlockInput> blocks(addrs.size());
     auto& stop = state().stop;
@@ -309,7 +309,7 @@ bool build_one(const Request& r, bool early) {
                 in.addr = addr;
                 if (!compiler.compile_for_image(block, in.emission)) {
                     ++part.declined;
-                    ++part.reasons[std::min<u32>(compiler.m_image_decline, 8)];
+                    ++part.reasons[std::min<u32>(compiler.m_image_decline, 9)];
                     continue;
                 }
                 const u8* bytes = image_bytes(addr, block.byte_length);
@@ -329,7 +329,7 @@ bool build_one(const Request& r, bool early) {
     if (stop.load()) return true;
     std::erase_if(blocks, [](const auto& block) { return block.guest_bytes.empty(); });
     usize declined = 0;
-    usize reasons[9]{};
+    usize reasons[10]{};
     for (const auto& part : counts) {
         declined += part.declined;
         for (usize j = 0; j < std::size(reasons); ++j) reasons[j] += part.reasons[j];
@@ -351,9 +351,9 @@ bool build_one(const Request& r, bool early) {
     if (!ok) std::fprintf(stderr, "[timage]   %s\n", error.c_str());
     std::fprintf(stderr,
                  "[timage]   declined: delegate %zu unrelocatable %zu pinless %zu reloc %zu "
-                 "lazy %zu tso2 %zu reach %zu nothing %zu\n",
+                 "lazy %zu tso2 %zu reach %zu nothing %zu sites %zu\n",
                  reasons[1], reasons[2], reasons[3], reasons[4], reasons[5], reasons[6],
-                 reasons[7], reasons[8]);
+                 reasons[7], reasons[8], reasons[9]);
     if (ok && journal) journal->discard();
     unlock.release();
     if (ok) map_existing_image(r, key, true);

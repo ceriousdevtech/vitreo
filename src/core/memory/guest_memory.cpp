@@ -40,6 +40,7 @@ struct TlbEntry {
     bool writable{false};
     bool readable{false};
     bool executable{false};
+    bool reports_stores{false};  // run_reports_stores()
 };
 
 // 16 slots thrashed on a multi-heap 32-bit walk: every helper read_u32
@@ -228,7 +229,8 @@ inline TlbEntry* tlb_find(const GuestMemory* owner, u64 gen,
 
 // Populate the next TLB slot (round-robin).
 inline void tlb_fill(GuestAddr base, usize alloc_size,
-                     u8* data, bool writable, bool readable, bool executable) {
+                     u8* data, bool writable, bool readable, bool executable,
+                     bool reports_stores) {
     ThreadTlb& tlb = t_tlb;
     auto& slot = tlb.entries[tlb.hand];
     slot.base = base;
@@ -237,6 +239,7 @@ inline void tlb_fill(GuestAddr base, usize alloc_size,
     slot.writable = writable;
     slot.readable = readable;
     slot.executable = executable;
+    slot.reports_stores = reports_stores;
     tlb.last = tlb.hand;
     tlb.hand = (tlb.hand + 1) & (TLB_SIZE - 1);
     if (tlb.filled < TLB_SIZE) ++tlb.filled;
@@ -541,7 +544,7 @@ const u8* GuestMemory::resolve_for_access(GuestAddr addr, usize size, Error* err
             tlb_fill(mapped->base + span.begin, span.end - span.begin,
                      const_cast<u8*>(mapped->region.data()) + span.begin,
                      has_flag(span.protection, MemoryProtection::Write),
-                     readable, executable);
+                     readable, executable, run_reports_stores(*mapped, span));
         }
         cursor = span.end;
     } while (cursor < end);
@@ -716,7 +719,8 @@ const u8* GuestMemory::resolve_addr(GuestAddr addr, usize size, bool* writable) 
     bool x = has_flag(prot, MemoryProtection::Execute);
     tlb_fill(
         mapped->base + span.begin, span.end - span.begin,
-        const_cast<u8*>(mapped->region.data()) + span.begin, w, r, x);
+        const_cast<u8*>(mapped->region.data()) + span.begin, w, r, x,
+        run_reports_stores(*mapped, span));
     if (writable) *writable = w;
     return mapped->region.ptr_at(offset);
 }
@@ -763,7 +767,8 @@ bool GuestMemory::is_range_writable(GuestAddr addr, usize size,
             tlb_fill(mapped->base + span.begin, span.end - span.begin,
                      const_cast<u8*>(mapped->region.data()) + span.begin,
                      true, has_flag(span.protection, MemoryProtection::Read),
-                     has_flag(span.protection, MemoryProtection::Execute));
+                     has_flag(span.protection, MemoryProtection::Execute),
+                     run_reports_stores(*mapped, span));
             return true;
         }
         addr += available;
@@ -776,7 +781,7 @@ u8* GuestMemory::resolve_addr_mut(GuestAddr addr, usize size, bool* writable,
     u64 gen = m_translation_generation.load(std::memory_order_acquire);
     if (TlbEntry* entry = tlb_find(this, gen, addr, size)) {
         if (writable) *writable = entry->writable;
-        if (executable) *executable = entry->executable;
+        if (executable) *executable = entry->reports_stores;
         return entry->host_data + (addr - entry->base);
     }
 
@@ -818,7 +823,7 @@ u8* GuestMemory::resolve_addr_mut(GuestAddr addr, usize size, bool* writable,
     }
     if (executable) {
         if (TlbEntry* entry = tlb_find(this, m_translation_generation.load(std::memory_order_acquire), addr, size)) {
-            *executable = entry->executable;
+            *executable = entry->reports_stores;
         } else {
             *executable = false;
         }
@@ -1131,7 +1136,7 @@ GuestMemory::AccessInfo GuestMemory::probe_access(GuestAddr addr, usize size) co
         return AccessInfo{
             e->host_data + (addr - e->base),
             e->base, e->limit, e->host_data,
-            e->readable, e->writable, e->executable,
+            e->readable, e->writable, e->reports_stores,
         };
     }
     // Slow path: locked region lookup + TLB fill, then read it back from the
@@ -1177,18 +1182,17 @@ GuestMemory::AccessInfo GuestMemory::probe_access(GuestAddr addr, usize size) co
     MemoryProtection prot = span.protection;
     bool w = has_flag(prot, MemoryProtection::Write);
     bool r = has_flag(prot, MemoryProtection::Read);
-    bool x = has_flag(prot, MemoryProtection::Execute) ||
-             overlaps_code_alias(mapped->base + span.begin,
-                                 span.end - span.begin);
+    const bool reports_stores = run_reports_stores(*mapped, span);
     u8* host_base =
         const_cast<u8*>(mapped->region.data()) + span.begin;
     GuestAddr base = mapped->base + span.begin;
     GuestAddr end = mapped->base + span.end;
-    tlb_fill(base, span.end - span.begin, host_base, w, r, x);
+    tlb_fill(base, span.end - span.begin, host_base, w, r,
+             has_flag(prot, MemoryProtection::Execute), reports_stores);
     return AccessInfo{
         const_cast<u8*>(mapped->region.data()) + offset,
         base, end, host_base,
-        r, w, x,
+        r, w, reports_stores,
     };
 }
 
@@ -1240,38 +1244,14 @@ void GuestMemory::retain_jit_code_page(GuestAddr page) {
 GuestMemory::JitCodeLines* GuestMemory::retain_jit_code_page(GuestAddr page,
                                                              u64 lines) {
     page &= ~GuestAddr{0xFFF};
-    JitCodeLines* const word = retain_one_jit_code_page(page, lines);
-    // A writable alias of this page writes the same bytes at a different guest
-    // address. The inline store fast path is keyed by page, so the alias page
-    // must be marked as code too or those stores never reach the helper that
-    // invalidates this translation. Each page's count is independent, so the
-    // mirror is retained under its own shard's lock; both are marked before
-    // this returns, which is before the caller makes the translation
-    // reachable.
-    for_each_code_alias_mirror(page, [this, lines](GuestAddr mirror) {
-        (void)retain_one_jit_code_page(mirror, lines);
-    });
-    return word;
+    return retain_one_jit_code_page(page, lines);
 }
 
-void GuestMemory::add_jit_code_lines_slow(GuestAddr page, u64 lines,
+void GuestMemory::add_jit_code_lines_slow(GuestAddr /*page*/, u64 lines,
                                           JitCodeLines& word) {
     // seq_cst: either a store that misses these lines is counted before the
     // caller reads code_write_sequence, or it sees them (note_code_write).
     word.fetch_or(lines, std::memory_order_seq_cst);
-    // A mirror was retained with the page, so its word exists as well.
-    for_each_code_alias_mirror(
-        page & ~GuestAddr{0xFFF}, [this, lines](GuestAddr mirror) {
-            JitCodePageShard& shard = jit_code_page_shard(mirror);
-            std::lock_guard<SpinRwLock> lock(shard.lock);
-            if (mirror < (GuestAddr{1} << 32)) {
-                m_jit_code_page_lines[static_cast<u32>(mirror) >> 12].fetch_or(
-                    lines, std::memory_order_seq_cst);
-            } else if (const auto it = shard.high_refs.find(mirror);
-                       it != shard.high_refs.end()) {
-                it->second.lines.fetch_or(lines, std::memory_order_seq_cst);
-            }
-        });
 }
 
 void GuestMemory::add_jit_code_lines(GuestAddr lo, GuestAddr hi) {
@@ -1373,26 +1353,6 @@ void atomic_raise_to(std::atomic<T>& slot, T value) noexcept {
 
 }  // namespace
 
-void GuestMemory::for_each_code_alias_mirror(
-    GuestAddr page, const std::function<void(GuestAddr)>& fn) const {
-    if (!m_has_code_aliases.load(std::memory_order_acquire)) return;
-    const auto aliases = std::atomic_load(&m_code_aliases);
-    if (!aliases) return;
-    for (const auto& alias : *aliases) {
-        if (page >= alias.target_base &&
-            page < alias.target_base + alias.size) {
-            const GuestAddr mirror =
-                alias.alias_base + (page - alias.target_base);
-            if (mirror != page) fn(mirror);
-        } else if (page >= alias.alias_base &&
-                   page < alias.alias_base + alias.size) {
-            const GuestAddr mirror =
-                alias.target_base + (page - alias.alias_base);
-            if (mirror != page) fn(mirror);
-        }
-    }
-}
-
 GuestMemory::JitCodeLines* GuestMemory::retain_jit_code_page_locked(
     JitCodePageShard& shard, GuestAddr page, u64 lines) {
     const GuestAddr page_hi = page + 0x1000;
@@ -1448,9 +1408,6 @@ GuestMemory::JitCodeLines* GuestMemory::retain_jit_code_page_locked(
 void GuestMemory::release_jit_code_page(GuestAddr page) {
     page &= ~GuestAddr{0xFFF};
     release_one_jit_code_page(page);
-    for_each_code_alias_mirror(page, [this](GuestAddr mirror) {
-        release_one_jit_code_page(mirror);
-    });
 }
 
 void GuestMemory::release_jit_code_page_locked(JitCodePageShard& shard,
@@ -1653,9 +1610,16 @@ bool GuestMemory::jit_high_code_in_range(GuestAddr first,
 }
 
 void GuestMemory::add_code_alias(GuestAddr alias_base, GuestAddr target_base,
-                                 usize size) {
+                                 usize size, bool window_in_use) {
     if (size == 0) return;
     std::lock_guard<std::mutex> lock(m_code_alias_mutex);
+    // Before the alias is published: the inline store paths are keyed by page,
+    // so a store into the window reaches a helper from here on. No line is
+    // marked, as nothing was translated from the window itself.
+    for (GuestAddr page = alias_base & ~GuestAddr{0xFFF};
+         page < alias_base + size; page += 0x1000) {
+        (void)retain_one_jit_code_page(page, 0);
+    }
     auto next = std::make_shared<std::vector<CodeAlias>>();
     if (auto current = std::atomic_load(&m_code_aliases)) {
         *next = *current;
@@ -1666,22 +1630,49 @@ void GuestMemory::add_code_alias(GuestAddr alias_base, GuestAddr target_base,
     m_has_code_aliases.store(true, std::memory_order_release);
     // Cached translations formed before the alias existed still carry the
     // alias window's old executable bit.
-    invalidate_tlb();
+    if (window_in_use) invalidate_tlb();
 }
 
-GuestAddr GuestMemory::code_alias_target(GuestAddr addr,
-                                         usize size) const noexcept {
-    if (!m_has_code_aliases.load(std::memory_order_acquire)) return 0;
-    const auto aliases = std::atomic_load(&m_code_aliases);
-    if (!aliases) return 0;
-    const GuestAddr end = addr + (size == 0 ? 1 : size);
-    for (const auto& alias : *aliases) {
-        if (end > alias.alias_base &&
-            addr < alias.alias_base + alias.size) {
-            return alias.target_base + (addr - alias.alias_base);
+void GuestMemory::remove_code_aliases(GuestAddr base, usize size) {
+    if (size == 0 || !m_has_code_aliases.load(std::memory_order_acquire)) {
+        return;
+    }
+    std::lock_guard<std::mutex> lock(m_code_alias_mutex);
+    const auto current = std::atomic_load(&m_code_aliases);
+    if (!current) return;
+    const auto in_range = [base, size](GuestAddr at, usize length) {
+        return at < base + size && at + length > base;
+    };
+    auto next = std::make_shared<std::vector<CodeAlias>>();
+    std::vector<CodeAlias> dropped;
+    for (const auto& alias : *current) {
+        (in_range(alias.alias_base, alias.size) ||
+                 in_range(alias.target_base, alias.size)
+             ? dropped
+             : *next).push_back(alias);
+    }
+    if (dropped.empty()) return;
+    m_has_code_aliases.store(!next->empty(), std::memory_order_release);
+    std::atomic_store(&m_code_aliases, std::shared_ptr<const std::vector<
+                                           CodeAlias>>(std::move(next)));
+    for (const auto& alias : dropped) {
+        for (GuestAddr page = alias.alias_base & ~GuestAddr{0xFFF};
+             page < alias.alias_base + alias.size; page += 0x1000) {
+            release_one_jit_code_page(page);
         }
     }
-    return 0;
+}
+
+bool GuestMemory::overlaps_code_alias_slow(GuestAddr addr,
+                                           usize size) const noexcept {
+    const auto aliases = std::atomic_load(&m_code_aliases);
+    if (!aliases) return false;
+    const GuestAddr end = addr + (size == 0 ? 1 : size);
+    return std::any_of(aliases->begin(), aliases->end(),
+                       [addr, end](const CodeAlias& alias) {
+                           return end > alias.alias_base &&
+                                  addr < alias.alias_base + alias.size;
+                       });
 }
 
 namespace {
@@ -1735,6 +1726,34 @@ void GuestMemory::notify_executable_write(GuestAddr addr, usize size) {
 
 void GuestMemory::publish_executable_change(GuestAddr addr, usize size,
                                              bool follow_write_alias) {
+    publish_code_write(addr, size);
+    // A store through a writable window onto executable pages rewrites code
+    // the JIT caches under the *target* address; report it there as well.
+    if (!follow_write_alias || size == 0 ||
+        !m_has_code_aliases.load(std::memory_order_acquire)) {
+        return;
+    }
+    const auto aliases = std::atomic_load(&m_code_aliases);
+    if (!aliases) return;
+    bool followed = false;
+    for (const auto& alias : *aliases) {
+        const GuestAddr lo = std::max(addr, alias.alias_base);
+        const GuestAddr hi =
+            std::min<GuestAddr>(addr + size, alias.alias_base + alias.size);
+        if (lo >= hi) continue;
+        publish_code_write(alias.target_base + (lo - alias.alias_base),
+                           static_cast<usize>(hi - lo));
+        followed = true;
+    }
+    if (followed) {
+        // One range cannot name them all: whoever holds decoded code looks
+        // again.
+        t_executable_write_mark.addr = 0;
+        t_executable_write_mark.size = ~usize{0};
+    }
+}
+
+void GuestMemory::publish_code_write(GuestAddr addr, usize size) {
     ++t_executable_write_mark.count;
     t_executable_write_mark.addr = addr;
     t_executable_write_mark.size = size;
@@ -1747,15 +1766,6 @@ void GuestMemory::publish_executable_change(GuestAddr addr, usize size,
     const bool sentinel = (addr == 0 && size == 0);
     m_images.note_modified(addr, size);
     m_volatile.note_modified(addr, size);
-    // A store through a writable alias of executable pages rewrites code the
-    // JIT caches under the *aliased* address; report it there.
-    if (follow_write_alias && !sentinel &&
-        m_has_code_aliases.load(std::memory_order_acquire)) {
-        if (const GuestAddr target = code_alias_target(addr, size);
-            target != 0) {
-            addr = target;
-        }
-    }
     if (!sentinel) {
         // Counted before the lines are read (code_write_sequence).
         note_code_write(addr, size);

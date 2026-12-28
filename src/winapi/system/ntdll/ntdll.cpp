@@ -3,6 +3,7 @@
 
 #include "winapi/system/ntdll/nt_debug_services.hpp"
 #include "vitreo/coarse_filetime.hpp"
+#include "vitreo/filetime.hpp"
 #include "winapi/system/ntdll/ntdll.hpp"
 #include "winapi/system/ntdll/ntdll_ext.hpp"
 #include "winapi/core/marshaler.hpp"
@@ -228,8 +229,8 @@ void query_process_counters(Marshaler& m, NtdllManager& nm, u64 process_handle,
         u64 create = 0, exit_time = 0, kernel = 0, user = 0;
         if (live) {
             create = ipc::host_process_start_filetime(static_cast<u32>(pid)).value_or(0);
-            kernel = ri.ri_system_time / 100u;
-            user = ri.ri_user_time / 100u;
+            kernel = filetime_from_host_ticks(ri.ri_system_time);
+            user = filetime_from_host_ticks(ri.ri_user_time);
         }
         if (tracked != nullptr && (!live || tracked->exited.load(std::memory_order_acquire))) {
             if (!live) {

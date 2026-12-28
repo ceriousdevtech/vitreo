@@ -53,10 +53,10 @@ TEST(Native64SegmentRewrite, TranslatesOnlyEffectiveFsAndGsPrefixes) {
 }
 
 TEST(Native64SegmentRewrite, LeavesInertPrefixBytesInInlineDataUntouched) {
-    // MSVC places switch RVAs inline in .text. This is the byte boundary from
-    // a real table that was corrupted when 0x64 (the low byte of an RVA) was
-    // decoded as an FS prefix on JNE. Segment prefixes have no effect on a
-    // branch and therefore must not be translated.
+    // MSVC places switch RVAs inline in .text. In this table 0x64, the low byte
+    // of an RVA, decodes as an FS prefix on the JNE (0x75) after it. Segment
+    // prefixes have no effect on a branch and therefore must not be translated:
+    // a translated one corrupts the table.
     std::vector<u8> bytes = {
         0x64, 0x75, 0x11, 0x00, // RVA 0x00117564
         0x6E, 0x75, 0x11, 0x00, // next RVA
@@ -72,9 +72,9 @@ TEST(Native64SegmentRewrite, RangeFormLeavesDataOutsideFunctionsUntouched) {
     // real .text sections carry, and they decode as
     // `and byte ptr gs:[rsi + 0x6f], ah` -- a segment-prefixed MEMORY operand,
     // so the inert-prefix guard does not save them. A linear sweep rewrites
-    // that 0x65 and silently corrupts the literal; steamclient64.dll alone has
-    // 219 such sites. Confining the rewrite to .pdata function ranges is what
-    // makes the difference.
+    // that 0x65 and silently corrupts the literal; one large DLL can have
+    // hundreds of such sites. Confining the rewrite to .pdata function ranges
+    // is what makes the difference.
     const std::vector<u8> original = {
         0x65, 0x48, 0x8B, 0x04, 0x25, 0x58, 0x00, 0x00, 0x00,  // mov rax,gs:[0x58]
         0xC3,                                                  // ret
@@ -96,9 +96,9 @@ TEST(Native64SegmentRewrite, RangeFormLeavesDataOutsideFunctionsUntouched) {
 
 TEST(Native64SegmentRewrite, RangeFormResyncsPastBytesTheDecoderRejects) {
     // Every byte inside a .pdata function range is code, so a byte this
-    // decoder does not know must not cost the rest of the function. It cost
-    // SDL3.dll exactly that: two leaf functions reading `gs:[0x30]` stayed
-    // untranslated, read a null TEB, and spun in a fault storm.
+    // decoder does not know must not cost the rest of the function: a later
+    // read of `gs:[0x30]` that stayed untranslated would read a null TEB and
+    // fault again and again.
     std::vector<u8> bytes = {
         0xC3,                                                  // ret
         0x06,                                                  // invalid in 64-bit mode
@@ -115,8 +115,8 @@ TEST(Native64SegmentRewrite, RangeFormResyncsPastBytesTheDecoderRejects) {
 TEST(Native64SegmentRewrite, GapSweepTakesTebReadsAndLeavesLiteralsAlone) {
     // Between the functions .pdata names sit both literals and the leaf
     // functions the ABI lets it omit. The gap pass accepts only the shape a
-    // TEB access has -- no base, no index, small displacement -- which is
-    // every real one measured across Steam's modules and none of the junk.
+    // TEB access has -- no base, no index, small displacement -- so it takes
+    // the real accesses and leaves the literals alone.
     std::vector<u8> bytes = {
         0xC3,                                                  // ret: the named function
         0xCC, 0xCC,                                            // padding
@@ -138,8 +138,8 @@ TEST(Native64SegmentRewrite, OverlappingRangesTranslateEachSiteOnlyOnce) {
     // .pdata carries several entries for one function (chained unwind
     // fragments), so the same bytes are seeded more than once. Translating a
     // site twice reads the host FS byte the first pass wrote (0x64) as a
-    // guest FS access and turns it into DS, whose base is zero -- steam.exe
-    // faulted reading absolute 0x58 that way.
+    // guest FS access and turns it into DS, whose base is zero, so the access
+    // faults at absolute 0x58.
     std::vector<u8> bytes = {
         0x65, 0x48, 0x8B, 0x04, 0x25, 0x58, 0x00, 0x00, 0x00,  // mov rax,gs:[0x58]
         0xC3,

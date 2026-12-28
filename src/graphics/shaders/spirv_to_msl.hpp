@@ -113,6 +113,11 @@ struct MslCompileOptions {
     /// writes are discarded). All bits by default.
     u32 fragment_output_mask = 0xFFFFFFFFu;
     bool dual_source_blending = false; // Fragment locations 0/1 feed RT0 sources 0/1.
+    /// Fragment: the pipeline has one sample a pixel, at its centre. A
+    /// covered pixel then has all of its samples covered, so a centroid
+    /// input is taken at the centre as a plain one is (D3D11.3 3.5.5), and
+    /// is declared as one: Metal works a centroid out of the coverage first.
+    bool single_sample = false;
     /// SubpassData inputs become Metal framebuffer fetch ([[color(n)]] at
     /// their InputAttachmentIndex): the D3D11 logic-op variant
     /// (DxbcTranslationOptions::logic_op). Apple GPUs only.

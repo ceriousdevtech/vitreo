@@ -332,6 +332,49 @@ TEST_P(CrossingThreadTest, ABriefCallThatJumpsToALayerDoesNotReturn) {
     EXPECT_EQ(cpu.sp(), kStack + 0x800);
 }
 
+// DirectHandler::brief makes the call or leaves everything to `fn`.
+TEST_P(CrossingThreadTest, ADirectEntrysBriefFormMakesTheCallOrTouchesNothing) {
+    const GuestAddr sp = kStack + 0x800;
+    push_call(sp, 0x100);
+    static u32 s_tries;
+    s_tries = 0;
+    entry.handler.brief = [](void* self, winapi::Marshaler& m, u32) {
+        ++s_tries;
+        if (m.arg32(5) != 0x105u) return false;
+        serve(self, m, 0);
+        return true;
+    };
+    body = [](winapi::Marshaler& m) { m.set_return(0x1234); };
+    const auto try_at = [&](cpu::CpuState& cpu, DirectThunkResult& result) {
+        winapi::Marshaler marshaler(memory);
+        marshaler.set_stack_window({0x1234, 8, nullptr});
+        marshaler.attach_cpu(cpu);
+        const bool made = try_brief_direct_thunk(entry, cpu, memory, marshaler, thread, result);
+        EXPECT_EQ(marshaler.stack_window().base, 0x1234u);
+        return made;
+    };
+    cpu::CpuState cpu;
+    init(cpu, sp);
+    cpu.gpr.rax = 0x55;
+    DirectThunkResult result = DirectThunkResult::Fatal;
+    ASSERT_TRUE(try_at(cpu, result));
+    EXPECT_EQ(result, DirectThunkResult::Returned);
+    EXPECT_EQ(cpu.gpr.rax, 0x1234u);
+    EXPECT_EQ(cpu.rip, kReturn);
+    EXPECT_EQ(cpu.sp(), sp + (is64() ? 8u : 4u + 24u));
+
+    push_call(sp, 0x200);
+    init(cpu, sp);
+    cpu.gpr.rax = 0x55;
+    result = DirectThunkResult::Fatal;
+    ASSERT_FALSE(try_at(cpu, result));
+    EXPECT_EQ(result, DirectThunkResult::Fatal);
+    EXPECT_EQ(cpu.gpr.rax, 0x55u);
+    EXPECT_EQ(cpu.rip, 0x70000010u);
+    EXPECT_EQ(cpu.sp(), sp);
+    EXPECT_EQ(s_tries, 2u);
+}
+
 // Intel SDM Vol. 1, 10.2.3: MXCSR selects the guest's rounding and collects
 // its exceptions. An export runs in the host's environment instead, and what
 // it raises is not the guest's.

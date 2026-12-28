@@ -10,13 +10,12 @@
 // =============================================================================
 //
 // Nothing in the PE format forbids two DLLs from importing each other, and
-// modular Unreal builds do exactly that (Engine <-> Renderer <-> UMG ...). The
-// loader maps a module and makes it visible before snapping its imports, so the
-// back-reference binds to the already-mapped image; it snaps every import of
-// the load before running any initializer, then initializes dependencies
-// first. Vitreo used to register a module only after its own imports were
-// bound, so the back-reference tried to load the module a second time, failed,
-// and Satisfactory's shipping exe could not start.
+// large programs split into many DLLs do exactly that. The loader maps a module
+// and makes it visible before snapping its imports, so the back-reference binds
+// to the already-mapped image; it snaps every import of the load before running
+// any initializer, then initializes dependencies first. A loader that registers
+// a module only after its own imports are bound tries to load the module a
+// second time for the back-reference and fails, and the program cannot start.
 
 namespace {
 

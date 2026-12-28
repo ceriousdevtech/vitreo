@@ -336,6 +336,8 @@ enum class SpvCapability : u32 {
     UniformTexelBufferArrayNonUniformIndexing = 5311,
     StorageTexelBufferArrayNonUniformIndexing = 5312,
     RayQueryKHR = 4472,
+    // SPV_KHR_float_controls, core since SPIR-V 1.4.
+    SignedZeroInfNanPreserve = 4466,
 };
 
 enum class SpvExecutionModel : u32 {
@@ -369,6 +371,8 @@ enum class SpvExecutionMode : u32 {
     OutputPoints = 27,
     OutputLineStrip = 28,
     OutputTriangleStrip = 29,
+    /// Operand: the float width it covers.
+    SignedZeroInfNanPreserve = 4461,
 };
 
 enum class SpvStorageClass : u32 {

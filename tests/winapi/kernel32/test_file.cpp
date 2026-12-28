@@ -169,8 +169,9 @@ TEST_F(FileManagerTest, CreateFileHandlesAreUnique) {
     EXPECT_NE(h1, h3);
 }
 
-// Host SIGSEGV under Battle.net CEF: concurrent CreateFile raced
-// FileManager::m_path_open_counts (std::map emplace) with null deref.
+// Any thread may call CreateFile and CloseHandle at any time. Both change
+// FileManager::m_path_open_counts: an unguarded std::map emplace that races
+// another dereferences null and ends in a host SIGSEGV.
 TEST_F(FileManagerTest, ConcurrentCreateAndCloseDoesNotCrash) {
     FileManager fm = make_fm();
     handles.set_close_callback(

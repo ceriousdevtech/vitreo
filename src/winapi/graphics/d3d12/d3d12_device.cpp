@@ -124,10 +124,9 @@ void Frontend::device_method(Marshaler& m, Device& device, usize slot) {
         create_descriptor_heap(m, device);
         return;
     case DeviceSlot::GetDescriptorHandleIncrementSize: {
-        // One record stride for every heap type (PLAN decision 5). Any value
-        // is conforming -- WARP's differ by type and bitness
-        // (d12core_facts_probe increment_*) -- because a guest must step
-        // handles by what this returns.
+        // One record stride for every heap type. Any value is conforming --
+        // WARP's differ by type and bitness (d12core_facts_probe increment_*)
+        // -- because a guest must step handles by what this returns.
         const u32 heap_type = m.arg32(1);
         m.set_return(heap_type < D3D12_DESCRIPTOR_HEAP_TYPE_NUM_TYPES
                          ? descriptor_increment()
@@ -202,8 +201,10 @@ void Frontend::device_method(Marshaler& m, Device& device, usize slot) {
         open_shared_handle_by_name(m);
         return;
     case DeviceSlot::MakeResident:
+        device_make_resident_or_evict(m, false);
+        return;
     case DeviceSlot::Evict:
-        device_make_resident_or_evict(m);
+        device_make_resident_or_evict(m, true);
         return;
     case DeviceSlot::CreateFence:
         create_fence(m, device);
@@ -417,7 +418,24 @@ void Frontend::device_get_custom_heap_properties(Marshaler& m) {
     m.set_return(out);
 }
 
-[[gnu::always_inline]] void Frontend::device_make_resident_or_evict(Marshaler& m) {
+namespace {
+
+/// One MakeResident or Evict of @p object (Learn: each is counted; an object
+/// is evicted once every MakeResident, its creation's included, had its Evict).
+void count_residency(Object& object, bool evict) {
+    if (!evict) {
+        object.residency.fetch_add(1, std::memory_order_relaxed);
+        return;
+    }
+    u32 held = object.residency.load(std::memory_order_relaxed);
+    while (held != 0 &&
+           !object.residency.compare_exchange_weak(held, held - 1, std::memory_order_relaxed)) {
+    }
+}
+
+}  // namespace
+
+[[gnu::always_inline]] void Frontend::device_make_resident_or_evict(Marshaler& m, bool evict) {
     // MakeResident / Evict(UINT NumObjects, ID3D12Pageable *const *).
     // Metal keeps every allocation resident; eviction is the OS's, so
     // both are complete once the objects are known to be pageables.
@@ -430,12 +448,16 @@ void Frontend::device_get_custom_heap_properties(Marshaler& m) {
     const usize pointer_size = m_is_64bit ? 8u : 4u;
     for (u32 index = 0; index < count; ++index) {
         GuestAddr pageable = 0;
+        Object* object = nullptr;
         if (!read_pointer(array + index * pointer_size, pageable) ||
-            find_object(pageable) == nullptr) {
+            (object = find_object(pageable)) == nullptr) {
             m.set_return(E_INVALIDARG);
             return;
         }
+        count_residency(*object, evict);
     }
+    (evict ? m_evict_calls : m_make_resident_calls).fetch_add(1, std::memory_order_relaxed);
+    (evict ? m_evict_objects : m_make_resident_objects).fetch_add(count, std::memory_order_relaxed);
     m.set_return(S_OK);
 }
 
@@ -554,18 +576,17 @@ void Frontend::device_get_adapter_luid(Marshaler& m) {
     const usize pointer_size = m_is_64bit ? 8u : 4u;
     for (u32 index = 0; index < count; ++index) {
         GuestAddr pageable = 0;
+        Object* object = nullptr;
         if (!read_pointer(array + index * pointer_size, pageable) ||
-            find_object(pageable) == nullptr) {
+            (object = find_object(pageable)) == nullptr) {
             m.set_return(E_INVALIDARG);
             return;
         }
+        count_residency(*object, false);
     }
-    if (!cpu_signal(*fence, value)) {
-        m.set_return(E_OUTOFMEMORY);
-        return;
-    }
-    pump_all_queues();
-    m.set_return(S_OK);
+    m_make_resident_calls.fetch_add(1, std::memory_order_relaxed);
+    m_make_resident_objects.fetch_add(count, std::memory_order_relaxed);
+    m.set_return(signal_and_pump(*fence, value) ? S_OK : E_OUTOFMEMORY);
 }
 
 void Frontend::device_create_protected_resource_session(Marshaler& m) {
@@ -605,7 +626,7 @@ void Frontend::device_unknown_meta_command(Marshaler& m, usize slot) {
 
 void Frontend::device_root_signature_from_subobject_in_library(Marshaler& m) {
     // (nodeMask, pLibraryBlob, blobLength, subobjectName, riid, ppv): a
-    // DXIL library (PLAN decision 1: no DXIL here).
+    // DXIL library, which is not supported here.
     const GuestAddr out = m.arg_ptr(6);
     if (out != 0) (void)write_pointer(out, 0);
     unimplemented("ID3D12Device14::CreateRootSignatureFromSubobjectInLibrary",

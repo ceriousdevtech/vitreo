@@ -147,7 +147,7 @@ void expect_gdi_logfont(const GuestLogfont& logfont, i32 weight, u8 italic,
 
 } // namespace
 
-// Steam's vgui2 Win32Font: CreateFontFromLOGFONT -> GetFontFamily ->
+// How a UI toolkit loads a GDI font: CreateFontFromLOGFONT -> GetFontFamily ->
 // GetFamilyNames -> CreateFontFace -> GetStringLength(0), all as vtable calls.
 TEST_F(DWriteManagerTest, GdiInteropCreateFontFromLogfontServesVguiFontChain) {
     constexpr GuestAddr LOGFONT = DATA_BASE + 0x400;

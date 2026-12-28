@@ -145,7 +145,13 @@ void User32ExtManager::recalculate_client_area(
         "[input] WM_NCCALCSIZE hwnd=0x%x style=0x%x outer=(%d,%d,%d,%d) client=(%d,%d,%d,%d)\n",
         hwnd,geometry->style,new_outer.left,new_outer.top,new_outer.right,new_outer.bottom,
         client.left,client.top,client.right,client.bottom);
-    if(frame_changed && m_host.has_native_window(hwnd))m_host.set_client_drawn_frame(hwnd,client_drawn);
+    if(m_host.has_native_window(hwnd)) {
+        // In this order no title bar of the host's shows for a moment on a
+        // window that draws its own.
+        if(frame_changed && client_drawn)m_host.set_client_drawn_frame(hwnd,true);
+        m_host.set_frame_style(hwnd,geometry->style);
+        if(frame_changed && !client_drawn)m_host.set_client_drawn_frame(hwnd,false);
+    }
 
 }
 

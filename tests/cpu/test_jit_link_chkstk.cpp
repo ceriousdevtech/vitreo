@@ -8,8 +8,8 @@ TEST_F(JitExecTest, LinkedChkStkCallUpdatesEspForGsCookieSlot) {
     // MSVC __chkstk is a CALL that returns with ESP reduced by EAX. The
     // caller then writes its /GS cookie at [esp+size-8]. An RSB hop that
     // keeps the pre-call ESP pin stores that cookie in the wrong slot and
-    // the matching check __fastfail(2)s -- Battle.net Qt5Gui hits this on
-    // the 0x2034 image-convert frame.
+    // the matching check __fastfail(2)s. The frame here has 0x2034 bytes,
+    // more than a page, so the caller needs __chkstk.
     struct LinkGuard {
         ~LinkGuard() { JitCompiler::disable_jit_link(); }
     } link_guard;
@@ -49,7 +49,7 @@ TEST_F(JitExecTest, LinkedChkStkCallUpdatesEspForGsCookieSlot) {
         publish_compiled(*cached, *compiled);
     };
 
-    // Qt5Gui-shaped short-path __chkstk (no page-probe loop).
+    // The short path of __chkstk (no page-probe loop).
     const u8 chkstk[] = {
         0x51, 0x8D, 0x4C, 0x24, 0x04, 0x2B, 0xC8, 0x1B, 0xC0,
         0xF7, 0xD0, 0x23, 0xC8, 0x8B, 0xC1, 0x59, 0x94, 0x8B,
@@ -88,7 +88,7 @@ TEST_F(JitExecTest, LinkedChkStkCallUpdatesEspForGsCookieSlot) {
 }
 
 TEST_F(JitExecTest, LinkedChkStkProbeCallUpdatesEspForGsCookieSlot) {
-    // Qt5Gui __chkstk takes the page-probe loop when the reservation
+    // __chkstk takes the page-probe loop when the reservation
     // crosses a page: `cmp ecx, eax; jb probe` then
     // `sub eax, 0x1000; test [eax], eax; jmp cmp` (Intel SDM Vol. 2 TEST:
     // AND, flags only, no store). A linked hop that re-enters the entry
@@ -203,9 +203,9 @@ TEST_F(JitExecTest, LinkedChkStkProbeCallUpdatesEspForGsCookieSlot) {
 }
 
 TEST_F(JitExecTest, LinkedChkStkThenPushLeaPreservesGsCookie) {
-    // After __chkstk the convert frame plants the cookie, then
-    // `push ebx; push ebp; push esi; lea ebp, [esp+0x34]`. EBP is the
-    // 2048-pixel buffer. If LEA sees the pre-push ESP, the buffer overlaps
+    // After __chkstk the caller plants the cookie, then
+    // `push ebx; push ebp; push esi; lea ebp, [esp+0x34]`. EBP is its
+    // 0x2000-byte buffer. If LEA sees the pre-push ESP, the buffer overlaps
     // [esp+0x202c] and a full 0x2000 store __fastfail(2)s.
     struct LinkGuard {
         ~LinkGuard() { JitCompiler::disable_jit_link(); }
@@ -272,7 +272,7 @@ TEST_F(JitExecTest, LinkedChkStkThenPushLeaPreservesGsCookie) {
         0x8D, 0x6C, 0x24, 0x34,                   // lea ebp, [esp+0x34]
         0xC7, 0x45, 0x00, 0xAB, 0xAB, 0xAB, 0xAB, // mov dword [ebp], 0xABABABAB
         0xC7, 0x85, 0xFC, 0x1F, 0x00, 0x00, 0xCD, 0xCD, 0xCD, 0xCD,
-        // mov dword [ebp+0x1FFC], 0xCDCDCDCD  (last of 2048 pixels)
+        // mov dword [ebp+0x1FFC], 0xCDCDCDCD  (the buffer's last dword)
     };
     compile_publish(0x100A, ret_site, sizeof(ret_site));
 

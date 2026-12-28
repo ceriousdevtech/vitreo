@@ -158,6 +158,16 @@ public:
         }
     }
 
+    /// The same with each window's data, for reading only. @p fn must not
+    /// call back into the manager.
+    template <typename Fn>
+    void for_each_window(Fn&& fn) const {
+        std::shared_lock lock(m_mutex);
+        for (const auto& [hwnd, data] : m_windows) {
+            if (hwnd != HWND_DESKTOP) fn(hwnd, data);
+        }
+    }
+
     /// Check if an HWND is valid
     bool is_valid(HWND hwnd) const;
 

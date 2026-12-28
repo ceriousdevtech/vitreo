@@ -118,7 +118,16 @@ int main(int argc, char** argv) {
             salt.empty() ? @"main0" : [NSString stringWithFormat:@"main0_s%s", salt.c_str()];
         const auto options = [&](bool vertex) {
             MTLCompileOptions* o = [[MTLCompileOptions alloc] init];
-            o.mathMode = math == 2 ? MTLMathModeSafe : math == 0 ? MTLMathModeFast : MTLMathModeRelaxed;
+            if (@available(macOS 15.0, *)) {
+                o.mathMode = math == 2   ? MTLMathModeSafe
+                             : math == 0 ? MTLMathModeFast
+                                         : MTLMathModeRelaxed;
+            } else {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+                o.fastMathEnabled = math == 0 ? YES : NO;
+#pragma clang diagnostic pop
+            }
             if (size_opt) o.optimizationLevel = MTLLibraryOptimizationLevelSize;
             o.preserveInvariance = invariance < 0 ? (vertex ? YES : NO) : (invariance ? YES : NO);
             return o;

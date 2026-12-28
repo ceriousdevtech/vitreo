@@ -79,6 +79,13 @@ void apply_sse_rounding(u32 mxcsr) noexcept;
 /// Equality permits skipping apply_sse_rounding, including its ownership check.
 [[nodiscard]] const u64* installed_sse_environment_key() noexcept;
 
+/// FCW.RC (0..3) while this thread's host environment is the x87 class's with
+/// that rounding mode; kNoInstalledX87Rounding otherwise. A match with the
+/// guest's FCW.RC permits skipping apply_x87_rounding, including its ownership
+/// check. Borrow only on the executing thread, while it lives.
+inline constexpr u32 kNoInstalledX87Rounding = 4;
+[[nodiscard]] const u32* installed_x87_rounding() noexcept;
+
 /// Where this thread keeps the address of its running JIT chain's dirty word,
 /// null outside a chain. The chain's owner stores the address there, and gives
 /// the outer chain's back afterwards. Any change that may leave the installed
@@ -195,6 +202,7 @@ private:
     u32 m_saved_flush{0xFFFFFFFFu};
     u64 m_saved_sse_key{~u64{0}};
     u32 m_saved_sse_dirty{1};
+    u32 m_saved_x87_rounding{kNoInstalledX87Rounding};
     u8 m_saved_owner{0};
     u32 m_epoch{0};
     bool m_wrote_control{false};

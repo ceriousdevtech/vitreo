@@ -3,10 +3,10 @@
 ///        tools/oracle_probe/disk_free_probe.c (disk_free_probe.expected;
 ///        x86 and x64 identical).
 ///
-/// Regression: a host volume's VolumeInfo carried a filesystem name but no
-/// geometry, so GetDiskFreeSpaceA reported 0 sectors, 0 bytes and 0 clusters
-/// for every capsule drive, and StarCraft refused to start with "Available
-/// free space on the C: drive: 0".
+/// A host volume's VolumeInfo must carry the geometry as well as the filesystem
+/// name. Without it GetDiskFreeSpaceA reports 0 sectors, 0 bytes and 0 clusters
+/// for every capsule drive, and a program that checks for free space before it
+/// starts refuses to run.
 
 #include <gtest/gtest.h>
 
@@ -170,7 +170,7 @@ TEST(HostVolumeInfoTest, ReportsTheHostVolumesGeometryAndSpace) {
 TEST_F(DiskFreeSpaceTest, RootReportsTheVolumesRealGeometry) {
     const Outputs o = call_a("C:\\");
     expect_success(o);
-    // The value StarCraft computes: spc/1024 * bps/1024 * free, in MB.
+    // The free space as a program computes it: spc/1024 * bps/1024 * free, in MB.
     // Free is what the caller can write: unallocated blocks plus the
     // purgeable space macOS reclaims on demand (the figure Finder shows).
     platform::HostVolumeSpace space;

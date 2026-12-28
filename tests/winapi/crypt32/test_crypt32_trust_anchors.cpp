@@ -9,7 +9,8 @@ TEST_F(Crypt32FullTest, CertAddEncodedContextSurvivesDeferredStoreClose) {
     const u32 store = m_mgr->cert_open_store();
     const GuestAddr stack = m_cpu.sp();
 
-    // Chromium's CreateCertContextWithChain call pattern.
+    // A program may add a certificate to a temporary store, keep the context it
+    // gets back and close the store.
     ASSERT_TRUE(m_memory.write_u32(stack + 4, store).is_ok());
     ASSERT_TRUE(m_memory.write_u32(stack + 8, X509_ASN_ENCODING).is_ok());
     ASSERT_TRUE(m_memory.write_u32(stack + 12, cert_addr).is_ok());
@@ -44,7 +45,7 @@ TEST_F(Crypt32FullTest, CertAddEncodedContextSurvivesDeferredStoreClose) {
                   m_memory.read_u8(cert_addr + index).value_or(0));
     }
 
-    // CERT_STORE_DEFER_CLOSE_UNTIL_LAST_FREE_FLAG lets Chromium close the
+    // CERT_STORE_DEFER_CLOSE_UNTIL_LAST_FREE_FLAG lets a program close the
     // temporary store while retaining the returned context.
     ASSERT_EQ(m_mgr->cert_close_store(store, 0), 1u);
     EXPECT_EQ(m_memory.read_u32(
@@ -136,7 +137,7 @@ TEST_F(Crypt32FullTest, RootSystemStorePersistsAndAnchorsSelfSignedCertificate) 
 // Learn (CertGetIssuerCertificateFromStore): a self-signed root reports
 // NULL + CRYPT_E_SELF_SIGNED. It must not hand back another certificate that
 // merely shares the name, or a caller walking the chain until NULL never
-// stops (StarCraft II's main thread spun here for 23 minutes).
+// stops.
 TEST_F(Crypt32FullTest, GetIssuerOfSelfSignedRootIsSelfSignedNotNameSibling) {
     struct RestoreTrustOverride {
         ~RestoreTrustOverride() { (void)::setenv("VITREO_CERT_ALWAYS_TRUST", "1", 1); }

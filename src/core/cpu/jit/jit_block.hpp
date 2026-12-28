@@ -123,14 +123,9 @@ struct CompiledBlock {
     GuestAddr guest_addr{0};// Start guest address
     u32 guest_size{0};      // Size of guest code covered
     u64 arena_generation{0};// Executable-arena generation owning code
-    // Owns decoded instructions whose addresses are embedded by interpreter
-    // delegate stencils. Empty for blocks compiled entirely to native code.
-    std::shared_ptr<const BasicBlock> decoded_owner;
     // Instructions in this block that got a native lowering (i.e. excluding
     // interpreter-delegate instructions). Diagnostic only: supplies the
     // denominator for JIT coverage telemetry. See jit_coverage.hpp.
-    // Deliberately last among the positional fields so existing aggregate
-    // initialisations keep mapping to decoded_owner.
     u32 native_insns{0};
     // DIAGNOSTIC: the guest opcode that ends this block, so an exit that
     // stored no reason can still be attributed to a block shape.
@@ -155,17 +150,14 @@ struct CompiledBlock {
     // Entry-hoisted memory authorization is valid only while execute() holds
     // GuestMemory's protection lease. Such blocks are deliberately unlinked.
     bool requires_protection_lease{false};
+    // The code hands at least one instruction to the interpreter. Set by a
+    // compile or an adoption from the memo, for telemetry and tests; a block
+    // rebuilt from its cache entry does not know.
+    bool has_delegate{false};
     u16 cold_offset{0};     // see cold_size
     // Exact register/base ABI at link_entry(). A linked hop may bypass the
     // prologue only when this equals the active chain layout.
     u64 pin_layout{0};
-    // The exact decoded-instruction array whose element addresses this
-    // block's interpreter-delegate stencils baked into the arena. Non-null
-    // only for delegate-bearing blocks. Held so the array outlives every
-    // thread that can still enter this code -- including a thread that got
-    // here through the process-wide compile memo and never decoded the
-    // block itself. Empty for fully native blocks.
-    std::shared_ptr<const DecodedInsns::Storage> delegate_insns;
     // Optional packed same-generation displacement and literals. Only valid with link_entry() in
     // X30. Never serialized, and never needed to execute the private entry.
     u64 shared_entry{0};
@@ -210,19 +202,6 @@ struct JitFpuStoreResult {
 };
 static_assert(sizeof(JitFpuStoreResult) == 16);
 
-/// Retained-decoded-IR budget for the process-wide compile memo.
-///
-/// Sharing a delegate-bearing block means the memo owns that block's decoded
-/// array for the process lifetime, where today it is freed when the compiling
-/// thread's BlockCache evicts the entry. That is the one unbounded cost of the
-/// sharing, so it is metered rather than assumed small: `memo_ir_admit`
-/// reserves and returns false once the budget is spent, at which point
-/// delegate blocks simply stop being published and behave exactly as before.
-/// Override the cap with VITREO_JIT_MEMO_IR_MB.
-[[nodiscard]] bool memo_ir_admit(usize bytes) noexcept;
-void memo_ir_release(usize bytes) noexcept;
-void memo_ir_reset() noexcept;
-[[nodiscard]] usize memo_ir_bytes() noexcept;
 /// Shared-table records erased by executable writes (see
 /// JitCompileMemo::purge_shared_records_overlapping).
 [[nodiscard]] u64 shared_table_smc_purges() noexcept;
@@ -236,18 +215,6 @@ void l1_note_published(BasicBlock& block, u64 shared_entry = 0) noexcept;
 
 inline void publish_compiled(BasicBlock& block,
                              const CompiledBlock& compiled) noexcept {
-    // A delegate-bearing block's stencils hold raw pointers into one specific
-    // decoded array. When this code came from the process-wide compile memo,
-    // that array belongs to whichever thread first compiled the block, not to
-    // this cache entry's own decode -- which is an equal-valued but distinct
-    // allocation. Adopt the array the code actually points at, so the cache
-    // entry's lifetime keeps the baked pointers valid (and so the two threads
-    // stop holding two copies of the same IR).
-    if (compiled.delegate_insns &&
-        compiled.delegate_insns->size() == block.instruction_count &&
-        compiled.delegate_insns != block.instructions.share()) {
-        block.instructions = DecodedInsns{compiled.delegate_insns};
-    }
     block.compiled_code = compiled.code;
     // Publish the ABI before the entry pointer that makes it reachable to an
     // emitted L1 lookup.
@@ -265,21 +232,12 @@ inline void publish_compiled(BasicBlock& block,
     block.compiled_requires_protection_lease =
         compiled.requires_protection_lease;
 
-    // Once every instruction has a native lowering, the executable block no
-    // longer refers to the decoded instruction array. Keep the compact block
-    // metadata used by the cache and linked fast path, but release the rich
-    // decoder IR. Blocks containing interpreter delegates must retain it
-    // because their generated stencils embed DecodedInstruction pointers.
-    //
-    // `native_insns == instruction_count` was a PROXY for "no delegate stencil
-    // baked &instructions[i]". The exact predicate is on the compiled record
-    // and is strictly wider. Gated so VITREO_JIT_RELEASE_DECODED=0 restores
-    // the old behaviour completely; without the gate here an A/B would still
-    // release on this path and understate the change.
-    if (release_decoded_enabled() &&
-        compiled.decoded_owner == nullptr && compiled.delegate_insns == nullptr) {
-        block.instructions.reset();
-    }
+    // The executable block does not refer to the decoded instruction array:
+    // an interpreter delegate reads the copy of its instruction that lies
+    // behind the block's code. Keep the compact block metadata used by the
+    // cache and linked fast path, but release the rich decoder IR. Gated so
+    // VITREO_JIT_RELEASE_DECODED=0 restores retention completely.
+    if (release_decoded_enabled()) block.instructions.reset();
 
     // The L1 slot caches both code pointers by value, so
     // it must be refreshed here -- the one point every compile path reaches.
@@ -288,8 +246,8 @@ inline void publish_compiled(BasicBlock& block,
 
 /// Reconstruct the executable record stored compactly in a BlockCache entry.
 /// Keep this inverse of publish_compiled() centralized: dispatcher entry must
-/// preserve the exact pin ABI and delegate lifetime associated with the code,
-/// not silently substitute CompiledBlock defaults.
+/// preserve the exact pin ABI associated with the code, not silently
+/// substitute CompiledBlock defaults.
 [[nodiscard]] inline CompiledBlock compiled_from_cache(
     const BasicBlock& block) noexcept {
     CompiledBlock compiled;
@@ -303,7 +261,6 @@ inline void publish_compiled(BasicBlock& block,
     compiled.requires_protection_lease =
         block.compiled_requires_protection_lease;
     compiled.pin_layout = block.compiled_pin_layout;
-    compiled.delegate_insns = block.instructions.share();
     // An absent or malformed cached link must not silently inherit
     // CompiledBlock's ordinary code+4 entry convention.
     compiled.link_code_offset = compiled.code_size;

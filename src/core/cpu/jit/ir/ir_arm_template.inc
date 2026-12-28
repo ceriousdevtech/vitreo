@@ -19,6 +19,7 @@ struct JitCompiler::IrArmTemplate {
     std::vector<ColdMemStub> stubs;
     std::vector<FieldAccessPlan::Arm> field_arms;
     LazyFlagState flags;
+    u32 owed_recipe{};
     u64 pc{};
     usize start{}, stop{};
     bool links{};
@@ -166,6 +167,7 @@ struct JitCompiler::IrArmTemplate {
         words.assign(jit.m_code_buf.data() + entry, jit.m_code_buf.data() + jit.m_code_buf.size());
         written = s.written;
         flags = jit.m_flags;
+        owed_recipe = s.owed_recipe;
         stubs = jit.m_cold_mem_stubs;
         field_arms = jit.m_field.arms;
         exits = s.cold_exits;
@@ -212,6 +214,7 @@ struct JitCompiler::IrArmTemplate {
         s.loc = plan.loc;
         s.mat_seg = plan.mat_seg;
         jit.m_flags = flags;
+        s.owed_recipe = owed_recipe;
         const auto n = static_cast<u32>(begin.size());
         for (u32 i = 0; i < n; ++i) {
             jit.m_insn_arm_pos[i] = begin[i];

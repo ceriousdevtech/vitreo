@@ -4,7 +4,7 @@
 // The process-wide compiled-block table (JitCompileMemo::s_compiled_index) is the
 // primary "is this guest RIP compiled?" store; each thread's BlockCache is an
 // L1 over it. These tests execute the same compiled block from two threads
-// through two BlockCaches -- the coverage the memo tests never had -- and pin
+// through two BlockCaches, which the memo tests do not cover, and pin
 // the invalidation contract: a stale record fails closed on adoption, an
 // executable writes purge it for every thread, repeated writes demote it, exit
 // leaves shared code intact, and arena retirement removes the records it
@@ -188,7 +188,7 @@ void on_thread(F&& fn) {
 // (a) Thread B reaches a block thread A already compiled: B adopts A's arena
 // code at its cold miss -- no decode, no emit, no arena growth -- and computes
 // the same result. Covers both block classes: fully native (no decode is
-// even needed) and delegate-bearing (the record's decoded array is shared).
+// even needed) and delegate-bearing (its instruction lies behind the code).
 TEST_F(JitSharedTableTest, SecondThreadAdoptsWithoutEmitting) {
     MemoGuard memo;
 
@@ -234,22 +234,21 @@ TEST_F(JitSharedTableTest, SecondThreadAdoptsWithoutEmitting) {
     EXPECT_EQ(after.compile_probes, before.compile_probes)
         << "adoption must not go through compile()";
     EXPECT_EQ(JitCodeArena::arena_bytes_used(), arena_before);
-    // A fully native record carries no decode and B never made one; the
-    // delegate record's array is adopted as-is.
+    // Neither record carries a decode and B never made one; the delegate
+    // reads the copy of its instruction behind the shared code.
     EXPECT_TRUE(b_native.released);
     EXPECT_EQ(b_native.decoded_len, 0u);
-    EXPECT_EQ(b_delegate.decoded_len, 1u);
-    EXPECT_FALSE(b_delegate.released);
+    EXPECT_TRUE(b_delegate.released);
+    EXPECT_EQ(b_delegate.decoded_len, 0u);
 }
 
 // (a2) Adopted code reaches the process-wide stubs through the ADOPTING
-// thread's JitContext. Thread B never compiles anything, so before the
-// registry (JitCompiler::register_live_jit_context) its capture_cf_stub slot
-// stayed null on this x86, non-linear64 model -- execute()'s sync covered
-// linear64 only -- and A's ADC block ran BLR X16 = 0: SIGSEGV with PC = 0,
-// X16 = 0 and LR in JIT code, the signature SteamService.exe /RunAsService
-// showed on its ThreadEntry thread. Thread C's compiler exists BEFORE A
-// compiles (a context that must be filled by the publisher, not at birth).
+// thread's JitContext. Thread B never compiles anything, so only the registry
+// (JitCompiler::register_live_jit_context) fills its capture_cf_stub slot on
+// this x86, non-linear64 model; execute()'s sync covers linear64 only. With a
+// null slot A's ADC block would run BLR X16 = 0: SIGSEGV with PC = 0, X16 = 0
+// and LR in JIT code. Thread C's compiler exists BEFORE A compiles (a context
+// that must be filled by the publisher, not at birth).
 TEST_F(JitSharedTableTest, AdoptedBlockFindsProcessWideStubsInItsOwnContext) {
     MemoGuard memo;
     write(kAdcAddr, kAdcCode, sizeof(kAdcCode));
@@ -752,8 +751,8 @@ TEST_F(JitSharedTableTest, CacheEvictionsAfterOneRewriteDoNotDemote) {
 
 // (c) The compiling thread exits -- its BlockCache and JitCompiler are gone --
 // and the shared translation must remain executable for everyone else: the
-// arena bytes, the delegate record's decoded array, and the guest code-page
-// retain now belong to the record, not to any thread.
+// arena bytes, with the delegate's instruction among them, and the guest
+// code-page retain belong to the record, not to any thread.
 TEST_F(JitSharedTableTest, SharedCodeOutlivesCompilingThread) {
     MemoGuard memo;
 
@@ -783,7 +782,7 @@ TEST_F(JitSharedTableTest, SharedCodeOutlivesCompilingThread) {
     EXPECT_EQ(b_native.stored, a_native.stored);
     EXPECT_EQ(b_delegate.code, a_delegate.code);
     EXPECT_EQ(b_delegate.ebx, a_delegate.ebx);
-    EXPECT_EQ(b_delegate.decoded_len, 1u);
+    EXPECT_EQ(b_delegate.decoded_len, 0u);
 
     // Dropping the records releases the retain they held.
     JitCompileMemo::clear_compile_memo();
@@ -792,7 +791,7 @@ TEST_F(JitSharedTableTest, SharedCodeOutlivesCompilingThread) {
 
 // Destroying the address space that owns every record empties the shared
 // table through the GuestMemory teardown hook. Process exit takes this path;
-// it used to erase record by record, which is quadratic in blocks per page.
+// erasing record by record would be quadratic in blocks per page.
 TEST_F(JitSharedTableTest, DestroyingTheOnlyAddressSpaceEmptiesTheTable) {
     MemoGuard memo;
     ASSERT_TRUE(compile_and_run(kNativeAddr, kNativeCode, sizeof(kNativeCode)).ok);
@@ -930,16 +929,13 @@ protected:
         usize dead = 0, total = 0;
         for (JitCompileMemo::Shard& shard : JitCompileMemo::s_shards) {
             std::shared_lock<JitMemoLock> lock(shard.lock);
-            for (const auto& [addr, list] : shard.compiled) {
-                (void)addr;
-                list.for_each([&](const JitCompileMemo::CompiledEntry& e) {
-                    ++total;
-                    if (!JitCodeArena::arena_code_live(e.record.code,
-                                                       e.record.arena_generation)) {
-                        ++dead;
-                    }
-                });
-            }
+            shard.compiled.for_each([&](const JitCompileMemo::CompiledEntry& e) {
+                ++total;
+                if (!JitCodeArena::arena_code_live(e.record.code,
+                                                   e.record.arena_generation)) {
+                    ++dead;
+                }
+            });
         }
         return {dead, total};
     }
@@ -1117,29 +1113,29 @@ TEST_F(JitMemoLockTest, PublishRefusesCodeFromARetiredChunk) {
         {
             JitCompileMemo::Shard& shard = JitCompileMemo::shard_for(bulk_addr(0));
             std::shared_lock<JitMemoLock> lock(shard.lock);
-            shard.compiled.at(bulk_addr(0)).for_each(
-                [&](const JitCompileMemo::CompiledEntry& e) { key = e.key; });
+            shard.compiled.for_each_at(
+                bulk_addr(0), [&](const JitCompileMemo::CompiledEntry& e) { key = e.key; });
         }
         auto build = [&](JitCompileMemo::CompiledRecord& record) {
             record.code = code;
             record.arena_generation = generation;
             record.instruction_count = block.instruction_count;
         };
-        EXPECT_FALSE(JitCompileMemo::publish_record(key, code, generation, 0, build))
+        EXPECT_FALSE(JitCompileMemo::publish_record(key, code, generation, build))
             << "an equal key is already published";
         JitCompileMemo::clear_compile_memo();
-        EXPECT_TRUE(JitCompileMemo::publish_record(key, code, generation, 0, build));
+        EXPECT_TRUE(JitCompileMemo::publish_record(key, code, generation, build));
         EXPECT_EQ(JitCompileMemo::compile_memo_size(), 1u);
 
         JitCompileMemo::clear_compile_memo();
         ASSERT_TRUE(JitCodeArena::retire_arena_chunk_containing(code));
-        EXPECT_FALSE(JitCompileMemo::publish_record(key, code, generation, 0, build));
+        EXPECT_FALSE(JitCompileMemo::publish_record(key, code, generation, build));
         EXPECT_EQ(JitCompileMemo::compile_memo_size(), 0u);
         {
             JitCompileMemo::Shard& shard = JitCompileMemo::shard_for(bulk_addr(0));
             std::shared_lock<JitMemoLock> lock(shard.lock);
             EXPECT_EQ(shard.compiled.count(bulk_addr(0)), 0u)
-                << "a refused publish must not leave an empty list behind";
+                << "a refused publish must not leave anything behind";
         }
         BasicBlock probe;
         EXPECT_FALSE(jit.try_adopt_shared_block(bulk_addr(0), false, probe));
@@ -1256,12 +1252,13 @@ TEST_F(JitMemoLockTest, AdoptersNeverSeePartialRecords) {
         LegacyLockArm arm(legacy);
         JitCompileMemo::clear_compile_memo();
         constexpr u32 kCompilers = 4;
+        constexpr u32 kAdopters = 4;
         constexpr u32 kPerCompiler = 500;
         std::vector<std::vector<BasicBlock>> work;
         for (u32 t = 0; t < kCompilers; ++t) {
             work.push_back(bulk_blocks(t * kPerCompiler, kPerCompiler));
         }
-        std::atomic<u32> done{0};
+        std::atomic<u32> done{0}, adopting{0};
         std::atomic<u64> adoptions{0}, bad{0};
         std::vector<std::thread> threads;
         for (u32 t = 0; t < kCompilers; ++t) {
@@ -1269,16 +1266,21 @@ TEST_F(JitMemoLockTest, AdoptersNeverSeePartialRecords) {
                 BlockCache cache(64);
                 JitCompiler jit(*m_memory);
                 jit.set_block_cache(&cache);
+                // The work takes about as long as a thread takes to start.
+                while (adopting.load(std::memory_order_acquire) < kAdopters) {
+                    std::this_thread::yield();
+                }
                 for (BasicBlock& block : work[t]) (void)jit.compile(block);
                 done.fetch_add(1, std::memory_order_acq_rel);
             });
         }
-        for (u32 t = 0; t < 4; ++t) {
+        for (u32 t = 0; t < kAdopters; ++t) {
             threads.emplace_back([&, t] {
                 JitCompiler jit(*m_memory);
                 // Interleave with the compilers' order so adoptions land on
                 // freshly published records.
                 u32 i = t;
+                adopting.fetch_add(1, std::memory_order_acq_rel);
                 while (done.load(std::memory_order_acquire) < kCompilers) {
                     const u32 index = (i % kPerCompiler) + (i / kPerCompiler % kCompilers) * kPerCompiler;
                     BasicBlock out;
@@ -1304,11 +1306,11 @@ TEST_F(JitMemoLockTest, AdoptersNeverSeePartialRecords) {
     }
 }
 
-// The sharded store under a CEF-like thread count: compilers publishing over
-// every shard, adopters probing, and SMC acceptance (fast path, tracked and
-// churning) all at once. Afterwards every published record is adoptable from
-// the shard of its start page, and the churned address is demoted at exactly
-// the limit.
+// The sharded store under the thread count of a browser engine: compilers
+// publishing over every shard, adopters probing, and SMC acceptance (fast
+// path, tracked and churning) all at once. Afterwards every published record
+// is adoptable from the shard of its start page, and the churned address is
+// demoted at exactly the limit.
 TEST_F(JitMemoLockTest, ManyThreadsPublishAdoptAndAcceptAcrossShards) {
     MemoGuard memo;
     for (bool legacy : {true, false}) {
@@ -1413,10 +1415,10 @@ TEST_F(JitMemoLockTest, ManyThreadsPublishAdoptAndAcceptAcrossShards) {
         for (usize s = 0; s < JitCompileMemo::kMemoShards; ++s) {
             JitCompileMemo::Shard& shard = JitCompileMemo::s_shards[s];
             std::shared_lock<JitMemoLock> lock(shard.lock);
-            for (const auto& [addr, list] : shard.compiled) {
-                per_shard[s] += list.size();
-                if (JitCompileMemo::shard_index(addr) != s) ++misplaced;
-            }
+            shard.compiled.for_each([&](const JitCompileMemo::CompiledEntry& e) {
+                ++per_shard[s];
+                if (JitCompileMemo::shard_index(e.key.start_addr) != s) ++misplaced;
+            });
             EXPECT_EQ(per_shard[s], shard.records.load()) << "shard " << s;
             occupied += per_shard[s] != 0;
         }
@@ -1473,15 +1475,12 @@ TEST_F(JitMemoLockTest, ChunkRetirementPurgesEveryShard) {
             for (usize s = 0; s < JitCompileMemo::kMemoShards; ++s) {
                 JitCompileMemo::Shard& shard = JitCompileMemo::s_shards[s];
                 std::shared_lock<JitMemoLock> lock(shard.lock);
-                for (const auto& [addr, list] : shard.compiled) {
-                    (void)addr;
-                    list.for_each([&](const JitCompileMemo::CompiledEntry& e) {
-                        if (JitCodeArena::arena_chunk_index(e.record.code) == chunk) {
-                            ++n;
-                            shards.insert(s);
-                        }
-                    });
-                }
+                shard.compiled.for_each([&](const JitCompileMemo::CompiledEntry& e) {
+                    if (JitCodeArena::arena_chunk_index(e.record.code) == chunk) {
+                        ++n;
+                        shards.insert(s);
+                    }
+                });
             }
             return std::pair{n, shards.size()};
         };
@@ -1558,8 +1557,8 @@ TEST_F(JitMemoLockTest, PagePurgeReachesARecordStartingInAnotherShard) {
 }
 
 // BENCHMARK (disabled): 4 compiling + 4 adopting threads, the shape that
-// contends s_compiled_mutex in a CEF renderer. Alternates the legacy and
-// reader-first arms in the same binary, legacy first on even pairs.
+// contends s_compiled_mutex in a browser engine's renderer. Alternates the
+// legacy and reader-first arms in the same binary, legacy first on even pairs.
 // VITREO_MEMO_BENCH_THREADS=N runs N compiling + N adopting threads instead.
 //   vitreo_cpu_tests --gtest_also_run_disabled_tests \
 //     --gtest_filter='*MemoLockContention*'
@@ -1905,7 +1904,8 @@ TEST_F(JitMemoLockTest, AdoptionObservesConcurrentProtectionChanges) {
 }
 
 // BENCHMARK (disabled): N adopting threads (VITREO_MEMO_BENCH_THREADS, default
-// 4) while N/4 (min 1) threads churn VirtualProtect, the V8 shape. Arms:
+// 4) while N/4 (min 1) threads churn VirtualProtect, as a JavaScript engine's
+// JIT does. Arms:
 //   none      no churn;
 //   unrelated protection flips and map/unmap on memory nothing adopts;
 //   overlap   protection flips (RW <-> R, records survive) on the pages being

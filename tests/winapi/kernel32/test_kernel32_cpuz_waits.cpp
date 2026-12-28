@@ -162,9 +162,10 @@ TEST_F(Kernel32CpuzTest, AlertableZeroTimeoutWaitTestsTheObject) {
 
 TEST_F(Kernel32CpuzTest,
        SameProcessDuplicateHandleEventAliasWakesRegisterWait) {
-    // Chromium WaitableEventWatcher: Dup with SYNCHRONIZE|EVENT_MODIFY_STATE
-    // and options=0, then RegisterWait on the duplicate; Signal sets the
-    // original. Both handles must alias one Event object.
+    // An event watcher duplicates the event with
+    // SYNCHRONIZE|EVENT_MODIFY_STATE and options=0, registers a wait on the
+    // duplicate, and the signal sets the original. Both handles must alias one
+    // Event object.
     constexpr GuestAddr wait_out = DATA_BASE + 0x100;
     constexpr GuestAddr dup_out = DATA_BASE + 0x110;
     constexpr GuestAddr callback = 0x00401000;

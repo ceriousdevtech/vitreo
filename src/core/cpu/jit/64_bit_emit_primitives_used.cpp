@@ -10,7 +10,7 @@
 /// the pending-raise exit, NZCV persistence, the native call landing pad and
 /// return check, and the block epilogue.
 ///
-/// Part of the copy-and-patch JIT compiler (CPU-040), which compiles decoded
+/// Part of the copy-and-patch JIT compiler, which compiles decoded
 /// x86 BasicBlocks into ARM64 machine code using direct instruction encoding
 /// and lazy flag evaluation.
 ///
@@ -111,11 +111,11 @@ void JitCompiler::emit_mov_imm64(u8 arm_reg, i64 value) {
 
 void JitCompiler::emit_host_addr_imm64(u8 arm_reg, i64 value) {
     // A translation image is shared by every process, so it cannot bake a
-    // host address (ASLR moves the binary) and used to decline the block (a
-    // relocation). A listed helper is called by stable ID through the
-    // context's table instead: one LDR, the same words in every process and
-    // across rebuilds of an unchanged list (the image header carries
-    // host_helper_list_hash()). An unlisted value keeps the relocation.
+    // host address (ASLR moves the binary). A listed helper is called by
+    // stable ID through the context's table instead: one LDR, the same words
+    // in every process and across rebuilds of an unchanged list (the image
+    // header carries host_helper_list_hash()). An unlisted value keeps the
+    // relocation.
     if (image_emit_thread()) {
         const u32 id = host_helper_id(static_cast<u64>(value));
         if (id < kHostHelperCount) {
@@ -239,8 +239,8 @@ void JitCompiler::emit_set_lazy_flags64(CpuState::FlagOp op,
     // kind bits carry only N/Z/C/V, never AF/PF. Record what was skipped so
     // queue_mid_block_jcc_exit re-emits it on that edge (wide: 64-bit
     // operands must be replayed X-width). This is what lets flag_liveness
-    // omit the inline store for 64-bit at all: measured at 11 emitted ARM per
-    // `CMP EAX, imm32` when the store had to stay inline.
+    // omit the inline store for 64-bit at all: with the store inline,
+    // `CMP EAX, imm32` is 11 ARM instructions (measured).
     if (m_omit_lazy_current && m_record_held) {
         emit_lazy_flag_store_raw(op, src_arm_reg, dst_arm_reg, /*wide=*/true);
         note_elided_record_published(m_current_insn_index);
@@ -260,11 +260,10 @@ void JitCompiler::emit_set_lazy_flags64(CpuState::FlagOp op,
 
     // Name the pending carry producer for the NEXT instruction, so a carry
     // consumer emits the one matching formula instead of the eight-way
-    // runtime FlagOp dispatch. The 32-bit path has done this since the
-    // fusion work (instruction_compilation.cpp); a 64-bit block published
-    // nothing, so `m_flags.incoming_carry_source` was permanently Unknown and
-    // every 64-bit CF capture paid the dispatch -- the
-    // machinery-is-not-wired shape again.
+    // runtime FlagOp dispatch. The 32-bit path does the same
+    // (instruction_compilation.cpp). Without a published source
+    // `m_flags.incoming_carry_source` would stay Unknown in a 64-bit block and
+    // every CF capture would pay the dispatch.
     //
     // Published HERE rather than at the compile sites because the formula
     // reads back exactly the record written below: deriving the source from
@@ -294,10 +293,9 @@ void JitCompiler::emit_set_lazy_flags64(CpuState::FlagOp op,
     }
 
     // Hand the actual emission to the shared publisher rather than repeating
-    // it. This used to be a second, independently maintained copy of the same
-    // four stores, which is why the two-store form landed on the 32-bit path
-    // and silently missed x64 entirely -- caught only by an emission test that
-    // asserted the STP.
+    // it. A second copy of the same four stores could miss a change of the
+    // shared one (such as the two-store form), and only an emission test that
+    // asserts the STP would show it.
     //
     // `wide` is the whole difference: a 64-bit publisher's flag_src/flag_dst
     // are full 64-bit values, so they go out X-width and unmodified. The
@@ -612,7 +610,8 @@ void JitCompiler::emit_guest_store128(u8 vec_reg, u8 addr_arm_reg,
 
 void JitCompiler::emit_guest_load64(u8 dst_arm_reg, u8 addr_arm_reg) {
     AttrScope attr_scope(*this, EmitAttribution::MemFast);
-    // 32-bit guests (RCT3) run with linear memory: a checked 64-bit load can
+    if (emit_direct32(dst_arm_reg, addr_arm_reg, 8, /*store=*/false)) return;
+    // 32-bit guests run with linear memory: a checked 64-bit load can
     // use the same base+uxtw path as load32 and avoid tlb_find on every
     // FLD_M64 / FADD_M64. Full 64-bit guests still need the C helper because
     // the inline region path only validates 32-bit addresses.
@@ -630,7 +629,7 @@ void JitCompiler::emit_guest_load64(u8 dst_arm_reg, u8 addr_arm_reg) {
     }
 
     // Long mode: the full-width region slots validate addresses above 4 GB, so
-    // a 64-bit load no longer has to pay a helper call per access.
+    // a 64-bit load needs no helper call per access.
     if (m_block_is_64bit) {
         if (m_cfg.linear64 && m_linear_base_pinned) {
             emit_linear64_load(dst_arm_reg, addr_arm_reg, 8);
@@ -660,11 +659,12 @@ void JitCompiler::emit_guest_load64(u8 dst_arm_reg, u8 addr_arm_reg) {
 void JitCompiler::emit_guest_store64(u8 src_arm_reg, u8 addr_arm_reg) {
     publish_pending_stub_store();
     AttrScope attr_scope(*this, EmitAttribution::MemFast);
+    if (emit_direct32(src_arm_reg, addr_arm_reg, 8, /*store=*/true)) return;
     const bool hold = should_hold_nzcv();
     // The linear64 fast path is NZCV-clean end to end (ORR/LSR/CBNZ bounds,
     // LDRB/CBNZ check byte, ADD, STLR), so the flag save/restore belongs in
-    // its cold stub rather than inline on every store. That inline MRS/STR +
-    // LDR/MSR was the measured cost of a store sitting between an x86 flag
+    // its cold stub rather than inline on every store. An inline MRS/STR +
+    // LDR/MSR is the measured cost of a store that sits between an x86 flag
     // producer and its consumer.
     const bool linear_fast =
         m_block_is_64bit && m_cfg.linear64 && m_linear_base_pinned;
@@ -683,9 +683,9 @@ void JitCompiler::emit_guest_store64(u8 src_arm_reg, u8 addr_arm_reg) {
         return;
     }
     emit_tso_barrier();
-    // 32-bit linear guests: same SMC-guarded UXTW path as store32. Movie
-    // decode / FPU m64 / MOVQ were paying jit_mem_write64 (probe + TLB)
-    // on every qword store.
+    // 32-bit linear guests: same SMC-guarded UXTW path as store32. Without it
+    // every qword store (video decode, FPU m64, MOVQ) would pay
+    // jit_mem_write64 (probe + TLB).
     if (m_cfg.linear_jit && m_memory.is_linear()) {
         emit_linear_store(src_arm_reg, addr_arm_reg, 8);
         emit_tso_store_tail_barrier();
@@ -694,8 +694,8 @@ void JitCompiler::emit_guest_store64(u8 src_arm_reg, u8 addr_arm_reg) {
     }
     // Arg setup: X0 = JitContext*, X1 = addr, X2 = value.
     // Stash src into X17 first so it can't be clobbered by any subsequent
-    // moves into X1/X2 (the previous version had a bug where calling with
-    // src=X0/X1 and addr=X2 would clobber addr before it was moved to X1).
+    // moves into X1/X2. With src=X0/X1 and addr=X2, a move of src straight
+    // into X2 would clobber addr before it reaches X1.
     emit(arm64::mov_x(17, src_arm_reg));
     if (addr_arm_reg != 1) {
         emit(arm64::mov_x(1, addr_arm_reg));
@@ -804,9 +804,16 @@ bool JitCompiler::native_callret_block() const noexcept {
     // Translation images: their builder links the BL in-image. Without
     // VITREO_JIT_NATIVE_CALLRET_ARENA arena code keeps the plain CallRel tail
     // and L1 RET whatever VITREO_JIT_LINK_EDGES enables; its epilogues still
-    // discard frames, as an image chain may reach it.
-    return m_cfg.native_callret_enabled && m_block_is_64bit &&
+    // discard frames, as an image chain may reach it. 32-bit code has the
+    // stack-indexed table alone: neither ring nor host-stack frames.
+    if (!m_block_is_64bit) return callret_table32() && !image_emit_thread();
+    return m_cfg.native_callret_enabled &&
            (image_emit_thread() || m_cfg.native_callret_arena_enabled);
+}
+
+bool JitCompiler::callret_table32() const noexcept {
+    return m_cfg.shadow_rspidx_enabled && m_cfg.native_callret_arena_enabled &&
+           m_cfg.linear_jit && !m_cfg.linear64;
 }
 
 void JitCompiler::defer_native_call_landing_pad() {
@@ -862,19 +869,26 @@ void JitCompiler::emit_native_ret_check(u8 target_reg) {
         assert(target_reg != 16 && target_reg != 17);
         using namespace arm64;
         const u8 rsp = m_pin_arm[static_cast<u8>(RegIndex::RSP)];
+        // How far this RET moved the stack pointer: a 32-bit callee takes its
+        // arguments off as a rule. One past ADD's immediate keeps the L1 tail.
+        const bool wide = m_block_is_64bit;
+        const u32 release = wide ? 8u : m_ret_release;
+        if (release == 0 || release > 0xFFFu) return;
+        const u32 mask = wide ? kShadowTabRspMask : kShadowTabEspMask;
         // X4 picks the entry of the slot this RET popped. Its pop is the last
         // word as a rule, and before that word RSP is the slot's address.
-        const u32 pop = add_x_imm(rsp, rsp, 8);
+        const u32 pop = wide ? add_x_imm(rsp, rsp, release)
+                             : add_w_imm(rsp, rsp, release);
         const usize insn = m_insn_pos_count != 0 ? m_insn_arm_pos[m_insn_pos_count - 1]
                                                  : m_code_buf.size();
         if (m_code_buf.size() > insn && m_code_buf.back() == pop) {
-            m_code_buf.back() = and_w_imm(4, rsp, kShadowTabRspMask);
+            m_code_buf.back() = and_w_imm(4, rsp, mask);
             emit(pop);
         } else {
-            emit(sub_x_imm(4, rsp, 8));
-            emit(and_w_imm(4, 4, kShadowTabRspMask));
+            emit(wide ? sub_x_imm(4, rsp, release) : sub_w_imm(4, rsp, release));
+            emit(and_w_imm(4, 4, mask));
         }
-        emit(sub_x_lsl(16, REG_JIT_CTX, 4, 1));
+        emit(sub_x_lsl(16, REG_JIT_CTX, 4, wide ? 1 : 2));
         emit(ldp_x_off(3, 4, 16, -2));
         emit(eor_x(3, 3, target_reg));
         const usize miss_rip = m_code_buf.size();

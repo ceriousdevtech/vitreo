@@ -130,6 +130,7 @@ CocoaBridge::FontDialogResult CocoaBridge::show_font_dialog(const FontDialogChoi
         [[NSNotificationCenter defaultCenter] addObserver:target selector:@selector(panelWillClose:)
                                                      name:NSWindowWillCloseNotification object:panel];
         NSWindow* const previous_key = [NSApp keyWindow];
+        request_panel_activation();
         const NSModalResponse response = [NSApp runModalForWindow:panel];
         [[NSNotificationCenter defaultCenter] removeObserver:target];
         [panel setAccessoryView:nil];

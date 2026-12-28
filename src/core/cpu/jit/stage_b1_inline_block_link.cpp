@@ -9,7 +9,7 @@
 /// return-stack-buffer push, shared continue exits, API-call exits and their
 /// cold stubs, link probes, and exit-reason and link-hit counters.
 ///
-/// Part of the copy-and-patch JIT compiler (CPU-040), which compiles decoded
+/// Part of the copy-and-patch JIT compiler, which compiles decoded
 /// x86 BasicBlocks into ARM64 machine code using direct instruction encoding
 /// and lazy flag evaluation.
 ///
@@ -397,14 +397,11 @@ bool JitCompiler::emit_linked_tail_continue(u64 target, LinkEdge edge) {
     // PSTATE, and guest RIP is not stored on the patched hop -- the L1
     // fallthrough below still stores it, unchanged.
     //
-    // Enabling every class at once (JMP rel, CALL rel, both terminal Jcc legs,
-    // fall-throughs, plus backward edges) measured cmp_jcc 3.8x -> 1.8x and
-    // stopped presentation: a launcher kept its processes, windows and draws
-    // but presented zero frames, where it had reached present_1000 before
-    // (5be713ad). The
-    // classes are therefore gated individually by VITREO_JIT_LINK_EDGES and
-    // re-landed one at a time against the presents column, so a regression
-    // names the edge class that caused it instead of the mechanism.
+    // The edge classes (JMP rel, CALL rel, both terminal Jcc legs,
+    // fall-throughs, backward edges) are gated one by one with
+    // VITREO_JIT_LINK_EDGES. A fault in one of them can show only as a program
+    // that keeps running without presenting a frame, and the gate then names
+    // the class that causes it.
     //
     // A backward edge may now carry a slot too, when the direction is enabled.
     // emit_direct_link_slot puts the same counted hop budget inside the slot
@@ -576,7 +573,7 @@ bool JitCompiler::emit_linked_call_continue(u64 target, u64 next_rip) {
                                                          "native CALL hop budget"));
             }});
         }
-        if (m_cfg.shadow_rspidx_enabled) emit_shadow_tab_push();
+        if (m_cfg.shadow_rspidx_enabled) emit_shadow_tab_push(next_rip);
         else emit_mov_imm64(REG_CALL_TMP, static_cast<i64>(next_rip));
         const usize call_pos = m_code_buf.size();
         emit(0);  // BL <callee's native entry> once linked, else BL .fallback
@@ -626,7 +623,8 @@ bool JitCompiler::emit_linked_call_continue(u64 target, u64 next_rip) {
     };
     if (push_first) {
         constexpr u32 kGuardAndCall = 5, kHopBudget = 3;
-        emit_shadow_tab_push(kGuardAndCall - 1 + (backward_edge ? kHopBudget : 0));
+        emit_shadow_tab_push(next_rip,
+                             kGuardAndCall - 1 + (backward_edge ? kHopBudget : 0));
         emit_hop_budget();
     }
     constexpr u32 gen_off =
@@ -645,7 +643,7 @@ bool JitCompiler::emit_linked_call_continue(u64 target, u64 next_rip) {
     if (push_first) {
         // pushed before the guard
     } else if (m_cfg.shadow_rspidx_enabled) {
-        emit_shadow_tab_push();  // the BL slot is the next word
+        emit_shadow_tab_push(next_rip);  // the BL slot is the next word
     } else if (!shadow_pad_stack_rip()) {
         emit_mov_imm64(REG_CALL_TMP, static_cast<i64>(next_rip));
     }
@@ -1558,8 +1556,8 @@ bool JitCompiler::shadow_pad_stack_rip() const noexcept {
 bool JitCompiler::shadow_rspidx_active() const noexcept {
     const u8 rsp = static_cast<u8>(RegIndex::RSP);
     return m_cfg.shadow_rspidx_enabled && native_callret_block() &&
-           m_cfg.linear64 && m_linear_base_pinned && m_pins_live &&
-           m_pin_arm[rsp] != 0xFF;
+           (m_cfg.linear64 || !m_block_is_64bit) && m_linear_base_pinned &&
+           m_pins_live && m_pin_arm[rsp] != 0xFF;
 }
 
 bool JitCompiler::call_head_patch_on() noexcept {
@@ -1589,14 +1587,16 @@ u8 JitCompiler::pushed_return_rip_reg() const noexcept {
     return word == arm64::ordered_unscaled(true, value, rsp, 0, 8) ? value : u8{0xFF};
 }
 
-void JitCompiler::emit_shadow_tab_push(u32 words_to_bl) {
+void JitCompiler::emit_shadow_tab_push(u64 ret_rip, u32 words_to_bl) {
     using namespace arm64;
+    const bool wide = m_block_is_64bit;
     const u8 rsp = m_pin_arm[static_cast<u8>(RegIndex::RSP)];
-    u8 rip = pushed_return_rip_reg();
+    u8 rip = wide ? pushed_return_rip_reg() : u8{4};
     // X3 = the end of the slot's entry (shadow_tab_entry).
-    emit(and_w_imm(4, rsp, kShadowTabRspMask));
-    emit(sub_x_lsl(3, REG_JIT_CTX, 4, 1));
-    if (rip == 0xFF) emit_load_pushed_return_rip(rip = 4);
+    emit(and_w_imm(4, rsp, wide ? kShadowTabRspMask : kShadowTabEspMask));
+    emit(sub_x_lsl(3, REG_JIT_CTX, 4, wide ? 1 : 2));
+    if (!wide) emit_mov_imm32(4, static_cast<u32>(ret_rip));
+    else if (rip == 0xFF) emit_load_pushed_return_rip(rip = 4);
     // The word after the BL/BLR that follows (words_to_bl words later).
     emit(adr_x(17, static_cast<i64>(3 + words_to_bl) * 4));
     emit(stp_x_off(rip, 17, 3, -2));
@@ -1605,7 +1605,7 @@ void JitCompiler::emit_shadow_tab_push(u32 words_to_bl) {
 void JitCompiler::emit_shadow_call_blr(u64 ret_rip) {
     using namespace arm64;
     if (m_cfg.shadow_rspidx_enabled) {
-        emit_shadow_tab_push();
+        emit_shadow_tab_push(ret_rip);
         emit(0xD63F0200u);  // BLR X16
         m_vregs_clobbered = true;
         m_link_miss_flags.armed = false;
@@ -2854,6 +2854,10 @@ bool cont_segment_ends(Opcode op) noexcept {
     case Opcode::INT_IMM8:
     case Opcode::SYSCALL:    case Opcode::SYSENTER:
     case Opcode::SYSEXIT:
+    // Outside long mode only.
+    case Opcode::JCXZ_REL8:  case Opcode::INTO:
+    case Opcode::JMP_PTR16_16:  case Opcode::JMP_PTR16_32:
+    case Opcode::CALL_PTR16_16: case Opcode::CALL_PTR16_32:
         return true;
     default:
         return jcc_condition_code(op) != 0xFF;
@@ -2873,11 +2877,12 @@ static bool is_jmp_rel(Opcode op) noexcept {
 bool JitCompiler::cont_call_opcode(Opcode op) const noexcept {
     // CALL r/m returns natively only through the SHADOW_CALL_IND hop.
     return op == Opcode::CALL_REL32 ||
-           (op == Opcode::CALL_RM64 && m_cfg.call_cont_inline_ind_enabled);
+           ((op == Opcode::CALL_RM64 || op == Opcode::CALL_RM32) &&
+            m_cfg.call_cont_inline_ind_enabled);
 }
 
 bool JitCompiler::cont_decode_segment(u64 start, BasicBlock& out) {
-    // The block decoder's x64 trace rules for image code (block_decoder.cpp
+    // The block decoder's trace rules for image code (block_decoder.cpp
     // decode_block_instructions): a segment has the shape the block at its
     // address would have had -- one cut at its first Jcc measured +1.9% on
     // sf_mix branchy (an extra linked hop and flag publication per iteration).
@@ -2885,10 +2890,14 @@ bool JitCompiler::cont_decode_segment(u64 start, BasicBlock& out) {
         const char* e = std::getenv(name);
         return e != nullptr ? static_cast<u32>(std::strtoul(e, nullptr, 0)) : fallback;
     };
-    static const bool traces64 = [] {
-        const char* e = std::getenv("VITREO_JIT_TRACES64");
+    const auto not_zero = [](const char* name) {
+        const char* e = std::getenv(name);
         return e == nullptr || std::strcmp(e, "0") != 0;
-    }();
+    };
+    static const bool traces64 = not_zero("VITREO_JIT_TRACES64");
+    static const bool traces32 = not_zero("VITREO_JIT_TRACES");
+    const bool is_64bit = m_block_is_64bit;
+    const bool traces = is_64bit ? traces64 : traces32;
     static const u32 max_trace_jccs = knob("VITREO_JIT_MAX_TRACE_JCCS", 32);
     static const u32 max_trace_jmps = knob("VITREO_JIT_MAX_TRACE_JMPS", 4);
     static const bool explicit_span = std::getenv("VITREO_JIT_TRACE_SPAN") != nullptr;
@@ -2903,21 +2912,21 @@ bool JitCompiler::cont_decode_segment(u64 start, BasicBlock& out) {
     u32 trace_jmps = 0;
     for (u32 i = 0; i < kMaxContSegmentInsns; ++i) {
         DecodedInstruction insn{};
-        if (decode_instruction(reader, DecodeMode::Mode64, insn) !=
-            DecodeError::Success) {
+        if (decode_instruction(reader, is_64bit ? DecodeMode::Mode64 : DecodeMode::Mode32,
+                               insn) != DecodeError::Success) {
             break;
         }
         insns.push_back(insn);
         rip += insn.length;
         if (!cont_segment_ends(insn.opcode)) continue;
-        if (traces64 && insn.operand_count != 0) {
+        if (traces && insn.operand_count != 0) {
             const i64 disp = static_cast<i64>(insn.operands[0].imm);
             const u64 target = rip + static_cast<u64>(disp);
             const bool rel32 = insn.operands[0].type == OperandType::Rel32;
             if (jcc_condition_code(insn.opcode) != 0xFF && target > rip &&
                 trace_jccs < max_trace_jccs &&
                 (trace_span == 0 || target - rip <= trace_span ||
-                 (!explicit_span && rel32 && page(start) == page(rip)))) {
+                 (!explicit_span && is_64bit && rel32 && page(start) == page(rip)))) {
                 ++trace_jccs;
                 continue;
             }
@@ -2945,7 +2954,7 @@ bool JitCompiler::cont_decode_segment(u64 start, BasicBlock& out) {
     out.byte_length = static_cast<u32>(rip - start);
     out.instruction_count = static_cast<u32>(insns.size());
     out.instructions.assign(insns.begin(), insns.end());
-    out.is_64bit = true;
+    out.is_64bit = is_64bit;
     out.ends_with_branch = ends;
     out.decode_complete = true;
     return true;
@@ -2970,7 +2979,8 @@ void JitCompiler::cont_plan_segments(const BasicBlock& block, ContPlanPages& pag
     if (m_cont_limit == 0 || !m_cfg.call_cont_inline_enabled ||
         !m_cfg.native_callret_enabled || !m_cfg.native_callret_arena_enabled ||
         !m_cfg.shadow_rspidx_enabled ||
-        !block.is_64bit || m_store_only || image_emit_thread() ||
+        !(block.is_64bit ? m_cfg.linear64 : callret_table32()) ||
+        m_store_only || image_emit_thread() ||
         // Cold code: compiled small, and kept storable.
         (m_tier_active && m_tier_stencil && !m_tier_final &&
          !g_cont_in_cold_code.load(std::memory_order_relaxed)) ||
@@ -2988,12 +2998,19 @@ void JitCompiler::cont_plan_segments(const BasicBlock& block, ContPlanPages& pag
 }
 
 bool JitCompiler::branch_target_inlinable(u64 target) const {
-    if (m_block_cache == nullptr) return false;
-    // Code the dispatcher has compiled as a block of its own: its pages are
-    // executable and nothing of the runtime's answers at its address.
-    const BasicBlock* const block = m_block_cache->lookup(target);
-    return block != nullptr && block->is_64bit &&
-           block->compiled_link_code != nullptr;
+    // Code compiled as a block of its own: its pages are executable and
+    // nothing of the runtime's answers at its address. What any thread
+    // compiled is in the memo, which is all a helper has to go by.
+    if (m_queued_tier1 == nullptr) {
+        if (m_block_cache == nullptr) return false;
+        const BasicBlock* const block = m_block_cache->lookup(target);
+        if (block == nullptr || block->is_64bit != m_block_is_64bit || block->compile_failed) {
+            return false;
+        }
+        if (block->compiled_link_code != nullptr) return true;
+        // Hot itself: this thread has given up its tier-0 code a moment ago.
+    }
+    return JitCompileMemo::has_live_translation(target, m_block_is_64bit);
 }
 
 bool JitCompiler::cont_plan_part(ContPlan& plan, u64 start, PartEntry entry) {
@@ -3114,7 +3131,7 @@ bool JitCompiler::emit_inlined_ret(u8 target_reg, u64 ic_site) {
     emit_mov_imm64(3, static_cast<i64>(m_cont_segs[m_cont_seg_next].start_addr));
     emit(arm64::eor_x(3, 3, target_reg));
     m_inline_ret_misses.push_back(
-        {m_code_buf.size(), target_reg, ic_site, m_block_start_addr});
+        {m_code_buf.size(), target_reg, ic_site, m_block_start_addr, m_ret_release});
     emit(0);  // CBNZ X3, the ordinary RET tail
     emit_span_proof_lease(false);
     m_vregs_clobbered = true;
@@ -3124,6 +3141,16 @@ bool JitCompiler::emit_inlined_ret(u8 target_reg, u64 ic_site) {
     m_cont_pending_hop_cap = static_cast<usize>(-1);
     m_cont_bl_end = m_code_buf.size();
     return true;
+}
+
+bool JitCompiler::part_may_begin_with_link(const BasicBlock& seg) noexcept {
+    bool only_nops = true;
+    for (u32 i = 0; i < seg.instruction_count; ++i) {
+        const Opcode op = seg.instructions[i].opcode;
+        if (jit_detail::jcc_condition_code(op) != 0xFF) return true;
+        if (i + 1 < seg.instruction_count) only_nops &= op == Opcode::NOP;
+    }
+    return only_nops;
 }
 
 void JitCompiler::cont_begin_segment(const BasicBlock& seg, bool stencils) {
@@ -3193,6 +3220,7 @@ void JitCompiler::emit_flush_cont_stubs() {
             miss.branch, m_code_buf.size(), 19, "inlined RET address check"));
         m_block_start_addr = miss.seg_start;
         m_link_miss_flags.armed = false;
+        m_ret_release = miss.ret_release;
         const bool tail = emit_linked_tail_reg(
             miss.target_reg, /*try_rsb_first=*/false,
             /*native_ret=*/true, /*api_call_tail=*/false, miss.ic_site);

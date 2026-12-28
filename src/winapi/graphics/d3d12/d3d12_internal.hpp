@@ -23,6 +23,7 @@
 #include "winapi/graphics/d3d12/d3d12.hpp"
 #include "winapi/graphics/d3d12/d3d12_caps.hpp"
 #include "winapi/graphics/d3d12/d3d12_constants.hpp"
+#include "winapi/graphics/d3d12/d3d12_drawn_pipelines.hpp"
 #include "winapi/graphics/d3d12/d3d12_layouts.hpp"
 #include "winapi/graphics/d3d12/d3d12_lock.hpp"
 #include "winapi/graphics/d3d12/d3d12_raytracing.hpp"
@@ -33,15 +34,20 @@
 #include "winapi/core/marshaler.hpp"
 #include "graphics/contracts/backend_device.hpp"
 #include "graphics/common/frame_profile.hpp"
+#include "graphics/common/idle_cores.hpp"
+#include "graphics/common/lent_priority.hpp"
+#include "graphics/common/packed_bytes.hpp"
 #include "graphics/shaders/dxbc_parser.hpp"
 #include "graphics/shaders/mesh_stage.hpp"
 #include "graphics/shaders/pipeline_stats.hpp"
 #include "graphics/shaders/dxil_raytracing.hpp"
+#include "platform/macos/metal_cache_upkeep.hpp"
 #include "graphics/shaders/raster_emulation_types.hpp"
 #include "graphics/shaders/sampler_feedback_layout.hpp"
 #include "graphics/shaders/shader_types.hpp"
 #include "core/base/graphics_shared_switches.hpp"
 
+#include "vitreo/wait_trace.hpp"
 #include <vitreo/hash.hpp>
 #include <vitreo/com_iids.hpp>
 #include <vitreo/common.hpp>
@@ -57,10 +63,12 @@
 #include <cstring>
 #include <deque>
 #include <functional>
+#include <list>
 #include <map>
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <pthread.h>
 #include <span>
 #include <thread>
 #include <type_traits>
@@ -303,6 +311,9 @@ struct Object {
     /// shared lock (Frontend::shared_ref_count); a Release that would end
     /// the object takes the exclusive one.
     std::atomic<u32> ref_count{1};
+    /// Learn (MakeResident): calls are counted, and an object is created with
+    /// one. At 0 it is evicted.
+    std::atomic<u32> residency{1};
     /// Never reused, so a descriptor or recorded command naming an object by
     /// address can tell it from a later object at the same address.
     u64 serial{0};
@@ -374,7 +385,24 @@ struct PipelineLibrary final : Object {
         GuestAddr live{0};
         u64 live_serial{0};
     };
+    /// Held for every use of the entries: the library's calls run side by
+    /// side under the shared frontend lock.
+    mutable std::mutex mutex;
     std::vector<Entry> entries;
+    /// The entry stored under @p name, or null; valid until the next add.
+    [[nodiscard]] Entry* find(const std::u16string& name) {
+        const auto at = m_by_name.find(name);
+        return at != m_by_name.end() ? &entries[at->second] : nullptr;
+    }
+    void add(Entry entry) {
+        m_by_name.insert_or_assign(entry.name, entries.size());
+        entries.push_back(std::move(entry));
+    }
+
+private:
+    /// A game's library holds tens of thousands of names, and every Load*
+    /// looks one up under the lock.
+    std::unordered_map<std::u16string, usize> m_by_name;
 };
 
 /// The values of one shader cache identifier, shared by its sessions.
@@ -416,9 +444,30 @@ struct DredSettings final : Object {
 // Memory, heaps and resources
 // -----------------------------------------------------------------------------
 
+struct Resource;
+
+/// The buffers of one Memory by GPU VA (Frontend::buffer_words_from_va).
+/// Never changed once a thread can see it.
+struct BufferSpans {
+    /// From `start` to the next piece, `end` is the smallest end of a buffer
+    /// that holds the VA (aliased placements may overlap); 0: none does.
+    struct Piece {
+        u64 start;
+        u64 end;
+        /// The write marks of the buffers that hold the VA: @c marks from
+        /// @c first_mark. Not marked: one of them is written in other ways.
+        u32 first_mark;
+        u16 mark_count;
+        bool writes_marked;
+    };
+    std::vector<Piece> pieces;  ///< by start
+    std::vector<::vitreo::graphics::GpuWriteMark*> marks;
+};
+
 /// A block of GPU memory: an ID3D12Heap's, or the implicit heap of a committed
 /// resource. Buffers are windows of `backend->buffer()`.
 struct Memory {
+    ~Memory() { delete spans.load(std::memory_order_relaxed); }
     /// Shared with the aliases OpenSharedHandle makes (below).
     std::shared_ptr<::vitreo::graphics::BackendHeap> backend;
     /// An alias: the same bytes under another GPU VA, as an opened shared
@@ -443,6 +492,22 @@ struct Memory {
     bool upload{false};
     /// Logical width of an ordinary, nonshared committed UPLOAD buffer.
     u64 committed_upload_bytes{0};
+    /// The live buffer resources in this memory (Frontend::note_buffer),
+    /// under Frontend::m_buffer_spans_mutex.
+    std::vector<const Resource*> buffers;
+    /// `buffers` for a lookup without a lock; null until one asks after a
+    /// buffer came or went. What it replaces stays readable for whoever holds
+    /// the frontend lock shared (Frontend::m_retired_spans).
+    mutable std::atomic<const BufferSpans*> spans{nullptr};
+    /// The live placed buffers and GPU-written textures by the bytes they
+    /// take, under Frontend::m_buffer_spans_mutex: one placed over another
+    /// shares its write marks.
+    struct Placement {
+        const Resource* resource;
+        u64 start;
+        u64 end;
+    };
+    std::vector<Placement> placements;
 };
 
 /// D3D12_HEAP_PROPERTIES.
@@ -590,6 +655,17 @@ struct Resource final : Object {
     /// it. A buffer's GPU VA is memory->va + offset.
     std::shared_ptr<Memory> memory;
     u64 offset{0};
+    /// The bytes a placed resource takes of its heap.
+    u64 placed_bytes{0};
+    /// Where the GPU's writes to it are noted (graphics::GpuWriteMark). None:
+    /// only the CPU writes it, and work that counts as writing anything.
+    /// Placed resources that overlap share marks. Set before the program can
+    /// name the resource (Frontend::note_resource).
+    std::vector<::vitreo::graphics::GpuWriteMark*> write_marks;
+    /// False: it can be written without a mark (memory shared with another
+    /// device or process, tiles mapped elsewhere too).
+    bool writes_marked{false};
+    [[nodiscard]] bool gpu_unwritten() const { return writes_marked && write_marks.empty(); }
     /// Reserved buffer: sparse address space, no placement-heap window.
     std::unique_ptr<::vitreo::graphics::BackendBuffer> tiled_buffer;
     std::shared_ptr<ReservedVa> reserved_va;
@@ -640,6 +716,15 @@ struct Resource final : Object {
                        std::unique_ptr<::vitreo::graphics::BackendTextureBuffer>,
                        TypedViewKeyHash>
         typed_views;
+    /// The texture buffers of its typed SRVs in heap windows, null for a view
+    /// the backend makes none of. A slot keeps the texture it holds, so these
+    /// may go at any time; dropped together at kMaxWindowTypedViews (an
+    /// allocator that places buffers in it names ever new ranges).
+    static constexpr usize kMaxWindowTypedViews = 4096;
+    std::unordered_map<TypedViewKey,
+                       std::shared_ptr<::vitreo::graphics::BackendTextureBuffer>,
+                       TypedViewKeyHash>
+        window_typed_views;
 
     [[nodiscard]] bool is_buffer() const {
         return desc.dimension == D3D12_RESOURCE_DIMENSION_BUFFER;
@@ -761,6 +846,7 @@ struct SamplerState {
     float min_lod{0.0f};
     float max_lod{0.0f};
     u32 flags{0};
+    bool operator==(const SamplerState&) const = default;
 };
 
 enum class DescriptorType : u8 { None, Cbv, Srv, Uav, Rtv, Dsv, Sampler };
@@ -773,32 +859,71 @@ struct Descriptor {
     /// True when the view was created with a null description (the
     /// resource's own format and dimension).
     bool default_view{false};
-    u32 dimension{0};
-    u32 format{0};
+    /// A buffer SRV: the classes of typed declarations (typed_class_index) that
+    /// cannot read it from a texture buffer (typed_texture_class). A vertex
+    /// shader that fetches through its draw's record has no other read
+    /// (Replayer::vertex_program).
+    u8 untextured{0};
+    /// Nothing that writes with a mark writes what it views
+    /// (Resource::gpu_unwritten), or it views nothing.
+    bool gpu_unwritten{false};
     GuestAddr resource{0};
     u64 resource_serial{0};
     GuestAddr counter{0};
     u64 counter_serial{0};
-    u64 counter_offset{0};
-    u32 component_mapping{0};
-    u32 flags{0};
-    /// Buffer views: FirstElement / NumElements / StructureByteStride. A CBV
-    /// keeps its GPU VA in `first_element` and SizeInBytes in `num_elements`.
-    u64 first_element{0};
-    u32 num_elements{0};
-    u32 structure_stride{0};
-    /// Texture views: mip and slice windows (W slices for Texture3D UAV/RTV).
-    u32 most_detailed_mip{0};
-    u32 mip_levels{0};
-    u32 first_slice{0};
-    u32 array_size{0};
-    u32 plane_slice{0};
-    float min_lod{0.0f};
     /// Borrowed from the texture of the same live resource serial.
     ::vitreo::graphics::BackendPreparedTextureView prepared_texture{};
-    /// Last: a view's copy into its heap ends before it (kViewBytes).
-    SamplerState sampler{};
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wgnu-anonymous-struct"
+#pragma clang diagnostic ignored "-Wnested-anon-types"
+    /// A heap has up to a million records, and none is a view and a sampler.
+    union {
+        struct {
+            u32 dimension{0};
+            u32 format{0};
+            u64 counter_offset{0};
+            u32 component_mapping{0};
+            u32 flags{0};
+            /// Buffer views: FirstElement / NumElements / StructureByteStride.
+            /// A CBV keeps its GPU VA in `first_element` and SizeInBytes in
+            /// `num_elements`.
+            u64 first_element{0};
+            u32 num_elements{0};
+            u32 structure_stride{0};
+            /// Texture views: mip and slice windows (W slices for Texture3D
+            /// UAV/RTV).
+            u32 most_detailed_mip{0};
+            u32 mip_levels{0};
+            u32 first_slice{0};
+            u32 array_size{0};
+            u32 plane_slice{0};
+            float min_lod{0.0f};
+        };
+        /// Only when `type` is Sampler.
+        SamplerState sampler;
+    };
+#pragma clang diagnostic pop
 
+    /// A shader that reads it may read what the GPU wrote.
+    [[nodiscard]] bool reaches_gpu_writes() const {
+        return !gpu_unwritten && (type == DescriptorType::Srv || type == DescriptorType::Uav ||
+                                  type == DescriptorType::Cbv);
+    }
+    /// A texture view that is not an array view, of a type that has one.
+    [[nodiscard]] bool has_flat_texture_view() const {
+        return (type == DescriptorType::Srv || type == DescriptorType::Uav) &&
+               (dimension == D3D12_SRV_DIMENSION_TEXTURE1D ||
+                dimension == D3D12_SRV_DIMENSION_TEXTURE2D ||
+                dimension == D3D12_SRV_DIMENSION_TEXTURE2DMS ||
+                dimension == D3D12_SRV_DIMENSION_TEXTURECUBE);
+    }
+    [[nodiscard]] bool has_array_texture_view() const {
+        return (type == DescriptorType::Srv || type == DescriptorType::Uav) &&
+               (dimension == D3D12_SRV_DIMENSION_TEXTURE1DARRAY ||
+                dimension == D3D12_SRV_DIMENSION_TEXTURE2DARRAY ||
+                dimension == D3D12_SRV_DIMENSION_TEXTURE2DMSARRAY ||
+                dimension == D3D12_SRV_DIMENSION_TEXTURECUBEARRAY);
+    }
     /// A texture view whose alpha Metal's border colour misses.
     [[nodiscard]] bool misplaces_border_alpha() const {
         return type == DescriptorType::Srv && resource != 0 &&
@@ -816,12 +941,75 @@ struct Descriptor {
             component_mapping == other.component_mapping;
     }
 };
-/// The bytes of a Descriptor that a heap of views holds: its sampler is never
-/// written.
-inline constexpr usize kDescriptorViewBytes = offsetof(Descriptor, sampler);
 static_assert(std::is_trivially_copyable_v<Descriptor>);
+static_assert(sizeof(Descriptor) == 120);
+
+/// The records of a descriptor heap. An empty one is all zero bytes, so a
+/// heap starts as zeroed pages: programs make heaps of a million slots, and a
+/// slot takes memory once it is written.
+class DescriptorRecords {
+public:
+    void allocate(usize count);
+    [[nodiscard]] usize size() const { return m_count; }
+    [[nodiscard]] Descriptor* data() { return m_records.get(); }
+    [[nodiscard]] const Descriptor* data() const { return m_records.get(); }
+    [[nodiscard]] Descriptor& operator[](usize i) { return m_records[i]; }
+    [[nodiscard]] const Descriptor& operator[](usize i) const { return m_records[i]; }
+
+private:
+    struct Free {
+        void operator()(Descriptor* records) const { std::free(records); }
+    };
+    std::unique_ptr<Descriptor[], Free> m_records;
+    usize m_count{0};
+};
 
 void prepare_texture_srv(Descriptor& view, const Resource& resource);
+
+/// The graphics::kTypedBufferTexture* bit of the texture buffer a heap window
+/// keeps for @p view, a typed buffer SRV of @p resource; 0 for a view that is
+/// read as raw memory only: a format or component mapping Metal's texture
+/// buffers do not have, a tiled buffer, or a view past the resource's end.
+[[nodiscard]] u32 typed_texture_class(const Descriptor& view, const Resource& resource);
+/// Descriptor::untextured of @p view.
+[[nodiscard]] u8 untextured_classes(const Descriptor& view, const Resource* resource);
+/// How many classes there are, and one's place among them (its bit in
+/// Descriptor::untextured).
+inline constexpr u32 kTypedClasses = 3;
+[[nodiscard]] u32 typed_class_index(u32 texture_class);
+
+/// The views an array of a shader can name: a descriptor has to be of the
+/// class and kind its declaration says.
+struct ArrayViews {
+    DescriptorType type{DescriptorType::None};
+    bool buffers{true};
+    bool textures{true};
+    bool operator==(const ArrayViews&) const = default;
+};
+
+/// The regions of a heap window's table past the first that a shader reads, or
+/// that a window has.
+struct HeapWindowRegions {
+    /// Residency companions and UAV counters.
+    bool aux{false};
+    /// graphics::kDescriptorHeapWindowUintAliasRegion.
+    bool uint_alias{false};
+    /// graphics::kDescriptorHeapWindowArrayRegion.
+    bool array_views{false};
+    [[nodiscard]] bool hold(const HeapWindowRegions& read) const {
+        return (!read.aux || aux) && (!read.uint_alias || uint_alias) &&
+               (!read.array_views || array_views);
+    }
+    void add(const HeapWindowRegions& more) {
+        aux |= more.aux;
+        uint_alias |= more.uint_alias;
+        array_views |= more.array_views;
+    }
+    [[nodiscard]] u32 bits() const {
+        return static_cast<u32>(aux) | (static_cast<u32>(uint_alias) << 1u) |
+               (static_cast<u32>(array_views) << 2u);
+    }
+};
 
 /// Half-open slot range within a descriptor heap, excluding its sentinel.
 struct HeapWindowRange {
@@ -833,9 +1021,10 @@ struct HeapWindowRange {
 
 /// Resource binding tier 2 (Learn, "Hardware Tiers": a stage's SRVs reach
 /// the whole heap): a shader-visible CBV/SRV/UAV heap as the GPU reads it.
-/// `table` is a persistent backend table of records.size() + 1 slots, slot k
-/// heap descriptor k and the last one always null (the sentinel a heap
-/// window's out-of-range element reads, DxbcTranslationOptions::heap_window).
+/// `table` is a persistent backend table of records.size() + 2 slots, slot k
+/// heap descriptor k, then one always null (the sentinel a heap window's
+/// out-of-range element reads, DxbcTranslationOptions::heap_window) and one
+/// buffer of zeros (graphics::kDescriptorHeapWindowExtraSlots).
 /// `side` holds kDescriptorHeapWindowSideWords uints per slot: the view
 /// entry Replayer::bind_view returns, and 1 for a null descriptor. A write
 /// to the heap marks its slot dirty; replay resolves the dirty slots the
@@ -843,23 +1032,36 @@ struct HeapWindowRange {
 /// Every CBV, SRV and UAV record is resolved as its own view type; an
 /// empty (never written) or sampler record is null in the window.
 ///
-/// `aux`: the table has 2 * (count + 1) slots, slot count + 1 + k holding
+/// The table has at least 2 * (count + 2) slots, slot count + 2 + k holding
 /// heap slot k's auxiliary descriptor (graphics::kDescriptorHeapWindowAux
-/// Binding: a texture view's residency companion, a UAV's counter). Made
-/// by the first draw of a shader that reads it; the table it replaces is
-/// kept in `retired` (draws recorded before still name it).
-/// `uint_alias`: the third region holds R32_UINT texture views of R32_FLOAT
-/// UAVs for bitwise float atomics. The auxiliary region keeps its offset.
+/// Binding): a typed buffer SRV's texture buffer (`typed_textures[k]`), and
+/// once a shader reads them (`aux`) a texture view's residency companion and
+/// a UAV's counter.
+/// `uint_alias`: a region holds R32_UINT texture views of R32_FLOAT UAVs for
+/// bitwise float atomics. `array_views`: a region holds the views as array
+/// declarations read them (graphics::kDescriptorHeapWindowArrayRegion): of
+/// every array view, and of another one that such a declaration reaches
+/// (DescriptorHeap::reach_array_views). Either is made by the first draw of a
+/// shader that reads it; the table it replaces is kept in `retired` (draws
+/// recorded before still name it).
 /// `residency_id[k]` is heap slot k's buffer residency record id (side
 /// word graphics::kDescriptorHeapWindowResidencyWord), `residency_slot[r -
 /// 1]` the slot of id r (~0u: free).
+/// `typed_views`, behind the side words in the same buffer, has the
+/// graphics::kTypedViewWords of each slot that a vertex shader reads which
+/// fetches through its draw's record (VERTEX_RECORD_VIEWS_BINDING).
 struct HeapWindowMirror {
     std::unique_ptr<::vitreo::graphics::BackendDescriptorTable> table;
     std::unique_ptr<::vitreo::graphics::BackendHeap> side;
     u32* side_words{nullptr};
+    u32* typed_views{nullptr};
+    /// Where they start in the side buffer of a window of @p slots slots.
+    [[nodiscard]] static u64 typed_views_offset(u64 slots);
     u32 count{0};
-    bool aux{false};
-    bool uint_alias{false};
+    HeapWindowRegions regions{};
+    std::vector<u8> typed_textures;
+    /// 1 for a slot that has a view in the array region.
+    std::vector<u8> array_bound;
     std::vector<std::unique_ptr<::vitreo::graphics::BackendDescriptorTable>> retired;
     /// One-based position in dirty_list by slot, or zero for a clean slot.
     /// Replay owns both: writers leave their slots in DescriptorHeap::
@@ -932,7 +1134,8 @@ struct HeapWindowMirror {
     /// Slots holding an acceleration-structure SRV, re-resolved when the
     /// VA -> structure map changes (Frontend::m_rt_generation).
     std::vector<u32> rt_slots;
-    u64 rt_generation{0};
+    /// Set once the slots a new generation changes are dirty.
+    std::atomic<u64> rt_generation{0};
     /// DescriptorHeap::watch() as a sync took it that left no slot dirty.
     /// Replay owns this certificate. Writers end it through the heap's
     /// generation, without touching it.
@@ -955,11 +1158,22 @@ struct alignas(128) DescriptorSlotGroup {
     /// binding they already held written again.
     std::atomic<u64> written{0};
     std::atomic<u64> changed{0};
+    /// Slots a sync took from `written` (or resolves again) that the window
+    /// does not hold yet. Set before the bit in `written` goes, so that a
+    /// slot is always in one of the two until it is resolved
+    /// (DescriptorHeap::settled).
+    std::atomic<u64> taken{0};
     /// Descriptor::misplaces_border_alpha of each slot, written by its holder.
     std::atomic<u64> misplaced_alpha{0};
+    /// Descriptor::untextured, one word a class.
+    std::array<std::atomic<u64>, kTypedClasses> untextured{};
+    /// Slots whose record an array declaration reads
+    /// (DescriptorHeap::reach_array_views), changed by the slot's holder. A
+    /// write to the slot ends it.
+    std::atomic<u64> array_read{0};
     /// Counts the writes to the group, each while its slots are held: a copy
     /// of records taken after a load of it is current while it reads the same
-    /// (ReplayResources::RecordGroup).
+    /// (ReplayResources::RecordGroup). 0 only while no slot was ever written.
     std::atomic<u32> writes{0};
 
     [[nodiscard]] static constexpr u64 mask(usize slot, usize count) {
@@ -989,12 +1203,16 @@ struct DescriptorHeap final : Object {
     /// that is not shader visible); 0 only in a heap made outside
     /// CreateDescriptorHeap, which no replay reads.
     u64 gpu_base{0};
-    std::vector<Descriptor> records;
+    DescriptorRecords records;
     /// Group k covers slots 64k .. 64k + 63.
     std::vector<DescriptorSlotGroup> slot_groups;
     /// One bit per group with a written slot, so that a sync of a large heap
     /// visits only those.
     std::vector<std::atomic<u64>> written_groups;
+    /// Descriptor::reaches_gpu_writes of each slot, a word per group, changed
+    /// by the slot's holder. Apart from the groups: a draw looks at every
+    /// slot its shaders can index.
+    std::vector<std::atomic<u64>> gpu_written;
     /// Size the heap: @p count empty records.
     void set_slot_count(usize count);
     [[nodiscard]] DescriptorSlotGroup& slot_group(usize slot) {
@@ -1031,8 +1249,7 @@ struct DescriptorHeap final : Object {
     struct WindowShape {
         ::vitreo::graphics::BackendDescriptorTable* table{nullptr};
         ::vitreo::graphics::BackendBuffer* side{nullptr};
-        bool aux{false};
-        bool uint_alias{false};
+        HeapWindowRegions regions{};
     };
     BriefMutex window_shape_mutex;
     WindowShape window_shape;
@@ -1059,6 +1276,28 @@ struct DescriptorHeap final : Object {
     /// Move the slots written since the last call into @p mirror's dirty
     /// list. The replay owner, after a watch().
     void take_writes(HeapWindowMirror& mirror);
+    /// Have the replay owner resolve @p slot again though nothing wrote it.
+    void take_again(HeapWindowMirror& mirror, u32 slot) {
+        slot_group(slot).taken.fetch_or(DescriptorSlotGroup::mask(slot, 1u), std::memory_order_seq_cst);
+        mirror.mark_dirty(slot);
+    }
+    /// Whether the window holds the records of @p ranges as the writes that
+    /// finished before this call left them. Any thread, without a lock; false
+    /// for more slots than a look at each group is worth.
+    [[nodiscard]] bool settled(std::span<const HeapWindowRange> ranges) const;
+    /// An array texture declaration reads the records from @p first to @p end:
+    /// the next sync gives those that are not array views one of that shape.
+    /// Any thread.
+    void reach_array_views(u64 first, u64 end);
+
+    /// write(), with record k from @p value(k).
+    template <typename Value>
+    void write_each(Descriptor* first, usize count, const Value& value);
+
+    /// Mark @p slots of group @p group written, for take_writes.
+    void note_written(usize group, u64 slots);
+    /// End every watch() taken so far.
+    void end_watches();
 
     /// How many bits of the groups' misplaced_alpha are set.
     std::atomic<u32> misplaced_alpha_count{0};
@@ -1075,6 +1314,12 @@ struct DescriptorHeap final : Object {
             first += run;
         }
         return false;
+    }
+    /// Whether record @p slot has the bit of class @p index in `untextured`.
+    [[nodiscard]] bool untextured_at(u64 slot, u32 index) const {
+        return slot < records.size() &&
+               ((slot_groups[slot / DescriptorSlotGroup::kSlots].untextured[index].load(
+                     std::memory_order_relaxed) >> (slot % DescriptorSlotGroup::kSlots)) & 1u) != 0u;
     }
     /// Store @p count records from @p values at @p first (records of this
     /// heap; the values are not among them). Descriptor writes run under the
@@ -1109,6 +1354,7 @@ struct BindingRange {
     u32 space{0};
     u32 flags{0};
     u32 table_offset{0};
+    bool operator==(const BindingRange&) const = default;
 };
 
 struct BindingParameter {
@@ -1119,6 +1365,7 @@ struct BindingParameter {
     u32 space{0};
     u32 num_32bit_values{0};
     u32 flags{0};
+    bool operator==(const BindingParameter&) const = default;
 };
 
 struct BindingSampler {
@@ -1126,6 +1373,7 @@ struct BindingSampler {
     u32 shader_register{0};
     u32 space{0};
     u32 visibility{0};
+    bool operator==(const BindingSampler&) const = default;
 };
 
 struct RootLayout {
@@ -1133,6 +1381,7 @@ struct RootLayout {
     u32 version{D3D_ROOT_SIGNATURE_VERSION_1_0};
     std::vector<BindingParameter> parameters;
     std::vector<BindingSampler> static_samplers;
+    bool operator==(const RootLayout&) const = default;
 };
 
 struct RootSignature final : Object {
@@ -1207,79 +1456,90 @@ struct ShaderRegisters {
     u32 uav_slots{0};
 };
 
-/// Immutable content shared by every holder with the same bytes (interned).
-/// A game creates tens of thousands of pipelines over a few thousand
-/// shaders; each pipeline kept its own copy of the translated MSL and the
-/// bytecode (Hogwarts Legacy: 42k pipelines held 7 GB of copies). Reads see
-/// the plain container; assignment interns.
-template <typename Container>
-class Interned {
+/// A shader's bytecode as a pipeline keeps it: packed, and one copy for every
+/// holder of the same bytes (graphics/common/packed_bytes.hpp). It is read
+/// when a draw needs a variant of the shader; reading unpacks a copy.
+class SharedBytes {
 public:
-    Interned() = default;
-    Interned(Container value) { assign(std::move(value)); }  // NOLINT: implicit by design
-    Interned& operator=(Container value) {
-        assign(std::move(value));
-        return *this;
+    SharedBytes() = default;
+    SharedBytes(const std::vector<u8>& bytes)  // NOLINT: implicit by design
+        : m_bytes(bytes.empty() ? nullptr
+                                : ::vitreo::graphics::intern_packed(std::string_view(
+                                      reinterpret_cast<const char*>(bytes.data()),
+                                      bytes.size()))) {}
+    /// Bytes that @p stored holds compressed.
+    SharedBytes(const std::vector<u8>& bytes, const ::vitreo::graphics::StoredSlice& stored)
+        : m_bytes(bytes.empty() ? nullptr
+                                : ::vitreo::graphics::intern_packed(
+                                      {reinterpret_cast<const char*>(bytes.data()), bytes.size()},
+                                      stored)) {}
+    operator std::vector<u8>() const {  // NOLINT: implicit by design
+        return m_bytes ? m_bytes->bytes() : std::vector<u8>{};
     }
-    operator const Container&() const { return get(); }  // NOLINT
-    [[nodiscard]] const Container& get() const {
-        static const Container kEmpty{};
-        return m_value ? *m_value : kEmpty;
-    }
-    [[nodiscard]] bool empty() const { return get().empty(); }
-    [[nodiscard]] usize size() const { return get().size(); }
-    [[nodiscard]] auto data() const { return get().data(); }
-    [[nodiscard]] auto begin() const { return get().begin(); }
-    [[nodiscard]] auto end() const { return get().end(); }
-    [[nodiscard]] const auto& operator[](usize i) const { return get()[i]; }
-    friend bool operator==(const Interned& a, const Interned& b) {
-        return a.m_value == b.m_value || a.get() == b.get();
-    }
+    [[nodiscard]] bool empty() const { return m_bytes == nullptr; }
+    [[nodiscard]] usize size() const { return m_bytes ? m_bytes->size() : 0; }
+    /// The copy held: equal bytes held at the same time are one copy.
+    [[nodiscard]] const void* copy() const { return m_bytes.get(); }
 
 private:
-    void assign(Container value);
-    std::shared_ptr<const Container> m_value;
+    std::shared_ptr<const ::vitreo::graphics::PackedBytes> m_bytes;
 };
-using SharedBytes = Interned<std::vector<u8>>;
 
-/// Translated MSL as a pipeline keeps it: interned like Interned, and held
-/// LZ4-compressed. A pipeline's text is read while its backend compile runs
-/// and when a draw needs a new variant of it; the game's 60k precached
-/// pipelines held 46k distinct texts (~120 KB each, 5.5 GB) that are
-/// otherwise never read again. Reading yields a decompressed copy.
+/// Translated MSL as a pipeline keeps it, held like SharedBytes. It is read
+/// while the pipeline's backend compile runs and when a draw needs a new
+/// variant.
 class SharedText {
 public:
     SharedText() = default;
-    SharedText(std::string text) { assign(std::move(text)); }  // NOLINT: implicit by design
-    SharedText& operator=(std::string text) {
-        assign(std::move(text));
-        return *this;
-    }
-    /// The text (decompressed now).
-    [[nodiscard]] std::string str() const;
+    SharedText(const std::string& text)  // NOLINT: implicit by design
+        : m_text(text.empty() ? nullptr : ::vitreo::graphics::intern_packed(text)) {}
+    SharedText(std::string&& text)  // NOLINT: implicit by design
+        : m_text(text.empty() ? nullptr
+                              : ::vitreo::graphics::intern_packed(std::move(text))) {}
+    /// Text that @p stored holds compressed.
+    SharedText(std::string&& text, const ::vitreo::graphics::StoredSlice& stored)
+        : m_text(text.empty()           ? nullptr
+                 : stored.decoded != 0 ? ::vitreo::graphics::intern_packed(text, stored)
+                                       : ::vitreo::graphics::intern_packed(std::move(text))) {}
+    /// The text (unpacked now).
+    [[nodiscard]] std::string str() const { return m_text ? m_text->str() : std::string(); }
     operator std::string() const { return str(); }  // NOLINT
-    [[nodiscard]] bool empty() const { return size() == 0; }
-    [[nodiscard]] usize size() const { return m_block ? m_block->size : 0; }
+    [[nodiscard]] bool empty() const { return m_text == nullptr; }
+    [[nodiscard]] usize size() const { return m_text ? m_text->size() : 0; }
     friend bool operator==(const SharedText& a, const SharedText& b) {
-        return a.m_block == b.m_block ||
-               (a.size() == b.size() && a.m_block && b.m_block &&
-                a.m_block->packed == b.m_block->packed);
+        return a.m_text == b.m_text;
     }
-
-    struct Block {
-        std::vector<u8> packed;
-        usize size{0};
-        bool raw{false};  ///< packed holds the text itself
-    };
 
 private:
-    void assign(std::string text);
-    std::shared_ptr<const Block> m_block;
+    std::shared_ptr<const ::vitreo::graphics::PackedBytes> m_text;
+};
+
+/// What a vertex program translated with DxbcTranslationOptions::vertex_direct
+/// reads through its draw's record, in the record's order
+/// (Replayer::bind_vertex_record).
+struct VertexRecord {
+    /// One element of the input layout.
+    struct Stream {
+        u32 slot{0};
+        u32 offset{0};
+        u32 bytes{0};
+    };
+    /// One typed buffer view: this descriptor from the first of
+    /// CompiledShader::HeapWindow::segments[segment] on.
+    struct View {
+        u32 segment{0};
+        u32 element{0};
+        u32 class_index{0};  ///< typed_class_index
+    };
+    std::vector<Stream> streams;
+    std::vector<View> views;
+    [[nodiscard]] bool empty() const noexcept { return streams.empty() && views.empty(); }
 };
 
 struct CompiledShader {
     bool present{false};
     SharedText msl;
+    VertexRecord vertex_record;
     ShaderRegisters registers{};
     ::vitreo::graphics::BackendMathMode math_mode{::vitreo::graphics::BackendMathMode::Fast};
     bool preserve_invariance{false};
@@ -1318,6 +1578,15 @@ struct CompiledShader {
     /// Every binding the shader declares (DXBC dcl_*), for the pipeline's
     /// root-signature coverage check.
     std::vector<::vitreo::graphics::DxbcBindingDeclaration> declarations;
+    /// The first registers of space 0 among them, a bit each. The tables of a
+    /// 5.0 shader have a slot for every register up to the highest.
+    struct Declared {
+        std::array<u64, 1> cbv{};
+        std::array<u64, 2> srv{};
+        std::array<u64, 1> uav{};
+        bool any_uav{false};  ///< of any register and space
+    } declared;
+    void set_declarations(const std::vector<::vitreo::graphics::DxbcBindingDeclaration>& list);
     /// Parallel to `declarations`: for a constant buffer, the 32-bit values
     /// its RDEF variables span (what root constants bound to it must hold);
     /// 0 when unknown (reflection stripped) or not a constant buffer.
@@ -1336,6 +1605,8 @@ struct CompiledShader {
     /// table_mode: the CBV-table slot of the sampler-state records
     /// (DxbcTranslationOptions::sampler_state_buffer), ~0u when none.
     u32 sampler_state_slot{~0u};
+    /// The slots of the side buffers below are ~0u too when the program
+    /// declares the buffer but never reads it (drop_unread_side_slots).
     /// table_mode: CBV-table slots of the raw/structured view-size buffers
     /// (DxbcTranslationOptions::view_size_buffer), ~0u when the stage has
     /// no such SRVs or UAVs.
@@ -1345,6 +1616,10 @@ struct CompiledShader {
     /// (DxbcTranslationOptions::constant_buffer_limits), ~0u when the stage
     /// declares no constant buffers.
     u32 cbv_limit_slot{~0u};
+    /// table_mode: the stage declares constant buffers. The replay finds
+    /// their vector counts, which it reads itself (Replayer::window_bound),
+    /// whether or not the program does.
+    bool cbv_limits{false};
     /// CBV-table slots of the null-descriptor flags
     /// (DxbcTranslationOptions::null_descriptors), ~0u when the stage has
     /// no texture or typed-buffer views to query.
@@ -1383,6 +1658,14 @@ struct CompiledShader {
             u8 residue_mask{0xf};
             std::optional<::vitreo::graphics::HeapWindowUpperBound> upper_bound;
             u32 largest_literal{0};
+            /// Descriptors the root signature's range holds from the segment's
+            /// first on, ~0u for an unbounded one: indexing past a range is
+            /// undefined (DirectX-Specs, Resource Binding, "Out of Bounds
+            /// Indexing").
+            u32 range_left{~0u};
+            ArrayViews views{};
+            /// Declared as an array of array textures.
+            bool array_texture{false};
         };
         static constexpr u32 kHeapStart = ~0u;
         bool present{false};
@@ -1393,11 +1676,8 @@ struct CompiledShader {
         /// Tiled status: the heap's buffer residency records (by the side
         /// record's id word) at this CBV slot. ~0u when absent.
         u32 residency_slot{~0u};
-        /// The shader reads the window's auxiliary region (residency
-        /// companions, UAV counters): the heap's mirror keeps one.
-        bool aux{false};
-        /// The shader uses a uint texture view for bitwise float UAV atomics.
-        bool uint_alias{false};
+        /// The regions the shader reads: the heap's mirror keeps them.
+        HeapWindowRegions regions{};
         /// Literal slots for direct resource heap accesses when every index is proven.
         std::optional<std::vector<u32>> direct_indices;
         std::vector<Segment> segments;
@@ -1425,6 +1705,17 @@ struct CompiledShader {
     std::vector<std::array<u32, 3>> buffer_view_ranges;
     [[nodiscard]] bool buffer_view_slot(u32 set, u32 slot) const {
         for (const auto& r : buffer_view_ranges) {
+            if (r[0] == set && slot >= r[1] && slot - r[1] < r[2]) return true;
+        }
+        return false;
+    }
+    /// (descriptor set, first binding, count; ~0u unbounded) of each SRV /
+    /// UAV table range declared as an array texture: its slots take a view of
+    /// that type, whatever the descriptor's ViewDimension
+    /// (graphics::kDescriptorHeapWindowArrayRegion says what it then reads).
+    std::vector<std::array<u32, 3>> array_texture_ranges;
+    [[nodiscard]] bool array_texture_slot(u32 set, u32 slot) const {
+        for (const auto& r : array_texture_ranges) {
             if (r[0] == set && slot >= r[1] && slot - r[1] < r[2]) return true;
         }
         return false;
@@ -1472,6 +1763,9 @@ struct CompiledShader {
     /// the shader does not move a counter.
     std::vector<u32> uav_counter_registers;
     std::vector<u32> uav_counter_spaces;
+    /// A vertex capture (Frontend::capture_vertex_shader): the o# registers
+    /// of one record, in order.
+    std::vector<u32> capture_registers;
     /// The table slot of (@p set, @p space, @p reg); ~0u when the shader
     /// does not declare it.
     [[nodiscard]] u32 slot_of(u32 set, u32 space, u32 reg) const {
@@ -1486,6 +1780,90 @@ struct CompiledShader {
     }
 };
 
+/// One translated stage as a pipeline holds it: immutable, and shared by the
+/// pipelines made from the same bytecode, root signature and translation
+/// options (Frontend::shared_shader). A stage the pipeline does not have is
+/// one empty record, so a reader never tests for null.
+class ShaderRef {
+public:
+    ShaderRef() = default;
+    /// A record of this pipeline's own.
+    ShaderRef(CompiledShader shader)  // NOLINT: implicit by design
+        : ShaderRef(std::make_shared<const CompiledShader>(std::move(shader))) {}
+    ShaderRef(std::shared_ptr<const CompiledShader> shader)  // NOLINT
+        : m_shader(shader ? std::move(shader) : none()) {}
+    ShaderRef(const ShaderRef&) = default;
+    ShaderRef& operator=(const ShaderRef&) = default;
+    ShaderRef(ShaderRef&& other) noexcept
+        : m_shader(std::exchange(other.m_shader, none())) {}
+    ShaderRef& operator=(ShaderRef&& other) noexcept {
+        m_shader = std::exchange(other.m_shader, none());
+        return *this;
+    }
+    ~ShaderRef() = default;
+    const CompiledShader* operator->() const { return m_shader.get(); }
+    const CompiledShader& operator*() const { return *m_shader; }
+    operator const CompiledShader&() const { return *m_shader; }  // NOLINT
+
+private:
+    static const CompiledShader NONE;
+    /// Points at NONE and owns nothing.
+    static std::shared_ptr<const CompiledShader> none() noexcept {
+        return {std::shared_ptr<const CompiledShader>{}, &NONE};
+    }
+    std::shared_ptr<const CompiledShader> m_shader{none()};
+};
+
+/// State few pipelines have: allocated when it is first written, a default
+/// value until then.
+template <typename T>
+class Rare {
+public:
+    const T& operator*() const { return m_value ? *m_value : none(); }
+    const T* operator->() const { return &**this; }
+    operator const T&() const { return **this; }  // NOLINT: implicit by design
+    [[nodiscard]] T& own() {
+        if (!m_value) m_value = std::make_unique<T>();
+        return *m_value;
+    }
+
+private:
+    static const T& none() {
+        static const T value{};
+        return value;
+    }
+    std::unique_ptr<T> m_value;
+};
+
+/// A map or set few pipelines put anything in: one pointer until then.
+template <typename Map>
+class RareMap {
+public:
+    using key_type = typename Map::key_type;
+    [[nodiscard]] auto find(const key_type& key) const { return map().find(key); }
+    [[nodiscard]] auto end() const { return map().end(); }
+    [[nodiscard]] bool contains(const key_type& key) const { return map().contains(key); }
+    [[nodiscard]] bool empty() const { return map().empty(); }
+    [[nodiscard]] usize size() const { return map().size(); }
+    template <typename... Args>
+    auto emplace(Args&&... args) { return own().emplace(std::forward<Args>(args)...); }
+    auto insert(key_type key) { return own().insert(std::move(key)); }
+    auto& operator[](const key_type& key) { return own()[key]; }
+    void clear() { m_map.reset(); }
+
+private:
+    /// Only read while m_map is null.
+    [[nodiscard]] const Map& map() const {
+        static const Map none;
+        return m_map ? *m_map : none;
+    }
+    Map& own() {
+        if (!m_map) m_map = std::make_unique<Map>();
+        return *m_map;
+    }
+    std::unique_ptr<Map> m_map;
+};
+
 /// D3D12_INPUT_ELEMENT_DESC as the PSO holds it.
 struct InputElement {
     std::string semantic;
@@ -1495,15 +1873,39 @@ struct InputElement {
     u32 aligned_offset{0};
     u32 slot_class{0};
     u32 step_rate{0};
+    bool operator==(const InputElement&) const = default;
 };
 
+/// A pipeline's input layout: a list that is never written once it is set. A
+/// program's pipelines use a few layouts between them, and share those.
+class InputLayout {
+public:
+    [[nodiscard]] auto begin() const { return list().begin(); }
+    [[nodiscard]] auto end() const { return list().end(); }
+    [[nodiscard]] bool empty() const { return list().empty(); }
+    [[nodiscard]] usize size() const { return list().size(); }
+    operator const std::vector<InputElement>&() const { return list(); }  // NOLINT
+    void set(std::vector<InputElement> elements);
+    /// Like set(), but takes the list of a pipeline that has an equal one.
+    void share(std::vector<InputElement> elements);
+
+private:
+    [[nodiscard]] const std::vector<InputElement>& list() const {
+        static const std::vector<InputElement> none;
+        return m_list ? *m_list : none;
+    }
+    std::shared_ptr<const std::vector<InputElement>> m_list;
+};
+
+/// Each is a small enumeration on Windows. A larger value is kept as 255,
+/// which none of them has.
 struct RenderTargetBlend {
     bool blend_enable{false};
     bool logic_op_enable{false};
-    u32 src_blend{0}, dest_blend{0}, blend_op{0};
-    u32 src_blend_alpha{0}, dest_blend_alpha{0}, blend_op_alpha{0};
-    u32 logic_op{0};
-    u32 write_mask{0};
+    u8 src_blend{0}, dest_blend{0}, blend_op{0};
+    u8 src_blend_alpha{0}, dest_blend_alpha{0}, blend_op_alpha{0};
+    u8 logic_op{0};
+    u8 write_mask{0};
 };
 
 struct GraphicsState {
@@ -1538,7 +1940,7 @@ struct GraphicsState {
         u32 fail{0}, depth_fail{0}, pass{0}, func{0};
     } front{}, back{};
     bool depth_bounds_test{false};
-    std::vector<InputElement> input_layout;
+    InputLayout input_layout;
     u32 strip_cut{0};
     u32 topology_type{0};
     u32 num_render_targets{0};
@@ -1598,10 +2000,31 @@ struct StreamOutput {
 struct DeferredPipelineBuild {
     enum class State : u8 { Queued, Running, Done };
     std::mutex mutex;
-    std::condition_variable done;
-    State state{State::Queued};
+    diagnostics::wait_trace::Condition<std::condition_variable> done{
+        diagnostics::wait_trace::Kind::D3d12Queue};
+    /// Changed under `mutex`.
+    std::atomic<State> state{State::Queued};
     /// state == Done, read without the mutex on every draw.
     std::atomic<bool> finished{false};
+    /// The thread that runs it, while it is Running. A frame that needs the
+    /// pipeline raises it.
+    ::vitreo::graphics::LentPriority work;
+    /// When it became Running.
+    std::chrono::steady_clock::time_point started{};
+    /// How long it ran, once Done.
+    std::chrono::steady_clock::duration took{};
+    /// `mutex` held: the calling thread runs it now.
+    void start() {
+        state = State::Running;
+        started = std::chrono::steady_clock::now();
+        work.begin();
+    }
+    /// Waits, @p lock holding `mutex`, until the build is Done; the thread
+    /// that runs it is raised meanwhile. For a pipeline a list has bound: the
+    /// build of another may go back to Queued (Frontend::store_libraries).
+    void wait_done(std::unique_lock<std::mutex>& lock);
+    /// The same until no thread runs it: it is Done, or still Queued.
+    void wait_not_running(std::unique_lock<std::mutex>& lock);
     const std::chrono::steady_clock::time_point created{std::chrono::steady_clock::now()};
 };
 
@@ -1620,6 +2043,27 @@ struct PipelineState final : Object {
     /// What GetCachedBlob hands out and a CachedPSO must match: a digest of
     /// the description the pipeline was created from.
     u64 cache_digest{0};
+    /// A command list has bound the pipeline (Frontend::note_pipeline_use).
+    /// Set under deferred->mutex.
+    std::atomic<bool> used{false};
+    /// kUse* bits, kept by the first note_pipeline_use: what they say is read
+    /// off every shader's declarations, and a list binds a pipeline per draw.
+    std::atomic<u8> graphics_use{0};
+    static constexpr u8 kUseKnown = 1;
+    static constexpr u8 kUseWrites = 2;          ///< pipeline_writes_from_graphics
+    static constexpr u8 kUseVertexTextures = 4;  ///< pipeline_reads_vertex_textures
+    /// Names the pixel shader (or the only one) for BuildPool::shader_used.
+    u64 main_shader{0};
+    /// Created on its own, not in a precache: likely drawn with at once.
+    bool keep_draw_pipelines{false};
+    /// The pipelines of this process with keep_draw_pipelines that no list
+    /// has bound.
+    static inline std::atomic<u32> kept_unused{0};
+    /// The build kept the Metal pipelines it made for the draws. It releases
+    /// them while no list has bound the pipeline: a game creates tens of
+    /// thousands it never draws, ~150 KB each. The first list that binds it
+    /// has them formed again, from compiled functions, before it runs.
+    bool draw_pipelines_kept{false};
     bool compute{false};
     /// Made by ID3D12Device2::CreatePipelineState (a stream): a pipeline
     /// library keeps the two paths apart (a11 library: a stream-made PSO
@@ -1627,13 +2071,13 @@ struct PipelineState final : Object {
     /// through LoadPipeline).
     bool from_stream{false};
     std::shared_ptr<const RootLayout> root;
-    CompiledShader vs, ps, cs;
+    ShaderRef vs, ps, cs;
     GraphicsState graphics{};
     u32 flags{0};
     u32 node_mask{0};
     /// Backend render pipelines by the vertex strides bound at draw time
     /// (D3D12 strides are dynamic; Metal bakes them into the pipeline).
-    std::unordered_map<u64, std::unique_ptr<::vitreo::graphics::BackendPipeline>>
+    RareMap<std::unordered_map<u64, std::unique_ptr<::vitreo::graphics::BackendPipeline>>>
         variants;
     /// The plain draws' render pipeline with strides from the draw (built at
     /// creation, Frontend::precompile_draw_functions; null where the backend
@@ -1647,7 +2091,7 @@ struct PipelineState final : Object {
     /// What Frontend::pipeline_variant has made, for draws to read without
     /// its lock: `dynamic_variant`, and the entries of `variants` and
     /// `statistics_variants` (null: refused). Only ever added to, under
-    /// Frontend::m_variant_mutex.
+    /// Frontend::variant_mutex.
     struct ReadyVariant {
         u64 key;
         bool statistics;
@@ -1656,30 +2100,38 @@ struct PipelineState final : Object {
     };
     std::atomic<::vitreo::graphics::BackendPipeline*> ready_dynamic{nullptr};
     std::atomic<const ReadyVariant*> ready_variants{nullptr};
-    std::deque<ReadyVariant> ready_storage;
+    std::list<ReadyVariant> ready_storage;
     /// The vertex shader for an input layout whose formats need a conversion
     /// (make_render_variant): the layout is the pipeline's own, so there is
     /// one. Translated by precompile_draw_functions, or by the first draw.
     SharedText converted_vs_msl;
+    VertexRecord converted_vs_record;
+    /// This is another pipeline's `general_vertex`.
+    bool general_program{false};
+    /// The same pipeline with vertex programs that take any view and stream,
+    /// for the draws whose own do not fit the record that `vs`,
+    /// `converted_vs_msl` and `native_instance_msl` read
+    /// (Frontend::general_vertex_pipeline). Made by the first such draw, or
+    /// ahead of it when an earlier run had one.
+    std::unique_ptr<PipelineState> general_vertex;
+    std::atomic<PipelineState*> ready_general_vertex{nullptr};
     u32 dynamic_stream_mask{0};
     std::unique_ptr<::vitreo::graphics::BackendComputePipeline> compute_pipeline;
     /// Vertex shader translated with capture_vertex_outputs_to_buffer: the
-    /// input records a lowered geometry or hull kernel reads. Empty when
-    /// this pipeline has neither stage.
-    SharedText capture_msl;
-    std::vector<u32> capture_registers;
-    ::vitreo::graphics::BackendMathMode capture_math{::vitreo::graphics::BackendMathMode::Relaxed};
+    /// input records a lowered geometry or hull kernel reads. Not present
+    /// when this pipeline has neither stage.
+    ShaderRef capture;
     /// Vertex-capture pipelines by strides; a null entry is one the backend
     /// or the translator refused (not tried again at every draw).
-    std::unordered_map<u64, std::unique_ptr<::vitreo::graphics::BackendPipeline>>
+    RareMap<std::unordered_map<u64, std::unique_ptr<::vitreo::graphics::BackendPipeline>>>
         capture_variants;
     /// passthrough_variant slots whose build was refused (same reason).
-    std::unordered_set<const void*> refused_variant_slots;
+    RareMap<std::unordered_set<const void*>> refused_variant_slots;
     /// Geometry shader lowered to a compute expansion plus the pass-through
     /// vertex shader that rasterizes it (the D3D11 three-pass path).
     struct GeometryProgram {
         bool active{false};
-        CompiledShader kernel;
+        ShaderRef kernel;
         SharedText passthrough_msl;
         u32 input_primitive{0};
         u32 output_topology{0};
@@ -1695,8 +2147,8 @@ struct PipelineState final : Object {
     /// (emulate_tessellation + domain_to_compute).
     struct TessellationProgram {
         bool active{false};
-        CompiledShader hull;
-        CompiledShader domain_stage;
+        ShaderRef hull;
+        ShaderRef domain_stage;
         SharedText passthrough_msl;
         /// SV_CullDistance: the pass-through is drawn non-indexed over the
         /// tessellator's index list, bound at its t1 (passthrough_for).
@@ -1726,10 +2178,10 @@ struct PipelineState final : Object {
     /// mesh pipeline built at creation.
     struct MeshProgram {
         bool active{false};
-        CompiledShader as;
-        CompiledShader ms;
-        ::vitreo::graphics::MeshStageLayout ms_layout{};
-        ::vitreo::graphics::MeshStageLayout as_layout{};
+        ShaderRef as;
+        ShaderRef ms;
+        Rare<::vitreo::graphics::MeshStageLayout> ms_layout;
+        Rare<::vitreo::graphics::MeshStageLayout> as_layout;
         u32 payload_words{0};
         std::unique_ptr<::vitreo::graphics::BackendPipeline> pipeline;
         /// The PIPELINE_STATISTICS variant (Frontend::mesh_statistics_pipeline):
@@ -1739,21 +2191,24 @@ struct PipelineState final : Object {
         bool statistics_tried{false};
         /// ViewInstancingTier 3 (Frontend::mesh_view_pipeline), by
         /// MeshViewPipeline kind and [statistics]; tried once each.
-        std::array<std::array<std::unique_ptr<::vitreo::graphics::BackendPipeline>, 2>, 5> view_pipelines;
-        std::array<std::array<bool, 2>, 5> view_tried{};
+        struct ViewPipelines {
+            std::array<std::array<std::unique_ptr<::vitreo::graphics::BackendPipeline>, 2>, 5> made;
+            std::array<std::array<bool, 2>, 5> tried{};
+        };
+        Rare<ViewPipelines> view_pipelines;
     } mesh;
     /// PIPELINE_STATISTICS variants, built while a statistics query is open
     /// (Frontend::statistics_variant): the vertex shader also writes its
     /// outputs draw-relative into the draw's capture buffer (the clipper's
     /// input, CPrimitives) and the pixel shader counts PSInvocations into
     /// the interval's record. Keyed like `variants`.
-    std::unordered_map<u64, std::unique_ptr<::vitreo::graphics::BackendPipeline>>
+    RareMap<std::unordered_map<u64, std::unique_ptr<::vitreo::graphics::BackendPipeline>>>
         statistics_variants;
     /// The vertex shader's captured registers in record order, and where
     /// SV_Position / SV_ClipDistance sit among them (invalid: CPrimitives
     /// cannot be counted for this pipeline).
     std::vector<u32> statistics_capture_registers;
-    ::vitreo::graphics::StatsClipLayout statistics_clip{};
+    Rare<::vitreo::graphics::StatsClipLayout> statistics_clip;
     /// The pixel shader translated with count_pixel_invocations
     /// (Frontend::statistics_fragment); statistics_pixels false when that
     /// translation failed and PSInvocations cannot be counted.
@@ -1765,7 +2220,7 @@ struct PipelineState final : Object {
     std::unique_ptr<::vitreo::graphics::BackendPipeline> domain_statistics_passthrough;
     /// The geometry shader's (and, without one, the domain shader's) clip
     /// layout per stream, over its expansion records.
-    std::array<::vitreo::graphics::StatsClipLayout, 4> lowered_clip{};
+    Rare<std::array<::vitreo::graphics::StatsClipLayout, 4>> lowered_clip;
     /// Target-independent or conservative rasterization
     /// (graphics/shaders/raster_emulation.hpp): the pixel shader was
     /// translated for it, and every draw goes through a vertex capture (or
@@ -1787,7 +2242,7 @@ struct PipelineState final : Object {
         /// topologies: keyed by vertices per primitive (the shader pulls
         /// its inputs at the table's strides); `corner_refused` once the
         /// translation or pipeline fails, which leaves the capture path.
-        std::unordered_map<u64, std::unique_ptr<::vitreo::graphics::BackendPipeline>>
+        RareMap<std::unordered_map<u64, std::unique_ptr<::vitreo::graphics::BackendPipeline>>>
             corner_variants;
         std::atomic<bool> corner_refused{false};
         /// The per-corner vertex shader, translated by the pipeline's
@@ -1803,6 +2258,7 @@ struct PipelineState final : Object {
         bool native_instance_refused{false};
         std::unique_ptr<::vitreo::graphics::BackendPipeline> native_instance_pipeline;
         SharedText native_instance_msl;
+        VertexRecord native_instance_record;
         std::unique_ptr<::vitreo::graphics::BackendPipeline> instance_prepass_pipeline;
         std::unique_ptr<::vitreo::graphics::BackendPipeline> instance_flags_pipeline;
         SharedText instance_prepass_msl;
@@ -1823,6 +2279,10 @@ struct PipelineState final : Object {
         std::unique_ptr<::vitreo::graphics::BackendPipeline> decode_pipeline;
         SharedText decode_msl;
         std::atomic<bool> decode_refused{false};
+        /// The variants above a draw has asked for (ready_cull_variant), for
+        /// later draws to read without the variant lock. Kept in
+        /// `ready_storage`.
+        std::atomic<const ReadyVariant*> ready{nullptr};
     } vertex_cull;
     struct RasterProgram {
         bool active{false};
@@ -1832,20 +2292,20 @@ struct PipelineState final : Object {
         /// Pass C with the counting pixel shader (statistics_fragment), per
         /// pass-C pipeline slot it stands in for, while a
         /// PIPELINE_STATISTICS query is open.
-        std::map<const void*, std::unique_ptr<::vitreo::graphics::BackendPipeline>>
+        RareMap<std::map<const void*, std::unique_ptr<::vitreo::graphics::BackendPipeline>>>
             statistics;
         /// Where SV_Position / SV_ClipDistance sit in the vertex capture's
         /// records (capture_registers), for the clipper counts of a draw of
         /// the vertex shader's own triangles; invalid without SV_Position.
-        ::vitreo::graphics::StatsClipLayout clip{};
+        Rare<::vitreo::graphics::StatsClipLayout> clip;
         /// The rasterized primitive pass C draws (RasterPrimitive), set by the
         /// lowering; the pixel shader is translated again when it differs
         /// from ps.primitive.
         ::vitreo::graphics::RasterPrimitive primitive{::vitreo::graphics::RasterPrimitive::Triangle};
         /// ps.edges_in_buffer: each pass-C vertex MSL's edge kernel
         /// (generate_raster_emulation_edge_kernel_msl), and its pipeline.
-        std::unordered_map<std::string, std::string> edge_kernel_msl;
-        std::unordered_map<std::string, std::shared_ptr<::vitreo::graphics::BackendComputePipeline>>
+        RareMap<std::unordered_map<std::string, std::string>> edge_kernel_msl;
+        RareMap<std::unordered_map<std::string, std::shared_ptr<::vitreo::graphics::BackendComputePipeline>>>
             edge_kernels;
     } raster;
     /// GetAttributeAtVertex (CompiledShader::per_vertex_inputs) with no
@@ -2560,7 +3020,7 @@ struct FenceTimeline {
     std::shared_ptr<::vitreo::graphics::BackendFence> backend;
     /// The highest value a signal has been SUBMITTED for, from a queue or the
     /// CPU. A queue wait on a value at or below it can be recorded as a GPU
-    /// wait: the signal is ahead of it in the one backend queue.
+    /// wait: the signal was submitted to the backend before it.
     /// Written under Frontend::m_remove_mutex (a CPU Signal that raises the
     /// fence may run beside replay, Frontend::cpu_signal_raise); atomic so
     /// the replay thread's unlocked reads in pump_queue are well defined.
@@ -2576,6 +3036,13 @@ struct FenceTimeline {
     /// the work before that Signal is in the backend queue. 0: none since the
     /// timeline began. Replay lock.
     u64 in_stream{0};
+    /// The queue that signalled in_stream is independent (CommandQueue): its
+    /// work is ahead only of other independent queues'.
+    bool in_stream_independent{false};
+    /// The CPU raises the timeline to in_stream after the deferred query
+    /// values up to this one (Frontend::m_resolves_handed), for which the GPU
+    /// does not wait. 0: after none. Replay lock.
+    u64 in_stream_resolves{0};
     /// Timelines replaced by a lowering Signal, kept while GPU work recorded
     /// against them may still run.
     std::vector<std::shared_ptr<::vitreo::graphics::BackendFence>> retired;
@@ -2637,7 +3104,8 @@ public:
 
 private:
     mutable std::mutex m_mutex;
-    std::condition_variable m_retired;
+    diagnostics::wait_trace::Condition<std::condition_variable> m_retired{
+        diagnostics::wait_trace::Kind::D3d12Queue};
     u32 m_frames{0};
 };
 
@@ -2678,6 +3146,14 @@ struct CommandQueue final : Object {
         std::shared_ptr<PresentBacklog::Frame> present_frame;
     };
     std::deque<Pending> pending;
+    /// Its work does not wait for that of normal queues but where a fence says
+    /// so (Learn, D3D12_COMMAND_QUEUE_PRIORITY). Normal ones share a stream,
+    /// which runs their work in the order it was submitted; a program gives
+    /// HIGH to the queue whose work must not wait for that, such as the one
+    /// it composes and presents frames on.
+    [[nodiscard]] bool independent() const {
+        return priority == static_cast<i32>(D3D12_COMMAND_QUEUE_PRIORITY_HIGH);
+    }
 };
 
 /// IDXGISwapChain4 on an ID3D12CommandQueue (d3d12_swapchain.cpp): flip
@@ -2809,6 +3285,11 @@ public:
     /// its draws (the in-chain ones: descriptor writes and copies and layout
     /// queries), which method() takes under the Shared hold.
     void device_entry(Marshaler& m, usize slot);
+    /// The two for a slot of d3d12_method_is_brief, when this thread holds no
+    /// frontend lock, no exclusive caller is in or waiting, and the object is
+    /// a live one of its kind; else false, with nothing done.
+    [[nodiscard]] bool brief_command_list_entry(Marshaler& m, usize slot);
+    [[nodiscard]] bool brief_device_entry(Marshaler& m, usize slot);
 
     [[nodiscard]] bool is_device(GuestAddr address);
     [[nodiscard]] bool is_command_queue(GuestAddr address);
@@ -2909,7 +3390,7 @@ public:
     /// the call submits; the GPU work runs later. An exclusive call made
     /// with no lock held waits for it to empty first (Frontend::method), so
     /// it sees every earlier submission replayed, as before.
-    void submit_async(std::function<void()> op, bool exclusive = false);
+    void submit_async(std::function<void()> op, std::function<bool()> needs_exclusive = {});
     void drain_submissions();
     /// Wait for the operations queued at entry. Later operations may
     /// continue, and the caller acquires its normal frontend lock next.
@@ -2917,13 +3398,27 @@ public:
     void submission_main();
     [[nodiscard]] bool async_submit() const;
     std::mutex m_submit_mutex;
-    std::condition_variable m_submit_work;
-    std::condition_variable m_submit_idle;
+    diagnostics::wait_trace::Condition<std::condition_variable> m_submit_work{
+        diagnostics::wait_trace::Kind::D3d12Queue};
+    diagnostics::wait_trace::Condition<std::condition_variable> m_submit_idle{
+        diagnostics::wait_trace::Kind::D3d12Queue};
     struct Submission {
         std::function<void()> run;
-        bool exclusive;
+        /// Asked under the shared and the replay lock: the operation has to
+        /// run under the exclusive lock instead (empty: it never does).
+        std::function<bool()> needs_exclusive;
     };
     std::deque<Submission> m_submit_ops;
+    /// What only an exclusive holder tidies: new objects move to the main
+    /// map (merge_staged_objects), resources whose last Release was a shared
+    /// call are destroyed. A queued Present asks for the exclusive lock when
+    /// some of it has waited for this many Presents, so it is done though a
+    /// frame makes no exclusive call.
+    static constexpr u32 kTidyPresents = 8;
+    [[nodiscard]] bool tidy_due();
+    void tidy();
+    /// Submission thread only.
+    u32 m_presents_untidied{0};
     /// Accepted Presents still in the host FIFO. A chain's admission bit
     /// additionally covers a Present transferred to a guest fence wait.
     std::atomic<u32> m_host_presents{0};
@@ -2981,25 +3476,27 @@ public:
     /// under the shared frontend lock; read by tests.
     std::atomic<u64> m_cpu_signals_fast{0};
     std::atomic<u64> m_cpu_signals_replayed{0};
-    /// buffer_words_from_va's index: the GPU VA span [start, end) of every
-    /// buffer resource, per Memory, valid while m_buffer_spans_generation is
-    /// the object generation. A root CBV / SRV / UAV names only a GPU VA, so
-    /// its size is the buffer around that VA; without the index each lookup
-    /// walked every live object (every draw, every root view).
-    mutable std::unordered_map<const Memory*, std::vector<std::pair<u64, u64>>>
-        m_buffer_spans;
-    mutable u64 m_buffer_spans_generation{~u64{0}};
-    /// The index is read and rebuilt by every replay thread
-    /// (parallel-replay workers among them).
+    /// Calls of MakeResident and EnqueueMakeResident, of Evict, and the objects
+    /// they named, for the memory log.
+    std::atomic<u64> m_make_resident_calls{0};
+    std::atomic<u64> m_make_resident_objects{0};
+    std::atomic<u64> m_evict_calls{0};
+    std::atomic<u64> m_evict_objects{0};
+    /// Memory::buffers and the replacement of Memory::spans. Lookups take it
+    /// only to build the spans of a memory whose buffers changed.
     mutable std::mutex m_buffer_spans_mutex;
-    /// The live buffer resources and a generation that moves when one is
-    /// published or released (publish / release): the span index is rebuilt
-    /// from these alone. Scanning every object instead cost a full walk of
-    /// a game's ~60k pipeline states each time any object came or went.
-    /// Erased under m_buffer_spans_mutex by a shared deferred final Release
-    /// (try_defer_final_release); inserted only under the exclusive lock.
-    std::unordered_set<const Resource*> m_buffer_resources;
-    u64 m_buffer_generation{0};
+    /// Spans replaced since the frontend lock was last exclusive: a replay
+    /// may still read them. Freed by the next exclusive holder.
+    std::vector<std::unique_ptr<const BufferSpans>> m_retired_spans;
+    std::atomic<bool> m_has_retired_spans{false};
+    /// A resource is being published: its writes get their marks, and its
+    /// memory lists it.
+    void note_resource(Resource& resource);
+    /// It is released: no VA is bounded by it any more.
+    void forget_resource(const Resource& resource);
+    /// Replace the spans of a memory whose buffers changed. Under
+    /// m_buffer_spans_mutex.
+    void drop_buffer_spans(const Memory& memory);
     // -- swap chains (d3d12_swapchain.cpp) ------------------------------------
     D3D12Manager::PresentationServices m_presentation{};
     D3D12Manager::SectionServices m_sections{};
@@ -3206,6 +3703,10 @@ public:
     /// present-<pid>-<n>.ppm (what the window shows, without a screen
     /// capture), then removes the marker.
     void maybe_present_dump(GuestAddr buffer, u64 buffer_serial);
+    /// A marker of these dumps is there, or one is being written. They read
+    /// every object and set state all threads read, so such a Present runs
+    /// under the exclusive lock; show() skips them under the shared one.
+    [[nodiscard]] bool dump_requested() const;
     /// The stage dump (d3d12_rt_dump.cpp): with /tmp/vitreo-d3d12-stage-dump
     /// [.<pid>] present, one frame's blended draws, dispatches and
     /// ExecuteCommandLists each read back @p only (a blended draw's render
@@ -3236,6 +3737,13 @@ public:
     void stage_write_textures(const std::string& dir);
     bool m_stage_capturing{false};
     u32 m_stage_executes{0};
+    /// What the marker's text "WIDTH HEIGHT FIRST LAST" narrows the shots to:
+    /// targets of that size, at the draws and dispatches of those draws.txt
+    /// lines, and then at every draw, blended or not. An empty marker: all.
+    struct StageFilter {
+        u32 width{0}, height{0}, first{0}, last{~0u};
+    };
+    StageFilter m_stage_filter;
     std::vector<StageShot> m_stage_shots;
     [[nodiscard]] u32 get_private_data(Marshaler& m, Object& object);
     [[nodiscard]] u32 set_private_data(Marshaler& m, Object& object);
@@ -3334,6 +3842,19 @@ public:
     /// (the heap's end when no resource does). 0 when @p va is unmapped.
     /// A root SRV/UAV has no NumElements; the resource is the view.
     [[nodiscard]] u32 buffer_words_from_va(u64 va) const;
+    /// How the GPU writes the memory at a VA: not at all (an UPLOAD heap),
+    /// noted in @c marks, or in ways nobody notes. The same holds from
+    /// @c begin to @c end. The marks stay readable while the frontend lock is
+    /// held shared.
+    struct VaWrites {
+        enum class Kind : u8 { None, Marked, Unmarked } kind{Kind::Unmarked};
+        std::span<::vitreo::graphics::GpuWriteMark* const> marks{};
+        u64 begin{0};
+        u64 end{0};
+    };
+    [[nodiscard]] VaWrites writes_at(u64 va) const;
+    /// Memory::spans, made again when a buffer came or went.
+    [[nodiscard]] const BufferSpans& buffer_spans(const Memory& memory) const;
     /// @p variant 0 CreateHeap, 1 CreateHeap1, 2 ID3D12CompatibilityDevice::
     /// CreateSharedHeap.
     void create_heap(Marshaler& m, Device& device, int variant);
@@ -3349,6 +3870,9 @@ public:
     /// and no guest memory written, for the calls that need the exclusive one.
     [[nodiscard]] bool try_create_heap(Marshaler& m, Device& device, int variant);
     [[nodiscard]] bool try_create_committed_resource(Marshaler& m, Device& device, int variant);
+    /// The device's pipeline creations and ID3D12PipelineLibrary's own calls,
+    /// the same way.
+    [[nodiscard]] bool try_shared_pipeline_call(Marshaler& m, usize table, usize slot);
     void create_reserved_resource(Marshaler& m, Device& device, int variant);
     /// The backend tile grid of a reserved resource. False (and an
     /// UNIMPLEMENTED line) when the backend cannot describe it.
@@ -3443,7 +3967,8 @@ public:
     /// only after a fence the queue signals behind the resolve. So the GPU
     /// does not wait for the CPU to write the values, as it must for a buffer
     /// it reads itself: they are written once the work before that signal has
-    /// completed, and the signal follows them (queue_signal). Replay lock.
+    /// completed, and the signal follows them (queue_signal) where the CPU
+    /// sees it. Another queue goes on behind it without them. Replay lock.
     struct DeferredResolve {
         std::vector<QueryHeap::Slot> sources;
         u32 words{1};       ///< UINT64s per query
@@ -3456,6 +3981,9 @@ public:
     /// The resolve fence value that follows the newest deferred values handed
     /// to finish_resolves.
     u64 m_resolves_handed{0};
+    /// The same, handed while an independent queue's work was recorded, or
+    /// before a signal such a queue waited for.
+    u64 m_independent_resolves_handed{0};
     /// Buffers with deferred values not yet written, and the resolve fence
     /// value that follows them (0: not handed to finish_resolves yet).
     std::vector<std::pair<const ::vitreo::graphics::BackendBuffer*, u64>> m_resolve_targets;
@@ -3467,6 +3995,10 @@ public:
     void defer_resolve(const cmd::ResolveQuery& c);
     /// Deferred values the CPU has not written yet.
     [[nodiscard]] bool resolves_unfinished();
+    /// A Signal of the queue whose work is being recorded follows values not
+    /// written yet. Those of normal queues do not hold back an independent
+    /// one's.
+    [[nodiscard]] bool signal_follows_resolves();
     /// Write the deferred values once @p completion (everything submitted so
     /// far) is done, then raise @p fence to @p value (null: nothing).
     void finish_resolves(std::shared_ptr<::vitreo::graphics::GpuCompletion> completion,
@@ -3495,7 +4027,20 @@ public:
     void copy_descriptors_simple(Marshaler& m);
     [[nodiscard]] bool read_sampler(GuestAddr address, bool desc2,
                                     SamplerState& out) const;
+    /// CopyDescriptors of a few descriptors, each a range of its own, to one
+    /// range in another heap. False: the call is not one of those, and
+    /// nothing was copied.
+    [[nodiscard]] bool copy_few_descriptors(GuestAddr dest_start, GuestAddr dest_size,
+                                            u32 count, GuestAddr src_starts, u32 heap_type);
     std::map<GuestAddr, DescriptorHeap*> m_cpu_heaps;
+    /// The heaps of m_cpu_heaps by the 64 KB a handle lies in, counted from
+    /// where their ranges are placed, for ranges within the first
+    /// kIndexedHandleParts: an app may have a thousand heaps, and every copy
+    /// looks up each of its handles. Changes with m_cpu_heaps.
+    static constexpr usize kIndexedHandleParts = usize{1} << 16u;
+    std::vector<DescriptorHeap*> m_cpu_heap_parts;
+    /// Enter @p heap in the index, or take it out.
+    void index_cpu_heap(DescriptorHeap& heap, bool live);
     std::map<u64, DescriptorHeap*> m_gpu_heaps;
     u64 m_next_gpu_handle{0x0000200000000000ull};
 
@@ -3590,10 +4135,23 @@ public:
     /// backend cannot, compile the shader functions its first plain draw
     /// will form one from (GraphicsBackendDevice::
     /// precompile_pipeline_functions). Outside the lock.
-    void precompile_draw_functions(PipelineState& pso);
+    /// @p keep: hold on to the pipelines (PipelineState::draw_pipelines_kept).
+    /// @p urgent: a frame waits for it, so the build pool's other threads take
+    /// a part each.
+    void precompile_draw_functions(PipelineState& pso, bool keep, bool urgent);
+    /// The same for a vertex shader with cull distances: every pipeline its
+    /// list draws choose from (Replayer::draw_view).
+    void precompile_cull_variants(PipelineState& pso, bool keep, bool urgent);
+    /// Compile the Metal function of @p shader alone, a pixel or a compute
+    /// shader, for the pipelines that are formed with it.
+    void precompile_function(const CompiledShader& shader);
+    /// The plain draws' render pipeline with strides from the draw.
+    [[nodiscard]] bool precompile_dynamic_variant(PipelineState& pso, bool keep);
     /// Queue @p pso's backend compile (its precompile_draw_functions, or a
-    /// compute pipeline's Metal pipeline) on the build pool.
-    void defer_backend_build(PipelineState& pso);
+    /// compute pipeline's Metal pipeline) on the build pool. True when an
+    /// earlier run of the program used the pipeline. @p waited_for:
+    /// BuildPool::finish_at_creation follows.
+    bool defer_backend_build(PipelineState& pso, bool waited_for);
     /// Run @p pso's pending backend compile on this thread, or wait for the
     /// worker running it. Every reader of the backend pipelines calls this
     /// first; it never takes the frontend lock.
@@ -3606,7 +4164,15 @@ public:
     /// could not be released (the replay then builds them itself).
     void wait_for_list_builds(const std::vector<std::shared_ptr<const Recording>>& lists);
     /// The deferred compile itself (pool worker or ensure_backend_built).
-    void run_backend_build(PipelineState& pso);
+    void run_backend_build(PipelineState& pso, bool urgent = false);
+    /// run_backend_build for a build the caller has made Running, to Done.
+    void finish_claimed_build(PipelineState& pso, DeferredPipelineBuild& build, bool urgent);
+    /// In place of finish_claimed_build, for a pipeline nobody has asked for
+    /// when Metal's cache has no room left for it: compiles its libraries,
+    /// which Vitreo keeps itself, and nothing Metal would throw away. The
+    /// build is Queued again, for the pipeline's first use, unless a list
+    /// bound the pipeline meanwhile.
+    void store_libraries(PipelineState& pso, DeferredPipelineBuild& build);
     /// finish_compute_pipeline's Metal step.
     [[nodiscard]] u32 compile_compute_backend(PipelineState& pso, const char* api);
     /// Look up @p src.root (under the lock) for build_pipeline.
@@ -3641,6 +4207,10 @@ public:
         /// The pipeline whose backend compile build_pipeline leaves to the
         /// build pool (build_pipeline_unlocked); null builds it inline.
         const PipelineState* defer_backend_for{nullptr};
+        /// store_libraries: no Metal pipeline is made, make_render_variant
+        /// returns null and says here that it has seen to the libraries.
+        bool libraries_only{false};
+        bool libraries_stored{false};
     };
     [[nodiscard]] static BuildScratch& build_scratch();
     /// The first stage of @p src that reads SV_ViewID (kVi*).
@@ -3690,6 +4260,7 @@ public:
         /// `ops[n]` is target n's op; the shader applies it to o#n only.
         bool per_target{false};
         std::array<u32, 8> ops{};
+        bool operator==(const LogicOpVariant&) const = default;
     };
     [[nodiscard]] u32 logic_op_variant(const GraphicsState& state,
                                        LogicOpVariant& out, const char* api);
@@ -3714,6 +4285,8 @@ public:
         std::array<u8, 32> vertex_input_component_types{};
         bool vertex_pulling{false};
         std::array<::vitreo::graphics::VertexPullElement, 32> vertex_pull{};
+        /// Vertex: DxbcTranslationOptions::vertex_direct.
+        bool vertex_direct{false};
         /// Vertex: cull SV_CullDistance in the draw over a list of this
         /// many vertices per primitive
         /// (DxbcTranslationOptions::vertex_cull_corner_vertices).
@@ -3742,6 +4315,8 @@ public:
         u32 color_output_mask{0xFFFFFFFFu};
         /// Fragment: SV_Target1 is the second blend source of RT0.
         bool dual_source_blending{false};
+        /// Fragment: one sample a pixel (MslCompileOptions::single_sample).
+        bool single_sample{false};
     };
     [[nodiscard]] u32 compile_shader(std::vector<u8> bytecode,
                                      ::vitreo::graphics::ShaderStage stage,
@@ -3756,6 +4331,67 @@ public:
                                      const ::vitreo::graphics::MeshStageLayout* mesh =
                                          nullptr,
                                      u32 mesh_payload_words = 0);
+    /// The options a pipeline's creation translates its pixel shader with
+    /// (of ShaderVariantOptions; the others belong to draw-time variants).
+    struct FragmentOptions {
+        bool primitive_id_varying{false};
+        bool line_barycentrics{false};
+        bool dual_source_blending{false};
+        bool single_sample{false};
+        u32 color_output_mask{0xFFFFFFFFu};
+        LogicOpVariant logic{};
+        bool operator==(const FragmentOptions&) const = default;
+    };
+    /// compile_shader for a stage that no mesh layout and no raster
+    /// emulation changes. The pipelines with the same bytecode, root
+    /// signature and options share one record, and only the first of them
+    /// translates it. @p fragment is null for the other stages. A vertex
+    /// shader reads through its draw's record unless @p general_vertex.
+    [[nodiscard]] u32 shared_shader(std::vector<u8> bytecode,
+                                    ::vitreo::graphics::ShaderStage stage,
+                                    ShaderRef& out, const char* api,
+                                    const std::shared_ptr<const RootLayout>& root,
+                                    u32 visibility_stage,
+                                    const FragmentOptions* fragment = nullptr,
+                                    bool general_vertex = false);
+    /// PipelineState::general_vertex of @p pso; null when its vertex shader
+    /// does not translate.
+    [[nodiscard]] PipelineState* general_vertex_pipeline(PipelineState& pso);
+    /// Fills PipelineState::capture: the vertex shader translated to write
+    /// its outputs to a buffer, one record for the pipelines that share the
+    /// vertex shader.
+    [[nodiscard]] u32 capture_vertex_shader(PipelineState& pso, const char* api);
+    /// Everything the translation of a shared record depends on.
+    struct ShaderKey {
+        ::vitreo::graphics::ShaderStage stage{};
+        bool capture{false};  ///< capture_vertex_shader's
+        bool general_vertex{false};
+        u32 visibility{0};
+        u32 view_id{0};
+        std::array<u8, 32> primitive_split{};
+        FragmentOptions fragment{};
+        SharedBytes bytecode;
+        std::shared_ptr<const RootLayout> root;
+        [[nodiscard]] bool same(const ShaderKey& other) const;
+        [[nodiscard]] u64 hash() const;
+    };
+    struct SharedShader {
+        ShaderKey key;
+        CompiledShader shader;
+    };
+    /// The live records by ShaderKey::hash. A record lives as long as a
+    /// pipeline holds it; the entries of dead ones are swept now and then.
+    struct SharedShaders {
+        std::mutex mutex;
+        std::unordered_map<u64, std::vector<std::weak_ptr<const SharedShader>>> buckets;
+        usize inserts{0};
+        [[nodiscard]] std::shared_ptr<const SharedShader> find(u64 hash, const ShaderKey& key);
+        /// @p out becomes the live record of @p key, or a new one that
+        /// @p translate fills.
+        [[nodiscard]] u32 share(ShaderKey key, ShaderRef& out,
+                                const std::function<u32(CompiledShader&)>& translate);
+    };
+    SharedShaders m_shared_shaders;
     /// The amplification and mesh shaders of a mesh pipeline (DXIL only),
     /// validated and compiled against the pixel shader's input signature
     /// (d3d12_pipeline_mesh.cpp).
@@ -3854,7 +4490,7 @@ public:
     /// (vitreo_ia_resolve's overflow flag), and the resolve it left raises
     /// this for the next draws once its GPU work has completed
     /// (poll_lowered_feedback). The CPU never waits for it.
-    u32 m_lowered_record_capacity{1u << 16};
+    std::atomic<u32> m_lowered_record_capacity{1u << 16};
     /// The bytes one GPU-assembled cull-distance pass may size its capture
     /// records (and, at 16 bytes each, its primitives) for. A direct draw
     /// needing more runs as consecutive slices of its instances, each its
@@ -3863,11 +4499,23 @@ public:
     /// Draws that culled SV_CullDistance in their own vertex stage
     /// (Replayer::cull_in_draw_vertices); read by tests.
     std::atomic<u64> m_cull_in_draw_draws{0};
-    /// Held while a pipeline's variant maps are read or extended
+    /// Held while a shared kernel or target is made on first use.
+    std::recursive_mutex m_variant_mutex;
+    /// Held while @p pso's variant maps are read or extended
     /// (pipeline_variant, corner_variant, cull_index_variant,
     /// capture_variant, passthrough_variant): parallel-replay workers draw
-    /// with one pipeline at once.
-    std::recursive_mutex m_variant_mutex;
+    /// with one pipeline at once. A compile runs under it, so pipelines
+    /// share a lock only by chance. Taken before m_variant_mutex.
+    [[nodiscard]] std::recursive_mutex& variant_mutex(const PipelineState& pso) {
+        return m_variant_mutexes[pso.serial % m_variant_mutexes.size()];
+    }
+    std::array<std::recursive_mutex, 61> m_variant_mutexes;
+    /// Pipelines whose cull distances are constant within an instance, by the
+    /// variant this run's draws first asked them for: the native indexed draw,
+    /// and the per-corner one that lists without an index buffer or with
+    /// indirect arguments take instead (precompile_cull_variants).
+    std::atomic<u32> m_native_culls_drawn{0};
+    std::atomic<u32> m_corner_culls_drawn{0};
     /// Draws culled by the cull index pass and drawn indexed
     /// (Replayer::cull_index_scratch); read by tests.
     std::atomic<u64> m_cull_index_draws{0};
@@ -3883,8 +4531,13 @@ public:
         u64 used{0};
         u64 generation{0};
     };
-    std::vector<LoweredScratchChunk> m_lowered_scratch;
-    usize m_lowered_scratch_current{~usize{0}};
+    struct LoweredScratchPool {
+        std::vector<LoweredScratchChunk> chunks;
+        usize current{~usize{0}};
+    };
+    /// One pool a stream, [1] for lists recorded with m_independent_work: a
+    /// rewound chunk is safe behind the work of its own stream only.
+    std::array<LoweredScratchPool, 2> m_lowered_scratch;
     std::mutex m_lowered_scratch_mutex;
     /// Read-only source tiles for buffer ClearUnorderedAccessView* clears
     /// whose element is not one repeated byte: a tile holds the element
@@ -3913,6 +4566,18 @@ public:
     /// those reads on the GPU; the memory held is what one hoist window (or
     /// one draw) needs, not what a frame's draws need together.
     void lowered_scratch_rewind();
+    /// The same for a list translated at Close, on any thread. Its lowered
+    /// draws take the memory from the start, as those of every other such
+    /// list do: @p at is how far this one is. The lists run one after the
+    /// other in the stream of normal queues, and hazard tracking orders them.
+    struct TranslatedScratch {
+        usize chunk{0};
+        u64 used{0};
+    };
+    bool translated_scratch(TranslatedScratch& at, u64 bytes,
+                            ::vitreo::graphics::BackendBuffer*& buffer, u64& offset);
+    /// Only added to; guarded by m_lowered_scratch_mutex.
+    std::vector<LoweredScratchChunk> m_translated_scratch;
     /// The control blocks a lowered draw starts from CPU words (its hull
     /// controls, tessellation block and draw arguments): kLoweredSmallBytes
     /// each, reused once the GPU has finished the last list recorded while a
@@ -3934,7 +4599,13 @@ public:
     /// Blocks no later recording names; clears @p blocks.
     void return_lowered_small(
         std::vector<std::unique_ptr<::vitreo::graphics::BackendBuffer>>& blocks);
+    /// The resolves of lowered draws whose GPU work may still run. Translate
+    /// workers add to it: guarded by m_lowered_feedback_mutex.
     std::vector<StatsFeedback> m_lowered_feedback;
+    std::mutex m_lowered_feedback_mutex;
+    /// Read @p resolved once recording generation @p generation has completed.
+    void add_lowered_feedback(std::shared_ptr<::vitreo::graphics::BackendBuffer> resolved,
+                              u64 generation);
     /// Retire m_lowered_feedback entries whose GPU work has completed.
     void poll_lowered_feedback();
     /// vitreo_indirect_count (indirect_count.hpp), built on first use.
@@ -4106,7 +4777,7 @@ private:
                                              const char* api);
     // device_method's per-slot phases (d3d12_device.cpp).
     void device_get_custom_heap_properties(Marshaler& m);
-    [[gnu::always_inline]] void device_make_resident_or_evict(Marshaler& m);
+    [[gnu::always_inline]] void device_make_resident_or_evict(Marshaler& m, bool evict);
     void device_get_resource_tiling(Marshaler& m);
     void device_get_adapter_luid(Marshaler& m);
     [[gnu::always_inline]] void device_set_residency_priority(Marshaler& m);
@@ -4152,6 +4823,22 @@ public:
     void fence_method(Marshaler& m, Fence& fence, usize slot);
     void pump_queue(CommandQueue& queue);
     void pump_all_queues();
+    /// While one lives, what replay records is a queue's: in the shared
+    /// stream, or beside it (CommandQueue::independent). Replay lock.
+    class QueueWork {
+    public:
+        QueueWork(Frontend& frontend, const CommandQueue* queue);
+        ~QueueWork();
+        QueueWork(const QueueWork&) = delete;
+        QueueWork& operator=(const QueueWork&) = delete;
+
+    private:
+        Frontend& m_frontend;
+        bool m_outer;
+        std::optional<::vitreo::graphics::GraphicsBackendDevice::QueueWorkScope> m_scope;
+    };
+    /// The QueueWork that lives is an independent queue's.
+    bool m_independent_work{false};
     void execute(CommandQueue& queue,
                  const std::vector<std::shared_ptr<const Recording>>& lists);
     /// What an ExecuteCommandLists boundary orders: the lists after it come
@@ -4173,6 +4860,9 @@ public:
     /// the fence untouched for the replay-locked cpu_signal + pump.
     enum class CpuSignalFast : u8 { Done, NeedsReplay };
     [[nodiscard]] CpuSignalFast cpu_signal_raise(Fence& fence, u64 value);
+    /// ID3D12Fence::Signal and what signals as it does: cpu_signal() and the
+    /// queue work it releases, in either lock mode. False: no memory.
+    [[nodiscard]] bool signal_and_pump(Fence& fence, u64 value);
     /// Appends a queue Signal/Wait to @p queue's held work, counting a Wait
     /// in its fence's FenceTimeline::queued_waits first.
     void push_pending_fence_op(CommandQueue& queue, const CommandQueue::Pending& op);
@@ -4317,40 +5007,256 @@ public:
 
     /// Host threads running deferred backend compiles (DeferredPipelineBuild).
     /// Last member: ~Frontend stops it before any object it reads goes away.
+    ///
+    /// Two sorts of them: those a frame or a creation waits for (urgent), at
+    /// the highest class and with every thread, and the rest ahead of time
+    /// (background). The background never has all threads, and starts nothing
+    /// while a frame waits.
     class BuildPool {
     public:
         explicit BuildPool(Frontend& frontend) : m_frontend(frontend) {}
         ~BuildPool() { stop(); }
-        void submit(std::shared_ptr<DeferredPipelineBuild> build, PipelineState* pso);
-        /// Run @p build's compile before the rest of the backlog (it may
-        /// stay queued in the backlog too: a worker skips one not Queued).
-        /// False when the pool has stopped (nothing will run it).
+        /// What is known of a pipeline when it is created.
+        enum class Order : u8 {
+            Rest,
+            /// Created on its own while frames are presented: a frame draws
+            /// with it soon.
+            New,
+            /// An earlier run of the program used it (DrawnPipelineList).
+            Listed,
+            /// finish_at_creation follows and still waits.
+            Waited,
+        };
+        /// @p listed: an earlier run used the pipeline. @p shader: names its
+        /// pixel (or only) shader; 0: none. @p waited_for: finish_at_creation
+        /// follows.
+        void submit(std::shared_ptr<DeferredPipelineBuild> build, PipelineState* pso,
+                    bool listed, u64 shader, bool waited_for);
+        /// A list has bound the pipeline: run @p build's compile before every
+        /// other (it may stay queued elsewhere too: a worker skips one not
+        /// Queued). False when the pool has stopped (nothing will run it).
         bool prioritize(std::shared_ptr<DeferredPipelineBuild> build, PipelineState* pso);
+        /// A pipeline with @p shader is drawn: what is queued with the same
+        /// one is likely to be next.
+        void shader_used(u64 shader);
+        /// Whether the creating thread, this one, should wait for the compile
+        /// (finish_at_creation). Not the thread that presents: its frame would
+        /// wait for one compile after the other, while the first list that
+        /// binds them waits for all at once. Nor any while creations hold the
+        /// frames up.
+        [[nodiscard]] bool creation_waits();
         /// Waits, on the creating thread, for the compile of the pipeline it
         /// has just submitted, unless this burst of creations has already
         /// waited CREATION_WAIT_BUDGET in all: a precache then defers the rest.
+        /// Stops when the next frame is overdue: its threads may be waiting
+        /// for this one.
         void finish_at_creation(DeferredPipelineBuild& build);
+        /// Waits, on the creating thread, while more than LISTED_AHEAD
+        /// listed pipelines are still to be compiled, LISTED_WAIT_BUDGET in
+        /// one burst at most: what the program will draw is compiled while
+        /// it creates its pipelines, as on Windows, not at the first draws.
+        void hold_back_creation();
+        /// Whether the build of a pipeline created now keeps what it makes
+        /// before a list has bound it: not in a precache, and no more than
+        /// MAX_KEPT_UNUSED of them. Counted in PipelineState::kept_unused,
+        /// which goes down when a list binds the pipeline or it is released.
+        [[nodiscard]] bool keep_unused_pipeline();
+        /// Destroys a pipeline whose last reference is gone. A compile that
+        /// still reads it is not waited for: a worker destroys it afterwards.
+        void retire(std::unique_ptr<Object> pipeline);
+        /// Runs @p parts, of a compile that a frame waits for, on this thread
+        /// and on every worker that is free, and returns when all are done.
+        /// The caller holds no lock that a part takes, and none of the
+        /// variant locks (Frontend::variant_mutex): it waits here for parts
+        /// other threads have begun. A build is finished
+        /// (ensure_backend_built) before a draw takes its variant lock.
+        void run_parts(std::span<const std::function<void()>> parts);
+        /// A frame waits for a compile that the calling thread runs itself:
+        /// the background starts nothing until the scope ends.
+        class FrameWaits {
+        public:
+            explicit FrameWaits(BuildPool& pool) : m_pool(pool) { m_pool.frame_waits(1); }
+            ~FrameWaits() { m_pool.frame_waits(-1); }
+            FrameWaits(const FrameWaits&) = delete;
+            FrameWaits& operator=(const FrameWaits&) = delete;
+
+        private:
+            BuildPool& m_pool;
+        };
+        /// The calling thread presents a frame.
+        void note_present() noexcept;
         [[nodiscard]] bool running() {
             std::lock_guard lock(m_mutex);
             return !m_stopping && !m_threads.empty();
         }
         void stop();
     private:
+        friend struct BuildPoolTestAccess;
+        using Clock = std::chrono::steady_clock;
+        struct Item {
+            std::shared_ptr<DeferredPipelineBuild> build;
+            PipelineState* pso;
+            /// A list has bound it: a frame waits for it.
+            bool bound{false};
+        };
+        /// run_parts: the parts nobody has begun are taken one by one.
+        struct Parts {
+            std::span<const std::function<void()>> parts;
+            std::atomic<usize> next{0};
+            std::mutex mutex;
+            diagnostics::wait_trace::Condition<std::condition_variable> done{
+                diagnostics::wait_trace::Kind::D3d12Queue};
+            usize left{0};
+            static constexpr usize NONE = ~usize{0};
+            /// Runs @p claimed, a part taken from next before the call, and
+            /// then others until none is left to begin.
+            void run(usize claimed = NONE);
+        };
+        /// What a worker has taken, and what it counts in until it is done.
+        struct Work {
+            Item item;
+            std::shared_ptr<Parts> parts;
+            /// The part of @c parts that is this worker's already.
+            usize part{Parts::NONE};
+            /// Not urgent.
+            bool background{false};
+            /// Background that nothing asks for (m_related, m_queue).
+            bool backlog{false};
+        };
         void worker();
+        /// The caller holds m_mutex.
+        void enqueue(Item item, Order order, u64 shader);
+        /// What this burst of creations may still wait, under m_mutex.
+        [[nodiscard]] Clock::duration creation_wait_left(Clock::time_point now);
+        /// The next work by urgency, under m_mutex, counted as running: parts,
+        /// bound by a list or waited for at creation; then listed, new,
+        /// sharing a shader with a drawn one, the rest.
+        /// Every source is asked once: parts are claimed by other threads
+        /// without the lock.
+        [[nodiscard]] bool take(Work& work, Clock::time_point now);
+        /// Whether take() is worth a try. It may find nothing all the same.
+        [[nodiscard]] bool has_work(Clock::time_point now);
+        /// Where the next background compile comes from; null: none may
+        /// start, or none is queued.
+        [[nodiscard]] std::deque<Item>* background_queue(Clock::time_point now);
+        /// Returns when has_work() or stop(), for a worker.
+        void wait_for_work(std::unique_lock<std::mutex>& lock);
+        /// The backlog compiles that may run side by side.
+        [[nodiscard]] unsigned backlog_threads(Clock::time_point now) const;
+        /// Whether a background compile may start.
+        [[nodiscard]] bool background_may_start(Clock::time_point now) const;
+        /// @p work is done, under m_mutex. Wakes the workers it held back.
+        void finished(const Work& work);
+        void frame_waits(int change);
+        /// Frames are presented steadily and no precache is running, under
+        /// m_mutex: the cores are the program's.
+        [[nodiscard]] bool in_play(Clock::time_point now) const;
+        /// Frames are presented, steadily (PLAY_AFTER) for a while.
+        [[nodiscard]] bool presenting(Clock::time_point now) const;
+        [[nodiscard]] static Clock::time_point at(const std::atomic<i64>& ns) {
+            return Clock::time_point(std::chrono::duration_cast<Clock::duration>(
+                std::chrono::nanoseconds(ns.load(std::memory_order_relaxed))));
+        }
+        /// Pipelines are being created in bulk, under m_mutex: the threads
+        /// that create them come first.
+        [[nodiscard]] bool in_precache(Clock::time_point now) const {
+            return now - m_last_precache < PLAY_AFTER;
+        }
+        /// Sets m_play_threads by the cores that were idle since the last
+        /// time, SPARE_WINDOW ago or longer. Under m_mutex, by a worker whose
+        /// backlog compile is still counted.
+        void measure_spare(Clock::time_point now);
+        /// The same for @p idle cores with @p running backlog compiles among
+        /// the busy ones.
+        [[nodiscard]] static unsigned play_threads(unsigned before, double idle,
+                                                   unsigned running, unsigned most);
+        /// The next frame is overdue by what the last ones took.
+        [[nodiscard]] bool frame_overdue(Clock::time_point now) const;
+        void destroy_retired();
+        void count_creation(Clock::time_point now);
         Frontend& m_frontend;
         std::mutex m_mutex;
-        std::condition_variable m_wake;
-        std::deque<std::pair<std::shared_ptr<DeferredPipelineBuild>, PipelineState*>> m_queue;
-        std::deque<std::pair<std::shared_ptr<DeferredPipelineBuild>, PipelineState*>> m_urgent;
+        diagnostics::wait_trace::Condition<std::condition_variable> m_wake{
+            diagnostics::wait_trace::Kind::D3d12Queue};
+        diagnostics::wait_trace::Condition<std::condition_variable> m_listed_taken{
+            diagnostics::wait_trace::Kind::D3d12Queue};
+        std::deque<std::shared_ptr<Parts>> m_parts;
+        std::deque<Item> m_urgent;
+        std::deque<Item> m_listed;
+        std::deque<Item> m_new;
+        std::deque<Item> m_related;
+        std::deque<Item> m_queue;
+        /// Of m_queue, by shader; and the shaders drawn with so far.
+        std::unordered_multimap<u64, Item> m_queued_by_shader;
+        std::unordered_set<u64> m_used_shaders;
+        /// Compiles running now: urgent ones, and those of them (and of
+        /// threads outside the pool, FrameWaits) a frame waits for.
+        unsigned m_urgent_running{0};
+        unsigned m_frame_waits{0};
+        unsigned m_background_running{0};
+        unsigned m_backlog_running{0};
+        /// Threads the background may have: the rest is there for a frame.
+        /// And those of them the backlog has while the program is in play, or
+        /// creates pipelines in bulk. Metal's compiler service takes a core
+        /// for each compile; with all of them taken a creating thread of a
+        /// low class gets a twentieth of one.
+        unsigned m_background_threads{0};
+        unsigned m_play_threads{MIN_PLAY_THREADS};
+        unsigned m_precache_threads{MIN_PLAY_THREADS};
+        ::vitreo::graphics::IdleCores m_idle_cores;
+        Clock::time_point m_spare_measured{};
         std::vector<std::thread> m_threads;
+        std::vector<std::unique_ptr<Object>> m_retired;
+        /// Whether Metal still keeps what the backlog compiles. Asked by a
+        /// worker, before each.
+        bool (*m_spare_room)(){&::vitreo::platform::metal_cache_has_spare_room};
         bool m_stopping{false};
-        static constexpr std::chrono::steady_clock::duration BURST_GAP{
-            std::chrono::seconds(1)};
-        static constexpr std::chrono::steady_clock::duration CREATION_WAIT_BUDGET{
-            std::chrono::seconds(4)};
-        std::chrono::steady_clock::time_point m_last_creation{};
-        std::chrono::steady_clock::duration m_creation_waited{};
+        static constexpr Clock::duration BURST_GAP{std::chrono::seconds(1)};
+        static constexpr Clock::duration CREATION_WAIT_BUDGET{std::chrono::seconds(4)};
+        static constexpr usize LISTED_AHEAD = 16;
+        static constexpr Clock::duration LISTED_WAIT_BUDGET{std::chrono::seconds(60)};
+        /// Threads the backlog always has in play, and the idle cores it
+        /// leaves the program for its next peak.
+        static constexpr unsigned MIN_PLAY_THREADS = 2;
+        static constexpr double IDLE_CORES_LEFT = 1.5;
+        static constexpr Clock::duration SPARE_WINDOW{std::chrono::milliseconds(250)};
+        /// A worker looks this often whether what is queued may start by now.
+        static constexpr Clock::duration LOOK_AGAIN{std::chrono::milliseconds(200)};
+        /// Creations in one second that make it a precache.
+        static constexpr u32 PRECACHE_RATE = 20;
+        static constexpr u32 MAX_KEPT_UNUSED = 256;
+        /// Pipelines waiting in m_new. More are a precache behind a moving
+        /// picture, not what the next frames draw.
+        static constexpr usize MAX_NEW = 256;
+        /// Play begins with frames no further apart than the first, for as
+        /// long as the second, and ends without one for as long as the third:
+        /// a frame that waited for compiles does not end it.
+        static constexpr Clock::duration PLAY_FRAME_GAP{std::chrono::milliseconds(500)};
+        static constexpr Clock::duration PLAY_AFTER{std::chrono::seconds(3)};
+        static constexpr Clock::duration PLAY_ENDS{std::chrono::seconds(3)};
+        /// A frame is overdue after twice the last one's time, within these.
+        static constexpr Clock::duration OVERDUE_MIN{std::chrono::milliseconds(80)};
+        static constexpr Clock::duration OVERDUE_MAX{std::chrono::milliseconds(500)};
+        /// How long no creation waits after one that held a frame up.
+        static constexpr Clock::duration NO_CREATION_WAIT{std::chrono::seconds(10)};
+        /// A thread that presented this recently is the one that presents.
+        static constexpr Clock::duration PRESENTS_FROM{std::chrono::seconds(10)};
+        Clock::time_point m_last_creation{};
+        Clock::duration m_creation_waited{};
+        Clock::time_point m_no_creation_wait_until{};
+        /// Ends LISTED_WAIT_BUDGET, set by a burst's first held creation.
+        Clock::time_point m_listed_wait_end{};
+        Clock::time_point m_rate_start{};
+        u32 m_rate_count{0};
+        Clock::time_point m_last_precache{};
+        std::atomic<i64> m_last_present_ns{0};
+        std::atomic<i64> m_last_gap_ns{0};
+        std::atomic<i64> m_steady_since_ns{0};
+        /// When the calling thread last presented.
+        static inline thread_local Clock::time_point t_presented{};
     };
+    /// What earlier runs drew with. Tests set their own.
+    DrawnPipelineList* m_drawn_pipelines{&DrawnPipelineList::instance()};
     BuildPool m_build_pool{*this};
 };
 
@@ -4430,6 +5336,55 @@ private:
     FrontendRwLock::Mode m_mode{FrontendRwLock::Mode::None};
 };
 
+/// A guest structure, or a few in a row, copied at once: its fields come from
+/// the copy, not each from a guest access of its own. The read_* take the
+/// guest addresses the Frontend's do and answer as those (zero for what is not
+/// readable): what the copy does not hold is read by them.
+template <usize kBytes>
+class GuestFields {
+public:
+    static constexpr usize kCapacity = kBytes;
+    explicit GuestFields(const Frontend& frontend) : m_frontend(frontend) {}
+    GuestFields(const Frontend& frontend, GuestAddr at, usize size) : m_frontend(frontend) {
+        load(at, size);
+    }
+    /// Take @p size bytes from @p at instead of what is held.
+    void load(GuestAddr at, usize size) {
+        m_at = at;
+        m_size = size != 0 && size <= kBytes &&
+                         m_frontend.m_memory.read_bytes(at, m_bytes, size).is_ok()
+                     ? size
+                     : 0;
+    }
+    [[nodiscard]] u32 read_u32(GuestAddr address) const {
+        u32 value;
+        return held(address, value) ? value : m_frontend.read_u32(address);
+    }
+    [[nodiscard]] u64 read_u64(GuestAddr address) const {
+        u64 value;
+        return held(address, value) ? value : m_frontend.read_u64(address);
+    }
+    [[nodiscard]] float read_f32(GuestAddr address) const {
+        return std::bit_cast<float>(read_u32(address));
+    }
+    [[nodiscard]] GuestAddr read_pointer(GuestAddr address) const {
+        return m_frontend.m_is_64bit ? read_u64(address) : read_u32(address);
+    }
+
+private:
+    template <typename T>
+    [[nodiscard]] bool held(GuestAddr address, T& value) const {
+        const GuestAddr offset = address - m_at;
+        if (offset > m_size || m_size - offset < sizeof(T)) return false;
+        std::memcpy(&value, m_bytes + offset, sizeof(T));
+        return true;
+    }
+    const Frontend& m_frontend;
+    GuestAddr m_at{0};
+    usize m_size{0};
+    Byte m_bytes[kBytes];
+};
+
 /// Gives up the calling thread's whole frontend hold, at any depth, for a
 /// blocking fence wait, and takes it back at that depth. On Windows a fence
 /// wait holds nothing the Signal that ends it needs, so the wait may not
@@ -4497,7 +5452,9 @@ private:
 /// lossless compression): a typeless resource or castable formats. Not a
 /// typeless depth-stencil resource with one plane (R16 / R32_TYPELESS):
 /// its SRVs read the depth plane in the storage format
-/// (Replayer::bind_view), and its DSVs are that format. Creation and the
+/// (Replayer::bind_view), and its DSVs are that format. Nor a 2D
+/// B8G8R8A8 / B8G8R8X8_TYPELESS one without UAVs: its views are the
+/// storage format or its sRGB twin. Creation and the
 /// placement size query (texture_placement) both use this.
 [[nodiscard]] bool texture_needs_format_views(const ResourceDescription& desc);
 

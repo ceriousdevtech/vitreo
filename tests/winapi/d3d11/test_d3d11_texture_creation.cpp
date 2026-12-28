@@ -179,8 +179,8 @@ TEST_F(D3D11ManagerTest, ShaderResourceViewRejectsIncompatibleDimensions) {
 // Learn (ID3D11DeviceContext::CopySubresourceRegion): source and destination
 // must be the same resource type with compatible formats and must not be
 // mapped; every usage combination is otherwise legal, so a staging source may
-// be copied into a DEFAULT destination (this is the standard Unity texture
-// upload path). CopyResource already does this; the region form must too.
+// be copied into a DEFAULT destination (a standard texture upload path).
+// CopyResource already does this; the region form must too.
 TEST_F(D3D11ManagerTest, CopiesStagingTextureRegionIntoDefaultTexture) {
     create_default_device();
     const GuestAddr device = memory.read_u64(DEVICE_OUT).value();
@@ -289,8 +289,8 @@ TEST_F(D3D11ManagerTest, CreatesAndClearsMetalBackedRenderTarget) {
     EXPECT_EQ(backend.state.texture_clears, 1u);
     // D3D11.3 3.2.3.6: an R8G8B8A8_UNORM view stores round-to-nearest-even
     // codes (0.25 -> 64, 0.5 -> 128, 0.75 -> 191; a06 probe RTV lines), and
-    // the backend is handed exactly those codes' values. Updated from the
-    // old pass-through expectation, which the oracle's tie cases disprove.
+    // the backend is handed exactly those codes' values, not the caller's
+    // floats (the probe's tie cases show the rounding).
     EXPECT_EQ(backend.state.last_clear,
               (std::array<float, 4>{64.0f / 255.0f, 128.0f / 255.0f,
                                     191.0f / 255.0f, 1.0f}));
@@ -353,7 +353,7 @@ TEST_F(D3D11ManagerTest, ObjectStorageGrowsPastOneChunkOfInterfaces) {
     marshaler.attach_cpu(cpu);
     // D3D11_BUFFER_DESC: ByteWidth, Usage, BindFlags, CPUAccessFlags,
     // MiscFlags, StructureByteStride. A constant buffer is the smallest
-    // interface UE5 allocates in bulk -- one per material per pass.
+    // interface a game engine allocates in bulk: one per material per pass.
     const std::array<u32, 6> desc{256, 0, 0x4, 0, 0, 0};
     ASSERT_TRUE(memory.write_bytes(
         GPU_BUFFER_DESC, reinterpret_cast<const Byte*>(desc.data()),
@@ -414,11 +414,10 @@ TEST_F(D3D11ManagerTest, CreatesBlockCompressedTexturesAcrossTheWholeBcFamily) {
         d3d11.impl_DeviceMethod(marshaler, 5);
     };
 
-    // The exact descriptor UE5 refused on: a 256x256 BC5 normal map streamed
-    // in at its 64x64 mip. BC5 is the two-channel block format every modern
-    // engine stores tangent-space normal maps in (Learn, Texture Block
-    // Compression in Direct3D 11), so refusing it means refusing the game's
-    // materials.
+    // A 256x256 BC5 normal map streamed in at its 64x64 mip. BC5 is the
+    // two-channel block format for tangent-space normal maps (Learn, Texture
+    // Block Compression in Direct3D 11), so refusing it means refusing a
+    // program's materials.
     create_bc(83, 64, 64, 7);
     EXPECT_EQ(cpu.gpr.rax, d3d11::S_OK) << "BC5_UNORM";
     EXPECT_NE(memory.read_u64(TEXTURE_OUT).value(), 0u);
@@ -489,7 +488,7 @@ TEST_F(D3D11ManagerTest, CreatesRenderTargetVolumeTexture) {
 
     // Learn D3D11_TEXTURE3D_DESC: a volume texture is a legal render target on
     // its own -- a 3D render-target view selects a mip and a range of W slices.
-    // This is the shape UE5 uses for a GPU-filled colour lookup table.
+    // A renderer fills a colour lookup table on the GPU this way.
     // 1x1x1, B8G8R8A8_TYPELESS, DEFAULT, SHADER_RESOURCE | RENDER_TARGET.
     create_texture_3d({1, 1, 1, 1, 90, 0, 0x8 | 0x20, 0, 0});
     EXPECT_EQ(cpu.gpr.rax, d3d11::S_OK);
@@ -516,7 +515,7 @@ TEST_F(D3D11ManagerTest, CreatesRenderTargetVolumeTexture) {
     EXPECT_EQ(cpu.gpr.rax, d3d11::S_OK);
 
     // Learn D3D11_BIND_UNORDERED_ACCESS: a volume is a legal UAV resource
-    // (RWTexture3D<T>), the shape UE5 fills on the GPU.
+    // (RWTexture3D<T>), which a compute shader can fill.
     create_texture_3d({4, 4, 4, 1, 28, 0, 0x8 | 0x80, 0, 0});
     EXPECT_EQ(cpu.gpr.rax, d3d11::S_OK) << "unordered access";
     EXPECT_TRUE(backend.state.last_texture_3d_desc.unordered_access);

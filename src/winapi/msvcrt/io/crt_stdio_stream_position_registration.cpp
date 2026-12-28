@@ -186,15 +186,32 @@ void crt_clearerr(Marshaler& m, StdioContext& c) {
     }
 }
 
+/// Every open stream, each under its own lock and never two at once; one
+/// with nothing to flush is not waited for.
+void flush_every_stream(StdioContext& c) {
+    for (i32 index = 0; index <= 2; ++index) {
+        const GuestAddr key = standard_stream_key(index);
+        if (stdio_stream_has_flush(c.mgr, key)) (void)lock_stream(key);
+    }
+    (void)stdio_host_call([] { return ::fflush(nullptr); });
+    std::vector<GuestAddr> open;
+    open.reserve(stdio_arena().files.size());
+    for (const auto& [stream, file] : stdio_arena().files) open.push_back(stream);
+    for (const GuestAddr stream : open) {
+        std::unique_lock<std::recursive_mutex> own;
+        if (stdio_stream_has_flush(c.mgr, stream)) own = lock_stream(stream);
+        const auto it = stdio_arena().files.find(stream);  // closed meanwhile?
+        if (it == stdio_arena().files.end()) continue;
+        (void)c.vfs.flush(stream_handle(c.vfs, it->second));
+        it->second.end_writing();
+    }
+}
+
 // int _flushall(void) (Learn _flushall): flushes every open stream and
 // returns how many are open, the three standard streams included
 // (crt_misc_gimp_probe: 3, then 6 with three more open, output written).
 void crt_flushall(Marshaler& m, StdioContext& c) {
-    (void)stdio_host_call([&] { return ::fflush(nullptr); });
-    for (auto& [fp, vf] : stdio_arena().files) {
-        (void)fp;
-        (void)c.vfs.flush(stream_handle(c.vfs, vf));
-    }
+    flush_every_stream(c);
     m.set_return(static_cast<u32>(stdio_open_stream_count()));
 }
 
@@ -214,11 +231,7 @@ void crt_fflush(Marshaler& m, StdioContext& c) {
     const GuestAddr stream = m.arg_ptr(0);
     // fflush(NULL) flushes all streams -- Learn; measured r=0.
     if (stream == 0) {
-        (void)stdio_host_call([&] { return ::fflush(nullptr); });
-        for (auto& [fp, vf] : stdio_arena().files) {
-            (void)fp;
-            (void)vfs.flush(stream_handle(vfs, vf));
-        }
+        flush_every_stream(c);
         m.set_return(0);
         return;
     }
@@ -246,6 +259,7 @@ void crt_fflush(Marshaler& m, StdioContext& c) {
     if (it != stdio_arena().files.end()) {
         stdio_diag_vfs(m, "fflush", fp, it->second);
         (void)vfs.flush(stream_handle(vfs, it->second));
+        it->second.end_writing();
         m.set_return(0);
         return;
     }

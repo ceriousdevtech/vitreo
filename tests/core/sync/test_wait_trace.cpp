@@ -110,13 +110,13 @@ TEST(WaitTraceTest, NamesTheObjectTheLengthAndTheWaker) {
     auto waiter = named("trace-waiter", [&] {
         const trace::Reason why(trace::Kind::NtObject, 77);
         while (std::atomic_ref<u32>(word).load() == 0) {
-            (void)vitreo::platform::address_wait(&word, 0, 4, OS_SYNC_WAIT_ON_ADDRESS_NONE);
+            (void)vitreo::platform::address_wait(&word, 0, 4, ::vitreo::platform::kAddressWaitNone);
         }
     });
     auto waker = named("trace-waker", [&] {
         std::this_thread::sleep_for(30ms);
         std::atomic_ref<u32>(word).store(1);
-        (void)vitreo::platform::address_wake_all(&word, 4, OS_SYNC_WAKE_BY_ADDRESS_NONE);
+        (void)vitreo::platform::address_wake_all(&word, 4, ::vitreo::platform::kAddressWakeNone);
     });
     waiter.join();
     waker.join();
@@ -239,7 +239,7 @@ TEST(WaitTraceTest, SaysWhetherAWaitWasSignalledOrTimedOut) {
     trace::Condition<std::condition_variable> cv{trace::Kind::VkQueue};
     trace::start_for_testing();
     named("trace-timeouts", [&] {
-        (void)vitreo::platform::address_wait_with_timeout(&word, 0, 4, OS_SYNC_WAIT_ON_ADDRESS_NONE,
+        (void)vitreo::platform::address_wait_with_timeout(&word, 0, 4, ::vitreo::platform::kAddressWaitNone,
                                                           OS_CLOCK_MACH_ABSOLUTE_TIME, 2'000'000);
         std::unique_lock lock(mutex);
         EXPECT_FALSE(cv.wait_for(lock, 2ms, [] { return false; }));
@@ -247,12 +247,12 @@ TEST(WaitTraceTest, SaysWhetherAWaitWasSignalledOrTimedOut) {
     auto waiter = named("trace-signalled", [&] {
         while (std::atomic_ref<u32>(word).load() == 0) {
             (void)vitreo::platform::address_wait_with_timeout(
-                &word, 0, 4, OS_SYNC_WAIT_ON_ADDRESS_NONE, OS_CLOCK_MACH_ABSOLUTE_TIME, 5'000'000'000);
+                &word, 0, 4, ::vitreo::platform::kAddressWaitNone, OS_CLOCK_MACH_ABSOLUTE_TIME, 5'000'000'000);
         }
     });
     std::this_thread::sleep_for(20ms);
     std::atomic_ref<u32>(word).store(1);
-    (void)vitreo::platform::address_wake_all(&word, 4, OS_SYNC_WAKE_BY_ADDRESS_NONE);
+    (void)vitreo::platform::address_wake_all(&word, 4, ::vitreo::platform::kAddressWakeNone);
     waiter.join();
     const auto threads = stop_and_read();
     const auto& late = threads.at("trace-timeouts").events;
@@ -336,7 +336,7 @@ TEST(WaitTraceTest, ARunOfYieldsIsOneEventAndASecondRecordingStartsEmpty) {
 TEST(WaitTraceTest, OffRecordsNothing) {
     ASSERT_FALSE(trace::on());
     u32 word = 0;
-    (void)vitreo::platform::address_wait_with_timeout(&word, 0, 4, OS_SYNC_WAIT_ON_ADDRESS_NONE,
+    (void)vitreo::platform::address_wait_with_timeout(&word, 0, 4, ::vitreo::platform::kAddressWaitNone,
                                                       OS_CLOCK_MACH_ABSOLUTE_TIME, 1'000'000);
     trace::start_for_testing();
     EXPECT_TRUE(stop_and_read().empty());

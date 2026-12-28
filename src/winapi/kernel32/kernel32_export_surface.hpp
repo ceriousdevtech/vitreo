@@ -8,8 +8,8 @@
 /// Windows publishes only in KernelBase or another DLL (WaitOnAddress,
 /// PathCch*, VirtualAlloc2, GetFileVersionInfo*, Wer*, the x64
 /// Interlocked*). A guest that probes kernel32 for such a name must get NULL,
-/// as on Windows: VLC 3 asks GetProcAddress(kernel32, "WaitOnAddress") and
-/// only initialises its condition-variable fallback when that fails.
+/// as on Windows: a program may ask GetProcAddress(kernel32, "WaitOnAddress")
+/// and only initialise its condition-variable fallback when that fails.
 
 #include "winapi/core/thunk_registry.hpp"
 

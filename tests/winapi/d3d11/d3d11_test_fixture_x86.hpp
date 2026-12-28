@@ -7,7 +7,7 @@
 
 namespace vitreo::winapi::d3d11_test {
 
-/// x86 CreateDevice: native-width vtables and pointer outputs (Spotify/CEF GPU).
+/// x86 CreateDevice: native-width vtables and pointer outputs.
 class D3D11ManagerX86Test : public ::testing::Test {
 protected:
     void SetUp() override {

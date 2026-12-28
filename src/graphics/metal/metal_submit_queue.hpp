@@ -8,6 +8,7 @@
 #include <vitreo/wait_trace.hpp>
 #include "graphics/contracts/backend_device.hpp"
 #include "graphics/metal/block_recycler.hpp"
+#include "graphics/metal/metal_pass_access.hpp"
 
 #include <algorithm>
 #include <array>
@@ -31,6 +32,7 @@ class MetalBackendBuffer;
 class MetalBackendTextureBuffer;
 struct MetalRelocatedTable;
 class MetalCommandRecorder;
+class MetalFramePacer;
 class MetalSwapchain;
 class MetalTexture;
 struct MetalTileMappingBatch;
@@ -104,6 +106,13 @@ struct CsDrawState {
     /// BackendDrawCall::resources_in_tables: of vs_cbuffer / ps_cbuffer only
     /// the dynamic-offset buffer's entry is used, and no texture or sampler.
     bool resources_in_tables{false};
+    /// BackendDrawCall::binds_textures and binds_samplers are both false: no
+    /// entry of `textures`, `samplers` or their vertex twins is set.
+    bool texture_slots_empty{false};
+    /// `textures` from this index up are u# registers, which the draw writes;
+    /// below it they are only read. 16 for a draw whose s8..s15 are bound
+    /// (BackendDrawCall::upper_fragment_textures).
+    u8 uav_texture_base{graphics::BACKEND_UAV_TEXTURE_BASE};
     void* pipeline{nullptr};
     void* depth_stencil{nullptr};
     u32 stencil_reference{0};
@@ -386,7 +395,7 @@ struct CsBeginPass {
     /// visibilityResultBuffer (an id<MTLBuffer>, retained with the op) and
     /// the offset its draws count samples into, in
     /// MTLVisibilityResultModeCounting. `visibility_accumulate` selects
-    /// MTLVisibilityResultTypeAccumulate (macOS 14): the pass adds to the
+    /// MTLVisibilityResultTypeAccumulate (macOS 26): the pass adds to the
     /// value already at the offset instead of replacing it.
     void* visibility_buffer{nullptr};
     usize visibility_offset{0};
@@ -418,6 +427,34 @@ struct CsBeginPass {
     u8 color_undefined{0};
     bool depth_undefined{false};
     bool stencil_undefined{false};
+    /// What its draws reach of the memory the GPU writes, and the draws of the
+    /// passes folded into it where they have an object of their own. Null when
+    /// that is not known of all of them.
+    std::shared_ptr<const GpuAccess> access;
+    std::vector<std::shared_ptr<const GpuAccess>> more_access;
+
+    template <class Visit>
+    void each_access(Visit&& visit) const {
+        if (access) visit(*access);
+        for (const auto& reached : more_access) visit(*reached);
+    }
+    /// @p other's draws are drawn by this pass as well.
+    void join_access(const CsBeginPass& other) {
+        if (!access) return;
+        if (!other.access) {
+            access.reset();
+            more_access.clear();
+            return;
+        }
+        const auto join = [&](const std::shared_ptr<const GpuAccess>& reached) {
+            if (reached == access || std::find(more_access.begin(), more_access.end(), reached) != more_access.end()) {
+                return;
+            }
+            more_access.push_back(reached);
+        };
+        join(other.access);
+        for (const auto& reached : other.more_access) join(reached);
+    }
 
     /// Make this a descriptor that begins the pass again after draws of it
     /// were encoded: every attachment loads what they stored.
@@ -455,6 +492,8 @@ struct CsCompute {
     /// ordered workgroups: it may overlap an adjacent dispatch that is also
     /// explicit, unless an ordering barrier was recorded between them.
     bool explicit_order{false};
+    /// BackendDispatchCall::independent_group.
+    u32 independent_group{0};
     u32 ordered_workgroup_base_offset{0};
     u32 gx{0};
     u32 gy{0};
@@ -476,6 +515,8 @@ struct CsCompute {
     u32 resident_read_count{0};
     /// As CsDraw::resident_logs.
     std::vector<MetalResidentToken> resident_logs;
+    /// BackendDispatchCall::access.
+    std::shared_ptr<const GpuAccess> access;
 };
 
 /// Written once, from Metal's completion queue, when the command buffer that
@@ -492,12 +533,13 @@ struct MetalTimestampCell {
 /// for a non-texture), remembered across lists (metal_submit_queue_encode.mm).
 ///
 /// The store-elision plan, the encoder's own-encoder test and the record-time
-/// fold classify every texture and resident resource of every draw. Uncached, each first sight per list paid an associated-object
-/// lookup (a runtime-wide lock and two hash maps) and a hash-node allocation:
-/// about a fifth of the Satisfactory encode worker. An entry retains its
-/// handle, so its address cannot name another object while the entry lives;
-/// a root is the handle itself or the parent a view retains. flush() releases
-/// every entry. A full probe run replaces its home slot.
+/// fold classify every texture and resident resource of every draw. Uncached,
+/// each first sight per list costs an associated-object lookup (a runtime-wide
+/// lock and two hash maps) and a hash-node allocation: about a fifth of the
+/// encode worker's measured time. An entry retains its handle, so its address
+/// cannot name another object while the entry lives; a root is the handle
+/// itself or the parent a view retains. flush() releases every entry. A full
+/// probe run replaces its home slot.
 ///
 /// Sized for a frame's distinct handles: the memo lives for a frame and
 /// flushes at three quarters full, so a frame that names more handles than
@@ -520,7 +562,7 @@ public:
     void* root_of(void* handle);
     /// Release every handle the memo holds.
     void flush();
-    usize size() const noexcept { return m_count; }
+    usize size() const noexcept { return m_used.size(); }
 
 private:
     struct Slot {
@@ -528,7 +570,8 @@ private:
         void* root{nullptr};
     };
     Slot* m_slots{nullptr};
-    usize m_count{0};
+    /// The slots that hold a handle: a flush visits no other.
+    std::vector<u32> m_used;
 };
 
 /// A recorded operation's own data, on the heap: only the active payload
@@ -628,10 +671,16 @@ public:
     [[nodiscard]] u64 loads_discarded() const noexcept {
         return m_loads_discarded.load(std::memory_order_relaxed);
     }
-    /// Compute encoders begun concurrent (CsCompute::explicit_order).
+    /// Compute encoders begun concurrent (CsCompute::explicit_order and
+    /// independent_group).
     /// Monotonic, for tests.
     [[nodiscard]] u64 concurrent_compute_encoders() const noexcept {
         return m_concurrent_compute_encoders.load(std::memory_order_relaxed);
+    }
+    /// Barriers put between two dispatches of one compute encoder.
+    /// Monotonic, for tests.
+    [[nodiscard]] u64 dispatch_barriers() const noexcept {
+        return m_dispatch_barriers.load(std::memory_order_relaxed);
     }
     /// Copies/fills folded into a compute encoder (fold_buffer_blit).
     /// Monotonic, for tests.
@@ -851,6 +900,13 @@ public:
     [[nodiscard]] bool move_command_list_tail(CommandListId id, const CommandListAccess& access, usize tail,
                                               usize before);
     void reset_command_list(CommandListId id);
+    /// BackendCommandList::join_passes.
+    [[nodiscard]] bool join_command_list_passes(CommandListId id, const CommandListAccess& access);
+    /// Tests only: the operations recorded and not yet submitted, a line
+    /// each, their passes numbered in order of appearance.
+    [[nodiscard]] std::vector<std::string> recording_for_test();
+    /// Tests only, once the GPU has finished: the encoder's side of the queue.
+    [[nodiscard]] const MetalCommandRecorder* recorder_for_test() const noexcept { return m_recorder.get(); }
 
     // -- Relocated capture (BackendCommandList::begin_relocated_capture) ----
     //
@@ -1080,6 +1136,62 @@ public:
     [[nodiscard]] std::shared_ptr<GpuCompletion> flush_immediate(bool retire_generation = false);
     void shutdown();
 
+    // -- Independent stream (metal_submit_queue_independent.mm) -------------
+    //
+    // Everything recorded runs in one Metal command queue, in the order it was
+    // submitted. A guest queue whose work must not wait for that of others
+    // (D3D12_COMMAND_QUEUE_PRIORITY_HIGH) records into the same recording, but
+    // its lists are encoded by a second thread into a second command queue:
+    // only fences order the two.
+
+    /// What the calling thread records belongs to: no guest queue (None: work
+    /// no fence of the guest orders, such as initial contents), a guest queue
+    /// in the shared stream, or one in the independent stream.
+    enum class Work : u8 { None, Queue, Independent };
+    /// Set what this thread records from now on; the work it recorded for
+    /// another stream is submitted first. Returns what it was. Independent
+    /// becomes Queue where there is no second command queue, and while the
+    /// process shares resources with another one (their contents are pulled
+    /// and published in the shared stream).
+    Work set_work(Work work);
+    [[nodiscard]] static Work work() noexcept { return t_work; }
+    /// The shared and the independent stream wait for each other here: what
+    /// this thread records next as Work::None runs after everything recorded
+    /// so far, and before every independent list submitted after it.
+    void join_independent();
+    /// Submit the recording. The newest independent generation: complete once
+    /// everything this thread recorded as Work::Independent is.
+    [[nodiscard]] u64 submit_independent();
+    /// Independent lists complete in their own order: whether @p generation,
+    /// from submit_independent(), and all before it have.
+    [[nodiscard]] bool independent_complete(u64 generation) const noexcept {
+        return m_independent_done.load(std::memory_order_acquire) >= generation;
+    }
+    [[nodiscard]] bool wait_for_independent(u64 generation);
+    /// The newest independent generation submitted (0: none).
+    [[nodiscard]] u64 independent_generation() const noexcept {
+        return m_independent_submitted.load(std::memory_order_acquire);
+    }
+    /// Lists of the shared stream the GPU has not finished.
+    [[nodiscard]] u64 stream_lists_in_flight();
+    /// The second id<MTLCommandQueue>, null while there is none.
+    [[nodiscard]] void* independent_queue() const noexcept {
+        return m_independent_queue.load(std::memory_order_acquire);
+    }
+    /// Commit @p command_buffer (an id<MTLCommandBuffer> of the device's
+    /// command queue) that gives a new resource its contents outside every
+    /// recording: independent lists submitted from now on wait for it.
+    void commit_unordered(void* command_buffer);
+    /// While one lives, what its thread records counts as Work::None's: no
+    /// fence of the guest orders it.
+    class UnorderedScope {
+    public:
+        UnorderedScope() noexcept { ++t_unordered; }
+        ~UnorderedScope() { --t_unordered; }
+        UnorderedScope(const UnorderedScope&) = delete;
+        UnorderedScope& operator=(const UnorderedScope&) = delete;
+    };
+
     MetalSubmitQueue(const MetalSubmitQueue&) = delete;
     MetalSubmitQueue& operator=(const MetalSubmitQueue&) = delete;
 
@@ -1090,6 +1202,10 @@ private:
     /// lane worker to fold and encode a spliced command list (encode_block).
     struct LaneTag {};
     explicit MetalSubmitQueue(LaneTag) noexcept;
+    /// The encoder of the independent stream: used only by its thread
+    /// (independent_main), it encodes into @p native_queue.
+    struct IndependentTag {};
+    MetalSubmitQueue(IndependentTag, void* native_queue) noexcept;
 
     enum class OpKind : u8 {
         BeginPass,
@@ -1156,6 +1272,9 @@ private:
         std::shared_ptr<MetalTileMappingBatch> tiles;
         /// Encode only.
         std::function<void(void*)> encode;
+        /// Blits: what the operation writes (GpuAccessScope); null when that
+        /// is not known.
+        std::shared_ptr<const GpuAccess> access;
         u64 pass_id{0};
         /// Draw only: the draw of a pass of its own (record_resumed_draw).
         bool resumed{false};
@@ -1221,6 +1340,10 @@ private:
     using OpList = std::deque<Op, RecyclingAllocator<Op, sizeof(Op)>>;
 
     void thread_main();
+    struct PushArena;
+    /// A stream's thread, one list: @p encoder encodes it, and what the
+    /// recording lent it goes back. Clears @p busy (under m_mu) once encoded.
+    void encode_list(MetalSubmitQueue& encoder, OpList& ops, PushArena& arena, u64 gpu_gen, bool& busy);
     /// /tmp/vitreo-gpu-op-dump: this list's operations in encode order.
     void dump_ops(const OpList& ops, u64 gpu_gen);
     void encode_draws(OpList& ops, u64 gpu_gen);
@@ -1228,6 +1351,16 @@ private:
     /// the recording under the rules a pass, draw and EndPass recorded here
     /// follow: pass-fold, pass-continue, trailing clears. m_mu held.
     void append_folded_locked(std::vector<Op>& ops);
+    /// The stream's ids of passes captured under another: captured, stream.
+    using PassIds = std::vector<std::pair<u64, u64>>;
+    /// append_folded_locked, one operation.
+    void join_op_locked(Op& op, PassIds& ids);
+    struct JoinedPasses;
+    /// append_folded_locked on a queue that joins closed lists: @p ops become
+    /// the joined operations.
+    [[nodiscard]] std::shared_ptr<JoinedPasses> join_ops(std::vector<Op>& ops);
+    /// append_folded_locked for operations join_ops gave.
+    void append_joined_locked(std::vector<Op>& ops, const JoinedPasses& joined);
 
     // -- Encode lanes (metal_submit_queue_lanes.mm) -------------------------
     // A command list a deferred context translated (splice_captured) is
@@ -1283,7 +1416,12 @@ private:
     u64 m_immediate_gen{0};         // owned by the native encoder lease
     std::optional<Op> m_immediate_compute;
     std::optional<Op> m_immediate_begin;
-    bool present_from_list(OpList& ops);
+    /// The list's Present, or null.
+    [[nodiscard]] static const Op* present_of(const OpList& ops);
+    /// Copy what @p present shows out of the program's texture, at the end of
+    /// the command buffer that draws it. show_present() takes it from there.
+    void stage_present(const Op& present);
+    void show_present(const Op* present);
     void encode_draw(const CsDraw& draw, u64 pass_id);
     /// One draw as the Draw op case encodes it: the pass-merge rules, then
     /// encode_draw. Shared by Draw and DrawRun. @p repeated: the draw stands
@@ -1297,11 +1435,11 @@ private:
     usize m_indirect_bias{0};
     /// D3D11.3 8.19 / D3D12 (the IA): an index fetched past the end of the
     /// bound index buffer reads 0. Metal reads whatever lies beyond, so an
-    /// indexed indirect draw whose GPU-written range overruns the buffer drew
-    /// garbage vertices ("stretched slices": AC Syndicate reuses one argument
-    /// buffer with a 128 MB and a 4 MB index buffer, StartIndexLocation 12M
-    /// against the 4 MB one). The draw reads a shadow of its argument buffer
-    /// with only the issued records clamped to the indices the binding holds.
+    /// indexed indirect draw whose GPU-written range overruns the buffer draws
+    /// garbage vertices (for example one argument buffer used with a 128 MB and
+    /// a 4 MB index buffer, and StartIndexLocation 12M against the 4 MB one).
+    /// The draw reads a shadow of its argument buffer with only the issued
+    /// records clamped to the indices the binding holds.
     /// A preclamp scan shares its compute encoder across separate runs.
     struct ClampView {
         void* buffer{nullptr};
@@ -1412,6 +1550,14 @@ private:
     };
     std::vector<ScatteredClampShadow> m_clamp_scattered;
     ClampView reserve_clamp_slab(void* native_cb, usize bytes);
+    /// Set while shadows are built for a pass that declares what its vertex
+    /// stages reach: the kernels then run as part of that vertex work
+    /// (begin_vertex_compute), into buffers only the recorder's fences order.
+    /// Tracked ones would make the kernels wait for passes that read another
+    /// part of the same slab. Unset, they are compute work like any other.
+    std::optional<MetalPassAccess> m_clamp_access;
+    class ClampAccess;
+    void begin_clamp_compute();
     bool preclamp_scattered(const CsDraw& draw, std::vector<usize> offsets,
                             bool& computing);
     u64 m_clamp_epoch{1};
@@ -1423,14 +1569,17 @@ private:
     /// Bump allocation remains live through logical list boundaries within
     /// this command buffer. The native completion handler recycles the slab.
     u64 m_clamp_command_buffer_serial{0};
-    void* m_clamp_slab{nullptr};  ///< the newest lease's buffer (not retained here)
+    struct ClampSlab {
+        void* buffer{nullptr};  ///< the newest lease's (not retained here)
+        usize used{0};
+    };
+    std::array<ClampSlab, 2> m_clamp_slabs{};  ///< [1]: not hazard-tracked
     /// Leases (index_clamp.mm ClampLease) on every shadow buffer the cache
     /// names; the queue's use of each ends at clamp_arena_clear.
     std::vector<void*> m_clamp_leases;
     /// Keeps the cache across a command-buffer change by leasing its
     /// buffers to the new command buffer (clears it if that cannot be).
     void clamp_follow_command_buffer();
-    usize m_clamp_slab_used{0};
     void clamp_cache_clear();
     void clamp_arena_clear();
     /// delta-record: copy @p bytes (one DeltaDraw) into the recording's delta
@@ -1439,6 +1588,31 @@ private:
     void append_delta_locked(const u8* bytes, usize size, u64 pass_id);
     void encode_begin_pass(const CsBeginPass& pass, u32 discard_colors,
                            bool discard_depth);
+    /// What the vertex stages of @p pass wait for: where the GPU last wrote
+    /// what they read. @p note: count it in the frame profile.
+    [[nodiscard]] MetalPassAccess pass_access(const CsBeginPass& pass, bool note) const;
+    /// What @p pass writes was last written by the open render encoder.
+    void mark_pass_writes(const CsBeginPass& pass) const;
+    /// Whether a vertex stage of @p next reads what a fragment stage of the
+    /// open encoder may have written, after a barrier that orders them. All
+    /// vertex stages of an encoder run before its fragment stages.
+    [[nodiscard]] bool reads_open_pass_writes(const CsBeginPass& next) const;
+    /// While one lives, the compute or blit work encoded writes what
+    /// @p access names (null: anything), and those marks get its position.
+    class MarkedWrites {
+    public:
+        MarkedWrites(MetalSubmitQueue& queue, const std::shared_ptr<const GpuAccess>& access);
+        ~MarkedWrites();
+        MarkedWrites(const MarkedWrites&) = delete;
+        MarkedWrites& operator=(const MarkedWrites&) = delete;
+
+    private:
+        MetalCommandRecorder* m_recorder;
+        const GpuAccess* m_access;
+    };
+    /// For work that writes nothing a shader can reach (a present's staging
+    /// textures).
+    [[nodiscard]] static const std::shared_ptr<const GpuAccess>& nothing_marked();
     /// One entry per BeginPass, in list order. A colour bit or the depth
     /// flag is set when a later pass in this list clears that attachment
     /// before any op reads it back from memory. A pass that resolves is
@@ -1477,6 +1651,8 @@ private:
     /// A submitted list's command buffers have completed: add its
     /// VisibilityCarry slots into their passes' slots, then publish @p gen.
     void list_completed(u64 gen);
+    /// The counts of passes reopened in lists up to @p gen are final.
+    void finish_visibility_carries(u64 gen);
     void retire_host_only_list(u64 gen);
     /// Whether the encoder left open by an ended pass can carry @p next as
     /// well: see m_open_pass_ended.
@@ -1501,6 +1677,15 @@ private:
     /// passes, needs an encoder boundary before it.
     [[nodiscard]] bool draw_needs_own_encoder(const CsDraw& draw) const;
     void clear_attachment_memo() const;
+    /// The same into a texture of @p pacer's, which shows it itself.
+    void stage_for_pacer(MetalFramePacer& pacer, const Op& present);
+    /// The gamma ramp the program set, applied from one texture to another in
+    /// a compute encoder of its own.
+    void encode_present_gamma(void* from, void* to, u32 width, u32 height);
+    /// Copy what @p present shows into @p to, a texture of the presenter's.
+    void copy_present_source(const Op& present, void* to);
+    /// Count a present for VITREO_PRESENT_RATE, and report once a second.
+    static void log_present_rate(const MetalSwapchain* swapchain);
     /// Selects (and if needed allocates) the staging pair for `chain`,
     /// leaving it in `m_staging_current`.
     bool ensure_staging(const MetalSwapchain* chain, void* src,
@@ -1542,18 +1727,14 @@ private:
 
     /// Present staging textures, PER SWAPCHAIN.
     ///
-    /// This used to be a single pair shared by every swapchain, keyed on
-    /// (width, height, format) and reallocated whenever a present did not
-    /// match the last one. Every swapchain in the process funnels through this
-    /// one queue, so with a compositing UI -- a launcher
-    /// hosts ~37 child windows at sizes like 138x198, 150x264, 102x100 and
-    /// 512x512 -- almost every present differed from its predecessor and
-    /// allocated TWO private MTLTextures. Two GPU allocations per present,
-    /// serialized on one worker.
+    /// Every swapchain in the process goes through this one queue. A program
+    /// with a composited UI can have ~37 child windows of different sizes
+    /// (138x198, 150x264, 102x100, 512x512), so one pair shared by all of them
+    /// and keyed on (width, height, format) would allocate two private
+    /// MTLTextures at almost every present, serialized on one worker.
     ///
     /// Keyed by swapchain, each surface's size is stable, so the pair is
-    /// allocated once and reused. The queue stays single-threaded; what is
-    /// removed is the thrash, not the ordering.
+    /// allocated once and reused. The queue stays single-threaded.
     struct PresentStaging {
         std::unique_ptr<MetalTexture> textures[2];
         u32 width{0};
@@ -1568,6 +1749,8 @@ private:
     std::unordered_map<const MetalSwapchain*, PresentStaging> m_staging_by_chain;
     /// The entry `ensure_staging` selected for the present being encoded.
     PresentStaging* m_staging_current{nullptr};
+    /// stage_present() gave the frame to the swap chain's pacer.
+    bool m_present_paced{false};
     std::mutex m_mu;
     diagnostics::wait_trace::Condition<std::condition_variable> m_cv{
         diagnostics::wait_trace::Kind::MetalQueue};
@@ -1589,6 +1772,8 @@ private:
         std::vector<CaptureReloc> relocs;
         bool spliced{false};
         std::shared_ptr<CaptureArena> arena;
+        /// Set once join_passes has run on `ops`.
+        std::shared_ptr<const JoinedPasses> joined;
     };
     /// Stable recordings, also held by their backend list's access token.
     /// Guarded by m_lists_mutex, as their contents are where a caller has no
@@ -1712,7 +1897,7 @@ private:
     /// that same split (fold_settle_locked).
     struct FoldState {
         u64 pass_id{0};                      ///< 0: no candidate
-        const CsBeginPass* begin{nullptr};   ///< its BeginPass, in m_recording
+        CsBeginPass* begin{nullptr};   ///< its BeginPass, in m_recording
         bool ended{false};                   ///< m_recording ends in its EndPass
         bool wrote{false};                   ///< a draw since `begin` writes memory
         bool reopened{false};                ///< a pass was folded in since `begin`
@@ -1730,6 +1915,19 @@ private:
         bool end_pending{false};
     };
     FoldState m_fold;
+    /// What join_passes leaves for a list's submission: the fold state behind
+    /// the list's last operation, the operation that is its `begin`, and what
+    /// was joined, for the counters.
+    struct JoinedPasses {
+        FoldState tail;
+        usize tail_begin{0};
+        u64 folded{0};
+        u64 split{0};
+        u64 clears{0};
+    };
+    /// Queues that join closed lists, one for each thread doing so at once.
+    /// Guarded by m_lists_mutex.
+    std::vector<MetalSubmitQueue*> m_joiners;
     /// fold_draw_needs_split_locked: the roots of the textures and resident
     /// resources folds have classified, kept across folds (a table
     /// republished every draw carries the same textures draw after draw, and
@@ -1823,24 +2021,111 @@ private:
     /// SetMaximumFrameLatency, default 3) has not retired.
     /// Below the command queue's own limit (metal_device.mm, 1024): past it
     /// Metal blocks the thread asking for a command buffer. A frame of a
-    /// renderer that records on many deferred contexts is ~100 spliced lists
-    /// (AC Syndicate), each its own command buffer, and lists still being
-    /// encoded on the lanes count here: 192 let the CPU run barely a frame
-    /// ahead, so ExecuteCommandList waited while the GPU idled.
+    /// renderer that records on many deferred contexts is ~100 spliced lists,
+    /// each its own command buffer, and lists still being encoded on the lanes
+    /// count here: with 192 the CPU runs barely a frame ahead, so
+    /// ExecuteCommandList waits while the GPU idles.
     static constexpr u64 kMaxListsInFlight = 768;
     static constexpr usize kMaxPresentLatency = 16;
-    std::array<u64, kMaxPresentLatency> m_present_gens{};
+    struct PresentGeneration {
+        u64 gen{0};
+        bool independent{false};
+    };
+    std::array<PresentGeneration, kMaxPresentLatency> m_present_gens{};
     u64 m_present_count{0};
     [[nodiscard]] bool submit_blocked_locked(bool present) const noexcept;
     bool m_encode_busy{false};
     u32 m_presents_inflight{0};
     u64 m_submit_gen{0};
     u64 m_gpu_gen{0};
-    // Logical generations with no native commands. Each contiguous range
-    // retires with the preceding generation's GPU completion. Protected by m_mu.
-    struct HostOnlyRange { u64 first; u64 last; };
-    std::deque<HostOnlyRange> m_host_only_ranges;
+    // Generations with nothing left to wait for of their own: those with no
+    // native commands, and independent lists that completed before an earlier
+    // generation. Each contiguous range retires with the generation before
+    // it. In order. Protected by m_mu.
+    struct RetiredRange { u64 first; u64 last; };
+    std::deque<RetiredRange> m_retired_ranges;
+    /// The newest generation of the shared stream the GPU has finished; every
+    /// earlier one of that stream has finished too. m_gpu_gen is behind it
+    /// while an earlier independent list is not. Under m_mu.
+    u64 m_stream_done{0};
+    /// @p gen has nothing left to wait for of its own.
+    void add_retired_locked(u64 gen);
+    /// Move m_gpu_gen up to the newest generation with all before it done.
+    /// True when it moved.
+    bool advance_gpu_gen_locked();
     std::thread m_thread;
+
+    // Independent stream; under m_mu unless said otherwise.
+    static constinit thread_local Work t_work;
+    static constinit thread_local u32 t_unordered;
+    /// The encoder, leaked with this queue; null until the first
+    /// Work::Independent.
+    MetalSubmitQueue* m_independent{nullptr};
+    bool m_independent_failed{false};
+    /// The process began to share resources: Work::Independent is Queue.
+    std::atomic<bool> m_independent_ended{false};
+    std::thread m_independent_thread;
+    std::atomic<void*> m_independent_queue{nullptr};
+    /// The recording is the independent stream's.
+    bool m_recording_independent{false};
+    /// The recording holds work no fence of the guest orders.
+    bool m_recording_unordered{false};
+    std::deque<PendingList> m_independent_pending;
+    diagnostics::wait_trace::Condition<std::condition_variable> m_independent_cv{
+        diagnostics::wait_trace::Kind::MetalQueue};
+    bool m_independent_busy{false};
+    /// Independent generations submitted and not completed, oldest first.
+    std::deque<u64> m_independent_open;
+    /// Those above m_gpu_gen, completed or not, oldest first.
+    std::deque<u64> m_independent_gens;
+    std::atomic<u64> m_independent_submitted{0};
+    std::atomic<u64> m_independent_done{0};
+    /// An event each source of unordered work signals behind it: the shared
+    /// stream, the independent one, and command buffers committed apart
+    /// (commit_unordered). A list waits for the newest value of the other
+    /// sources when it is submitted, so only for what was submitted before.
+    struct OrderEvent {
+        void* event{nullptr};  ///< id<MTLSharedEvent>
+        u64 value{0};          ///< newest value a submission signals
+        u64 passed{0};         ///< newest value known signalled
+    };
+    OrderEvent m_stream_order;
+    OrderEvent m_independent_order;
+    /// commit_unordered: values are signalled in commit order. Under m_apart_mu.
+    std::mutex m_apart_mu;
+    OrderEvent m_apart_order;
+    std::atomic<u64> m_apart_value{0};
+    u64 m_apart_passed{0};
+    /// The command queue an encoder of its own encodes into; null: the
+    /// device's.
+    void* m_native_queue{nullptr};
+    [[nodiscard]] void* native_queue() const;
+    /// The event an encoder with a queue of its own orders sparse resources
+    /// on (OpKind::TiledBarrier): MetalTiled's is signalled in the order of
+    /// the device's queue.
+    OrderEvent m_barrier;
+
+    /// Before an operation joins the recording: it is the calling thread's
+    /// stream's, @p lock (m_mu) given up meanwhile if another one's has to be
+    /// submitted first.
+    void join_work_locked(std::unique_lock<std::mutex>& lock) {
+        if (m_independent != nullptr) [[unlikely]] join_work(lock);
+    }
+    void join_work(std::unique_lock<std::mutex>& lock);
+    void select_recording(std::unique_lock<std::mutex>& lock, bool independent);
+    /// Create the encoder, its queue and its thread. False: there is none.
+    [[nodiscard]] bool start_independent();
+    void independent_main();
+    /// The recording about to be submitted waits for the unordered work of
+    /// the other sources, and signals its own.
+    void order_recording_locked();
+    [[nodiscard]] static bool order_pending(OrderEvent& order);
+    void push_order_op_locked(bool wait, const OrderEvent& order);
+    void independent_completed(u64 gen);
+    [[nodiscard]] bool encoders_idle_locked() const noexcept {
+        return m_pending.empty() && !m_encode_busy && m_independent_pending.empty() &&
+               !m_independent_busy;
+    }
     std::atomic<bool> m_running{true};
     /// Guest-side id of the most recently recorded BeginPass. 0 is none.
     /// Atomic: a thread capturing a command list takes ids without m_mu, so
@@ -1851,8 +2136,8 @@ private:
         // A lane's passes take ids from the process queue, so they never
         // equal an id a captured op still carries.
         // Ids are only compared for equality, so each thread takes them in
-        // blocks: eight deferred contexts recording a draw each took turns
-        // on one cache line ~1.5% of their translation time.
+        // blocks: with one shared counter, eight deferred contexts that record
+        // a pass per draw spend ~1.5% of their translation time on its cache line.
         std::atomic<u64>& counter =
             m_lane ? instance().m_record_pass_id : m_record_pass_id;
         struct Block {
@@ -1882,7 +2167,7 @@ private:
     /// change (under m_mu): once per submission and per completion.
     /// recording_generation() runs for every buffer a draw binds
     /// (MetalBuffer::note_gpu_bind); taking m_mu there, against the encode
-    /// thread, was ~1.5% of the render thread.
+    /// thread, costs ~1.5% of the render thread.
     alignas(128) std::atomic<u64> m_submit_gen_published{0};
     std::atomic<u64> m_gpu_gen_published{0};
 
@@ -1905,7 +2190,7 @@ private:
     /// The D3D11 frontend records one pass per draw, and every pass loads and
     /// stores all of its attachments. On a tile-based GPU that is a full
     /// read and write of every render target per draw: at 2560x1440 with five
-    /// G-buffer targets it was most of the frame's GPU time
+    /// G-buffer targets it is most of the frame's GPU time
     /// (VITREO_GPU_PROFILE: ~15,000 passes/s, one draw each). So an EndPass
     /// leaves the encoder open (m_open_pass_ended), and a following BeginPass
     /// with the same attachments and nothing to clear or resolve continues
@@ -1956,9 +2241,9 @@ private:
     /// The same for the stencil plane of that attachment. Depth and stencil
     /// are separate planes with their own load and store: a stencil write
     /// leaves every depth texel in memory current, and a depth write every
-    /// stencil texel. UE's depth-reading draws (decals, lights, translucency)
+    /// stencil texel. Draws that read depth (decals, lights, translucency) may
     /// keep a stencil test that writes, through a view that is read-only for
-    /// depth alone; one shared bit made each of them restart the next.
+    /// depth alone; one shared bit would make each of them restart the next.
     bool m_open_stencil_dirty{false};
     /// Same rule as depth, for colour. A clear or discard at begin, or a
     /// draw with writes_color since, means a texture sample of a colour
@@ -2001,7 +2286,7 @@ private:
     /// The retained, load-only descriptor a reopened pass's encoder was
     /// begun with: m_open_begin points at it. Released with that encoder.
     std::unique_ptr<CsBeginPass> m_open_begin_owned;
-    /// Reset visibility (macOS 13 has no MTLVisibilityResultTypeAccumulate:
+    /// Reset visibility (before macOS 26 there is no MTLVisibilityResultTypeAccumulate:
     /// an encoder REPLACES the value at each offset it counts into) cannot
     /// continue a pass's count in a second encoder at the same offset. A
     /// reopened counting pass counts into a carry slot of its own, which is
@@ -2033,6 +2318,7 @@ private:
     /// Attachments loaded DontCare because a discard marker reached them.
     std::atomic<u64> m_loads_discarded{0};
     std::atomic<u64> m_concurrent_compute_encoders{0};
+    std::atomic<u64> m_dispatch_barriers{0};
     std::atomic<u64> m_folded_blits{0};
 };
 

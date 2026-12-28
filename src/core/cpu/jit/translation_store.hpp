@@ -248,7 +248,7 @@ struct StoredKey {
         NativeUd2 = 1u << 1,
         ForwardJoin = 1u << 2,
         NativeCallRet = 1u << 3,
-        Linear64JitView = 1u << 4,
+        Linear64JitView = 1u << 4,  // of a 32-bit program too
         InchainThunks = 1u << 5,
         LinkEnabled = 1u << 6,
         LinearMemory = 1u << 7,

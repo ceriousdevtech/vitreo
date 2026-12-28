@@ -24,6 +24,7 @@
 #include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/kernel32/system/time.hpp"
 #include "winapi/kernel32/system/kuser_shared_data.hpp"
+#include "winapi/networking/networking_switches.hpp"
 #include "winapi/media/winmm/winmm.hpp"
 #include "graphics/common/autorelease_scope.hpp"
 #include "graphics/common/perf_diag.hpp"
@@ -202,6 +203,17 @@ void restore_callback_registers(cpu::CpuState& cpu,
 
 constexpr u32 kSeh32ChainEnd = 0xFFFFFFFFu;
 
+/// Start this thread's record of the blocks it runs, when a diagnostic that
+/// prints it is on.
+void start_thread_trace() {
+    static const bool wanted = ::vitreo::detail::g_trace_enabled ||
+                               switches::networking::tls_ring.enabled();
+    if (!wanted) return;
+    static thread_local const auto ring = std::make_unique<ThreadTraceRing>();
+    ring->idx = 0;
+    t_thread_trace = ring.get();
+}
+
 /// One run_guest_callback on this thread (t_callback_levels, outermost
 /// first).
 struct CallbackLevel {
@@ -282,6 +294,12 @@ struct ThreadDetachGuard {
             !process->has_exited() &&
             !winapi::ThreadSuspendRegistry::instance().is_terminating(
                 winapi::ThreadManager::get_current_thread_id_static())) {
+            {
+                // It may wait for the loader lock. As in a call of FreeLibrary,
+                // a thread that owns the lock can suspend this one meanwhile.
+                const winapi::ThreadSuspendRegistry::HostCallScope host_call;
+                winapi::ThreadManager::run_procedure_end();
+            }
             auto& loader = modules->loader_mutex();
             for (;;) {
                 control.checkpoint();
@@ -904,7 +922,8 @@ void report_callback_progress(CallbackRun& run) {
     }
 
     // SEH frame handlers may abandon RtlpExecuteHandlerForException's
-    // call frame (Petite wipe stub: popal/popfw/add esp,0xC / jmp OEP).
+    // call frame (a packed executable's wipe stub: popal/popfw/add esp,0xC /
+    // jmp to the original entry point).
     // Detect: ESP has been restored to/above the establisher frame AND
     // RIP has left the handler's page (not the mid-handler stack pivot).
     // Strict > establisher: equal means still inside wipe-stub cleanup
@@ -1262,7 +1281,7 @@ CbStep callback_pending_raise_64(CallbackRun& run) {
     winapi::Marshaler& marshaler = *run.marshaler;
     FastThunkAddrs& cb_fast_thunks = *run.cb_fast_thunks;
     winapi::ThreadSuspendRegistry::PublishGuard& suspend_guard = *run.suspend_guard;
-    // Stage B2: fast-path for hot kernel32 thunks (x86 and x64).
+    // Fast path for hot kernel32 thunks (x86 and x64).
     if (maybe_fast_thunk_call(cpu, memory, cb_fast_thunks)) {
         const auto thunk_addr = cpu.rip;
         if (!finish_thunk_ret(cpu, memory, thunk_registry, thunk_addr)) {
@@ -1948,9 +1967,10 @@ bool callback_compile_chain_successor(CallbackRun& run,
                     // Helper-delegated faults (e.g. STATUS_ACCESS_VIOLATION
                     // on RO PE headers) must leave the JIT chain so the
                     // callback loop can run SEH -- same as the main loop.
-                    // Returning here abandoned the guest at the callback
-                    // sentinel (0xDEADC0DE) and marked DllMain as failed
-                    // (Petite unpack intentionally AVs and continues).
+                    // Returning here would abandon the guest at the callback
+                    // sentinel (0xDEADC0DE) and mark DllMain as failed
+                    // (a packed executable may fault on purpose while it
+                    // unpacks, and continue).
                     if (cpu.pending_raise.active &&
                         cpu.pending_raise.from_helper) {
                         callback_report_jit_helper_fault(run, cb_block);
@@ -3010,8 +3030,10 @@ CbStep callback_dispatch_fault(CallbackRun& run,
     cb_trace_idx++;
 
     // Record to per-thread trace ring (accessible from thunk handlers)
-    t_thread_trace.rips[t_thread_trace.idx % THREAD_TRACE_SIZE] = cpu.rip;
-    t_thread_trace.idx++;
+    if (ThreadTraceRing* const ring = t_thread_trace) {
+        ring->rips[ring->idx % THREAD_TRACE_SIZE] = cpu.rip;
+        ring->idx++;
+    }
     maybe_sample_worker_pc(cpu, func_addr, thunk_registry);
 
     // ---- JIT dispatch in callback ----
@@ -3363,7 +3385,7 @@ u64 run_guest_callback(cpu::CpuState& cpu,
     winapi::Marshaler marshaler(memory);
     marshaler.attach_cpu(cpu);
 
-    // Hot-thunk fast-path address cache (Stage B2).
+    // Hot-thunk fast-path address cache.
     FastThunkAddrs cb_fast_thunks;
     resolve_fast_thunks(cb_fast_thunks, thunk_registry);
 
@@ -3372,8 +3394,7 @@ u64 run_guest_callback(cpu::CpuState& cpu,
     run.cb_fast_thunks = &cb_fast_thunks;
 
     // Activate per-thread trace ring for worker threads
-    t_thread_trace.active = true;
-    t_thread_trace.idx = 0;
+    start_thread_trace();
 
     select_callback_backend(run);
 

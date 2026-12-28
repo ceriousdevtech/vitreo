@@ -1541,6 +1541,7 @@ u32 VulkanManager::compile_graphics_fragment(const PipelineLayoutState& pipeline
         auto fs_options = msl_options(pipeline_layout);
         raise_msl_version_for_image_atomics(fs_options, build.fragment_stage.words);
         fs_options.fragment_output_mask = build.color_mask_bits;
+        fs_options.single_sample = state.samples <= 1;
         // An output may have fewer components than its attachment; the rest
         // are undefined (spec "Fragment Output Interface"). Metal refuses
         // such a pipeline, so every output has four.

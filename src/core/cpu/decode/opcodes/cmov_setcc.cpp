@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// CMOVcc/SETcc decode (CPU-021)
+// CMOVcc/SETcc decode
 
 #include "decode_ops.hpp"
 

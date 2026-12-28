@@ -63,8 +63,8 @@ TEST_F(User32ExtThunkTest, ChildWindowFromPointExDecodesWin32PointByValue) {
 // is in screen coordinates. A restored window's normal rectangle is where it
 // is now, so it follows a move: a program comparing it with GetWindowRect
 // (shifted by rcMonitor - rcWork) finds them equal unless the window is
-// arranged. VLC treats any difference as "tiled" and stops resizing to the
-// video.
+// arranged. A media player may treat any difference as "tiled" and stop
+// resizing to the video.
 TEST_F(User32ExtThunkTest, GetWindowPlacementReportsRestoredRectInWorkspaceCoordinates) {
     const auto monitors = mgr_->guest_monitors();
     ASSERT_FALSE(monitors.empty());
@@ -637,7 +637,8 @@ TEST_F(User32ExtThunkTest, WindowPropertiesRemainIndependentAcrossThreads) {
 
 TEST_F(User32ExtThunkTest, GetAncestorWalksParentsToDesktop) {
     // Learn: GA_PARENT returns the parent (desktop for top-level), never the
-    // owner. Identity stubs make Qt's GetAncestor/GetDesktopWindow walk spin.
+    // owner. A stub that returns its argument would make a loop that walks
+    // GetAncestor up to GetDesktopWindow spin forever.
     constexpr u32 kGaParent = 1;
     constexpr u32 kGaRoot = 2;
     constexpr u32 kGaRootOwner = 3;
@@ -685,7 +686,7 @@ TEST_F(User32ExtThunkTest, GetAncestorWalksParentsToDesktop) {
     EXPECT_EQ(call(owned_hwnd, kGaParent), HWND_DESKTOP);
     EXPECT_EQ(call(owned_hwnd, kGaRootOwner), top_hwnd);
 
-    // Walking GA_PARENT until desktop terminates (Qt qwindows pattern).
+    // Walking GA_PARENT until desktop terminates.
     HWND walk = call(child_hwnd, kGaParent);
     EXPECT_EQ(walk, top_hwnd);
     walk = call(walk, kGaParent);

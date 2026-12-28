@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT vs Interpreter parity tests -- 64-bit long mode (CPU-048): guarded-UD2
+// JIT vs Interpreter parity tests -- 64-bit long mode: guarded-UD2
 // traces and forward-join state.
 
 #include "jit_parity_64_fixture.hpp"
@@ -22,8 +22,7 @@ TEST_F(JitParity64Test, GuardedUd2TraceTakenEdgeStaysInBlock) {
     CompiledBlock* compiled = m_jit->compile(block);
     ASSERT_NE(compiled, nullptr);
     EXPECT_EQ(compiled->native_insns, block.instruction_count);
-    EXPECT_EQ(compiled->delegate_insns, nullptr);
-    EXPECT_EQ(compiled->decoded_owner, nullptr);
+    EXPECT_FALSE(compiled->has_delegate);
 
     CpuState cpu;
     init_cpu(cpu);
@@ -90,7 +89,7 @@ TEST_F(JitParity64Test, GuardedUd2ForwardJoinFeedsDecCarryAndJnzNzcv) {
     CompiledBlock* compiled = m_jit->compile(block);
     ASSERT_NE(compiled, nullptr);
     EXPECT_EQ(compiled->native_insns, block.instruction_count);
-    EXPECT_EQ(compiled->delegate_insns, nullptr);
+    EXPECT_FALSE(compiled->has_delegate);
 
     CpuState cpu;
     init_cpu(cpu);
@@ -142,7 +141,7 @@ TEST_F(JitParity64Test, GuardedUd2ForwardJoinFeedsIncCarryAndJnz) {
     CompiledBlock* compiled = m_jit->compile(block);
     ASSERT_NE(compiled, nullptr);
     EXPECT_EQ(compiled->native_insns, block.instruction_count);
-    EXPECT_EQ(compiled->delegate_insns, nullptr);
+    EXPECT_FALSE(compiled->has_delegate);
 
     struct Case {
         u64 rax;
@@ -274,7 +273,7 @@ TEST_F(JitParity64Test, GuardedUd2ForwardJoinKeepsLoopHeaderConservative) {
     CompiledBlock* compiled = m_jit->compile(block);
     ASSERT_NE(compiled, nullptr);
     EXPECT_EQ(compiled->native_insns, block.instruction_count);
-    EXPECT_EQ(compiled->delegate_insns, nullptr);
+    EXPECT_FALSE(compiled->has_delegate);
 
     CpuState cpu;
     init_cpu(cpu);
@@ -525,7 +524,7 @@ TEST_F(JitParity64Test, CompileMemoSeparatesNativeUd2Encoding) {
     JitCompiler delegated_jit(*m_memory);
     CompiledBlock* delegated = delegated_jit.compile(block);
     ASSERT_NE(delegated, nullptr);
-    ASSERT_NE(delegated->delegate_insns, nullptr);
+    ASSERT_TRUE(delegated->has_delegate);
     void* delegated_code = delegated->code;
 
     {
@@ -539,8 +538,7 @@ TEST_F(JitParity64Test, CompileMemoSeparatesNativeUd2Encoding) {
         EXPECT_NE(native->code, delegated_code)
             << "native and delegated UD2 translations shared one memo entry";
         EXPECT_EQ(native->native_insns, block.instruction_count);
-        EXPECT_EQ(native->delegate_insns, nullptr);
-        EXPECT_EQ(native->decoded_owner, nullptr);
+        EXPECT_FALSE(native->has_delegate);
 
         ScopedEnvironmentVariable forward_join_on(
             "VITREO_JIT_FORWARD_JOIN_STATE", "1");
@@ -549,7 +547,7 @@ TEST_F(JitParity64Test, CompileMemoSeparatesNativeUd2Encoding) {
         ASSERT_NE(joined, nullptr);
         EXPECT_NE(joined->code, native->code)
             << "forward-join state mode shared a memo entry with baseline";
-        EXPECT_EQ(joined->delegate_insns, nullptr);
+        EXPECT_FALSE(joined->has_delegate);
     }
 }
 
@@ -581,8 +579,7 @@ TEST_F(JitParity64Test, NativeUd2DefaultsOnAndOptOutMatchesDelegate) {
     CompiledBlock* native = native_jit.compile(block);
     ASSERT_NE(native, nullptr);
     EXPECT_EQ(native->native_insns, block.instruction_count);
-    EXPECT_EQ(native->delegate_insns, nullptr);
-    EXPECT_EQ(native->decoded_owner, nullptr);
+    EXPECT_FALSE(native->has_delegate);
     void* native_code = native->code;
 
     CpuState native_cpu;
@@ -598,8 +595,7 @@ TEST_F(JitParity64Test, NativeUd2DefaultsOnAndOptOutMatchesDelegate) {
     ASSERT_NE(delegated, nullptr);
     EXPECT_NE(delegated->code, native_code)
         << "default-native and explicit delegate modes shared a memo entry";
-    ASSERT_NE(delegated->delegate_insns, nullptr);
-    ASSERT_NE(delegated->decoded_owner, nullptr);
+    ASSERT_TRUE(delegated->has_delegate);
 
     CpuState delegated_cpu;
     init_cpu(delegated_cpu);

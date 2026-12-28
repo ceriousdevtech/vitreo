@@ -61,6 +61,9 @@ public:
     /// Event only: true for a manual-reset (notification) event.
     [[nodiscard]] bool event_manual_reset() const;
     bool release_mutex(std::uint32_t tid, std::int32_t* previous_count = nullptr);
+    /// Whether thread @p tid of this process owns a mutex that other processes
+    /// can open, one this process has closed since not included.
+    [[nodiscard]] static bool thread_owns_mutex(std::uint32_t tid);
     /// Mark a mutex owned by the current process/thread as abandoned. The next
     /// successful waiter acquires ownership and receives WAIT_ABANDONED.
     bool abandon_mutex(std::uint32_t tid);

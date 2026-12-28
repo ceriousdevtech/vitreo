@@ -99,8 +99,11 @@ Result<u64, Error> read_operand(
         auto loaded = read_memory(ctx, addr, size);
         if (!loaded) {
             // Windows ACCESS_VIOLATION: ExceptionInformation[0]=0 (read),
-            // [1]=faulting VA. Packer SEH (Petite, …) keys off both.
-            record_access_violation(ctx, addr, size, /*is_write=*/false);
+            // [1]=faulting VA. Exception handlers read both. The read half of a
+            // read-modify-write needs write access already.
+            record_access_violation(
+                ctx, addr, size,
+                operand_idx == 0 && opcode_rewrites_destination(instr.opcode));
         }
         return loaded;
     }
@@ -162,8 +165,9 @@ VoidResult write_operand(
         auto stored = write_memory(ctx, addr, value, size);
         if (!stored) {
             // Windows ACCESS_VIOLATION: ExceptionInformation[0]=1 (write),
-            // [1]=faulting VA. Petite's unpack SEH expects a write fault at
-            // ImageBase, not a zero address reported as a read.
+            // [1]=faulting VA. The exception handler of a packed executable can
+            // expect a write fault at ImageBase while it unpacks, not a zero
+            // address reported as a read.
             record_access_violation(ctx, addr, size, /*is_write=*/true);
         }
         return stored;
@@ -179,6 +183,7 @@ VoidResult push_value(
 ) noexcept {
     u64 sp = ctx.cpu.sp();
     sp -= size;
+    if (!ctx.cpu.is_64bit()) sp = static_cast<u32>(sp);  // ESP wraps
     if (ctx.cpu.is_64bit() &&
         ctx.cpu.stack_overflow_dispatch_depth == 0) {
         const GuestAddr teb =

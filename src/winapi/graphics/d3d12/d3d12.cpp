@@ -89,7 +89,6 @@ Frontend::~Frontend() {
     }
     detach_shared_payloads();
     m_command_queues.clear();
-    m_buffer_resources.clear();
     m_deferred_releases.clear();
     m_objects.clear();
     m_replay.reset();
@@ -589,6 +588,14 @@ void D3D12Manager::impl_DeviceEntry(Marshaler& m, usize slot) {
     m_frontend->device_entry(m, slot);
 }
 
+bool D3D12Manager::impl_BriefCommandListEntry(Marshaler& m, usize slot) {
+    return m_frontend->brief_command_list_entry(m, slot);
+}
+
+bool D3D12Manager::impl_BriefDeviceEntry(Marshaler& m, usize slot) {
+    return m_frontend->brief_device_entry(m, slot);
+}
+
 namespace {
 
 // Cleanup counts from the SDK prototypes: every parameter is a pointer or a
@@ -666,7 +673,7 @@ DllExports create_d3d12_thunks(D3D12Manager& manager) {
                 slot >= d3d12::GraphicsCommandListSlot::Close) {
                 // VITREO_D3D12_CMDLIST_FAST_ENTRY: the short prelude
                 // (Frontend::command_list_entry); 0 keeps method()'s.
-                const DirectHandler handler =
+                DirectHandler handler =
                     fast_list_entry
                         ? DirectHandler{[](void* context, Marshaler& m, u32 method) {
                               static_cast<D3D12Manager*>(context)->impl_CommandListEntry(
@@ -676,6 +683,12 @@ DllExports create_d3d12_thunks(D3D12Manager& manager) {
                               static_cast<D3D12Manager*>(context)->impl_Method(
                                   m, d3d12::table_for(d3d12::Kind::CommandList), method);
                           }, &manager, static_cast<u32>(slot)};
+                if (fast_list_entry && d3d12_method_is_brief(table, slot)) {
+                    handler.brief = [](void* context, Marshaler& m, u32 method) {
+                        return static_cast<D3D12Manager*>(context)->impl_BriefCommandListEntry(
+                            m, method);
+                    };
+                }
                 exports.entries.push_back(make_direct_export(
                     d3d12_method_export_name(row.export_name, slot), handler,
                     row.stdcall_bytes[slot], in_chain));
@@ -686,11 +699,17 @@ DllExports create_d3d12_thunks(D3D12Manager& manager) {
             // the same body through a direct crossing, in-chain by contract.
             if (in_chain_eligible(in_chain) &&
                 table == d3d12::table_for(d3d12::Kind::Device)) {
+                DirectHandler handler{[](void* context, Marshaler& m, u32 method) {
+                    static_cast<D3D12Manager*>(context)->impl_DeviceEntry(m, method);
+                }, &manager, static_cast<u32>(slot)};
+                if (d3d12_method_is_brief(table, slot)) {
+                    handler.brief = [](void* context, Marshaler& m, u32 method) {
+                        return static_cast<D3D12Manager*>(context)->impl_BriefDeviceEntry(
+                            m, method);
+                    };
+                }
                 exports.entries.push_back(make_direct_export(
-                    d3d12_method_export_name(row.export_name, slot),
-                    {[](void* context, Marshaler& m, u32 method) {
-                         static_cast<D3D12Manager*>(context)->impl_DeviceEntry(m, method);
-                     }, &manager, static_cast<u32>(slot)},
+                    d3d12_method_export_name(row.export_name, slot), handler,
                     row.stdcall_bytes[slot], in_chain));
                 continue;
             }

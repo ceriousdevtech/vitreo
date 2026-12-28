@@ -111,7 +111,7 @@ NameResult resolve_name(const x509::ParsedCertificate& cert, const Crypt32Manage
     case kRdn: {
         // A NULL pvTypePara formats as CERT_SIMPLE_NAME_STR: values only,
         // no "C=" keys (tools/oracle_probe/wintrust_signer_name_probe.expected,
-        // Cert[0] RDN 'US, New York, New York, "Rockstar Games, Inc.", ...').
+        // Cert[0] RDN 'US, New York, New York, "<organization>", ...').
         constexpr u32 kCertSimpleNameStr = 1;
         const u32 str_type = type_para ? m.read_u32(type_para).value_or(0) : kCertSimpleNameStr;
         std::string text = x509::format_distinguished_name(name_der, str_type);

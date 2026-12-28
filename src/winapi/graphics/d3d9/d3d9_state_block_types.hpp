@@ -1,0 +1,186 @@
+#pragma once
+
+/// @file d3d9_state_block_types.hpp
+/// @brief The render, texture stage and sampler states of the
+///        D3DSBT_PIXELSTATE and D3DSBT_VERTEXSTATE state blocks.
+///
+/// Source: Microsoft Learn, "Saving Pixel States with a StateBlock" and
+/// "Saving Vertex States with a StateBlock"; the numbers are those of
+/// d3d9types.h. D3DSBT_ALL is every state ("Saving All Device States with a
+/// StateBlock"), so each state is in one of the two lists. The pages leave out
+/// three: D3DRS_FOGENABLE and D3DRS_NORMALIZENORMALS are vertex states in
+/// Direct3D 7, which can be measured without a display adapter, and
+/// D3DTSS_CONSTANT, like the stage's other colour inputs, is a pixel state.
+
+#include <vitreo/common.hpp>
+
+namespace vitreo::winapi::inline d3d9 {
+
+/// D3DSBT_PIXELSTATE.
+inline constexpr u32 kPixelRenderStates[] = {
+    7,    // D3DRS_ZENABLE
+    8,    // D3DRS_FILLMODE
+    9,    // D3DRS_SHADEMODE
+    14,   // D3DRS_ZWRITEENABLE
+    15,   // D3DRS_ALPHATESTENABLE
+    16,   // D3DRS_LASTPIXEL
+    19,   // D3DRS_SRCBLEND
+    20,   // D3DRS_DESTBLEND
+    23,   // D3DRS_ZFUNC
+    24,   // D3DRS_ALPHAREF
+    25,   // D3DRS_ALPHAFUNC
+    26,   // D3DRS_DITHERENABLE
+    27,   // D3DRS_ALPHABLENDENABLE
+    29,   // D3DRS_SPECULARENABLE
+    36,   // D3DRS_FOGSTART
+    37,   // D3DRS_FOGEND
+    38,   // D3DRS_FOGDENSITY
+    52,   // D3DRS_STENCILENABLE
+    53,   // D3DRS_STENCILFAIL
+    54,   // D3DRS_STENCILZFAIL
+    55,   // D3DRS_STENCILPASS
+    56,   // D3DRS_STENCILFUNC
+    57,   // D3DRS_STENCILREF
+    58,   // D3DRS_STENCILMASK
+    59,   // D3DRS_STENCILWRITEMASK
+    60,   // D3DRS_TEXTUREFACTOR
+    128,  // D3DRS_WRAP0
+    129,  // D3DRS_WRAP1
+    130,  // D3DRS_WRAP2
+    131,  // D3DRS_WRAP3
+    132,  // D3DRS_WRAP4
+    133,  // D3DRS_WRAP5
+    134,  // D3DRS_WRAP6
+    135,  // D3DRS_WRAP7
+    142,  // D3DRS_LOCALVIEWER
+    145,  // D3DRS_DIFFUSEMATERIALSOURCE
+    146,  // D3DRS_SPECULARMATERIALSOURCE
+    147,  // D3DRS_AMBIENTMATERIALSOURCE
+    148,  // D3DRS_EMISSIVEMATERIALSOURCE
+    168,  // D3DRS_COLORWRITEENABLE
+    171,  // D3DRS_BLENDOP
+    174,  // D3DRS_SCISSORTESTENABLE
+    175,  // D3DRS_SLOPESCALEDEPTHBIAS
+    176,  // D3DRS_ANTIALIASEDLINEENABLE
+    185,  // D3DRS_TWOSIDEDSTENCILMODE
+    186,  // D3DRS_CCW_STENCILFAIL
+    187,  // D3DRS_CCW_STENCILZFAIL
+    188,  // D3DRS_CCW_STENCILPASS
+    189,  // D3DRS_CCW_STENCILFUNC
+    190,  // D3DRS_COLORWRITEENABLE1
+    191,  // D3DRS_COLORWRITEENABLE2
+    192,  // D3DRS_COLORWRITEENABLE3
+    193,  // D3DRS_BLENDFACTOR
+    194,  // D3DRS_SRGBWRITEENABLE
+    195,  // D3DRS_DEPTHBIAS
+    198,  // D3DRS_WRAP8
+    199,  // D3DRS_WRAP9
+    200,  // D3DRS_WRAP10
+    201,  // D3DRS_WRAP11
+    202,  // D3DRS_WRAP12
+    203,  // D3DRS_WRAP13
+    204,  // D3DRS_WRAP14
+    205,  // D3DRS_WRAP15
+    206,  // D3DRS_SEPARATEALPHABLENDENABLE
+    207,  // D3DRS_SRCBLENDALPHA
+    208,  // D3DRS_DESTBLENDALPHA
+    209,  // D3DRS_BLENDOPALPHA
+};
+
+/// D3DSBT_VERTEXSTATE.
+inline constexpr u32 kVertexRenderStates[] = {
+    22,   // D3DRS_CULLMODE
+    28,   // D3DRS_FOGENABLE
+    34,   // D3DRS_FOGCOLOR
+    35,   // D3DRS_FOGTABLEMODE
+    36,   // D3DRS_FOGSTART
+    37,   // D3DRS_FOGEND
+    38,   // D3DRS_FOGDENSITY
+    48,   // D3DRS_RANGEFOGENABLE
+    136,  // D3DRS_CLIPPING
+    137,  // D3DRS_LIGHTING
+    139,  // D3DRS_AMBIENT
+    140,  // D3DRS_FOGVERTEXMODE
+    141,  // D3DRS_COLORVERTEX
+    142,  // D3DRS_LOCALVIEWER
+    143,  // D3DRS_NORMALIZENORMALS
+    145,  // D3DRS_DIFFUSEMATERIALSOURCE
+    146,  // D3DRS_SPECULARMATERIALSOURCE
+    147,  // D3DRS_AMBIENTMATERIALSOURCE
+    148,  // D3DRS_EMISSIVEMATERIALSOURCE
+    151,  // D3DRS_VERTEXBLEND
+    152,  // D3DRS_CLIPPLANEENABLE
+    154,  // D3DRS_POINTSIZE
+    155,  // D3DRS_POINTSIZE_MIN
+    156,  // D3DRS_POINTSPRITEENABLE
+    157,  // D3DRS_POINTSCALEENABLE
+    158,  // D3DRS_POINTSCALE_A
+    159,  // D3DRS_POINTSCALE_B
+    160,  // D3DRS_POINTSCALE_C
+    161,  // D3DRS_MULTISAMPLEANTIALIAS
+    162,  // D3DRS_MULTISAMPLEMASK
+    163,  // D3DRS_PATCHEDGESTYLE
+    166,  // D3DRS_POINTSIZE_MAX
+    167,  // D3DRS_INDEXEDVERTEXBLENDENABLE
+    170,  // D3DRS_TWEENFACTOR
+    172,  // D3DRS_POSITIONDEGREE
+    173,  // D3DRS_NORMALDEGREE
+    178,  // D3DRS_MINTESSELLATIONLEVEL
+    179,  // D3DRS_MAXTESSELLATIONLEVEL
+    180,  // D3DRS_ADAPTIVETESS_X
+    181,  // D3DRS_ADAPTIVETESS_Y
+    182,  // D3DRS_ADAPTIVETESS_Z
+    183,  // D3DRS_ADAPTIVETESS_W
+    184,  // D3DRS_ENABLEADAPTIVETESSELLATION
+};
+
+/// D3DSBT_PIXELSTATE, every texture stage.
+inline constexpr u32 kPixelStageStates[] = {
+    1,    // D3DTSS_COLOROP
+    2,    // D3DTSS_COLORARG1
+    3,    // D3DTSS_COLORARG2
+    4,    // D3DTSS_ALPHAOP
+    5,    // D3DTSS_ALPHAARG1
+    6,    // D3DTSS_ALPHAARG2
+    7,    // D3DTSS_BUMPENVMAT00
+    8,    // D3DTSS_BUMPENVMAT01
+    9,    // D3DTSS_BUMPENVMAT10
+    10,   // D3DTSS_BUMPENVMAT11
+    11,   // D3DTSS_TEXCOORDINDEX
+    22,   // D3DTSS_BUMPENVLSCALE
+    23,   // D3DTSS_BUMPENVLOFFSET
+    24,   // D3DTSS_TEXTURETRANSFORMFLAGS
+    26,   // D3DTSS_COLORARG0
+    27,   // D3DTSS_ALPHAARG0
+    28,   // D3DTSS_RESULTARG
+    32,   // D3DTSS_CONSTANT
+};
+
+/// D3DSBT_VERTEXSTATE, every texture stage.
+inline constexpr u32 kVertexStageStates[] = {
+    11,   // D3DTSS_TEXCOORDINDEX
+    24,   // D3DTSS_TEXTURETRANSFORMFLAGS
+};
+
+/// D3DSBT_PIXELSTATE, every sampler.
+inline constexpr u32 kPixelSamplerStates[] = {
+    1,    // D3DSAMP_ADDRESSU
+    2,    // D3DSAMP_ADDRESSV
+    3,    // D3DSAMP_ADDRESSW
+    4,    // D3DSAMP_BORDERCOLOR
+    5,    // D3DSAMP_MAGFILTER
+    6,    // D3DSAMP_MINFILTER
+    7,    // D3DSAMP_MIPFILTER
+    8,    // D3DSAMP_MIPMAPLODBIAS
+    9,    // D3DSAMP_MAXMIPLEVEL
+    10,   // D3DSAMP_MAXANISOTROPY
+    11,   // D3DSAMP_SRGBTEXTURE
+    12,   // D3DSAMP_ELEMENTINDEX
+};
+
+/// D3DSBT_VERTEXSTATE, every sampler.
+inline constexpr u32 kVertexSamplerStates[] = {
+    13,   // D3DSAMP_DMAPOFFSET
+};
+
+} // namespace vitreo::winapi::d3d9

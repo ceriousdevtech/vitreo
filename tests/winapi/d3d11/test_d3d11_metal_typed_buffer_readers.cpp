@@ -22,9 +22,9 @@ namespace {
 
 // Which shader stage reads the view, and through which binding model: t0
 // is inside the flat window, t9 past it (BACKEND_MAX_TEXTURE_SLOTS), so the
-// stage binds its views through a descriptor table -- UE5's shaders bind
-// that many. The vertex readers are UE's landscape vertex factory: the
-// per-section arrays are read in the vertex shader.
+// stage binds its views through a descriptor table, as shaders with many
+// resources need. The vertex readers stand for a terrain vertex shader, which
+// reads its per-section arrays from typed buffers.
 enum class Reader { PixelFlat, PixelTable, VertexFlat, VertexTable };
 
 class D3D11TypedBufferReaderTest

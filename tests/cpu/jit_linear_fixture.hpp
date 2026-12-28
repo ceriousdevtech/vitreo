@@ -264,6 +264,12 @@ public:
         delete;
 };
 
+/// Whether the 32-bit suites run through the guest's JIT view
+/// (VITREO_TEST_LINEAR32_VIEW), as 32-bit programs do.
+inline bool linear32_view_wanted() {
+    return std::getenv("VITREO_TEST_LINEAR32_VIEW") != nullptr;
+}
+
 class JitLinearTest : public ::testing::Test {
 protected:
     static void SetUpTestSuite() {
@@ -278,8 +284,12 @@ protected:
         JitCodeArena::reset_arena_reclaim_backoff();
         m_memory = std::make_unique<GuestMemory>();
         ASSERT_TRUE(m_memory->enable_linear_reservation(kReservation));
+        if (linear32_view_wanted()) ASSERT_TRUE(m_memory->enable_linear32_jit_view());
         ASSERT_TRUE(register_linear_reservation(m_memory->linear_base(),
                                                 kReservation));
+        if (linear32_view_wanted()) {
+            ASSERT_TRUE(register_linear32_jit_view(m_memory->linear_jit_view_base()));
+        }
         ASSERT_TRUE(m_memory->map_region(kCode, 0x4000, MemoryProtection::ReadWrite));
         ASSERT_TRUE(m_memory->map_region(kData, kDataSize, MemoryProtection::ReadWrite));
         m_jit = std::make_unique<JitCompiler>(*m_memory);
@@ -288,7 +298,9 @@ protected:
     }
 
     void TearDown() override {
-        if (m_memory) unregister_linear_reservation(m_memory->linear_base());
+        if (!m_memory) return;
+        if (m_memory->linear_jit_view_enabled()) unregister_linear_jit_view();
+        unregister_linear_reservation(m_memory->linear_base());
     }
 
     BasicBlock build_block(const std::vector<u8>& code) {

@@ -189,8 +189,10 @@ struct Parameter {
 class Translator {
 public:
     Translator(const u32* tokens, usize count, const u32* stage_ttf,
-               usize stage_ttf_count, const u8* stage_dims = nullptr)
-        : m_tokens(tokens), m_count(count) {
+               usize stage_ttf_count, const u8* stage_dims = nullptr,
+               u32 depth_compare_mask = 0)
+        : m_tokens(tokens), m_count(count),
+          m_depth_compare_mask(depth_compare_mask) {
         if (stage_ttf != nullptr && stage_ttf_count > 0) {
             const usize n = std::min(stage_ttf_count, m_stage_ttf.size());
             for (usize i = 0; i < n; ++i) m_stage_ttf[i] = stage_ttf[i];
@@ -292,6 +294,54 @@ private:
     [[nodiscard]] bool assign_scalar(const Parameter& dst,
                                      const std::string& scalar);
 
+    /// The dimension sampler @p sampler reads: its declaration's, or in
+    /// ps_1_x, which declares none, the bound texture's.
+    [[nodiscard]] u8 sampler_dimension(u32 sampler) const {
+        return m_result.major == 1 ? m_stage_dim[sampler]
+                                   : m_sampler_dim[sampler];
+    }
+
+    /// A read of @p sampler is a depth comparison (depth_compare_mask).
+    [[nodiscard]] bool compares_depth(u32 sampler) const {
+        const u8 dim = sampler_dimension(sampler);
+        return sampler < 16u && ((m_depth_compare_mask >> sampler) & 1u) != 0 &&
+               dim != 3 && dim != 4;
+    }
+
+    /// The Metal parameter type of @p sampler's texture.
+    [[nodiscard]] const char* texture_type(u32 sampler) const {
+        if (compares_depth(sampler)) return "depth2d<float>";
+        const u8 dim = sampler_dimension(sampler);
+        return dim == 3   ? "texturecube<float>"
+               : dim == 4 ? "texture3d<float>"
+                          : "texture2d<float>";
+    }
+
+    /// Read @p sampler at @p coord. @p reference is the depth a depth
+    /// texture is compared with, @p option a Metal LOD option or empty.
+    [[nodiscard]] std::string sample_call(u32 sampler, const std::string& coord,
+                                          const std::string& reference,
+                                          const std::string& option = {}) const {
+        const std::string index = std::to_string(sampler);
+        const std::string tail = option.empty() ? ")" : ", " + option + ")";
+        if (compares_depth(sampler)) {
+            // The stored depths are UNORM: a reference beyond their range
+            // compares as its nearest end.
+            return "float4(tex" + index + ".sample_compare(samp" + index + ", " +
+                   coord + ", saturate(" + reference + ")" + tail + ")";
+        }
+        return "tex" + index + ".sample(samp" + index + ", " + coord + tail;
+    }
+
+    /// The z of ps_1_x stage @p stage's coordinate, divided like its u and v.
+    [[nodiscard]] std::string sm1_sample_reference(u32 stage,
+                                                   const std::string& tc4) const {
+        const u32 ttf = stage < m_stage_ttf.size() ? m_stage_ttf[stage] : 0u;
+        const std::string z = "(" + tc4 + ").z";
+        if ((ttf & 0x100u) == 0) return z;
+        return z + " / (" + tc4 + ")." + ((ttf & 0xFFu) == 3u ? "z" : "w");
+    }
+
     /// Emit a 2D UV expression for SM1 `tex`, honouring runtime
     /// D3DTTFF_PROJECTED (COUNT3→÷z, COUNT4→÷w) for the sampler stage.
     [[nodiscard]] std::string sm1_sample_uv(u32 stage,
@@ -304,8 +354,7 @@ private:
         // still divides by the last element (.w). COUNT3 → ÷z, COUNT4 → ÷w.
         if (projected) {
             const char* denom = (count == 3u) ? "z" : "w";
-            return "((" + tc4 + ").xy / max(abs((" + tc4 + ")." + denom +
-                   "), 1e-6))";
+            return "((" + tc4 + ").xy / (" + tc4 + ")." + denom + ")";
         }
         return "(" + tc4 + ").xy";
     }
@@ -362,6 +411,7 @@ private:
     const u32* m_tokens;
     usize m_count;
     usize m_position{0};
+    u32 m_depth_compare_mask{0};
     /// D3DTSS_TEXTURETRANSFORMFLAGS per sampler stage (ps_1_x projective).
     std::array<u32, 16> m_stage_ttf{};
     /// ps_1_x: the D3DSTT_* of the texture bound to each stage (2 = 2D,

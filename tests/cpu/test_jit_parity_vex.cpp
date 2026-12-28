@@ -11,9 +11,9 @@
 //
 // A VEX form is three-operand (dst := vvvv OP rm) and zeroes YMM[255:128] of
 // the destination (Intel SDM Vol. 2, "VEX Encoding"). Lowering it as the
-// legacy `dst OP= rm` silently computes into the wrong register -- which is how
-// BoringSSL's AVX SHA-256/GHASH paths produced wrong key material and every
-// in-guest TLS 1.3 handshake failed with bad_record_mac.
+// legacy `dst OP= rm` silently computes into the wrong register: a crypto
+// library's AVX SHA-256/GHASH code would then produce wrong key material, and
+// every TLS 1.3 handshake would fail with bad_record_mac.
 // ---------------------------------------------------------------------------
 namespace {
 void seed_xmm_pattern(CpuState& cpu) {
@@ -115,13 +115,13 @@ TEST_F(JitParityTest, Vex128ZeroesDestinationUpperLane) {
 // twice -- once over sse.xmm[], once over avx.ymm_high[] -- for the
 // element-wise forms on its allowlist. It is driven from compile_sse, not from
 // compile_64bit, so a 32-bit (compatibility mode) block gets the split too.
-// VEX.256 is architecturally legal in compatibility mode and BoringSSL emits
-// it from 32-bit code, so this is a live path for Battle.net/Chrome/Steam.
+// VEX.256 is architecturally legal in compatibility mode and crypto libraries
+// emit it from 32-bit code, so 32-bit programs reach this path.
 //
 // Every test here is check_native_parity: with VITREO_JIT_NO_DELEGATE set, a
 // lowering that quietly hands the instruction back to the interpreter fails to
 // compile instead of silently satisfying the value comparison. And check_xmm
-// now diffs avx.ymm_high, so a stale or lane-blind high half is visible.
+// diffs avx.ymm_high, so a stale or lane-blind high half is visible.
 // ---------------------------------------------------------------------------
 namespace {
 /// Distinct data in both lanes, with the high lane deliberately not a function
@@ -313,7 +313,7 @@ TEST_F(JitParityTest, Native32BitVex256MemorySource) {
 }
 
 // VEX.256 pure MOV forms in a 32-BIT block. VEX.256 is legal in compatibility
-// mode and BoringSSL emits it, so this path is reachable in real guests.
+// mode and crypto libraries emit it, so 32-bit programs reach this path.
 //
 // In a 64-bit block these are claimed by compile_64bit's dedicated 256-bit
 // arms (via vex256_move_lowered_natively in ops64.cpp), so compile_sse never

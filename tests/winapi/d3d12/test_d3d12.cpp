@@ -13,6 +13,7 @@
 #include "winapi/graphics/d3d12/d3d12_internal.hpp"
 #include "winapi/graphics/d3d12/d3d12_root_signature.hpp"
 #include "winapi/graphics/d3d12/d3d12_switches.hpp"
+#include "winapi/graphics/common/gpu_event_signaler.hpp"
 #include "winapi/graphics/dcomp/dcomp.hpp"
 #include "winapi/graphics/d3d11/d3d11.hpp"
 #include "winapi/graphics/dxgi/dxgi.hpp"
@@ -603,6 +604,12 @@ public:
         return false;
     }
     void flush() override { ++flushes; }
+    /// What flush_completion() returns, for a test that holds it up.
+    std::shared_ptr<::vitreo::graphics::GpuCompletion> completion;
+    std::shared_ptr<::vitreo::graphics::GpuCompletion> flush_completion() override {
+        flush();
+        return completion;
+    }
     struct PollableCompletion final : ::vitreo::graphics::GpuCompletion {
         std::atomic<bool> done{false};
         bool ready() const override { return done; }
@@ -938,7 +945,15 @@ public:
     template <typename Handler>
     u64 invoke(const Handler& handler, const std::vector<Arg>& args,
                bool wide_return, usize stdcall_bytes, const std::string& name) {
-        cpu.gpr.rsp = kStack;
+        return invoke_on(cpu, kStack, handler, args, wide_return, stdcall_bytes, name);
+    }
+
+    /// The same with the registers and the stack of another guest thread.
+    template <typename Handler>
+    u64 invoke_on(cpu::CpuState& cpu, GuestAddr stack, const Handler& handler,
+                  const std::vector<Arg>& args,
+               bool wide_return, usize stdcall_bytes, const std::string& name) {
+        cpu.gpr.rsp = stack;
         cpu.gpr.rax = 0xCCCCCCCCCCCCCCCCull;
         if (!m_is_64bit) cpu.gpr.rdx = 0xCCCCCCCCCCCCCCCCull;
         if (m_is_64bit) {
@@ -947,19 +962,19 @@ public:
                 if (i < 4) {
                     *regs[i] = args[i].value;
                 } else {
-                    EXPECT_TRUE(memory.write_u64(kStack + 0x28 + (i - 4) * 8,
+                    EXPECT_TRUE(memory.write_u64(stack + 0x28 + (i - 4) * 8,
                                                  args[i].value).is_ok());
                 }
             }
         } else {
             usize slot = 0;
             for (const Arg& a : args) {
-                EXPECT_TRUE(memory.write_u32(kStack + 4 + slot * 4,
+                EXPECT_TRUE(memory.write_u32(stack + 4 + slot * 4,
                                              static_cast<u32>(a.value)).is_ok());
                 ++slot;
                 if (a.wide) {
                     EXPECT_TRUE(memory.write_u32(
-                        kStack + 4 + slot * 4,
+                        stack + 4 + slot * 4,
                         static_cast<u32>(a.value >> 32)).is_ok());
                     ++slot;
                 }
@@ -1003,10 +1018,12 @@ public:
         return read_ptr(kOut);
     }
 
-    GuestAddr queue(GuestAddr dev, u32 type = D3D12_COMMAND_LIST_TYPE_DIRECT) {
+    GuestAddr queue(GuestAddr dev, u32 type = D3D12_COMMAND_LIST_TYPE_DIRECT,
+                    u32 priority = D3D12_COMMAND_QUEUE_PRIORITY_NORMAL) {
         const auto& l = layout::D3D12_COMMAND_QUEUE_DESC[m_is_64bit];
         for (u32 i = 0; i < l.size; i += 4) w32(kDesc + i, 0);
         w32(kDesc + l.Type, type);
+        w32(kDesc + l.Priority, priority);
         EXPECT_EQ(com(dev, DeviceSlot::CreateCommandQueue,
                       {{kDesc}, {iid(IID_ID3D12COMMANDQUEUE)}, {kOut}}),
                   S_OK);
@@ -1337,6 +1354,233 @@ TEST_P(D3D12Test, DescriptorHeapHandlesUseTheHiddenReturnPointer) {
               E_INVALIDARG);
 }
 
+/// A heap of @p count CBV/SRV/UAV (or @p type) descriptors.
+GuestAddr descriptor_heap(Harness& h, GuestAddr dev, u32 count, bool visible = false,
+                          u32 type = D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV) {
+    const auto& l = layout::D3D12_DESCRIPTOR_HEAP_DESC[h.m_is_64bit];
+    h.w32(kDesc + l.Type, type);
+    h.w32(kDesc + l.NumDescriptors, count);
+    h.w32(kDesc + l.Flags, visible ? D3D12_DESCRIPTOR_HEAP_FLAG_SHADER_VISIBLE : 0u);
+    h.w32(kDesc + l.NodeMask, 0);
+    EXPECT_EQ(h.com(dev, DeviceSlot::CreateDescriptorHeap,
+                    {{kDesc}, {h.iid(IID_ID3D12DESCRIPTORHEAP)}, {kOut}}),
+              S_OK);
+    return h.read_ptr(kOut);
+}
+
+GuestAddr first_cpu_handle(Harness& h, GuestAddr heap) {
+    (void)h.com(heap, DescriptorHeapSlot::GetCPUDescriptorHandleForHeapStart, {{kOut2}});
+    return h.read_ptr(kOut2);
+}
+
+// A handle names a descriptor of the heap it was made from for as long as that
+// heap lives, whatever other heaps come and go around it.
+TEST_P(D3D12Test, CpuHandlesNameTheirHeapAsHeapsComeAndGo) {
+    Frontend& frontend = h->manager->frontend();
+    const GuestAddr dev = h->device();
+    const u64 step = frontend.descriptor_increment();
+    struct Live {
+        GuestAddr heap;
+        GuestAddr start;
+        u32 count;
+    };
+    std::vector<Live> live;
+    const auto add = [&](u32 count) {
+        const GuestAddr heap = descriptor_heap(*h, dev, count);
+        live.push_back({heap, first_cpu_handle(*h, heap), count});
+    };
+    const auto check = [&] {
+        for (const Live& l : live) {
+            const auto* object = frontend.find<DescriptorHeap>(l.heap, Kind::DescriptorHeap);
+            ASSERT_NE(object, nullptr);
+            for (const u32 index : {0u, l.count / 2u, l.count - 1u}) {
+                DescriptorHeap* found = nullptr;
+                EXPECT_EQ(frontend.cpu_descriptor(l.start + index * step, &found),
+                          &object->records[index]);
+                EXPECT_EQ(found, object);
+            }
+            EXPECT_EQ(frontend.cpu_descriptor(l.start + l.count * step), nullptr);
+            EXPECT_EQ(frontend.cpu_descriptor(l.start + 1u), nullptr);
+        }
+    };
+    // 2048 descriptors fill 64 KB of handles.
+    for (u32 i = 0; i < 30; ++i) add(i % 5 == 4 ? 2049u + i * 700u : 1u + i * 64u);
+    check();
+    std::vector<GuestAddr> gone;
+    for (usize i = 0; i < live.size(); i += 2) {
+        gone.push_back(live[i].start);
+        EXPECT_EQ(h->com(live[i].heap, 2, {}), 0u);
+        live.erase(live.begin() + static_cast<std::ptrdiff_t>(i));
+    }
+    for (const GuestAddr start : gone) EXPECT_EQ(frontend.cpu_descriptor(start), nullptr);
+    check();
+    for (u32 i = 0; i < 20; ++i) add(i % 4 == 3 ? 5000u : 10u + i);
+    check();
+    EXPECT_EQ(frontend.cpu_descriptor(0), nullptr);
+    EXPECT_EQ(frontend.cpu_descriptor(0x1000), nullptr);
+    EXPECT_EQ(frontend.cpu_descriptor(~GuestAddr{0} - 31u), nullptr);
+}
+
+// Learn (CopyDescriptors): "pSrcDescriptorRangeSizes ... can be NULL. If so,
+// all ranges are assumed to be of size 1": the call and one that says so copy
+// the same descriptors, and neither copies when a source is no descriptor.
+TEST_P(D3D12Test, CopyDescriptorsWithNoSourceSizesCopiesOneOfEach) {
+    Frontend& frontend = h->manager->frontend();
+    const GuestAddr dev = h->device();
+    const u64 step = frontend.descriptor_increment();
+    constexpr u32 kSources = 300, kTargets = 200;
+    const GuestAddr offline = first_cpu_handle(*h, descriptor_heap(*h, dev, kSources));
+    const GuestAddr other = first_cpu_handle(*h, descriptor_heap(*h, dev, kSources));
+    const GuestAddr samplers = first_cpu_handle(
+        *h, descriptor_heap(*h, dev, 8, false, D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER));
+    // [0] is filled by the call with null sizes, [1] by the one with ones.
+    const GuestAddr heaps[2] = {descriptor_heap(*h, dev, kTargets, true),
+                                descriptor_heap(*h, dev, kTargets, true)};
+    const GuestAddr targets[2] = {first_cpu_handle(*h, heaps[0]), first_cpu_handle(*h, heaps[1])};
+    const auto fill = [&](GuestAddr start, u32 count, u32 tag) {
+        const auto& cbv = layout::D3D12_CONSTANT_BUFFER_VIEW_DESC[GetParam()];
+        for (u32 i = 0; i < count; ++i) {
+            h->w64(kDesc + cbv.BufferLocation, u64{tag + i} * 256u);
+            h->w32(kDesc + cbv.SizeInBytes, 256);
+            (void)h->com(dev, DeviceSlot::CreateConstantBufferView,
+                         {{kDesc}, {start + i * step}});
+        }
+    };
+    fill(offline, kSources, 0x1000);
+    fill(other, kSources, 0x2000);
+    for (const GuestAddr target : targets) fill(target, kTargets, 0x3000);
+    const GuestAddr ones = kData + 0x8000, starts = kData + 0x9000;
+    for (u32 i = 0; i < 128; ++i) h->w32(ones + i * 4, 1);
+    const auto records = [&](u32 which) -> const DescriptorRecords& {
+        return frontend.find<DescriptorHeap>(heaps[which], Kind::DescriptorHeap)->records;
+    };
+    // @p source answers per target heap: they differ where a source lies in
+    // the target heap itself.
+    const auto copy = [&](u32 first, std::optional<u32> size, const auto& source, u32 count) {
+        for (u32 which = 0; which < 2; ++which) {
+            for (u32 i = 0; i < count; ++i) {
+                h->write_ptr(starts + i * h->ptr_size(), source(which, i));
+            }
+            h->write_ptr(kArray, targets[which] + first * step);
+            h->w32(kArray + 0x40, size.value_or(0));
+            (void)h->com(dev, DeviceSlot::CopyDescriptors,
+                         {{1}, {kArray}, {size ? kArray + 0x40 : 0}, {count}, {starts},
+                          {which == 0 ? 0 : ones}, {D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV}});
+        }
+        u32 copied = 0;
+        for (u32 slot = 0; slot < kTargets; ++slot) {
+            EXPECT_EQ(records(0)[slot].first_element, records(1)[slot].first_element) << slot;
+            copied += records(0)[slot].first_element != u64{0x3000 + slot} * 256u ? 1 : 0;
+        }
+        for (const GuestAddr target : targets) fill(target, kTargets, 0x3000);
+        return copied;
+    };
+    const auto scattered = [&](u32, u32 i) {
+        return (i % 3 == 0 ? other : offline) + (i * 37u % kSources) * step;
+    };
+    EXPECT_EQ(copy(0, 1, scattered, 1), 1u);
+    EXPECT_EQ(copy(5, std::nullopt, scattered, 1), 1u);
+    EXPECT_EQ(copy(5, std::nullopt, scattered, 3), 1u) << "one destination";
+    EXPECT_EQ(copy(60, 10, scattered, 10), 10u) << "across a group of 64 slots";
+    EXPECT_EQ(copy(1, 64, scattered, 64), 64u);
+    EXPECT_EQ(copy(1, 65, scattered, 65), 65u);
+    EXPECT_EQ(copy(1, 4, scattered, 9), 4u) << "fewer destinations than sources";
+    EXPECT_EQ(copy(1, 9, scattered, 4), 4u) << "fewer sources than destinations";
+    EXPECT_EQ(copy(kTargets - 3, 3, scattered, 3), 3u) << "to the heap's end";
+    EXPECT_EQ(copy(0, 0, scattered, 3), 0u);
+    const auto with = [&](u32 at, GuestAddr handle) {
+        return [&, at, handle](u32 which, u32 i) { return i == at ? handle : scattered(which, i); };
+    };
+    EXPECT_EQ(copy(0, 6, with(4, 0), 6), 0u) << "a source that is no handle";
+    EXPECT_EQ(copy(0, 4, with(4, offline + kSources * step), 6), 0u) << "not even one not used";
+    EXPECT_EQ(copy(0, 6, with(2, samplers), 6), 0u) << "a source of another type";
+    // Sources in the destination heap: each is read before any is written.
+    EXPECT_EQ(copy(0, 8, [&](u32 which, u32 i) { return targets[which] + (i + 4) * step; }, 8), 8u);
+}
+
+// A structure is read as far as it is readable, like each of its fields.
+TEST_P(D3D12Test, ADescriptionThatEndsWithItsPageKeepsItsReadableFields) {
+    Frontend& frontend = h->manager->frontend();
+    const GuestAddr dev = h->device();
+    const GuestAddr heap = descriptor_heap(*h, dev, 2);
+    const GuestAddr start = first_cpu_handle(*h, heap);
+    const auto& srv = layout::D3D12_SHADER_RESOURCE_VIEW_DESC[GetParam()];
+    for (const bool whole : {true, false}) {
+        SCOPED_TRACE(whole);
+        // Nothing is mapped at the end of kData.
+        const GuestAddr desc = kData + kDataSize - (whole ? srv.size : srv.Buffer_StructureByteStride);
+        for (GuestAddr at = desc; at < kData + kDataSize; at += 4) h->w32(at, 0);
+        h->w32(desc + srv.ViewDimension, D3D12_SRV_DIMENSION_BUFFER);
+        h->w32(desc + srv.Shader4ComponentMapping, D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING);
+        h->w64(desc + srv.Buffer_FirstElement, 7);
+        h->w32(desc + srv.Buffer_NumElements, 21);
+        if (whole) h->w32(desc + srv.Buffer_StructureByteStride, 12);
+        (void)h->com(dev, DeviceSlot::CreateShaderResourceView, {{0}, {desc}, {start}});
+        const Descriptor& view =
+            frontend.find<DescriptorHeap>(heap, Kind::DescriptorHeap)->records[0];
+        EXPECT_EQ(view.dimension, u32{D3D12_SRV_DIMENSION_BUFFER});
+        EXPECT_EQ(view.first_element, 7u);
+        EXPECT_EQ(view.num_elements, 21u);
+        EXPECT_EQ(view.structure_stride, whole ? 12u : 0u);
+    }
+}
+
+// Arrays longer than what is copied from the guest at a time.
+TEST_P(D3D12Test, LongArraysOfViewsAndBarriersAreReadToTheirEnd) {
+    const GuestAddr dev = h->device();
+    const GuestAddr allocator = h->allocator(dev);
+    GuestAddr list = 0;
+    ASSERT_EQ(h->try_list(dev, allocator, list), S_OK);
+    const auto recorded = [&]() -> const CommandStore& {
+        return h->manager->frontend().find<CommandList>(list, Kind::CommandList)->recording->commands;
+    };
+    const auto& vbv = layout::D3D12_VERTEX_BUFFER_VIEW[GetParam()];
+    const GuestAddr views = kData + 0x8000;
+    for (u32 i = 0; i < 40; ++i) {
+        h->w64(views + i * vbv.size + vbv.BufferLocation, 0x10000u + i);
+        h->w32(views + i * vbv.size + vbv.SizeInBytes, 100u + i);
+        h->w32(views + i * vbv.size + vbv.StrideInBytes, i);
+    }
+    (void)h->com(list, GraphicsCommandListSlot::IASetVertexBuffers, {{2}, {40}, {views}});
+    (void)h->com(list, GraphicsCommandListSlot::IASetVertexBuffers, {{1}, {3}, {0}});
+    ASSERT_EQ(recorded().size(), 2u);
+    const auto& set = std::get<cmd::SetVertexBuffers>(recorded()[0]);
+    ASSERT_EQ(set.views.size(), 30u);
+    for (u32 i = 0; i < 30; ++i) {
+        EXPECT_EQ(set.views[i].va, 0x10000u + i);
+        EXPECT_EQ(set.views[i].size, 100u + i);
+        EXPECT_EQ(set.views[i].stride, i);
+    }
+    const auto& none = std::get<cmd::SetVertexBuffers>(recorded()[1]);
+    ASSERT_EQ(none.views.size(), 3u);
+    for (const VertexBufferView& view : none.views) {
+        EXPECT_EQ(view.va | view.size | view.stride, 0u);
+    }
+
+    GuestAddr buffer = 0;
+    ASSERT_EQ(h->buffer(dev, D3D12_HEAP_TYPE_DEFAULT, 4096, D3D12_RESOURCE_STATE_COMMON, buffer,
+                        D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS),
+              S_OK);
+    const auto& barrier = layout::D3D12_RESOURCE_BARRIER[GetParam()];
+    const GuestAddr barriers = kData + 0x9000;
+    constexpr u32 kBarriers = 70;
+    for (u32 i = 0; i < kBarriers; ++i) {
+        const GuestAddr at = barriers + i * barrier.size;
+        for (u32 byte = 0; byte < barrier.size; byte += 4) h->w32(at + byte, 0);
+        h->w32(at + barrier.Type, D3D12_RESOURCE_BARRIER_TYPE_UAV);
+        h->write_ptr(at + barrier.UAV_pResource, buffer);
+    }
+    (void)h->com(list, GraphicsCommandListSlot::ResourceBarrier, {{kBarriers}, {barriers}});
+    EXPECT_EQ(recorded().size(), 3u);
+    EXPECT_EQ(h->com(list, GraphicsCommandListSlot::Close, {}), S_OK);
+    // The last of them is looked at too.
+    h->write_ptr(barriers + (kBarriers - 1) * barrier.size + barrier.UAV_pResource, dev);
+    ASSERT_EQ(h->com(allocator, CommandAllocatorSlot::Reset, {}), S_OK);
+    ASSERT_EQ(h->com(list, GraphicsCommandListSlot::Reset, {{allocator}, {0}}), S_OK);
+    (void)h->com(list, GraphicsCommandListSlot::ResourceBarrier, {{kBarriers}, {barriers}});
+    EXPECT_EQ(h->com(list, GraphicsCommandListSlot::Close, {}), E_INVALIDARG);
+}
+
 // =============================================================================
 // Resources and memory
 // =============================================================================
@@ -1467,7 +1711,7 @@ TEST_P(D3D12Test, ImmutableQueriesDoNotDrainRecordingOrReplay) {
         completed_while_recording &= worker.wait_until(deadline) == std::future_status::ready;
     }
     replay.reset();
-    recording.reset(); // unblock and join even with the old exclusive getter
+    recording.reset(); // unblock and join even if a getter takes the lock exclusively
     for (auto& worker : workers) worker.get();
     EXPECT_TRUE(completed_while_recording);
 }
@@ -2055,15 +2299,20 @@ TEST(D3D12StageOrder, CommonStagesLeaveOutRareGraphicsUses) {
     ::vitreo::graphics::DxbcBindingDeclaration view;
     view.opcode = 88;     // dcl_resource
     view.dimension = 1;   // buffer
-    pso.vs.declarations.push_back(view);
+    CompiledShader vs, ps, ds;
+    vs.declarations.push_back(view);
+    pso.vs = std::move(vs);
     view.dimension = 3;   // texture2d
-    pso.ps.declarations.push_back(view);
+    ps.declarations.push_back(view);
+    pso.ps = ps;
     EXPECT_FALSE(pipeline_reads_vertex_textures(pso));
-    pso.tessellation.domain_stage.declarations.push_back(view);
+    ds.declarations.push_back(view);
+    pso.tessellation.domain_stage = std::move(ds);
     EXPECT_TRUE(pipeline_reads_vertex_textures(pso));
     EXPECT_FALSE(pipeline_writes_from_graphics(pso));
     view.register_class = ::vitreo::graphics::DxbcRegisterClass::UnorderedAccess;
-    pso.ps.declarations.push_back(view);
+    ps.declarations.push_back(view);
+    pso.ps = std::move(ps);
     EXPECT_TRUE(pipeline_writes_from_graphics(pso));
 }
 
@@ -3021,6 +3270,326 @@ TEST_P(D3D12Test, VsyncPresentsQueueThreeFramesAndBlockAlone) {
     EXPECT_EQ(h->com(chain, SwapChainSlot::Release, {}), 0u);
 }
 
+// A queued Present is shown while another thread is inside a shared call,
+// and keeps no further call out meanwhile.
+TEST_P(D3D12Test, AsyncPresentIsShownBesideSharedCalls) {
+    if (!switches::d3d12::d3d12_present_async.enabled() ||
+        !switches::d3d12::d3d12_async_submit.enabled()) {
+        GTEST_SKIP() << "requires asynchronous Present";
+    }
+    using namespace std::chrono_literals;
+    attach_window(*h);
+    const GuestAddr dev = h->device();
+    const GuestAddr queue = h->queue(dev);
+    const GuestAddr fence = h->fence(dev, 7);
+    write_chain_desc(*h, 64, 48, 2);
+    GuestAddr chain = 0;
+    ASSERT_EQ(create_chain(*h, queue, chain), S_OK);
+    // The first Present creates the presenter (present()).
+    ASSERT_EQ(h->com(chain, SwapChainSlot::Present, {{0}, {0}}), S_OK);
+    h->backend.stream.clear();
+    auto& frontend = h->manager->frontend();
+    std::promise<void> entered, release;
+    std::thread inside([&, gate = release.get_future()] {
+        d3d12::FrontendLock held(frontend, d3d12::FrontendRwLock::Mode::Shared);
+        entered.set_value();
+        gate.wait();
+    });
+    entered.get_future().wait();
+    auto present = std::async(std::launch::async, [&] {
+        const auto result = h->com(chain, SwapChainSlot::Present, {{0}, {0}}, false, false);
+        frontend.drain_submissions();
+        return result;
+    });
+    const bool shown = present.wait_for(2s) == std::future_status::ready;
+    auto query = std::async(std::launch::async, [&] {
+        return h->com(fence, FenceSlot::GetCompletedValue, {}, false, false);
+    });
+    const bool others_run = query.wait_for(2s) == std::future_status::ready;
+    release.set_value();
+    inside.join();
+    EXPECT_EQ(present.get(), S_OK);
+    EXPECT_EQ(query.get(), 7u);
+    EXPECT_TRUE(shown);
+    EXPECT_TRUE(others_run);
+    EXPECT_EQ(h->backend.stream, (std::vector<std::string>{"present 64x48"}));
+    EXPECT_EQ(h->com(chain, SwapChainSlot::Release, {}), 0u);
+}
+
+usize presents_shown(const FakeBackend& backend);
+
+/// A guest thread of its own beside the harness's: registers, stack and
+/// output cells no other thread writes.
+struct ThreadGuest {
+    ThreadGuest(Harness& harness, usize index)
+        : h(harness), base(kData + 0x20000 + index * 0x1000) {
+        cpu.mode = h.cpu.mode;
+        EXPECT_TRUE(h.memory.write_bytes(iid, reinterpret_cast<const Byte*>(&IID_ID3D12RESOURCE),
+                                         sizeof(Guid)).is_ok());
+    }
+    u64 com(GuestAddr object, usize slot, std::vector<Harness::Arg> args, bool wide = false) {
+        const auto name = h.by_thunk.find(h.read_ptr(h.read_ptr(object) + slot * h.ptr_size()));
+        EXPECT_NE(name, h.by_thunk.end()) << "vtable slot " << slot;
+        if (name == h.by_thunk.end()) return ~0ull;
+        const ExportEntry* const entry = h.by_name.at(name->second);
+        args.insert(args.begin(), Harness::Arg{object});
+        return h.invoke_on(cpu, base + 0x800, [entry](Marshaler& m) { call_export(*entry, m); },
+                           args, wide, entry->stdcall_bytes, name->second);
+    }
+    Harness& h;
+    GuestAddr base;
+    GuestAddr iid{base + 0x100};
+    GuestAddr out{base + 0x200};
+    cpu::CpuState cpu;
+};
+
+// Queued Presents while other threads record, create, release, signal and
+// ask for the back buffer: every frame is shown, in its turn.
+TEST_P(D3D12Test, AsyncPresentsBesideRecordingCreationAndRelease) {
+    if (!switches::d3d12::d3d12_present_async.enabled() ||
+        !switches::d3d12::d3d12_async_submit.enabled()) {
+        GTEST_SKIP() << "requires asynchronous Present";
+    }
+    attach_window(*h);
+    const GuestAddr dev = h->device();
+    const GuestAddr queue = h->queue(dev);
+    const GuestAddr fence = h->fence(dev, 0);
+    write_chain_desc(*h, 64, 48, 3, 0x42 /* FRAME_LATENCY_WAITABLE | ALLOW_MODE_SWITCH */);
+    GuestAddr chain = 0;
+    ASSERT_EQ(create_chain(*h, queue, chain), S_OK);
+    h->backend.pollable_presents = true;
+    ASSERT_EQ(h->com(chain, SwapChainSlot::Present, {{0}, {0}}), S_OK);
+    GuestAddr upload = 0, target = 0;
+    ASSERT_EQ(h->buffer(dev, D3D12_HEAP_TYPE_DEFAULT, 256, D3D12_RESOURCE_STATE_COMMON, target),
+              S_OK);
+    // Last: it leaves kDesc and kDesc2 as the creating thread uses them.
+    ASSERT_EQ(h->buffer(dev, D3D12_HEAP_TYPE_UPLOAD, 256, D3D12_RESOURCE_STATE_GENERIC_READ,
+                        upload), S_OK);
+    std::array<GuestAddr, 2> allocators{}, lists{};
+    for (usize i = 0; i < 2; ++i) {
+        allocators[i] = h->allocator(dev);
+        ASSERT_EQ(h->try_list(dev, allocators[i], lists[i]), S_OK);
+        (void)h->com(lists[i], GraphicsCommandListSlot::CopyBufferRegion,
+                     {{target}, Harness::wide(0), {upload}, Harness::wide(0), Harness::wide(4)});
+        ASSERT_EQ(h->com(lists[i], GraphicsCommandListSlot::Close, {}), S_OK);
+    }
+    h->write_ptr(kArray, lists[0]);
+    h->backend.stream.clear();
+
+    std::atomic<bool> stop{false};
+    std::atomic<u32> started{0};
+    const auto run = [&](usize index, auto&& step) {
+        return std::thread([&, index, step]() mutable {
+            ThreadGuest guest(*h, index);
+            step(guest, 1u);
+            started.fetch_add(1);
+            for (u32 turn = 2; !stop.load() && !HasFailure(); ++turn) step(guest, turn);
+        });
+    };
+    std::array<std::thread, 3> threads{
+        run(0, [&](ThreadGuest& guest, u32) {
+            EXPECT_EQ(guest.com(allocators[1], CommandAllocatorSlot::Reset, {}), S_OK);
+            EXPECT_EQ(guest.com(lists[1], GraphicsCommandListSlot::Reset,
+                                {{allocators[1]}, {0}}), S_OK);
+            for (u64 at = 0; at < 64; at += 4) {
+                (void)guest.com(lists[1], GraphicsCommandListSlot::CopyBufferRegion,
+                                {{target}, Harness::wide(at), {upload}, Harness::wide(at),
+                                 Harness::wide(4)});
+            }
+            EXPECT_EQ(guest.com(lists[1], GraphicsCommandListSlot::Close, {}), S_OK);
+        }),
+        run(1, [&](ThreadGuest& guest, u32) {
+            EXPECT_EQ(guest.com(dev, DeviceSlot::CreateCommittedResource,
+                                {{kDesc}, {0}, {kDesc2}, {D3D12_RESOURCE_STATE_GENERIC_READ}, {0},
+                                 {guest.iid}, {guest.out}}), S_OK);
+            const GuestAddr made = h->read_ptr(guest.out);
+            EXPECT_NE(guest.com(made, ResourceSlot::GetGPUVirtualAddress, {}, true), 0u);
+            EXPECT_EQ(guest.com(made, ResourceSlot::Release, {}), 0u);
+        }),
+        run(2, [&, last = 0u](ThreadGuest& guest, u32 turn) mutable {
+            EXPECT_LT(guest.com(chain, SwapChainSlot::GetCurrentBackBufferIndex, {}), 3u);
+            EXPECT_EQ(guest.com(chain, SwapChainSlot::GetLastPresentCount, {{guest.out}}), S_OK);
+            EXPECT_GE(h->r32(guest.out), last);
+            last = h->r32(guest.out);
+            EXPECT_EQ(guest.com(fence, FenceSlot::Signal, {Harness::wide(turn)}), S_OK);
+            EXPECT_EQ(guest.com(fence, FenceSlot::GetCompletedValue, {}, true), turn);
+        })};
+    while (started.load() != threads.size()) std::this_thread::yield();
+    constexpr usize kFrames = 400;
+    for (usize frame = 0; frame < kFrames; ++frame) {
+        (void)h->com(queue, CommandQueueSlot::ExecuteCommandLists, {{1}, {kArray}}, false, false);
+        EXPECT_EQ(h->com(chain, SwapChainSlot::Present, {{0}, {0}}, false, false), S_OK);
+    }
+    stop = true;
+    for (auto& thread : threads) thread.join();
+    h->manager->frontend().drain_submissions();
+    EXPECT_EQ(presents_shown(h->backend), kFrames);
+    ASSERT_EQ(h->com(chain, SwapChainSlot::GetLastPresentCount, {{kOut2}}), S_OK);
+    EXPECT_EQ(h->r32(kOut2), kFrames + 1);
+    EXPECT_EQ(h->com(chain, SwapChainSlot::GetCurrentBackBufferIndex, {}), (kFrames + 1) % 3);
+    // Each frame's copy ran before the frame was shown.
+    usize copies = 0, shown = 0;
+    for (const std::string& op : h->backend.stream) {
+        copies += op == "copy 4";
+        if (op == "present 64x48") EXPECT_EQ(copies, ++shown);
+    }
+    EXPECT_EQ(h->com(chain, SwapChainSlot::Release, {}), 0u);
+}
+
+// ResizeBuffers, then the last Release, straight after Presents while another
+// thread creates and releases: the queued frames are shown first, each at the
+// size it was presented with.
+TEST_P(D3D12Test, ResizeBuffersAndReleaseRightAfterAsyncPresents) {
+    if (!switches::d3d12::d3d12_present_async.enabled() ||
+        !switches::d3d12::d3d12_async_submit.enabled()) {
+        GTEST_SKIP() << "requires asynchronous Present";
+    }
+    attach_window(*h);
+    const GuestAddr dev = h->device();
+    const GuestAddr queue = h->queue(dev);
+    write_chain_desc(*h, 64, 48, 3, 0x42);
+    GuestAddr chain = 0, buffer = 0;
+    ASSERT_EQ(create_chain(*h, queue, chain), S_OK);
+    h->backend.pollable_presents = true;
+    ASSERT_EQ(h->com(chain, SwapChainSlot::Present, {{0}, {0}}), S_OK);
+    ASSERT_EQ(h->buffer(dev, D3D12_HEAP_TYPE_UPLOAD, 256, D3D12_RESOURCE_STATE_GENERIC_READ,
+                        buffer), S_OK);
+    h->backend.stream.clear();
+    std::atomic<bool> stop{false};
+    std::thread creator([&] {
+        ThreadGuest guest(*h, 0);
+        while (!stop.load() && !HasFailure()) {
+            EXPECT_EQ(guest.com(dev, DeviceSlot::CreateCommittedResource,
+                                {{kDesc}, {0}, {kDesc2}, {D3D12_RESOURCE_STATE_GENERIC_READ}, {0},
+                                 {guest.iid}, {guest.out}}), S_OK);
+            EXPECT_EQ(guest.com(h->read_ptr(guest.out), ResourceSlot::Release, {}), 0u);
+        }
+    });
+    const auto present = [&] {
+        EXPECT_EQ(h->com(chain, SwapChainSlot::Present, {{0}, {0}}, false, false), S_OK);
+    };
+    for (u32 round = 0; round < 60; ++round) {
+        SCOPED_TRACE(round);
+        const bool small = round % 2 == 0;
+        present();
+        present();
+        EXPECT_EQ(h->com(chain, SwapChainSlot::ResizeBuffers,
+                         {{0}, {small ? 80u : 64u}, {small ? 60u : 48u}, {0}, {0x42}}, false, false),
+                  S_OK);
+        const std::string frame = small ? "present 64x48" : "present 80x60";
+        EXPECT_EQ(h->backend.stream, (std::vector<std::string>{frame, frame}));
+        h->backend.stream.clear();
+        EXPECT_EQ(h->com(chain, SwapChainSlot::GetCurrentBackBufferIndex, {}, false, false), 0u);
+    }
+    present();
+    present();
+    EXPECT_EQ(h->com(chain, SwapChainSlot::Release, {}, false, false), 0u);
+    EXPECT_EQ(presents_shown(h->backend), 2u);
+    stop = true;
+    creator.join();
+}
+
+// Frames that make no exclusive call: a resource whose last Release was a
+// shared call is destroyed all the same, after some Presents.
+TEST_P(D3D12Test, AsyncPresentsDestroyWhatSharedCallsReleased) {
+    if (!switches::d3d12::d3d12_present_async.enabled() ||
+        !switches::d3d12::d3d12_async_submit.enabled() ||
+        !switches::d3d12::d3d12_deferred_release.enabled()) {
+        GTEST_SKIP() << "requires asynchronous Present and shared Release";
+    }
+    attach_window(*h);
+    const GuestAddr dev = h->device();
+    const GuestAddr queue = h->queue(dev);
+    write_chain_desc(*h, 64, 48, 2);
+    GuestAddr chain = 0, buffer = 0;
+    ASSERT_EQ(create_chain(*h, queue, chain), S_OK);
+    ASSERT_EQ(h->com(chain, SwapChainSlot::Present, {{0}, {0}}), S_OK);
+    auto& frontend = h->manager->frontend();
+    ASSERT_EQ(h->buffer(dev, D3D12_HEAP_TYPE_DEFAULT, 256, D3D12_RESOURCE_STATE_COMMON, buffer),
+              S_OK);
+    EXPECT_EQ(h->com(buffer, ResourceSlot::Release, {}), 0u);
+    const auto there = [&] {
+        d3d12::FrontendLock held(frontend, d3d12::FrontendRwLock::Mode::Shared);
+        return frontend.find_object(buffer) != nullptr;
+    };
+    ASSERT_TRUE(there()) << "the last Release was not a shared call";
+    for (u32 frame = 0; frame < d3d12::Frontend::kTidyPresents; ++frame) {
+        EXPECT_EQ(h->com(chain, SwapChainSlot::Present, {{0}, {0}}), S_OK);
+    }
+    EXPECT_FALSE(there());
+    EXPECT_EQ(h->com(chain, SwapChainSlot::Release, {}), 0u);
+}
+
+// MakeResident, Evict and EnqueueMakeResident run while another thread is
+// inside a shared call; the last reaches its fence value before it returns.
+TEST_P(D3D12Test, ResidencyCallsRunBesideSharedCalls) {
+    using namespace std::chrono_literals;
+    const GuestAddr dev = h->device();
+    const GuestAddr fence = h->fence(dev, 0);
+    GuestAddr buffer = 0;
+    ASSERT_EQ(h->buffer(dev, D3D12_HEAP_TYPE_DEFAULT, 256, D3D12_RESOURCE_STATE_COMMON, buffer),
+              S_OK);
+    h->write_ptr(kArray, buffer);
+    auto& frontend = h->manager->frontend();
+    std::promise<void> entered, release;
+    std::thread inside([&, gate = release.get_future()] {
+        d3d12::FrontendLock held(frontend, d3d12::FrontendRwLock::Mode::Shared);
+        entered.set_value();
+        gate.wait();
+    });
+    entered.get_future().wait();
+    const auto enqueue = [&](u32 flags, u32 count, GuestAddr signalled, u64 value) {
+        return h->com(dev, DeviceSlot::EnqueueMakeResident,
+                      {{flags}, {count}, {kArray}, {signalled}, Harness::wide(value)}, false, false);
+    };
+    auto calls = std::async(std::launch::async, [&] {
+        EXPECT_EQ(h->com(dev, DeviceSlot::Evict, {{1}, {kArray}}, false, false), S_OK);
+        EXPECT_EQ(h->com(dev, DeviceSlot::MakeResident, {{1}, {kArray}}, false, false), S_OK);
+        EXPECT_EQ(h->com(dev, DeviceSlot::MakeResident, {{1}, {0}}, false, false), E_INVALIDARG);
+        EXPECT_EQ(enqueue(0, 1, fence, 5), S_OK);
+        EXPECT_EQ(h->com(fence, FenceSlot::GetCompletedValue, {}, false, false), 5u);
+        // Refused calls signal nothing.
+        EXPECT_EQ(enqueue(2, 1, fence, 9), E_INVALIDARG);
+        EXPECT_EQ(enqueue(0, 1, 0, 9), E_INVALIDARG);
+        EXPECT_EQ(h->com(fence, FenceSlot::GetCompletedValue, {}, false, false), 5u);
+    });
+    const bool ran = calls.wait_for(2s) == std::future_status::ready;
+    release.set_value();
+    inside.join();
+    calls.get();
+    EXPECT_TRUE(ran);
+}
+
+// The fence value EnqueueMakeResident reaches releases a queue that waits for
+// it, the Present held behind that wait included, as ID3D12Fence::Signal does.
+TEST_P(D3D12Test, EnqueueMakeResidentReleasesAHeldPresent) {
+    attach_window(*h);
+    const GuestAddr dev = h->device();
+    const GuestAddr queue = h->queue(dev);
+    const GuestAddr fence = h->fence(dev, 0);
+    write_chain_desc(*h, 64, 48, 2);
+    GuestAddr chain = 0;
+    ASSERT_EQ(create_chain(*h, queue, chain), S_OK);
+    ASSERT_EQ(h->com(chain, SwapChainSlot::Present, {{0}, {0}}), S_OK);
+    for (const u64 value : {5u, 6u}) {
+        SCOPED_TRACE(value == 5 ? "Signal" : "EnqueueMakeResident");
+        h->backend.stream.clear();
+        ASSERT_EQ(h->com(queue, CommandQueueSlot::Wait, {{fence}, Harness::wide(value)}), S_OK);
+        ASSERT_EQ(h->com(chain, SwapChainSlot::Present, {{0}, {0}}), S_OK);
+        EXPECT_TRUE(h->backend.stream.empty());
+        if (value == 5) {
+            ASSERT_EQ(h->com(fence, FenceSlot::Signal, {Harness::wide(value)}), S_OK);
+        } else {
+            ASSERT_EQ(h->com(dev, DeviceSlot::EnqueueMakeResident,
+                             {{0}, {0}, {0}, {fence}, Harness::wide(value)}), S_OK);
+        }
+        EXPECT_EQ(h->com(fence, FenceSlot::GetCompletedValue, {}, true), value);
+        EXPECT_EQ(h->backend.stream, (std::vector<std::string>{"wait " + std::to_string(value),
+                                                               "present 64x48"}));
+    }
+    EXPECT_EQ(h->com(chain, SwapChainSlot::Release, {}), 0u);
+}
+
 TEST_P(D3D12Test, AsyncPresentWaitsInItsGuestQueueOrder) {
     if (!switches::d3d12::d3d12_present_async.enabled() ||
         !switches::d3d12::d3d12_async_submit.enabled()) {
@@ -3118,6 +3687,10 @@ struct FullscreenWorld {
     bool app_active{true};
     bool focused{true};
     bool occluded{true};
+    /// Whether a window that asks for the foreground is given it.
+    bool gives_foreground{false};
+    std::vector<u64> foreground_asked;
+    std::function<void()> on_foreground;
     u32 client_w{120}, client_h{48};
     std::function<void()> on_enter;
     std::unique_ptr<DxgiManager> dxgi;
@@ -3182,6 +3755,12 @@ void attach_fullscreen_window(Harness& h, FullscreenWorld& w) {
     services.exclusive.has_keyboard_focus = [&w](u64) {
         return w.app_active && w.focused;
     };
+    services.exclusive.take_foreground = [&w](u64 hwnd) {
+        w.foreground_asked.push_back(hwnd);
+        if (w.on_foreground) w.on_foreground();
+        if (w.gives_foreground) w.app_active = w.focused = true;
+        return w.gives_foreground;
+    };
     h.manager->set_presentation_services(std::move(services));
 }
 
@@ -3207,13 +3786,13 @@ constexpr GuestAddr kModeDesc = kData + 0x1300;
 
 // Learn (IDXGISwapChain2::GetFrameLatencyWaitableObject): a chain created
 // with FRAME_LATENCY_WAITABLE_OBJECT paces itself on that object; Present
-// queues the frame and does not wait for the work submitted before it. UE4's
-// D3D12 chain (FRAME_LATENCY_WAITABLE_OBJECT | ALLOW_MODE_SWITCH, max latency
-// 1, exclusive full-screen) presents from its RHI thread every frame: a
-// Present that waited for the replay backlog held that thread each frame.
-// Windowed and in foreground exclusive full-screen, the Present returns
+// queues the frame and does not wait for the work submitted before it. A game
+// engine with such a chain (FRAME_LATENCY_WAITABLE_OBJECT | ALLOW_MODE_SWITCH,
+// max latency 1, exclusive full-screen) presents from its render thread every
+// frame: a Present that waits for the replay backlog holds that thread each
+// frame. Windowed and in foreground exclusive full-screen, the Present returns
 // S_OK while an earlier replay is blocked, and the frame is shown after it
-// (SyncInterval 0: vsync off, the UE default this covers).
+// (SyncInterval 0: vsync off).
 void expect_waitable_present_does_not_wait(Harness& h, GuestAddr dev, GuestAddr queue,
                                            GuestAddr chain) {
     using namespace std::chrono_literals;
@@ -3288,9 +3867,9 @@ usize presents_shown(const FakeBackend& backend) {
 // FRAME_LATENCY_WAITABLE_OBJECT chain Present queues the frame and returns,
 // for any SyncInterval; the application paces on the object. A Present made
 // while an earlier one is still queued behind a long replay queues behind it
-// (refused, it took present()'s full drain: the in-game RHI thread waited for
-// the replay every frame). Each frame is shown in order, after the work
-// queued before it, and the back-buffer index advances at each call.
+// (if refused, it would take present()'s full drain, and the render thread
+// would wait for the replay every frame). Each frame is shown in order, after
+// the work queued before it, and the back-buffer index advances at each call.
 TEST_P(D3D12Test, WaitableChainQueuesPresentsBehindAPendingOne) {
     using namespace std::chrono_literals;
     if (!switches::d3d12::d3d12_present_async.enabled() ||
@@ -3329,6 +3908,85 @@ TEST_P(D3D12Test, WaitableChainQueuesPresentsBehindAPendingOne) {
     EXPECT_EQ(h->backend.stream.front(), "earlier work") << "each frame shows after earlier work";
     EXPECT_EQ(presents_shown(h->backend), 3u);
     EXPECT_EQ(h->com(chain, SwapChainSlot::Release, {}), 0u);
+}
+
+// A HIGH priority queue's frame does not wait for other queues. But where it
+// waited for their fence, the query values that fence stands for are written
+// before the chain's waitable object tells that the frame is done.
+TEST_P(D3D12Test, AHighPriorityFrameIsDoneAfterTheQueryValuesItWaitedFor) {
+    using namespace std::chrono_literals;
+    struct Gate final : ::vitreo::graphics::GpuCompletion {
+        std::promise<void> opens;
+        std::shared_future<void> open = opens.get_future().share();
+        bool wait() override {
+            open.wait();
+            return true;
+        }
+    };
+    constexpr u32 kUnwritten = 0xCDCDCDCDu;
+    std::atomic<u32> frames{0}, seen{kUnwritten};
+    GuestAddr values_at = 0;
+    D3D12Manager::PresentationServices services;
+    services.presentation_view = [](u64) { return reinterpret_cast<void*>(0x1); };
+    services.client_size = [](u64) { return std::optional(std::pair<u32, u32>{120, 48}); };
+    services.create_semaphore = [](i32, i32) { return u64{0x5E}; };
+    services.duplicate_handle = [](u64 handle) { return handle; };
+    services.release_semaphore = [&](u64, i32, i32) {
+        seen = h->r32(values_at);
+        ++frames;
+    };
+    h->manager->set_presentation_services(std::move(services));
+    auto& frontend = h->manager->frontend();
+    const GuestAddr dev = h->device();
+    const GuestAddr normal = h->queue(dev);
+    const GuestAddr high = h->queue(dev, D3D12_COMMAND_LIST_TYPE_DIRECT, D3D12_COMMAND_QUEUE_PRIORITY_HIGH);
+    write_chain_desc(*h, 64, 48, 3, 0x42 /* FRAME_LATENCY_WAITABLE | ALLOW_MODE_SWITCH */);
+    GuestAddr chain = 0;
+    ASSERT_EQ(create_chain(*h, high, chain), S_OK);
+    // The first Present creates the chain's host layer.
+    ASSERT_EQ(h->com(chain, SwapChainSlot::Present, {{0}, {0}}), S_OK);
+    frontend.drain_submissions();
+    ASSERT_NE(h->com(chain, SwapChainSlot::GetFrameLatencyWaitableObject, {}), 0u);
+
+    GuestAddr values = 0;
+    ASSERT_EQ(h->buffer(dev, D3D12_HEAP_TYPE_READBACK, 256, D3D12_RESOURCE_STATE_COPY_DEST, values), S_OK);
+    ASSERT_EQ(h->com(values, ResourceSlot::Map, {{0}, {0}, {kOut2}}), S_OK);
+    values_at = h->read_ptr(kOut2);
+    h->w32(values_at, kUnwritten);
+    const auto& ql = layout::D3D12_QUERY_HEAP_DESC[GetParam()];
+    for (u32 i = 0; i < ql.size; i += 4) h->w32(kDesc + i, 0);
+    h->w32(kDesc + ql.Type, D3D12_QUERY_HEAP_TYPE_OCCLUSION);
+    h->w32(kDesc + ql.Count, 1);
+    ASSERT_EQ(h->com(dev, DeviceSlot::CreateQueryHeap, {{kDesc}, {h->iid(IID_ID3D12QUERYHEAP)}, {kOut}}), S_OK);
+    const GuestAddr queries = h->read_ptr(kOut);
+    ASSERT_EQ(h->com(dev, DeviceSlot::CreateFence,
+                     {Harness::wide(0), {0}, {h->iid(IID_ID3D12FENCE)}, {kOut}}), S_OK);
+    const GuestAddr rendered = h->read_ptr(kOut);
+    GuestAddr list = 0;
+    ASSERT_EQ(h->try_list(dev, h->allocator(dev), list), S_OK);
+    (void)h->com(list, GraphicsCommandListSlot::ResolveQueryData,
+                 {{queries}, {D3D12_QUERY_TYPE_OCCLUSION}, {0}, {1}, {values}, Harness::wide(0)});
+    ASSERT_EQ(h->com(list, GraphicsCommandListSlot::Close, {}), S_OK);
+
+    // The normal queue's work is not done until the gate opens.
+    const auto rendering = std::make_shared<Gate>(), composing = std::make_shared<Gate>();
+    composing->opens.set_value();
+    h->backend.completion = rendering;
+    h->write_ptr(kArray, list);
+    (void)h->com(normal, CommandQueueSlot::ExecuteCommandLists, {{1}, {kArray}});
+    ASSERT_EQ(h->com(normal, CommandQueueSlot::Signal, {{rendered}, Harness::wide(1)}), S_OK);
+    frontend.drain_submissions();
+    h->backend.completion = composing;
+    ASSERT_EQ(h->com(high, CommandQueueSlot::Wait, {{rendered}, Harness::wide(1)}), S_OK);
+    ASSERT_EQ(h->com(chain, SwapChainSlot::Present, {{0}, {0}}), S_OK);
+    frontend.drain_submissions();
+    std::this_thread::sleep_for(20ms);
+    EXPECT_EQ(frames, 0u) << "a frame done before the work it waited for";
+    rendering->opens.set_value();
+    for (u32 ms = 0; frames == 0 && ms < 5000; ++ms) std::this_thread::sleep_for(1ms);
+    EXPECT_EQ(frames, 1u);
+    EXPECT_EQ(seen, 0u) << "the query's value was not written yet";
+    h->backend.completion.reset();
 }
 
 // IDXGIDevice1::SetMaximumFrameLatency (Learn): a chain WITHOUT the waitable
@@ -3416,11 +4074,12 @@ TEST_P(D3D12Test, ResizeBuffersWaitsForQueuedPresents) {
 }
 
 // Learn (IDXGISwapChain::GetBuffer, IUnknown::AddRef): GetBuffer hands out
-// the buffer with one more reference, and counting is thread-safe. A UE RHI
-// thread asks for its back buffer every frame while the submission thread
+// the buffer with one more reference, and counting is thread-safe. A render
+// thread may ask for its back buffer every frame while the submission thread
 // replays under a shared frontend hold; the call must not wait for that
-// replay (exclusive, it did: 6.5 ms a frame in game). The failures keep
-// their answers (index past the count: INVALID_CALL, nothing written).
+// replay (with an exclusive hold it would, measured at 6.5 ms a frame). The
+// failures keep their answers (index past the count: INVALID_CALL, nothing
+// written).
 // Learn: QueryInterface is callable from any thread, and what it answers here
 // (a list's own interfaces, a resource's creation-time heap) never changes.
 // None of these may wait for the frame being replayed.
@@ -3544,7 +4203,7 @@ TEST_P(D3D12Test, WaitableFullscreenPresentDoesNotWaitForTheBacklog) {
     EXPECT_EQ(h->com(chain, SwapChainSlot::SetFullscreenState, {{0}, {0}}), S_OK);
 }
 
-// a73 m12_* / rules12 / present12, the UE swap chain (FLIP_DISCARD x3,
+// a73 m12_* / rules12 / present12, a game engine's swap chain (FLIP_DISCARD x3,
 // FRAME_LATENCY_WAITABLE_OBJECT | ALLOW_TEARING): FALSE on a windowed chain is
 // S_OK; TRUE enters full-screen in the desktop mode (no ALLOW_MODE_SWITCH)
 // through the shared owner and a host Space; GetFullscreenState, GetDesc and
@@ -3645,7 +4304,7 @@ TEST_P(D3D12Test, WaitableTearingChainGoesFullscreenAsMeasured) {
     h->manager->set_presentation_services({});
 }
 
-// a73: a window that is not foreground cannot go full-screen
+// a73: a window that is not given the foreground cannot go full-screen
 // (NOT_CURRENTLY_AVAILABLE); pTarget must be an output, and GetFullscreenState
 // then hands back that very object ("passed=1"); a second chain cannot take
 // the display mode one holds; another application in the foreground leaves
@@ -3723,6 +4382,108 @@ TEST_P(D3D12Test, FullscreenRefusalsTargetsAndFocusLossAsMeasured) {
     EXPECT_EQ(w.host.back(), (std::pair<u64, bool>{kHwnd, false}));
     EXPECT_EQ(w.dxgi->exclusive_fullscreen().owner.load(), 0u);
     w.dxgi->release_dxgi_object(target);
+    h->manager->set_presentation_services({});
+}
+
+// dxgi_fullscreen_refused_probe, the held cases b to e and g: the user is in
+// another application when the window asks to go full screen. It asks for the
+// foreground, does not get it and is refused, as often as it tries. The chain
+// presents on as a windowed one, with or without ResizeBuffers. When the user
+// is back TRUE succeeds, and as after every transition Present (TEST included)
+// is INVALID_CALL until ResizeBuffers, however long the program waits. An
+// earlier ResizeBuffers was for the windowed buffers and does not count.
+TEST_P(D3D12Test, ARefusedFullscreenRequestLeavesTheChainAsItWas) {
+    FullscreenWorld w;
+    attach_fullscreen_window(*h, w);
+    w.occluded = false;
+    const GuestAddr dev = h->device();
+    const GuestAddr queue = h->queue(dev);
+    for (const u32 flags : {0u, 0x802u /* ALLOW_MODE_SWITCH | ALLOW_TEARING */}) {
+        for (const bool resize_in_background : {true, false}) {
+            SCOPED_TRACE(std::to_string(flags) + (resize_in_background ? " resize" : ""));
+            w.enters.clear();
+            w.host.clear();
+            w.foreground_asked.clear();
+            write_chain_desc(*h, 2560, 1440, 3, flags);
+            GuestAddr chain = 0;
+            ASSERT_EQ(create_chain(*h, queue, chain), S_OK);
+            const auto present = [&](u32 present_flags = 0) {
+                return h->com(chain, SwapChainSlot::Present, {{0}, {present_flags}});
+            };
+            const auto resize = [&] {
+                return h->com(chain, SwapChainSlot::ResizeBuffers,
+                              {{0}, {2560}, {1440}, {0}, {flags}});
+            };
+            EXPECT_EQ(present(), S_OK);
+
+            w.app_active = w.focused = false;
+            for (usize call = 1; call <= 3; ++call) {
+                EXPECT_EQ(h->com(chain, SwapChainSlot::SetFullscreenState, {{1}, {0}}),
+                          DXGI_ERROR_NOT_CURRENTLY_AVAILABLE);
+                EXPECT_EQ(w.foreground_asked, std::vector<u64>(call, kHwnd));
+                EXPECT_EQ(fullscreen_state(*h, chain), (std::pair<u32, u64>{0, 0}));
+                EXPECT_EQ(present(), S_OK);
+                EXPECT_EQ(present(0x1 /* TEST */), S_OK);
+            }
+            EXPECT_TRUE(w.enters.empty());
+            EXPECT_TRUE(w.host.empty());
+            if (resize_in_background) {
+                EXPECT_EQ(resize(), S_OK);
+                EXPECT_EQ(present(), S_OK);
+            }
+
+            w.app_active = w.focused = true;
+            EXPECT_EQ(present(), S_OK);
+            ASSERT_EQ(h->com(chain, SwapChainSlot::SetFullscreenState, {{1}, {0}}), S_OK);
+            EXPECT_EQ(w.foreground_asked.size(), 3u) << "it has the foreground already";
+            EXPECT_EQ(w.enters, (std::vector<FullscreenWorld::Enter>{
+                                    {kHwnd, {0, 0, 2560, 1440}, 2560, 1440, false}}));
+            for (u32 frame = 0; frame < 4; ++frame) {
+                EXPECT_EQ(present(), DXGI_ERROR_INVALID_CALL);
+                EXPECT_EQ(present(0x1 /* TEST */), DXGI_ERROR_INVALID_CALL);
+            }
+            EXPECT_EQ(resize(), S_OK);
+            EXPECT_EQ(present(), S_OK);
+            EXPECT_EQ(h->com(chain, SwapChainSlot::SetFullscreenState, {{0}, {0}}), S_OK);
+            EXPECT_EQ(present(), DXGI_ERROR_INVALID_CALL);
+            EXPECT_EQ(resize(), S_OK);
+            EXPECT_EQ(present(), S_OK);
+            EXPECT_EQ(h->com(chain, SwapChainSlot::Release, {}), 0u);
+        }
+    }
+    h->manager->set_presentation_services({});
+}
+
+// The same probe, the cases where Windows gives the foreground: TRUE from the
+// background is S_OK. The activation's messages run first, without the
+// frontend lock. A call from one of their handlers finds the transition in
+// progress (Learn).
+TEST_P(D3D12Test, AFullscreenRequestIsGivenTheForegroundItAsksFor) {
+    FullscreenWorld w;
+    attach_fullscreen_window(*h, w);
+    const GuestAddr dev = h->device();
+    const GuestAddr queue = h->queue(dev);
+    write_chain_desc(*h, 2560, 1440, 3);
+    GuestAddr chain = 0;
+    ASSERT_EQ(create_chain(*h, queue, chain), S_OK);
+    w.app_active = w.focused = false;
+    std::vector<u64> inner;
+    w.on_foreground = [&] {
+        EXPECT_EQ(h->manager->frontend().lock_depth(), 0u);
+        inner.push_back(h->com(chain, SwapChainSlot::SetFullscreenState, {{1}, {0}}));
+    };
+    for (const bool given : {false, true}) {
+        SCOPED_TRACE(given);
+        w.gives_foreground = given;
+        EXPECT_EQ(h->com(chain, SwapChainSlot::SetFullscreenState, {{1}, {0}}),
+                  given ? S_OK : DXGI_ERROR_NOT_CURRENTLY_AVAILABLE);
+        EXPECT_EQ(w.enters.size(), given ? 1u : 0u);
+    }
+    EXPECT_EQ(inner, (std::vector<u64>{DXGI_STATUS_MODE_CHANGE_IN_PROGRESS,
+                                       DXGI_STATUS_MODE_CHANGE_IN_PROGRESS}));
+    EXPECT_EQ(fullscreen_state(*h, chain).first, 1u);
+    w.dxgi->release_dxgi_object(h->read_ptr(kOut));
+    EXPECT_EQ(h->com(chain, SwapChainSlot::Release, {}), 0u);
     h->manager->set_presentation_services({});
 }
 
@@ -7842,6 +8603,18 @@ TEST_P(D3D12Test, PipelineLibraryStoresLoadsAndSerializesAsMeasured) {
     EXPECT_EQ(h->com(lib, PipelineLibrarySlot::StorePipeline, {{name}, {pso}}),
               E_INVALIDARG);
     EXPECT_EQ(h->com(lib, PipelineLibrarySlot::StorePipeline, {{0}, {pso}}),
+              E_INVALIDARG);
+    // A name read in more than one piece, over the end of a page.
+    const GuestAddr long_name = kData + 0x13FF6;
+    for (u32 i = 0; i <= 300; ++i) {
+        EXPECT_TRUE(h->memory.write_u16(long_name + i * 2, i < 300 ? 0x4E00 + i : 0).is_ok());
+    }
+    EXPECT_EQ(h->com(lib, PipelineLibrarySlot::StorePipeline, {{long_name}, {pso}}), S_OK);
+    EXPECT_EQ(h->com(lib, PipelineLibrarySlot::StorePipeline, {{long_name}, {pso}}),
+              E_INVALIDARG);
+    EXPECT_TRUE(h->memory.write_u16(long_name + 299 * 2, 0x4E00).is_ok());
+    EXPECT_EQ(h->com(lib, PipelineLibrarySlot::LoadComputePipeline,
+                     {{long_name}, {kDesc}, {h->iid(IID_ID3D12PIPELINESTATE)}, {kOut}}),
               E_INVALIDARG);
     // Load hands out the stored object; a missing name or the other kind is
     // E_INVALIDARG with *ppv NULL.

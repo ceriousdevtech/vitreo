@@ -60,11 +60,13 @@ if command -v ninja >/dev/null 2>&1; then
     cmake -S "${ROOT}" -B "${BUILD_DIR}" -G Ninja \
         -DCMAKE_BUILD_TYPE=Release \
         -DVITREO_BUILD_TESTS=OFF \
+        -DVITREO_VERSION_LABEL="${VERSION}" \
         -DCMAKE_OSX_ARCHITECTURES=arm64
 else
     cmake -S "${ROOT}" -B "${BUILD_DIR}" \
         -DCMAKE_BUILD_TYPE=Release \
         -DVITREO_BUILD_TESTS=OFF \
+        -DVITREO_VERSION_LABEL="${VERSION}" \
         -DCMAKE_OSX_ARCHITECTURES=arm64
 fi
 
@@ -83,7 +85,7 @@ if [ "${engine_arch}" != "arm64" ]; then
 fi
 
 echo "=== Building Vitreo.app ==="
-VITREO_ENGINE="${ENGINE}" "${ROOT}/manager/build.sh" release
+VITREO_VERSION="${VERSION}" VITREO_ENGINE="${ENGINE}" "${ROOT}/manager/build.sh" release
 
 APP="${ROOT}/manager/build/release/Vitreo.app"
 HELPERS="${APP}/Contents/Helpers"
@@ -219,10 +221,6 @@ if command -v SetFile >/dev/null 2>&1; then
     SetFile -a C "${MOUNT}"
 fi
 
-if command -v SetFile >/dev/null 2>&1; then
-    SetFile -a E "${MOUNT}/Vitreo.app"
-fi
-
 # The layout is written directly. Driving Finder needs an Automation
 # permission this script does not have, and macOS 26 drops a background
 # whose store entry includes a bookmark.
@@ -262,6 +260,7 @@ MOUNT="$(mktemp -d "${TMPDIR:-/tmp}/vitreo-dmg-mount.XXXXXX")"
 hdiutil attach "${DMG}" -nobrowse -readonly -mountpoint "${MOUNT}"
 test -x "${MOUNT}/Vitreo.app/Contents/MacOS/Vitreo"
 test -x "${MOUNT}/Vitreo.app/Contents/Helpers/vitreo"
+codesign --verify --strict "${MOUNT}/Vitreo.app"
 test -f "${MOUNT}/Vitreo.app/Contents/Resources/LICENSE"
 test -d "${MOUNT}/Vitreo.app/Contents/Resources/third-party-notices"
 test -e "${MOUNT}/Applications"
@@ -279,6 +278,7 @@ hdiutil detach "${MOUNT}" >/dev/null
 rmdir "${MOUNT}"
 MOUNT=""
 
-shasum -a 256 "${DMG}" | tee "${SUM}"
+# The name alone, so that `shasum -c` works wherever the two files are.
+(cd "${DIST}" && shasum -a 256 "$(basename "${DMG}")") | tee "${SUM}"
 swift "${ROOT}/manager/dmg-volume-icon.swift" --apply "${VOLUME_ICON}" "${DMG}"
 echo "DMG: ${DMG}"

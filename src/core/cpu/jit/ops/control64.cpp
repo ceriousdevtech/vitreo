@@ -219,7 +219,7 @@ bool JitCompiler::compile_control64_jcc(const DecodedInstruction& instr,
         // deferred no lazy-flag store at all, or liveness discharged it
         // with the internal-join proof. Taking it while a deferred record
         // is outstanding and unproved drops that store on the taken edge
-        // (stale AF/PF), which is what wedges a launcher UI at startup.
+        // (stale AF/PF).
         if (fused >= 0 &&
             (!m_incoming_stub_store.valid || m_internal_join_jcc_current) &&
             is_forward_in_block_target(target, next_rip)) {
@@ -229,8 +229,7 @@ bool JitCompiler::compile_control64_jcc(const DecodedInstruction& instr,
             // cold stub on which to replay it. m_internal_join_jcc_current
             // is that proof: without it the predecessor's omitted store
             // still needs the cold exit below, and dropping it here loses
-            // AF/PF on the taken edge. That mismatch is what wedges a launcher
-            // UI (it stalls before opening its loopback websocket).
+            // AF/PF on the taken edge.
             m_incoming_stub_store = PendingStubStore{};
             m_flags.nzcv = m_flags.incoming_nzcv;
             vitreo::diagnostics::perf_note_jcc_emit_fused();
@@ -636,8 +635,8 @@ std::optional<bool> JitCompiler::compile_control64(
     // Direct-target control flow -- 64-bit
     //
     // These end the block. Linked tail-continue chains directly into the
-    // target's compiled prologue (Stage B1) without round-tripping through
-    // the dispatcher. Falls back to the standard epilogue on cache miss.
+    // target's compiled prologue without round-tripping through the
+    // dispatcher. Falls back to the standard epilogue on cache miss.
     // ========================================================================
 
     case Opcode::JMP_REL8:

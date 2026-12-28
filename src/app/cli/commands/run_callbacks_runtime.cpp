@@ -13,6 +13,7 @@
 #include "runtime/execution/guest_run_loop.hpp"
 #include "runtime/execution/exception_dispatch32.hpp"
 #include "winapi/msvcrt/runtime/cxx_eh.hpp"
+#include "core/cpu/jit/jit_compiler.hpp"
 #include "core/cpu/state/cpu_state.hpp"
 #include "core/memory/guest_memory.hpp"
 #include "hardware/contracts/bluetooth_host.hpp"
@@ -88,6 +89,7 @@ void install_crt_and_exception_callbacks(
         [&cpu, &memory, &ctx, is_64bit](GuestAddr func_addr) {
             cpu::CpuState& callback_cpu = active_guest_cpu_or(cpu);
             // void (*init_func)(void) -- no args, no return value used
+            const cpu::jit::JitCompiler::RunOnceCode once;
             u64 result = run_guest_callback(callback_cpu, memory, ctx.thunk_registry,
                                             ctx.process_mgr, func_addr, nullptr, 0, is_64bit);
             (void)result;
@@ -99,6 +101,7 @@ void install_crt_and_exception_callbacks(
         [&cpu, &memory, &ctx, is_64bit](GuestAddr func_addr) -> u64 {
             cpu::CpuState& callback_cpu = active_guest_cpu_or(cpu);
             // int (*init_func)(void) -- no args, return value is error code (0 = success)
+            const cpu::jit::JitCompiler::RunOnceCode once;
             return run_guest_callback(callback_cpu, memory, ctx.thunk_registry,
                                       ctx.process_mgr, func_addr, nullptr, 0, is_64bit);
         }
@@ -146,9 +149,11 @@ void install_crt_and_exception_callbacks(
                                   ctx.thunk_registry, ctx.process_mgr, 0);
     });
 
+    // atexit, _onexit and at_quick_exit functions.
     ctx.crt_mem_mgr.set_void_callback(
         [&cpu, &memory, &ctx, is_64bit](GuestAddr func_addr) {
             cpu::CpuState& callback_cpu = active_guest_cpu_or(cpu);
+            const cpu::jit::JitCompiler::RunOnceCode once;
             (void)run_guest_callback(callback_cpu, memory, ctx.thunk_registry,
                                      ctx.process_mgr, func_addr, nullptr, 0,
                                      is_64bit);

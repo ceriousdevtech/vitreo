@@ -20,6 +20,9 @@
 /// overlay shows; CPU is getrusage(RUSAGE_SELF) over wall time, as Activity
 /// Monitor counts it (100% = one core); memory is the task's phys_footprint,
 /// Activity Monitor's "Memory"; GPU memory is MTLDevice.currentAllocatedSize.
+/// While frame generation adds pictures, the rate reads "72 → 117": the
+/// program's own frames, then all pictures shown (graphics::shown_pictures).
+/// Everything else counts the program's frames only.
 /// Heat is NSProcessInfo.thermalState: from "hot" on, macOS lowers the clocks
 /// of the processor and the GPU, and the same scene runs at fewer frames.
 ///
@@ -102,6 +105,7 @@ Mode initial_mode() {
 
 struct Sample {
     vitreo::graphics::RecentPresents frames;
+    vitreo::graphics::ShownPictures shown;
     float intervals[kMaxIntervals] = {};
     size_t interval_count = 0;
     const char* api = nullptr;      // the graphics API of the latest frame
@@ -138,6 +142,7 @@ void take_sample() {
     Sample& s = g_sample;
     const u_int64_t now_ns = present_clock_ns();
     s.frames = recent_presents(now_ns);
+    s.shown = shown_pictures(now_ns);
     s.interval_count = recent_frame_intervals_ms(now_ns, kGraphWindowNs, s.intervals,
                                                  kMaxIntervals);
 
@@ -248,6 +253,12 @@ std::string format_bytes(unsigned long long bytes) {
         std::snprintf(text, sizeof text, "%.0f MB", static_cast<double>(bytes) / (1ull << 20));
     }
     return text;
+}
+
+/// What follows the rate of the program's own frames while frame generation
+/// adds pictures: the rate of all pictures shown.
+NSString* shown_rate(const Sample& s) {
+    return s.shown.generated == 0 ? @"" : [NSString stringWithFormat:@" \u2192 %u", s.shown.all];
 }
 
 /// Y of @p fps in @p rect. The overlay view is flipped, so y grows downward:
@@ -455,7 +466,7 @@ NSString* host_line(int which) {
 
 - (NSString*)compactRate {
     if (g_sample.frames.width == 0) return @"--";
-    return [NSString stringWithFormat:@"%u", g_sample.frames.frames];
+    return [NSString stringWithFormat:@"%u%@", g_sample.frames.frames, shown_rate(g_sample)];
 }
 
 - (CGFloat)compactWidth {
@@ -533,7 +544,11 @@ NSString* host_line(int which) {
     NSFont* big = mono(28, NSFontWeightBold);
     NSColor* color = have_frames ? rate_color(s.frames.frames) : faint_color();
     NSString* rate = have_frames ? [NSString stringWithFormat:@"%u", s.frames.frames] : @"--";
-    const CGFloat rate_width = draw_text(rate, NSMakePoint(kPad, y), big, color);
+    CGFloat rate_width = draw_text(rate, NSMakePoint(kPad, y), big, color);
+    if (have_frames) {
+        rate_width += draw_text(shown_rate(s), NSMakePoint(kPad + rate_width, y + 9.5),
+                                mono(16, NSFontWeightSemibold), label_color());
+    }
     draw_text(@"FPS", NSMakePoint(kPad + rate_width + 5.0, y + 14.0),
               mono(11, NSFontWeightSemibold), label_color());
     if (have_frames) {

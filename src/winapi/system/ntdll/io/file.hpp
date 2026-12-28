@@ -172,6 +172,8 @@ struct NamedPipeConfig {
     u32 max_instances{1};
     u32 default_timeout_ms{0};
     bool overlapped{false};
+    /// The pipe's path as its first instance spelled it (read_pipe_metadata).
+    std::string name{};
 };
 
 // =============================================================================
@@ -527,16 +529,20 @@ public:
 
     /// Create a named-pipe SERVER endpoint over an AF_UNIX socket (cross-process
     /// IPC). Returns a HandleType::Pipe handle, or INVALID_HANDLE on failure.
+    /// @p win_name is "\\.\pipe\name" (new_pipe_path). @p joined tells whether
+    /// this process already had an instance of the name.
     [[nodiscard]] Handle create_named_pipe_server(
         const std::string& win_name,
         bool inheritable = false,
-        const NamedPipeConfig& config = {});
+        const NamedPipeConfig& config = {},
+        bool* joined = nullptr);
 
     [[nodiscard]] std::optional<u32> pipe_file_mode(Handle handle) const;
 
     /// WaitNamedPipeA/W backing. Returns true when a server instance exists for
-    /// @p win_name. Per Windows, if no instances exist the call fails
-    /// immediately (ERROR_FILE_NOT_FOUND) regardless of timeout.
+    /// @p win_name (as the caller spelled it: waited_pipe_path). Per Windows,
+    /// if no instances exist the call fails immediately (ERROR_FILE_NOT_FOUND)
+    /// regardless of timeout.
     [[nodiscard]] bool wait_named_pipe(const std::string& win_name,
                                        u32 timeout_ms);
 
@@ -606,11 +612,6 @@ public:
                                              Handle& write_handle,
                                              bool inheritable);
 
-    /// Create a process-local named-pipe endpoint when cross-process IPC is
-    /// unavailable. The returned handle has normal HandleTable lifetime.
-    [[nodiscard]] Handle create_local_named_pipe(
-        std::string win_name = std::string{});
-
     /// Return the Windows FileNameInfo name for a named-pipe handle.
     ///
     /// Windows' named-pipe filesystem reports the name relative to
@@ -619,6 +620,12 @@ public:
     /// should open.
     [[nodiscard]] std::optional<std::string> named_pipe_file_name(
         Handle h) const;
+
+    /// The name FILE_NAME_INFORMATION reports for an open file: relative to
+    /// the volume ("\dir\a.txt", "\" for its root, no separator at the end) or
+    /// to the pipe file system; empty for an anonymous pipe. nullopt when
+    /// @p h is no file this manager opened.
+    [[nodiscard]] std::optional<std::string> file_name_information(Handle h) const;
 
     /// Accept one client connection on a named-pipe server handle.
     /// @param timeout_ms <0 blocks, 0 polls.
@@ -850,7 +857,7 @@ private:
                                           u32 input_size, GuestAddr output, u32 output_size,
                                           u32& bytes_returned);
     void close_volume_state(Handle handle);
-    Handle open_named_pipe_client(std::string_view path, u32 desired_access,
+    Handle open_named_pipe_client(std::string_view path, std::string network_name, u32 desired_access,
                                   u32 flags_and_attrs);
     void track_opened_file(Handle win_handle, capsule::FileHandle vfs_handle,
                            std::string_view path, u32 desired_access,
@@ -864,6 +871,13 @@ private:
         u64 offset;
         bool move_pointer;
     };
+    /// Whether the caller may write all of a read's buffer. Every read asks
+    /// first, once the handle and its access are good: a buffer that is not
+    /// writable from end to end fails the read (ERROR_NOACCESS,
+    /// STATUS_ACCESS_VIOLATION) with nothing read, also at the end of the
+    /// file or where the file is shorter than the writable part, and an empty
+    /// pipe does not wait (read_split_buffer_probe).
+    [[nodiscard]] bool read_buffer_writable(GuestAddr buffer_addr, u32 length) const;
     bool read_file_impl(Handle handle, GuestAddr buffer_addr, u32 bytes_to_read,
                         GuestAddr bytes_read_addr, u32* bytes_read_out,
                         const ReadPosition* at = nullptr);

@@ -6,7 +6,8 @@
 
 TEST_F(User32ExtThunkTest, StartupDesktopAttachesProcessToNamedStationAndDesktop) {
     // CreateProcess STARTUPINFO.lpDesktop ("winsta\\desk") must attach the
-    // new process -- Chromium sandbox launches children on alternate desktops.
+    // new process -- a browser engine's sandbox launches children on alternate
+    // desktops.
     mgr_->apply_startup_desktop("VitreoSandboxSta\\sbox_alternate_desktop_test");
 
     auto get_station = find_export("GetProcessWindowStation");
@@ -45,8 +46,8 @@ TEST_F(User32ExtThunkTest, StartupDesktopAttachesProcessToNamedStationAndDesktop
 
 // Desktops and window stations are kernel objects: CreateDesktop /
 // OpenDesktop / OpenInputDesktop insert into m_desktops on one thread while
-// GetUserObjectInformation / CloseDesktop on another look it up (every
-// Chromium process probes its desktop from several threads at startup).
+// GetUserObjectInformation / CloseDesktop on another look it up (a program
+// may probe its desktop from several threads at startup).
 // 8 threads x 2000 rounds through the export table, a quarter of the
 // desktops kept open so the table keeps rehashing under the lookups.
 TEST_F(User32ExtThunkTest, DesktopTablesSurviveConcurrentCreateOpenQueryClose) {

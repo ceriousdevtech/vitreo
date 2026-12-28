@@ -64,6 +64,11 @@ extern Window g_windows[kMaxWindows];
 // Two views would lie at the same addresses, so there is one at most.
 extern std::atomic<u64> g_view_low;
 extern std::atomic<u64> g_view_high;
+/// Its second part, for an executable that cannot be moved.
+extern std::atomic<u64> g_view_image_low;
+extern std::atomic<u64> g_view_image_high;
+/// Host address of guest address 0 in the view of a 32-bit guest, 0: none.
+extern std::atomic<u64> g_view32_base;
 
 // Defined in linear_fault.cpp.
 extern std::atomic<void*> g_trampoline;
@@ -345,10 +350,24 @@ inline bool jit_view_registered() noexcept {
     return g_view_high.load(std::memory_order_acquire) != 0;
 }
 
+// Host address of guest address 0 in a registered 32-bit guest's view, or 0.
+inline u64 jit_view32_base() noexcept {
+    return g_view32_base.load(std::memory_order_acquire);
+}
+
+// True when a direct access of a 32-bit guest can have formed @p addr: it lies
+// in the view of base @p base or in a guard beside it.
+inline bool jit_view32_reaches(u64 base, u64 addr) noexcept {
+    return base != 0 && addr >= base - kLinear32JitViewGuard &&
+           addr < base + (u64{1} << 32) + kLinear32JitViewGuard;
+}
+
 // True when @p addr lies in the registered JIT view.
 inline bool jit_view_contains(u64 addr) noexcept {
-    return addr >= g_view_low.load(std::memory_order_acquire) &&
-           addr < g_view_high.load(std::memory_order_acquire);
+    return (addr >= g_view_low.load(std::memory_order_acquire) &&
+            addr < g_view_high.load(std::memory_order_acquire)) ||
+           (addr >= g_view_image_low.load(std::memory_order_acquire) &&
+            addr < g_view_image_high.load(std::memory_order_acquire));
 }
 
 // A field site (jit_memory_emit_field.cpp):

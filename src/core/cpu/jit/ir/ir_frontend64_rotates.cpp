@@ -414,9 +414,9 @@ FamilyVerdict try_long_mode_rotate_imm(
     default: break;
     }
     // A memory operand rotated by an immediate above one writes OF by the
-    // by-CL rule (rotate_flags.hpp). Modelled below, but declined like the
-    // stencil path (instruction_compilation.cpp) until the VMProtect
-    // divergence found there is understood.
+    // by-CL rule (rotate_flags.hpp). Modelled below, but declined as on the
+    // stencil path (instruction_compilation.cpp): with these forms run natively
+    // the unpacker of a packed executable fails, and the cause is not known.
     if (rot.width != Type::Void && rotate_memory_immediate_delegated(insn)) {
         return {false, DeclineReason::UnsupportedOperand};
     }

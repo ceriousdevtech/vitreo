@@ -72,6 +72,18 @@ struct PresentationRecipe {
 /// not make the window activating. Child/message-only HWNDs never qualify.
 [[nodiscard]] bool presentation_has_taskbar_identity(
     const PresentationSignals& signals) noexcept;
+/// A captionless window laid out against the screen and not on the desktop: it
+/// starts at the monitor's corner or is at least as wide as the monitor. Its
+/// place is the guest's also above the work area (under the menu bar).
+[[nodiscard]] bool presentation_is_placed_on_screen(u32 style, const Rect& client,
+                                                    const Rect& monitor) noexcept;
+/// How a borderless window covers a monitor: all of it, or its full width or
+/// height with equal space on the two other sides (a game whose picture has
+/// another shape than the screen centers it and leaves the rest black). It may
+/// hang over two opposite edges by the same amount: a game that gives back a
+/// display mode larger than the desktop keeps a window of that size.
+[[nodiscard]] bool presentation_covers_monitor(const Rect& client,
+                                               const Rect& monitor) noexcept;
 [[nodiscard]] bool presentation_is_borderless_fullscreen(
     const PresentationSignals& signals, bool has_gpu_surface,
     const Rect& client, const Rect& monitor) noexcept;

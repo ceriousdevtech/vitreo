@@ -8,10 +8,10 @@
 #include "ws2_loopback_fixture.hpp"
 
 TEST_F(Ws2LoopbackTest, WsaEnumFdReadRequiresReadableBytes) {
-    // POLLIN with FIONREAD==0 must not report FD_READ. Chromium's
-    // TCPSocketWin::DidSignalRead treats any FD_READ as "ready" and
-    // RetryRead()s; a false edge after ClientHello can complete the read
-    // path with EOF/error and never re-arm WatchForRead.
+    // POLLIN with FIONREAD==0 must not report FD_READ. A browser engine's
+    // socket code treats any FD_READ as "ready" and reads again; a false
+    // edge after ClientHello can complete the read path with EOF/error and
+    // never re-arm the wait for the next read.
     std::atomic<bool> stop{false};
     int listen_fd = ::socket(AF_INET, SOCK_STREAM, 0);
     ASSERT_GE(listen_fd, 0);
@@ -264,19 +264,17 @@ TEST_F(Ws2LoopbackTest, WsaRecvReenablesFdReadAndGracefulCloseRecordsFdCloseOnce
 // Learn (WSASendMsg / WSARecvMsg): both are provider extensions with no
 // ws2_32 export, reachable only through
 // WSAIoctl(SIO_GET_EXTENSION_FUNCTION_POINTER). A UDP sender that uses
-// WSASendMsg -- Valve's SteamNetworkingSockets does -- gets no function pointer
-// if the ioctl does not know the GUID, and then never transmits at all: its
-// sockets bind and stay silent, which surfaces far away as an unreachable
-// relay network rather than as a socket error.
+// WSASendMsg gets no function pointer if the ioctl does not know the GUID, and
+// then never transmits at all: its sockets bind and stay silent, which surfaces
+// far away as an unreachable network rather than as a socket error.
 // Learn (WSASendMsg): the send-side twin of WSARecvMsg. It is the only UDP
 // send path some senders use, so returning WSAEOPNOTSUPP makes them transmit
 // nothing while every other socket call still succeeds -- the datagrams simply
 // never leave, which looks like an unreachable network rather than an error.
-// SteamNetworkingSockets' service thread (GameNetworkingSockets,
-// steamnetworkingsockets_socketthread.cpp) associates *every* UDP socket with a
+// A networking library's service thread can associate *every* UDP socket with a
 // single **auto-reset** event -- CreateEvent(nullptr, false, false, nullptr) --
-// via WSAEventSelect(FD_READ), waits with WaitForSingleObject (which consumes
-// the signal), and then calls WSAEnumNetworkEvents(sock, NULL, &events) with a
+// via WSAEventSelect(FD_READ), wait with WaitForSingleObject (which consumes
+// the signal), and then call WSAEnumNetworkEvents(sock, NULL, &events) with a
 // NULL handle.
 //
 // Learn (WSAEnumNetworkEvents): the call reports and *clears the socket's
@@ -331,10 +329,11 @@ TEST_F(Ws2LoopbackTest, EnumNetworkEventsWithNullHandleReArmsTheSharedEvent) {
 
     // The observable that matters is the *event waking a waiter*, not what the
     // enumerate reports: a socket that still has data will report FD_READ from
-    // a fresh readiness poll regardless. Valve's service thread blocks on the
+    // a fresh readiness poll regardless. Such a service thread blocks on the
     // auto-reset event with kernel32 WaitForSingleObject, so wait through the
     // SyncManager directly -- going through WSAWaitForMultipleEvents would take
-    // a different path that lifts the latch on its own and hide the defect.
+    // a different path that lifts the latch on its own and hides a missing
+    // re-arm.
     const auto event_wakes_within = [&](u32 timeout_ms) {
         return sync_->wait_for_single_object(
                    static_cast<Handle>(event), timeout_ms) == 0u;
@@ -352,9 +351,9 @@ TEST_F(Ws2LoopbackTest, EnumNetworkEventsWithNullHandleReArmsTheSharedEvent) {
     consume_like_the_service_thread();
     ASSERT_EQ(inv_->call("recvfrom", {receiver, RECV_BUF, 64u, 0u, 0u, 0u}), 3u);
 
-    // Second datagram: this is the regression. With the latch only lifted by a
-    // non-NULL handle, FD_READ is never reported again and a real service
-    // thread stops receiving entirely after its first packet.
+    // Second datagram: if only a non-NULL handle lifted the latch, FD_READ would
+    // never be reported again, and a service thread would stop receiving after its
+    // first packet.
     deliver_one("two", 3);
     EXPECT_TRUE(event_wakes_within(2000))
         << "the shared event must wake again after a NULL-handle enumerate; "

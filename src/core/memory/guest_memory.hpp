@@ -78,6 +78,14 @@ inline constexpr usize kLinearJitViewMaxWindow = usize{1} << 45;
 /// of a high-entropy x64 process from about here on too.
 inline constexpr usize kLinearJitViewLow = usize{1} << 40;
 
+/// The same for a 32-bit guest's view (`GuestMemory::enable_linear32_jit_view`):
+/// the 64 KiB below are the ones Windows never maps.
+inline constexpr usize kLinear32JitViewLow = usize{1} << 16;
+/// Address space kept empty on both sides of a 32-bit guest's view. A direct
+/// access adds a displacement of at most 255 to the host address of its base,
+/// so it can leave the view by that much, and must fault there.
+inline constexpr usize kLinear32JitViewGuard = usize{1} << 20;
+
 /// Reasons a 16 KiB host page of the linear reservation cannot be reached by a
 /// direct JIT access. One bit each, one byte per host page: see
 /// `GuestMemory::linear_check_page_map()`.
@@ -358,16 +366,42 @@ public:
     /// empty claim, which costs the host nothing to make or to take down
     /// (aliasing 32 TiB at once took 150 ms of every process's life).
     ///
-    /// The view covers guest addresses [linear_jit_view_low(), linear_size()).
-    /// Below 4 GiB a direct access faults on the host's page zero. The rest of
-    /// the 47-bit user space holds host memory, so it becomes a reserved hole:
-    /// no guest region is ever placed there and an explicit request fails.
+    /// The view covers guest addresses [linear_jit_view_low(), linear_size()),
+    /// and [image_low, image_high) when that is not empty: the place of an
+    /// executable that cannot be moved, which low_image_reserve.hpp keeps free
+    /// of host memory. Below 4 GiB a direct access faults on the host's page
+    /// zero. The rest of the 47-bit user space holds host memory, so it becomes
+    /// a reserved hole: no guest region is ever placed there and an explicit
+    /// request fails.
     ///
     /// Requires a non-identity reservation larger than `kLinearJitViewLow` and
     /// at most `kLinearJitViewMaxWindow`, hardware protection, both check maps,
     /// and no mapped region. Returns false, changing nothing, otherwise or when
     /// the host already uses part of the range.
-    [[nodiscard]] bool enable_linear_jit_view();
+    [[nodiscard]] bool enable_linear_jit_view(GuestAddr image_low = 0,
+                                              GuestAddr image_high = 0);
+
+    /// The JIT view for a 32-bit guest. Its addresses are the ones below 4 GiB,
+    /// where the host has its page zero, so this view lies at a base of its
+    /// own, a multiple of 4 GiB: the low half of a host address in it IS the
+    /// guest address. An unmapped guard on each side takes the displacement an
+    /// access can add past either end.
+    ///
+    /// The reservation of a 32-bit guest enforces "committed" in hardware and
+    /// nothing else (linear_hardware_protection() is off), and the view follows
+    /// it: read/write where the guest has memory, minus WRITE where a store
+    /// owes a helper. That is exactly what the checked store tests, page for
+    /// page, so a program sees no difference between the two.
+    ///
+    /// Requires a 4 GiB reservation without hardware protection, the check map,
+    /// and no mapped region. Returns false, changing nothing, otherwise.
+    [[nodiscard]] bool enable_linear32_jit_view();
+
+    /// Host address of guest address 0 in the JIT view: 0 for a view that lies
+    /// at the guest addresses, and without a view.
+    [[nodiscard]] usize linear_jit_view_base() const noexcept {
+        return m_linear_jit_view_base;
+    }
 
     /// The part of `enable_linear_jit_view()`'s contract that holds without the
     /// view: a window sized for it ends at `kLinearJitViewMaxWindow` instead of
@@ -386,11 +420,36 @@ public:
         return m_linear_jit_view_low;
     }
 
+    /// The part of the view below that, for an executable that cannot be
+    /// moved; both 0 without one.
+    [[nodiscard]] GuestAddr linear_jit_view_image_low() const noexcept {
+        return m_linear_jit_view_image_low;
+    }
+    [[nodiscard]] GuestAddr linear_jit_view_image_high() const noexcept {
+        return m_linear_jit_view_image_high;
+    }
+
+    /// Whether the JIT view has every address from @p first to @p last.
+    [[nodiscard]] bool linear_jit_view_covers(GuestAddr first, GuestAddr last) const noexcept {
+        if (m_linear_jit_view_low == 0 || last < first) return false;
+        return (first >= m_linear_jit_view_low && last < m_linear_size) ||
+               (first >= m_linear_jit_view_image_low && last < m_linear_jit_view_image_high);
+    }
+
+    /// Whether the JIT view decides where regions go: it does when it lies at
+    /// the guest addresses, which leaves the guest only what the host does not
+    /// use itself. A 32-bit guest's view covers all of its address space.
+    [[nodiscard]] bool linear_jit_view_bounds_placement() const noexcept {
+        return m_linear_jit_view_low != 0 && m_linear_jit_view_base == 0;
+    }
+
     /// Lowest address for a region whose placement is Vitreo's choice: inside
-    /// the JIT view when there is one, else @p preferred. An address the guest
-    /// named, or a bound it gave, is never moved.
+    /// the JIT view when that bounds it, else @p preferred. An address the
+    /// guest named, or a bound it gave, is never moved.
     [[nodiscard]] GuestAddr placement_floor(GuestAddr preferred) const noexcept {
-        return preferred < m_linear_jit_view_low ? m_linear_jit_view_low : preferred;
+        return linear_jit_view_bounds_placement() && preferred < m_linear_jit_view_low
+                   ? m_linear_jit_view_low
+                   : preferred;
     }
 
     /// True when every VM entry of the host view in [lo, hi) has a JIT-view
@@ -860,7 +919,7 @@ public:
         u8* region_host_base;    // host-base pointer for the containing region
         bool readable;
         bool writable;
-        bool executable;
+        bool executable;         // or a window onto executed pages: report stores
     };
 
     /// Single-TLB-probe accessor.  Fills AccessInfo with both the host
@@ -964,23 +1023,26 @@ public:
 
     /// Register that stores to [alias_base, alias_base + size) land in the
     /// same host pages as [target_base, target_base + size). Compiled code is
-    /// cached by *guest* address, so a store through a writable alias of an
+    /// cached by *guest* address, so a store through a writable window onto an
     /// executable mapping changes code the JIT still holds translations for at
-    /// the target address. Writes into a registered alias are therefore
-    /// reported as executable writes against the aliased address.
+    /// the target address. Such stores are therefore reported as executable
+    /// writes against the target too. The window's pages count as code pages
+    /// (without a code line) for as long as the alias exists, so that no
+    /// inline store into them skips the report. A window may have several
+    /// targets. @p window_in_use: a thread may already have stored through the
+    /// window, so what the TLBs say about it has to go.
     void add_code_alias(GuestAddr alias_base, GuestAddr target_base,
-                        usize size);
+                        usize size, bool window_in_use = true);
 
-    /// Target address a registered code alias maps `addr` onto, or 0 when the
-    /// address is not inside any alias.
-    [[nodiscard]] GuestAddr code_alias_target(GuestAddr addr,
-                                              usize size) const noexcept;
+    /// Drop every alias whose window or target lies in [base, base + size).
+    /// Called before the range is unmapped.
+    void remove_code_aliases(GuestAddr base, usize size);
 
-    /// True when any registered code alias overlaps [addr, addr + size).
+    /// True when any registered code alias window overlaps [addr, addr + size).
     [[nodiscard]] bool overlaps_code_alias(GuestAddr addr,
                                            usize size) const noexcept {
         return m_has_code_aliases.load(std::memory_order_relaxed) &&
-               code_alias_target(addr, size) != 0;
+               overlaps_code_alias_slow(addr, size);
     }
 
     /// Register/unregister a page that is represented by at least one block in
@@ -1063,9 +1125,6 @@ private:
     void release_jit_code_page_locked(JitCodePageShard& shard, GuestAddr page);
     JitCodeLines* retain_one_jit_code_page(GuestAddr page, u64 lines);
     void release_one_jit_code_page(GuestAddr page);
-    /// Visit the pages that alias `page` through a registered code alias.
-    void for_each_code_alias_mirror(
-        GuestAddr page, const std::function<void(GuestAddr)>& fn) const;
 public:
     [[nodiscard]] u8* jit_code_page_map() noexcept {
         return m_jit_code_page_map.get();
@@ -1124,9 +1183,11 @@ private:
         GuestAddr target_base;
         usize size;
     };
-    /// Snapshot-published so the write path reads it without a lock; aliases
-    /// are established a handful of times, during unpacking.
+    /// Snapshot-published so the write path reads it without a lock. Changed
+    /// only when a section view is mapped or unmapped.
     std::shared_ptr<const std::vector<CodeAlias>> m_code_aliases;
+    [[nodiscard]] bool overlaps_code_alias_slow(GuestAddr addr,
+                                                usize size) const noexcept;
     std::atomic<bool> m_has_code_aliases{false};
     mutable std::mutex m_code_alias_mutex;
 
@@ -1302,6 +1363,13 @@ private:
 
     [[nodiscard]] static ProtectionSpan protection_span(
         const MappedRegion& mapped, usize offset);
+    /// A store into the run has to be reported as a code write: the run is
+    /// executable, or a window onto pages that are executed elsewhere.
+    [[nodiscard]] bool run_reports_stores(const MappedRegion& mapped,
+                                          const ProtectionSpan& span) const noexcept {
+        return has_flag(span.protection, MemoryProtection::Execute) ||
+               overlaps_code_alias(mapped.base + span.begin, span.end - span.begin);
+    }
     static void set_protection_range(MappedRegion& mapped, usize offset,
                                      usize size, MemoryProtection protection);
     static void set_committed_range(MappedRegion& mapped, usize offset,
@@ -1547,6 +1615,8 @@ private:
     [[nodiscard]] const u8* resolve_for_access(GuestAddr addr, usize size, Error* err,
                                                bool fetch) const;
     void publish_executable_change(GuestAddr addr, usize size, bool follow_write_alias);
+    /// publish_executable_change for the bytes at one guest address.
+    void publish_code_write(GuestAddr addr, usize size);
 
     /// Protects regions_ from concurrent modification.
     /// Read operations use lock-free TLB for the fast path; shared lock
@@ -1695,6 +1765,11 @@ private:
     /// The JIT view (see enable_linear_jit_view()): the first address it covers,
     /// 0 without a view. It ends at m_linear_size.
     GuestAddr m_linear_jit_view_low = 0;
+    /// Host address of guest address 0 in it (linear_jit_view_base()).
+    usize m_linear_jit_view_base = 0;
+    /// Its second part, for an executable that cannot be moved.
+    GuestAddr m_linear_jit_view_image_low = 0;
+    GuestAddr m_linear_jit_view_image_high = 0;
     /// Set when the host refused a re-alias or an mprotect: the JIT view may
     /// map stale pages or grant too much, so it is held at PROT_NONE for good
     /// and translated code takes the checked path everywhere. Guarded by
@@ -1779,6 +1854,15 @@ private:
     void linear_reconcile_host_pages(GuestAddr guest_addr, usize size,
                                      bool discard_unowned);
 
+    /// Alias the first host page of a view that was just claimed and prove that
+    /// the two mappings show the same memory, once as aliased and once after
+    /// the drop and re-alias of a MEM_RELEASE. False, with the page denied in
+    /// both, when they do not. Caller holds both locks; nothing is mapped yet.
+    [[nodiscard]] bool linear_jit_view_prove_locked();
+    /// After an operation that changed the host view's protection without
+    /// linear_reconcile_host_pages. Under m_regions_mutex.
+    void linear_jit_view_follow(GuestAddr guest_addr, usize size);
+
     /// Point the JIT view's [lo, hi) (host-page aligned guest offsets) at the
     /// host view's CURRENT pages again, PROT_NONE. Required after anything
     /// replaces the host view's backing there (a MAP_FIXED drop, a
@@ -1796,6 +1880,9 @@ private:
     /// @p fn(lo, hi) for each run of [lo, hi) in aliased blocks.
     template <typename Fn>
     void for_each_aliased_run(usize lo, usize hi, Fn&& fn) const;
+    /// @p fn(lo, hi) for what [lo, hi) shares with each part of the view.
+    template <typename Fn>
+    void for_each_jit_view_part(usize lo, usize hi, Fn&& fn) const;
 
     /// Set the JIT view's protection over [lo, hi) to @p prot. Caller holds
     /// m_jit_view_mutex.
@@ -1813,6 +1900,8 @@ private:
     /// m_jit_view_mutex.
     void linear_jit_view_refresh(usize lo, usize hi);
     void linear_jit_view_refresh_locked(usize lo, usize hi);
+    void linear_jit_view_decide_locked(usize lo, usize hi);
+    [[nodiscard]] bool linear_jit_view_part_coherent(usize lo, usize hi) const;
 
     /// The JIT-view protection of host page @p index given its
     /// most-restrictive guest protection @p meet (PROT_* bits): minus WRITE

@@ -19,7 +19,7 @@ struct DefaultChildProcessRole {
 TEST(WheelDeltaTest, FractionalLinesAndPixelsReachTheGuestWithoutANotchDelay) {
     WheelDeltaAccumulator wheel;
     // Winuser.h WHEEL_DELTA is 120; WM_MOUSEWHEEL explicitly permits
-    // divisions of it. These inputs previously produced no message.
+    // divisions of it, so a fraction of a line must produce a message.
     EXPECT_EQ(wheel.translate(1, 0.25, false), WHEEL_DELTA / 4);
     EXPECT_EQ(wheel.translate(1, -0.25, false), -WHEEL_DELTA / 4);
     EXPECT_EQ(wheel.translate(1, 1, false), WHEEL_DELTA);
@@ -125,9 +125,9 @@ TEST_F(CocoaBridgeTest, CocoaToWindowsRoundTrip) {
 }
 
 TEST_F(CocoaBridgeTest, GuestClipMapsThroughFullscreenViewport) {
-    // StarCraft-style exclusive mode: ClipCursor(0,0,640,480) must cover the
+    // Exclusive mode at 640×480: ClipCursor(0,0,640,480) must cover the
     // aspect-fit presentation on a 1920×1080 host view -- not a 640×480 host
-    // box (the pre-fullscreen lock bug).
+    // box.
     unsetenv("VITREO_INTEGER_SCALE");
     const auto fitted =
         vitreo::graphics::aspect_fit_rect(640, 480, 1920, 1080);
@@ -212,9 +212,9 @@ TEST_F(CocoaBridgeTest, PresentationPointClampsLetterboxToGuestEdges) {
     EXPECT_EQ(mapped.y, 479);
 }
 
-// DXGI exclusive full-screen at a 1920x1080 mode on a 2560x1440 display
-// (the RV There Yet case): the mode fills the Space (same 16:9 aspect,
-// scale 4/3), so guest client == screen coordinates span 0..1919 x 0..1079;
+// DXGI exclusive full-screen at a 1920x1080 mode on a 2560x1440 display:
+// the mode fills the Space (same 16:9 aspect, scale 4/3), so guest client ==
+// screen coordinates span 0..1919 x 0..1079;
 // SetCursorPos inverts the same fit. A 1280x1024 mode is pillarboxed
 // (fit width 1440*1280/1024 = 1800, x inset 380) and the bars clamp.
 TEST_F(CocoaBridgeTest, ExclusiveModeSpaceMapsGuestModeCoordinates) {
@@ -244,16 +244,10 @@ TEST_F(CocoaBridgeTest, ExclusiveModeSpaceMapsGuestModeCoordinates) {
     EXPECT_EQ(mapped.y, 512);
 }
 
-// The host Space follows the desired state through AppKit transitions:
-// nothing is toggled while one runs (the style mask is not final and AppKit
-// ignores the toggle); a Space is formed only for a window on screen; an
-// unwanted one is left. The RV There Yet startup race was a request issued
-// while the borderless-fullscreen Space was still exiting.
-// The alternating "layer_frame=1920x1080 / 2560x1440" lines of a Space
-// transition are one 1920x1080 back buffer fitted into the windowed view
-// and into the Space's view: each is the aspect fit of that view, and a
-// relative position maps to the same guest pixel in both (the fit is
-// stable; only the view changes).
+// During a Space transition one 1920x1080 back buffer is fitted into the
+// windowed view (1920x1080) and into the Space's view (2560x1440): each is
+// the aspect fit of that view, and a relative position maps to the same
+// guest pixel in both (the fit is stable; only the view changes).
 TEST_F(CocoaBridgeTest, AspectFitOfOneBufferIsStableAcrossTheSpaceResize) {
     unsetenv("VITREO_INTEGER_SCALE");
     const auto windowed = vitreo::graphics::aspect_fit_rect(1920, 1080, 1920, 1080);
@@ -310,7 +304,7 @@ TEST_F(CocoaBridgeTest, RetargetAlwaysMapsPresentationDrawable) {
     EXPECT_TRUE(CocoaBridge::retarget_applies_presentation_drawable_map(true));
 
     // Applying the fit a second time to an already-mapped guest sample
-    // compresses coordinates -- the Metal exclusive-mode bug.
+    // compresses coordinates, so it must be applied exactly once.
     Point once{};
     ASSERT_TRUE(CocoaBridge::map_presentation_point(
         960, 540, 240, 0, 1440, 1080, 640, 480, once));

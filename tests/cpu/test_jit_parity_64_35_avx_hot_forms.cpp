@@ -3,8 +3,9 @@
 // JIT vs Interpreter parity tests -- 64-bit long mode: VEX forms an AVX2 x64
 // guest runs in hot loops (VPSHUFB, VCVTDQ2PD, VCMPSD/VCMPSS, VPMOVMSKB).
 //
-// Each form here was delegated to the interpreter one instruction at a time
-// (hundreds of thousands of round trips per Chromium renderer run).
+// Without a lowering each form here is delegated to the interpreter one
+// instruction at a time (hundreds of thousands of round trips per run of a
+// browser engine's renderer).
 // check_native_parity requires the JIT to lower the block with delegation
 // off, and compares XMM, both YMM halves and MXCSR against the interpreter.
 // Semantics: Intel SDM Vol. 2, "PSHUFB", "CVTDQ2PD", "CMPSD", "CMPSS",

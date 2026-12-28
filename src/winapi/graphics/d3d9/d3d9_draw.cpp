@@ -59,13 +59,11 @@ struct D3D9Manager::DrawPrimitiveFrame {
         D3D9Manager& mgr;
         DeviceState& state;
         u32 saved_indices = 0;
-        u32 temp_ib = 0;
         bool armed = false;
         ~FanIndexRestore() {
             if (!armed) return;
             if (state.indices != 0) (void)mgr.release(state.indices);
             state.indices = saved_indices;
-            if (temp_ib != 0) (void)mgr.release(temp_ib);
         }
     };
 
@@ -175,29 +173,37 @@ inline bool D3D9Manager::DrawPrimitiveFrame::expand_triangle_fan(
             const u32 src_stride = src_32bit ? 4u : 2u;
             const u64 src_bytes =
                 static_cast<u64>(fan_index_count) * src_stride;
-            const u64 src_offset = static_cast<u64>(index_start) * src_stride;
-            if (index_entry->buffer->storage == 0 ||
-                src_offset + src_bytes > index_entry->buffer->length) {
-                m.set_return(D3DERR_INVALIDCALL);
-                return false;
-            }
-            std::vector<u8> raw(static_cast<usize>(src_bytes));
-            if (m.memory()
-                    .read_bytes(index_entry->buffer->storage +
-                                    static_cast<GuestAddr>(src_offset),
-                                raw.data(), raw.size())
-                    .is_err()) {
-                m.set_return(D3DERR_INVALIDCALL);
-                return false;
+            std::vector<u8> bound;
+            const u8* raw = nullptr;
+            if (state.up_override.has_value()) {
+                raw = state.up_override->indices;
+            } else {
+                const u64 src_offset =
+                    static_cast<u64>(index_start) * src_stride;
+                if (index_entry->buffer->storage == 0 ||
+                    src_offset + src_bytes > index_entry->buffer->length) {
+                    m.set_return(D3DERR_INVALIDCALL);
+                    return false;
+                }
+                bound.resize(static_cast<usize>(src_bytes));
+                if (m.memory()
+                        .read_bytes(index_entry->buffer->storage +
+                                        static_cast<GuestAddr>(src_offset),
+                                    bound.data(), bound.size())
+                        .is_err()) {
+                    m.set_return(D3DERR_INVALIDCALL);
+                    return false;
+                }
+                raw = bound.data();
             }
             for (u32 i = 0; i < fan_index_count; ++i) {
                 if (src_32bit) {
                     u32 value = 0;
-                    std::memcpy(&value, raw.data() + i * 4, 4);
+                    std::memcpy(&value, raw + i * 4, 4);
                     fan_indices[i] = value;
                 } else {
                     u16 value = 0;
-                    std::memcpy(&value, raw.data() + i * 2, 2);
+                    std::memcpy(&value, raw + i * 2, 2);
                     fan_indices[i] = value;
                 }
             }
@@ -228,18 +234,18 @@ inline bool D3D9Manager::DrawPrimitiveFrame::expand_triangle_fan(
             }
         }
 
-        const u32 temp_ib = mgr.create_host_buffer(
-            self, true, static_cast<u32>(expanded.size()),
-            out_32bit ? D3DFMT_INDEX32 : D3DFMT_INDEX16, expanded.data());
-        if (temp_ib == 0) {
+        u32 list_offset = 0;
+        const u32 list = mgr.append_transient(
+            self, state, true, out_32bit ? D3DFMT_INDEX32 : D3DFMT_INDEX16,
+            expanded.data(), static_cast<u32>(expanded.size()), list_offset);
+        if (list == 0) {
             m.set_return(D3DERR_OUTOFVIDEOMEMORY);
             return false;
         }
 
         fan_restore.saved_indices = state.indices;
-        fan_restore.temp_ib = temp_ib;
-        state.indices = temp_ib;
-        (void)mgr.add_ref(temp_ib);
+        state.indices = list;
+        (void)mgr.add_ref(list);
         fan_restore.armed = true;
 
         index_entry = mgr.find(state.indices, D3D9InterfaceId::IndexBuffer);
@@ -250,7 +256,7 @@ inline bool D3D9Manager::DrawPrimitiveFrame::expand_triangle_fan(
         }
         indexed = true;
         primitive_type = D3DPT_TRIANGLELIST;
-        index_start = 0;
+        index_start = list_offset / out_stride;
         element_count = expanded_count;
         return true;
 }
@@ -355,9 +361,12 @@ inline bool D3D9Manager::DrawPrimitiveFrame::snapshot_vertex_streams(
             return false;
         }
         const u32 expected = stream_layout_strides[slot];
+        // Stride 0: every vertex reads the data at the stream's offset.
+        const bool constant = src.stride == 0;
         if (expected == 0 ||
-            (state.vertex_declaration != 0 ? src.stride < expected
-                                           : src.stride != expected)) {
+            (!constant &&
+             (state.vertex_declaration != 0 ? src.stride < expected
+                                            : src.stride != expected))) {
             VITREO_TRACE("[d3d9] Draw: stream %u stride %u does not match the "
                          "%u bytes the %s describes\n",
                          slot, src.stride, expected,
@@ -366,7 +375,8 @@ inline bool D3D9Manager::DrawPrimitiveFrame::snapshot_vertex_streams(
             m.set_return(D3DERR_INVALIDCALL);
             return false;
         }
-        stream_layout_strides[slot] = src.stride;
+        stream_layout_strides[slot] =
+            constant ? (expected + 3u) & ~3u : src.stride;
         snap.streams[slot].buffer = src.buffer;
         snap.streams[slot].offset = src.offset;
         snap.streams[slot].stride = src.stride;
@@ -402,6 +412,7 @@ inline bool D3D9Manager::DrawPrimitiveFrame::snapshot_vertex_shader(
             return false;
         }
         snap.vs_translated = &vs_entry->shader->translated;
+        snap.vs_code_hash = vs_entry->shader->code_hash;
         retain(snap, state.vertex_shader);
         {
             const ::vitreo::graphics::Sm3Shader& vs = *snap.vs_translated;
@@ -452,6 +463,7 @@ inline bool D3D9Manager::DrawPrimitiveFrame::snapshot_pixel_shader(
         snap.ps_translated = &ps_entry->shader->translated;
         snap.ps_bytecode = ps_entry->shader->bytecode.data();
         snap.ps_bytecode_size = ps_entry->shader->bytecode.size();
+        snap.ps_code_hash = ps_entry->shader->code_hash;
         retain(snap, state.pixel_shader);
         {
             const ::vitreo::graphics::Sm3Shader& ps = *snap.ps_translated;
@@ -475,41 +487,38 @@ inline bool D3D9Manager::DrawPrimitiveFrame::snapshot_render_targets(
     D3d9DrawSnapshot& snap) {
     snap.rt_color = mgr.resolve_render_target_color(
         state.render_target_surfaces[0], state.back_buffer_surface);
-    // The back buffer with a depth stencil surface of the application's own
-    // (not the automatic one, whose depth is the swap chain's): the draw is
-    // depth-tested against THAT surface, so it goes through an ordinary pass
-    // on the swap chain's colour texture instead of the swap chain's pass,
-    // which only knows its own depth. A game that renders its scene into
-    // textures and then draws glare sources to the back buffer against the
-    // scene's depth got an empty depth buffer, and nothing was occluded.
+    // The swap chain's pass has one depth texture: the automatic depth
+    // stencil's. With any other surface bound, a draw to the back buffer goes
+    // through an ordinary pass on the swap chain's colour texture and that
+    // surface: Windows tests against the surface SetDepthStencilSurface
+    // names, whatever the render target is.
     const bool rt_is_back_buffer =
         state.render_target_surface == 0 ||
         state.render_target_surface == state.back_buffer_surface;
-    bool back_buffer_foreign_depth = false;
-    if (!rt_is_back_buffer && state.depth_stencil_surface != 0) {
-        if (ComObject* ds = mgr.find(state.depth_stencil_surface, D3D9InterfaceId::Surface);
-            ds != nullptr && ds->surface) {
-            ds->surface->depth_used_off_back_buffer = true;
-        }
-    }
-    if (rt_is_back_buffer && mgr.back_buffer_depth_is_foreign(state)) {
+    const DepthAttachment depth = mgr.depth_attachment(state);
+    bool back_buffer_own_pass = false;
+    if (rt_is_back_buffer && depth.texture != nullptr && state.swap_chain &&
+        depth.texture != state.swap_chain->depth_target()) {
         ComObject* back = mgr.find(state.back_buffer_surface, D3D9InterfaceId::Surface);
         ::vitreo::graphics::BackendTexture2D* color =
             back != nullptr && back->surface ? back->surface->swap_chain_color : nullptr;
-        if (color != nullptr && color->valid() && color->desc().sample_count <= 1 &&
-            mgr.resolve_depth_attachment(state, back->surface->width,
-                                         back->surface->height) != nullptr) {
+        if (color != nullptr && color->valid() &&
+            std::max(1u, color->desc().sample_count) ==
+                std::max(1u, depth.texture->desc().sample_count) &&
+            depth.width >= back->surface->width &&
+            depth.height >= back->surface->height) {
             snap.rt_color = color;
-            back_buffer_foreign_depth = true;
+            back_buffer_own_pass = true;
         } else {
+            // Learn, SetDepthStencilSurface: the surface must be at least as
+            // large as the render target and of the same multisample type.
             static bool reported = false;
             if (!reported) {
                 reported = true;
                 std::fprintf(stderr,
                              "[vitreo] UNIMPLEMENTED d3d9!Draw: the back buffer with a "
-                             "depth stencil surface other than the automatic one, when "
-                             "the back buffer is multisampled or the surface's size "
-                             "differs (the swap chain's own depth is used)\n");
+                             "smaller depth stencil surface or one of another "
+                             "multisample type (the swap chain's own depth is used)\n");
             }
         }
     }
@@ -535,7 +544,7 @@ inline bool D3D9Manager::DrawPrimitiveFrame::snapshot_render_targets(
         snap.rt_color_slices[slot] =
             slice_for(state.render_target_surfaces[slot]);
     }
-    snap.to_back_buffer = rt_is_back_buffer && !back_buffer_foreign_depth;
+    snap.to_back_buffer = rt_is_back_buffer && !back_buffer_own_pass;
     if (!snap.to_back_buffer && snap.rt_color == nullptr) {
         reject("bound render target has no shared-core texture");
         return false;
@@ -569,10 +578,13 @@ inline bool D3D9Manager::DrawPrimitiveFrame::snapshot_render_targets(
         snap.color_formats[slot] = surface_entry->surface->format;
         retain(snap, surface);
     }
-    snap.rt_depth = snap.to_back_buffer
-                        ? nullptr
-                        : mgr.resolve_depth_attachment(state, snap.color_width,
-                                                       snap.color_height);
+    snap.depth_has_stencil = depth.has_stencil;
+    if (!snap.to_back_buffer && depth.width >= snap.color_width &&
+        depth.height >= snap.color_height) {
+        snap.rt_depth = depth.texture;
+        snap.rt_depth_level = depth.level;
+        snap.rt_depth_slice = depth.slice;
+    }
     if (state.depth_stencil_surface != 0) {
         retain(snap, state.depth_stencil_surface);
     }
@@ -740,6 +752,7 @@ void D3D9Manager::draw_primitive(Marshaler& m, u32 self, bool indexed) {
     snap.vertex_texture_ids = state.vertex_textures;
     snap.material = state.material;
     snap.diagnostic_frame = state.diagnostic_frame;
+    snap.occlusion_interval = state.occlusion_interval;
 
     struct RetainGuard {
         D3D9Manager& mgr;
@@ -795,13 +808,14 @@ void D3D9Manager::draw_primitive(Marshaler& m, u32 self, bool indexed) {
     ++state.diagnostic_draw;
 
     retain_guard.dismiss = true;
-    draw_capture_record(m, state, f.indexed, f.primitive_type, f.base_vertex,
+    snap.capture_draw = draw_capture_record(m, state, f.indexed, f.primitive_type, f.base_vertex,
                         f.indexed && !state.up_override.has_value()
                             ? static_cast<u32>(m.arg(3)) : 0u,
                         f.indexed && !state.up_override.has_value()
                             ? static_cast<u32>(m.arg(4)) : 0u,
                         f.index_start, f.primitive_count);
     D3d9SubmitQueue::instance().enqueue_draw(std::move(snap));
+    ++state.draws_since_submit;
     m.set_return(D3D_OK);
 }
 

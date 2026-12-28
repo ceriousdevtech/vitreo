@@ -128,6 +128,7 @@ private:
     std::function<void(windowing::HWND, bool, windowing::Point)> m_track_nc_scroll;
     std::function<void()> m_cancel_mouse_mode;
     std::function<void(windowing::HWND)> m_focus_window;
+    std::function<windowing::Rect()> m_virtual_screen;
     std::function<void(windowing::HWND, bool)> m_dialog_activate;
     DialogManager* m_dialog_mgr = nullptr;
     GuestCall m_guest_call;
@@ -197,6 +198,10 @@ public:
     /// SetFocus for DefWindowProc WM_ACTIVATE.
     void set_focus_window(std::function<void(windowing::HWND)> fn) {
         m_focus_window = std::move(fn);
+    }
+    /// The virtual screen, which limits a window's size (ptMaxTrackSize).
+    void set_virtual_screen(std::function<windowing::Rect()> fn) {
+        m_virtual_screen = std::move(fn);
     }
     /// DefDlgProc WM_ACTIVATE focus save/restore (hwnd, activating).
     /// The dialog manager (WM_NEXTDLGCTL, WM_SETFOCUS, the default push

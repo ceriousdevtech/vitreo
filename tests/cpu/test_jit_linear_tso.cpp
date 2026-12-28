@@ -96,6 +96,10 @@ TEST_F(JitLinearTest, OrderedEspDispLoad32IsAcquireNotPlainLdr) {
         for (u8 addr_reg = 0; addr_reg < 32 && !saw_acquire; ++addr_reg) {
             if (is_acquire_load32(words[i], addr_reg)) saw_acquire = true;
         }
+        // LDAPUR Wt, [Xn, #4]: through the guest's view.
+        if ((words[i] & 0xFFFFFC00u) == arm64::ordered_unscaled(false, 0, 0, 4, 4)) {
+            saw_acquire = true;
+        }
         // Scaled uoff #1 = +4 bytes - the old unordered ESP-frame form.
         if ((words[i] & ~0x1Fu) ==
             (arm64::ldr_w_uoff(0, REG_ESP_FRAME, 1) & ~0x1Fu)) {

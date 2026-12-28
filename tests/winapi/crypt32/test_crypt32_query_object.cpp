@@ -294,7 +294,7 @@ std::vector<u8> bytes_of(const unsigned char* der, usize size) {
 
 } // namespace
 
-// authenticode_chain_probe on Spotify's signature (message order: CA, leaf):
+// authenticode_chain_probe on a signed program (message order: CA, leaf):
 // the CryptQueryObject store enumerates the leaf then the CA, completes the
 // chain as an additional store, takes an add at its head (success leaving
 // CRYPT_E_NOT_FOUND), and closing it leaves the message usable.

@@ -171,6 +171,9 @@
     /// m_xmm_cache as each recorded instruction began (VITREO_JIT_XMM_DSE).
     std::array<u16, kMaxInsnArmPos> m_insn_xmm_in{};
     u32 m_insn_pos_count{0};
+    /// The first of them in the part of a trace being emitted. A loop inside
+    /// the part may go back to any; what earlier parts know does not hold.
+    u32 m_part_first_insn{0};
     std::array<GuestAddr, kMaxInsnArmPos> m_block_insn_rips{};
     u32 m_block_insn_rip_count{0};
 
@@ -402,16 +405,24 @@
     void ir32_emit_alu(Ir32EmitState& st, const ir::Inst& in, usize op);
     void ir32_emit_not(Ir32EmitState& st, const ir::Inst& in);
     void ir32_emit_neg(Ir32EmitState& st, const ir::Inst& in);
-    void ir32_emit_lea(Ir32EmitState& st, const ir::Inst& in);
+    void ir32_emit_lea(Ir32EmitState& st, const ir::Inst& in, usize op, usize range_end);
+    [[nodiscard]] bool ir32_defer_lea(Ir32EmitState& st, const ir::Inst& in, usize op,
+                                      usize range_end);
+    [[nodiscard]] bool ir32_emit_direct(Ir32EmitState& st, u8 value, const ir::Inst& in,
+                                        usize op, int width, bool store);
     void ir32_emit_shift(Ir32EmitState& st, const ir::Inst& in);
     void ir32_emit_extend(Ir32EmitState& st, const ir::Inst& in);
     void ir32_emit_load(Ir32EmitState& st, const ir::Inst& in, usize op,
                         usize range_end);
     void ir32_emit_store(Ir32EmitState& st, const ir::Inst& in, usize op,
                          usize range_end);
-    void ir32_emit_jcc(const ir::Inst& in);
+    void ir32_emit_jcc(Ir32EmitState& st, const ir::Inst& in);
+    void ir32_emit_cond_exit(Ir32EmitState& st, const ir::Inst& in);
+    /// The ARM condition @p jcc branches on in the PSTATE its flag definition
+    /// left, or -1.
+    [[nodiscard]] int ir32_fused_condition(const ir::Inst& jcc) const;
     void ir32_emit_jmp_indirect(Ir32EmitState& st, const ir::Inst& in);
-    void ir32_emit_jmp(const ir::Inst& in);
+    void ir32_emit_jmp(const Ir32EmitState& st, const ir::Inst& in);
     void ir32_emit_gpr_write(Ir32EmitState& st, const ir::Inst& in);
     void ir32_emit_seg_base(Ir32EmitState& st, const ir::Inst& in);
     void ir32_emit_xmm_read(Ir32EmitState& st, const ir::Inst& in,
@@ -421,7 +432,9 @@
     void ir32_emit_vinsert_low32(Ir32EmitState& st, const ir::Inst& in);
     void ir32_emit_vzext32(Ir32EmitState& st, const ir::Inst& in);
     void ir32_emit_vlow32(Ir32EmitState& st, const ir::Inst& in);
-    void ir32_emit_def_flags(Ir32EmitState& st, const ir::Inst& in);
+    void ir32_emit_def_flags(Ir32EmitState& st, const ir::Inst& in, usize op);
+    [[nodiscard]] bool ir32_leave_record_to_exits(Ir32EmitState& st, const ir::Inst& in,
+                                                  usize op);
     void ir32_commit_instruction(const DecodedInstruction& instr, u64 rip,
                                  u32 arm_before, bool recorded,
                                  u32 recorded_index);

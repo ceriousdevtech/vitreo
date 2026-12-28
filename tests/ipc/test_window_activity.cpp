@@ -149,6 +149,52 @@ TEST(WindowActivityTest, OnlyTheOwnerOfAFocusedGameWindowIsTheFrontGame) {
     EXPECT_FALSE(owns_focused_game(20, {}));
 }
 
+TEST(WindowActivityTest, NobodyWaitsForHiddenPagesUnlessTheGameShowsThePointer) {
+    ActivityWindow game = window(20, true, 0, 0, 1920, 1080, true);
+    game.game = true;
+    EXPECT_FALSE(draws_for_nobody(A::Background, {game}));  // an overlay may be open
+    game.pointer_hidden = true;
+    EXPECT_TRUE(draws_for_nobody(A::Background, {window(4, true, 0, 0, 9, 9), game}));
+    // The game's own helpers, its store, and what is still to be seen.
+    for (const A a : {A::Unclassified, A::High, A::Medium, A::Low}) {
+        EXPECT_FALSE(draws_for_nobody(a, {game}));
+    }
+    game.focused = false;
+    EXPECT_FALSE(draws_for_nobody(A::Background, {game}));
+    EXPECT_FALSE(draws_for_nobody(A::Background, {}));
+}
+
+TEST(WindowActivityTest, AHelperShowsNoWindowOfItsOwn) {
+    const std::vector<ActivityWindow> windows = {
+        window(4, true, 0, 0, 800, 600), window(12, false, 0, 0, 500, 500),
+        window(20, true, 0, 0, 9, 9, false, /*minimized=*/true)};
+    EXPECT_TRUE(shows_window(4, windows));
+    EXPECT_FALSE(shows_window(12, windows));  // hidden
+    EXPECT_FALSE(shows_window(16, windows));  // none
+    EXPECT_TRUE(shows_window(20, windows));   // in the task bar
+}
+
+// A page's sound is computed in the page's process and played by another.
+TEST(WindowActivityTest, ProcessesUnderOneWindowWorkTogether) {
+    const auto with = [](u32 pid, std::vector<ActivityWindow> windows) {
+        return work_for_the_same_window(pid, kTree, windows);
+    };
+    const ActivityWindow store = window(4, true, 0, 0, 800, 600);
+    const ActivityWindow browser = window(12, false, 0, 0, 500, 500);
+    const ActivityWindow game = window(20, true, 0, 0, 1920, 1080, true);
+    using Ids = std::vector<u32>;
+    EXPECT_EQ(with(16, {store, browser, game}), Ids({12}));
+    EXPECT_EQ(with(12, {store, browser, game}), Ids({16}));
+    // The store's own renderer: neither the game nor the browser is the store's.
+    EXPECT_EQ(with(28, {store, browser, game}), Ids({4, 8}));
+    EXPECT_EQ(with(28, {store, game}), Ids({4, 8, 12, 16}));
+    EXPECT_EQ(with(24, {store, game}), Ids({20}));
+    EXPECT_EQ(with(28, {game}), Ids());
+    EXPECT_EQ(with(32, {store, browser, game}), Ids());
+    const std::vector<ActivityProcess> loop = {{4, 8}, {8, 4}, {20, 0}};
+    EXPECT_EQ(work_for_the_same_window(4, loop, {game}), Ids());
+}
+
 TEST(WindowActivityTest, NoFocusOrBrokenParentChainLowersNobody) {
     EXPECT_EQ(level(4, {window(4, false, 0, 0, 1, 1)}), A::Unclassified);
     EXPECT_EQ(level(4, {}), A::Unclassified);
@@ -193,6 +239,8 @@ TEST(WindowActivityTest, ReadsTheCapsuleRegistries) {
         hwnd_registry_set_foreground(main);
         EXPECT_EQ(current_window_activity(false), A::High);
         EXPECT_FALSE(current_window_standing(true).front_game);  // not a game
+        EXPECT_TRUE(current_window_standing(false).shows_window);
+        EXPECT_FALSE(current_window_standing(false).draws_for_nobody);
         // Focus on the message-only window stands in for "somewhere else":
         // it is not a window for this purpose, so nothing is in focus.
         hwnd_registry_set_foreground(message);

@@ -42,7 +42,7 @@ struct Slot {
     /// Whether the region was allocated executable. Arming replaces the host
     /// protection outright, so PROT_EXEC has to be carried through both the
     /// armed and the restored state or the guest's own code in a
-    /// PAGE_EXECUTE_READWRITE heap (Mono allocates one) stops being runnable.
+    /// PAGE_EXECUTE_READWRITE heap stops being runnable.
     std::atomic<bool> executable{false};
 };
 
@@ -74,7 +74,7 @@ inline std::atomic<int>& active_count() noexcept {
 /// would stay empty however much the guest wrote.
 ///
 /// Neither answer a software-only map can give is acceptable there. An empty
-/// set frees live objects (see docs: GetWriteWatch). But answering with the
+/// set makes a garbage collector free live objects. But answering with the
 /// conservative superset of committed pages is not the safe fallback it looks
 /// like: WRITE_WATCH_FLAG_RESET then never shrinks the answer, and a collector
 /// that drains the buffer with `do { ... } while (count == capacity)` -- which
@@ -122,9 +122,9 @@ inline void enable_hardware_traps(uintptr_t host_base) noexcept {
 /// committed pages because nothing tracks the stores.
 ///
 /// This is not a safe fallback and exists only behind
-/// VITREO_WRITE_WATCH_TRAPS=0, to A/B the hardware path against the behaviour
-/// that shipped before it. With WRITE_WATCH_FLAG_RESET the answer never
-/// shrinks, so a caller that drains the buffer in a loop never terminates.
+/// VITREO_WRITE_WATCH_TRAPS=0, to compare the hardware path with the superset
+/// answer. With WRITE_WATCH_FLAG_RESET the answer never shrinks, so a caller
+/// that drains the buffer in a loop never terminates.
 inline std::atomic<bool> g_stores_untracked{false};
 
 inline void set_stores_untracked(bool value) noexcept {
@@ -184,8 +184,8 @@ inline std::atomic<u64> g_traps_recovered{0};
 ///
 /// The JIT's inline store paths write host memory with no hook of any kind, so
 /// a region that is being watched must never be published into one -- the store
-/// would land silently and GetWriteWatch would call the page clean. That is the
-/// bug that frees live objects out of a guest GC (docs: getwritewatch_gc_landmine).
+/// would land silently and GetWriteWatch would call the page clean, and a guest
+/// garbage collector that relies on it would free live objects.
 /// Callers are slow paths only (a store that already missed the inline path, or
 /// block entry), so the scan cost is amortized to nothing.
 [[nodiscard]] inline bool range_is_watched(u64 begin, u64 end) noexcept {
@@ -212,8 +212,8 @@ inline std::atomic<u64> g_traps_recovered{0};
 /// caller. Publication has to be inseparable from the act of making a region
 /// watched: a caller that registers a region without publishing would leave
 /// direct stores going straight to memory, and an unreported dirty page makes a
-/// guest GC free a live object. Two tests register regions directly and caught
-/// exactly that when the publication lived one level up.
+/// guest GC free a live object. The tests that register regions directly, with
+/// no allocation call above them, depend on it.
 using PagePublisher = void (*)(void* ctx, u64 base, u64 size, bool set);
 inline std::atomic<PagePublisher> g_page_publisher{nullptr};
 inline std::atomic<void*> g_page_publisher_ctx{nullptr};
@@ -539,7 +539,7 @@ inline void unregister_region(u64 base) noexcept {
 /// freed memory -- and the next `record_store()` anywhere in that guest range
 /// atomically ORs a bit into the freed block. In a long-lived guest process the
 /// manager outlives everything, but a unit-test binary creates and destroys one
-/// per test, which is why the corruption only ever showed up there.
+/// per test, so a slot left behind there corrupts the heap of a later test.
 ///
 /// Callers that tear a registrant down without freeing its regions use this to
 /// return the process-wide registry to its initial state.

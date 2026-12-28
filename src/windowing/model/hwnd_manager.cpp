@@ -159,6 +159,10 @@ HWND HwndManager::create(const WindowData& data) {
                       (entry.style & WS::MAXIMIZE) != 0;
     entry.normal_rect = entry.rect;
     entry.normal_client_rect = entry.client_rect;
+    // A new owned window joins its owner's band (owned_topmost_probe).
+    if ((entry.style & WS::CHILD) == 0 && is_topmost_unlocked(entry.owner)) {
+        entry.ex_style |= kWsExTopmost;
+    }
 
     // Register as a child of the parent window. Learn (window-features
     // z-order): a new top-level (desktop) window goes at the top of its

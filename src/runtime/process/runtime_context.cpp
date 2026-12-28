@@ -781,8 +781,16 @@ void RuntimeContext::wire_module_loader_and_file_managers(GuestMemory& memory,
     // Wire FileManager into FileMappingManager for file-backed mappings
     fmm_mgr.set_file_manager(&file_mgr);
     file_mgr.set_file_mapping_manager(&fmm_mgr);
+    fmm_mgr.set_security_capture([this](winapi::object_access::Descriptor& security,
+                                        const winapi::FileMappingManager::SecurityFactory& factory) {
+        return sync_mgr.capture_object_security(security, factory);
+    });
     vqm.set_file_mapping_manager(&fmm_mgr);
     vqm.set_module_manager(&module_mgr);
+    fmm_mgr.set_module_image_unmapper(
+        [this](GuestAddr address) { return module_mgr.unmap_module_image(address); });
+    module_mgr.set_view_unmapper(
+        [this](GuestAddr base) { (void)fmm_mgr.unmap_view_of_file(base); });
 
     // Wire VFS into FileSearchManager for path translation
     fsearch_mgr.set_vfs(&vfs);
@@ -935,8 +943,7 @@ void RuntimeContext::wire_dxgi_window_services(
         // The foreground (active) window counts even with no focus
         // window: a window procedure that handles WM_ACTIVATE without
         // DefWindowProc never gets SetFocus, and DXGI still goes
-        // full-screen for it. The measured refusal is a window that is
-        // not foreground (a73).
+        // full-screen for it.
         if (u32_ext_mgr.active_window() == target) return true;
         windowing::HWND current = u32_ext_mgr.keyboard_focus_window();
         for (u32 depth = 0; depth < 64 && current != windowing::NULL_HWND &&
@@ -948,6 +955,9 @@ void RuntimeContext::wire_dxgi_window_services(
             current = window->parent;
         }
         return false;
+    };
+    services.take_foreground = [this](u64 hwnd) {
+        return u32_ext_mgr.take_foreground(static_cast<windowing::HWND>(hwnd));
     };
     d3d12_presentation.client_size = services.client_size;
     d3d12_presentation.resize_client = services.resize_client;
@@ -964,9 +974,19 @@ void RuntimeContext::wire_dxgi_window_services(
     d3d12_presentation.exclusive.window_occluded = services.window_occluded;
     d3d12_presentation.exclusive.has_keyboard_focus =
         services.has_keyboard_focus;
-    // VK_EXT_full_screen_exclusive goes through the same owner.
+    d3d12_presentation.exclusive.take_foreground = services.take_foreground;
+    // VK_EXT_full_screen_exclusive goes through the same owner, without the
+    // window styles and messages that are DXGI's.
+    auto vulkan_services = d3d12_presentation.exclusive;
+    vulkan_services.enter_exclusive = [this](u64 hwnd, std::array<i32, 4> output, u32 width,
+                                             u32 height, bool change_mode) {
+        return u32_ext_mgr.enter_exclusive_display(
+            static_cast<windowing::HWND>(hwnd),
+            windowing::Rect{output[0], output[1], output[2], output[3]}, width, height, change_mode,
+            /*dxgi=*/false);
+    };
     vulkan_mgr.set_exclusive_services(
-        d3d12_presentation.exclusive, dxgi_mgr.exclusive_fullscreen(),
+        std::move(vulkan_services), dxgi_mgr.exclusive_fullscreen(),
         [this](u64 hmonitor) -> std::optional<winapi::VulkanManager::ExclusiveDisplay> {
             auto target = u32_ext_mgr.exclusive_target(hmonitor);
             if (!target) return std::nullopt;
@@ -1367,8 +1387,8 @@ void RuntimeContext::wire_ddraw_d3d9_and_d2d1(GuestMemory& memory, bool is_64bit
         return 0.0;
     });
     // Exclusive CreateDevice/Reset (Windowed=0) must cover the display the
-    // same way DirectDraw DDSCL_FULLSCREEN does -- otherwise RCT3 stays in a
-    // titled macOS window with traffic lights.
+    // same way DirectDraw DDSCL_FULLSCREEN does -- otherwise the program stays
+    // in a titled macOS window with traffic lights.
     d3d9_mgr.set_fullscreen_callback(
         [this](u32 hwnd, bool enable) {
             cocoa_bridge.set_window_fullscreen(hwnd, enable);
@@ -1717,6 +1737,11 @@ void RuntimeContext::wire_sync_threads_and_kernel32() {
             if (device_change_hub) device_change_hub->on_thread_exit(tid);
             u32_ext_mgr.discard_raw_input_for_thread(tid);
             u32_ext_mgr.remove_hooks_for_thread(tid);
+            // Its windows go with it. When the whole process ends they go
+            // with the process.
+            if (!thread_mgr.process_ending()) {
+                window_mgr.destroy_thread_windows(tid);
+            }
             // A thread terminated while parked in WaitOnAddress leaves the
             // address's queue (it must not absorb a live waiter's wake).
             (void)winapi::cancel_wait_on_address_for_thread(tid);
@@ -1804,6 +1829,10 @@ void RuntimeContext::wire_gdi_painting_and_activation(GuestMemory& memory, bool 
         [this](windowing::HWND hwnd) {
             u32_ext_mgr.release_activation(hwnd, true);
         });
+    window_mgr.set_thread_windows_callback(
+        [this](const std::vector<windowing::HWND>& windows) {
+            u32_ext_mgr.release_thread_activation(windows);
+        });
 
     // Let the message loop synthesize WM_PAINT for windows with invalid regions
     msgloop_mgr.set_painting_manager(&paint_mgr);
@@ -1881,10 +1910,9 @@ void RuntimeContext::wire_gdi_painting_and_activation(GuestMemory& memory, bool 
     u32_ext_mgr.set_show_window_manager(&show_mgr);
     // CreateProcess passes the foreground start grant on (Learn
     // SetForegroundWindow); on macOS 14+ the active application yields
-    // activation to the launched process tree.
-    k32_ext_mgr.set_foreground_grant_hooks(
-        [this] { return cocoa_bridge.process_may_set_foreground(); },
-        [this](int pid) { cocoa_bridge.grant_foreground_to_process_tree(pid); });
+    // activation to a launched process that shows the grant.
+    k32_ext_mgr.set_foreground_grant_entry(
+        [this] { return cocoa_bridge.foreground_grant_env_entry(); });
     // Dock Quit / Cmd+Q, once the application has no window left: end this
     // process as Windows ends an application it needs gone.
     session_end.set_host({
@@ -1996,8 +2024,8 @@ void RuntimeContext::wire_host_event_pumps() {
     // is running its own service loop (run_guest_primary_thread translates
     // input and services the run loop itself, and drains queued main work),
     // there is nothing for the wait to keep alive: it blocks on its object.
-    // Otherwise every park ended at once and cost a main-thread round trip,
-    // ~1,000 times a second in an idle Chromium helper.
+    // Otherwise every park would end at once and cost a main-thread round trip,
+    // ~1,000 times a second in an idle process.
     sync_mgr.set_wait_pump_needed([]() {
         return pthread_main_np() != 0 || !host_runloop_service_active();
     });
@@ -2121,6 +2149,7 @@ void RuntimeContext::wire_window_procedures_and_classes() {
         [this](windowing::HWND hwnd) {
             (void)u32_ext_mgr.set_keyboard_focus(hwnd, true);
         });
+    dwp_mgr.set_virtual_screen([this] { return u32_ext_mgr.guest_virtual_screen_rect(); });
     msgsend_mgr.set_edit_clipboard(
         [this](winapi::Marshaler& m, windowing::HWND owner, const std::u16string& text) {
             return u32_ext_mgr.edit_clipboard_copy(m, owner, text);

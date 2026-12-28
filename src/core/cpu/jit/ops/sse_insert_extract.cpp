@@ -144,7 +144,7 @@ std::optional<bool> JitCompiler::compile_sse_insert_extract(
     // ---- PEXTRQ r/m64, xmm, imm8 -- extract D lane ----
     // Intel SDM Vol. 2 PEXTRQ: DEST := SRC[imm8[0]*64 +: 64]; an m64
     // destination has no alignment requirement. VEX.128 (VPEXTRQ) arrives
-    // bridged. The memory form used to decline, and V8 stores lanes with
+    // bridged. The memory form is lowered too: script engines store lanes with
     // `vpextrq [base+index], xmm, 1` in hot loops.
     case Opcode::PEXTRQ_RM64_XMM_IMM8: {
         u8 src_xmm = op1.reg & 15;

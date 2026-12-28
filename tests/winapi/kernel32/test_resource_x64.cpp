@@ -1,11 +1,11 @@
 /// @file test_resource_x64.cpp
 /// @brief x64 HMODULE / LPCWSTR must not be truncated for resource APIs.
 ///
-/// Chrome's mini_installer (ImageBase 0x140000000) calls
-/// EnumResourceNamesW / FindResourceW / LoadResource with pointer-width
-/// module and type/name strings. Truncating those to u32 made Enum fail with
-/// ERROR_RESOURCE_TYPE_NOT_FOUND and the installer exit 112
-/// (UNABLE_TO_EXTRACT_CHROME_ARCHIVE) before writing CHROME.7Z.
+/// An x64 installer (ImageBase 0x140000000) that carries its archive as a
+/// resource calls EnumResourceNamesW / FindResourceW / LoadResource with
+/// pointer-width module and type/name strings. Truncating those to u32 makes
+/// Enum fail with ERROR_RESOURCE_TYPE_NOT_FOUND, and the installer exits
+/// before it writes the archive.
 
 #include <gtest/gtest.h>
 

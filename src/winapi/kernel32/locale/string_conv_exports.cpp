@@ -9,6 +9,7 @@
 #include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/core/marshaler.hpp"
 
+#include <algorithm>
 #include <cstring>
 #include <vector>
 
@@ -40,6 +41,15 @@ bool read_guest_units(GuestMemory& mem, GuestAddr at, i32 len,
         out.push_back(unit);
         if (unit == 0) return true;
     }
+}
+
+/// Room for a conversion of @p source_units into a buffer the caller says
+/// holds @p claimed units. Callers pass INT_MAX for "large enough" (the real
+/// size is then theirs to know), so the claim is no size to allocate. No unit
+/// of any code page becomes more than eight: UTF-7 needs five bytes, UTF-8
+/// three, and MB_COMPOSITE splits a character into at most three.
+usize conversion_room(i32 claimed, usize source_units) {
+    return std::min(static_cast<usize>(claimed), source_units * 8 + 16);
 }
 
 constexpr u32 kErrorInvalidParameter = 87;
@@ -75,7 +85,7 @@ void impl_MultiByteToWideChar(Marshaler& m) {
         fail(kErrorNoAccess);
         return;
     }
-    std::vector<u16> dst(static_cast<usize>(dst_len));
+    std::vector<u16> dst(conversion_room(dst_len, src.size()));
     const auto r = codepage::multi_byte_to_wide(code_page, flags, src.data(),
                                                 src.size(), dst.data(),
                                                 dst.size());
@@ -128,7 +138,7 @@ void impl_WideCharToMultiByte(Marshaler& m) {
         }
         default_char = d.value();
     }
-    std::vector<u8> dst(static_cast<usize>(dst_len));
+    std::vector<u8> dst(conversion_room(dst_len, src.size()));
     const auto r = codepage::wide_to_multi_byte(
         code_page, flags, src.data(), src.size(), dst.data(), dst.size(),
         default_ptr != 0 ? &default_char : nullptr, used_ptr != 0);

@@ -210,13 +210,13 @@ public:  // the refusal cases edit the description through it
         (void)memory.write_u32(kDesc + gl.BlendState_IndependentBlendEnable, on ? 1u : 0u);
     }
 
-    /// RenderTarget[@p index]: BlendEnable with SrcBlend 0.
-    void bad_blend(u32 index) {
+    /// RenderTarget[@p index]: BlendEnable with a SrcBlend that is no factor.
+    void bad_blend(u32 index, u32 factor = 0) {
         const auto& gl = layout::D3D12_GRAPHICS_PIPELINE_STATE_DESC[true];
         const auto& blend = layout::D3D12_RENDER_TARGET_BLEND_DESC[true];
         const GuestAddr rt = kDesc + gl.BlendState_RenderTarget + index * blend.size;
         (void)memory.write_u32(rt + blend.BlendEnable, 1);
-        (void)memory.write_u32(rt + blend.SrcBlend, 0);
+        (void)memory.write_u32(rt + blend.SrcBlend, factor);
     }
 
     /// RenderTarget[@p index]: BlendEnable with SrcBlendAlpha SRC_COLOR.
@@ -276,6 +276,11 @@ TEST_F(D3D12PsoRefusalTest, RenderTarget0IsAlwaysValidated) {
     EXPECT_EQ(create(), static_cast<u32>(E_INVALIDARG));
     independent(true);
     EXPECT_EQ(create(), static_cast<u32>(E_INVALIDARG));
+    // Not taken for a factor by its low byte (ONE).
+    bad_blend(0, 0x100u + D3D12_BLEND_ONE);
+    EXPECT_EQ(create(), static_cast<u32>(E_INVALIDARG));
+    bad_blend(0, D3D12_BLEND_ONE);
+    EXPECT_EQ(create(), S_OK);
 }
 
 // a71: the depth-only description is S_OK, with or without independent

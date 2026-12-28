@@ -2,7 +2,7 @@
 // Vitreo - Windows Runtime Engine for macOS ARM64
 
 /// @file stencils.cpp
-/// @brief ARM64 code stencil lookup for copy-and-patch JIT (CPU-040)
+/// @brief ARM64 code stencil lookup for copy-and-patch JIT
 
 #include "stencils.hpp"
 #include "core/cpu/jit/core_jit_switches.hpp"

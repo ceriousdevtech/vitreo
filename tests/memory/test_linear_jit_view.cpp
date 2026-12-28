@@ -441,6 +441,60 @@ TEST_F(JitViewTest, NoRegionLiesWhereTheHostHasItsMemory) {
               kLinearJitViewLow);
 }
 
+TEST(JitViewLifecycle, AnUnmovableImageHasAPartOfItsOwn) {
+    constexpr GuestAddr kImage = 0x140000000ull;
+    constexpr GuestAddr kEnd = kImage + 0x40000;
+    // Twice: the first owner leaves the range as it found it.
+    for (int round = 0; round < 2; ++round) {
+        SCOPED_TRACE(round);
+        GuestMemory m;
+        ASSERT_TRUE(m.enable_linear_reservation(kReservation));
+        ASSERT_TRUE(m.enable_linear_hardware_protection());
+        ASSERT_TRUE(m.enable_linear_jit_view(kImage, kEnd));
+        EXPECT_EQ(view_prot(m, kImage), VM_PROT_NONE);
+        EXPECT_TRUE(m.linear_jit_view_covers(kImage, kEnd - 1));
+        EXPECT_FALSE(m.linear_jit_view_covers(kImage - 1, kImage));
+        EXPECT_FALSE(m.linear_jit_view_covers(kEnd - 1, kEnd));
+
+        ASSERT_TRUE(m.map_region(kImage, kEnd - kImage, MemoryProtection::ReadWrite));
+        u8* const host = m.linear_base() + kImage;
+        u8* const view = reinterpret_cast<u8*>(kImage);
+        host[0x20000] = 0x5A;
+        EXPECT_EQ(view[0x20000], 0x5Au);
+        view[0x3FFFF] = 0xA5;
+        EXPECT_EQ(host[0x3FFFF], 0xA5u);
+        ASSERT_TRUE(m.protect_region(kImage, 0x10000, MemoryProtection::ReadExecute));
+        EXPECT_EQ(view_prot(m, kImage), VM_PROT_READ);
+        EXPECT_EQ(view_prot(m, kImage + 0x10000), VM_PROT_READ | VM_PROT_WRITE);
+        ASSERT_TRUE(m.protect_region(kImage + 0x11000, 0x1000, MemoryProtection::None));
+        EXPECT_EQ(view_prot(m, kImage + 0x10000), VM_PROT_NONE) << "a mixed page";
+        EXPECT_TRUE(m.linear_jit_view_coherent(kImage, kEnd));
+
+        // The host's memory begins right beside it.
+        EXPECT_FALSE(m.map_region(kEnd, 0x10000, MemoryProtection::ReadWrite));
+        EXPECT_FALSE(m.map_region(kImage - 0x10000, 0x10000, MemoryProtection::ReadWrite));
+        ASSERT_TRUE(m.unmap_region(kImage, kEnd - kImage));
+        EXPECT_EQ(view_prot(m, kImage), VM_PROT_NONE);
+        EXPECT_TRUE(m.linear_jit_view_coherent(kImage, kEnd));
+        ASSERT_TRUE(m.map_region(kImage, kHostPage, MemoryProtection::ReadWrite));
+        EXPECT_EQ(view[0], 0u);
+        // And the rest of the view is what it is without the image.
+        ASSERT_TRUE(m.map_region(kBase, kHostPage, MemoryProtection::ReadWrite));
+        m.linear_base()[kBase] = 0x11;
+        EXPECT_EQ(*reinterpret_cast<u8*>(kBase), 0x11u);
+    }
+}
+
+TEST(JitViewLifecycle, NoViewForAnImageWhereTheHostHasMemory) {
+    GuestMemory m;
+    ASSERT_TRUE(m.enable_linear_reservation(kReservation));
+    ASSERT_TRUE(m.enable_linear_hardware_protection());
+    EXPECT_FALSE(m.enable_linear_jit_view(0x1'8000'0000ull, 0x1'8001'0000ull));
+    EXPECT_FALSE(m.linear_jit_view_enabled());
+    EXPECT_TRUE(m.enable_linear_jit_view());
+    EXPECT_FALSE(m.linear_jit_view_covers(0x1'4000'0000ull, 0x1'4000'0007ull));
+}
+
 TEST_F(JitViewTest, LowAddressesFaultInTheView) {
     // Page zero of the executable covers everything below 4 GiB.
     ASSERT_TRUE(m.map_region(0x7FFE0000, kHostPage, MemoryProtection::Read));

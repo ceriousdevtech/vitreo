@@ -1,5 +1,5 @@
 /// @file test_crt_s6_contracts.cpp
-/// @brief CRT exports added or rebuilt by the S6 Steam audit: strtod family,
+/// @brief Contracts of CRT exports: strtod family,
 ///        _aligned_offset_*, _strlwr_s, _mbscmp, _makepath family, _callnewh,
 ///        x86 _ftol2/_ftol2_sse, lgamma special cases, __unDName, msvcr*
 ///        invalid-parameter handler separation.

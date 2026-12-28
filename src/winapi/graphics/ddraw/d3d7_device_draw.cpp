@@ -107,6 +107,7 @@ u32 DirectDrawManager::device_draw_primitive(GuestAddr device,
     // the descriptor's vertex_main / fragment_main defaults belong to the
     // programmable path and leave Metal unable to find the functions.
     pipeline_desc.vertex_entry_point = "ff_vertex";
+    pipeline_desc.preserve_invariance = true;
     pipeline_desc.fragment_entry_point = "ff_fragment";
     pipeline_desc.vertex_attributes = attributes;
     pipeline_desc.vertex_buffer_strides[0] = stride;

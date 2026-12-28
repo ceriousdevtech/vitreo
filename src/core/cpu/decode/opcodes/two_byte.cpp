@@ -739,13 +739,13 @@ DecodeError decode_two_byte(DecodeContext& ctx) noexcept {
         case 0x5A: case 0x5B: case 0xE6:
             return decode_sse_conv(ctx);
         
-        // SSE comparison instructions (CPU-036)
+        // SSE comparison instructions
         case 0xC2:
         case 0x74: case 0x75: case 0x76:
         case 0x64: case 0x65: case 0x66:
             return decode_sse_cmp(ctx);
         
-        // SSE2 integer arithmetic (CPU-037)
+        // SSE2 integer arithmetic
         case 0x77: // EMMS, or VZEROUPPER / VZEROALL when VEX-encoded
             if (ctx.prefix.vex) {
                 out.opcode = ctx.prefix.vex_l ? Opcode::VZEROALL : Opcode::VZEROUPPER;

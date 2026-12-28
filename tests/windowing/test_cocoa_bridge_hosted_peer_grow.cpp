@@ -207,8 +207,9 @@ TEST_F(CocoaBridgeTest, HostedPeerChildGrowExpandsPlaceholderAncestor) {
     top.client_rect = top.rect;
     ASSERT_TRUE(bridge.create_window(230, top).is_ok());
 
-    // CEF creates this browser-owned compositor container at its initial
-    // 1024x768 probe size, even though the visible window is 700x440.
+    // An embedded browser engine creates this browser-owned compositor
+    // container at its initial 1024x768 probe size, even though the visible
+    // window is 700x440.
     ASSERT_TRUE(bridge.ensure_hosted_peer_child(
         230, 231, Rect{0, 0, 1024, 768}));
     ASSERT_TRUE(bridge.ensure_hosted_peer_child(

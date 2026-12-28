@@ -172,10 +172,10 @@ struct DecodeContext {
 /// Decode SSE conversion instructions (0F 2A/2C/2D/5A/5B/E6)
 [[nodiscard]] DecodeError decode_sse_conv(DecodeContext& ctx) noexcept;
 
-/// Decode SSE comparison instructions (CPU-036)
+/// Decode SSE comparison instructions
 [[nodiscard]] DecodeError decode_sse_cmp(DecodeContext& ctx) noexcept;
 
-/// Decode SSE2 integer arithmetic instructions (CPU-037)
+/// Decode SSE2 integer arithmetic instructions
 [[nodiscard]] DecodeError decode_sse_int(DecodeContext& ctx) noexcept;
 
 /// Decode SSE shuffle & unpack instructions (0F C6/70/14/15/60-62/68-6A/6C/6D)

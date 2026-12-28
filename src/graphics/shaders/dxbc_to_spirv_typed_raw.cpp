@@ -24,10 +24,17 @@
 
 #include "graphics/shaders/dxbc_to_spirv_internal.hpp"
 
+#include <functional>
+#include <span>
+
 namespace vitreo::graphics::dxbc_spirv_detail {
 
 namespace {
 constexpr u32 kChannelMask = 0xFFFFu;
+/// Word 7's Shader4ComponentMapping bits, and D3D12_DEFAULT_SHADER_4_
+/// COMPONENT_MAPPING in them (R, G, B, A in order).
+constexpr u32 kTypedRawMappingMask = 0x1FFFu;
+constexpr u32 kTypedRawDefaultMapping = 0x1688u;
 }  // namespace
 
 u32 DxbcTranslator::typed_raw_word(bool uav, u32 slot, u32 word) {
@@ -35,9 +42,21 @@ u32 DxbcTranslator::typed_raw_word(bool uav, u32 slot, u32 word) {
     if (variable == 0) return 0;
     const u32 index = descriptor_slot_index(uav, slot);
     if (index == 0) return 0;
+    // Runtime-owned and immutable for the draw, like the view limits
+    // (m_view_size_values): a later read takes a dominating one's value.
+    const bool window = heap_window_key(uav, slot);
+    auto& cached = m_typed_raw_words[{window ? 0u : variable, index, word}];
+    for (auto it = cached.rbegin(); it != cached.rend(); ++it) {
+        if (m_builder.dominates_here(it->mark)) return it->value;
+    }
+    const auto keep = [&](u32 value) {
+        m_builder.emit_name(value, "vitreo_view_limit_snapshot");
+        cached.push_back({value, m_builder.dominance_mark()});
+        return value;
+    };
     // A heap window element's record is in the heap's side buffer, at the
     // same word offsets (kDescriptorHeapWindowSideWords).
-    if (heap_window_key(uav, slot)) return heap_window_side_word(index, word);
+    if (window) return keep(heap_window_side_word(index, word));
     u32 at = m_builder.emit_imul(
         m_type_uint, index,
         m_builder.emit_constant_int(m_type_uint, kTypedBufferEntryWords));
@@ -45,16 +64,23 @@ u32 DxbcTranslator::typed_raw_word(bool uav, u32 slot, u32 word) {
         at = m_builder.emit_iadd(m_type_uint, at,
                                  m_builder.emit_constant_int(m_type_uint, word));
     }
-    return m_builder.emit_load(
+    return keep(m_builder.emit_load(
         m_type_uint,
         m_builder.emit_access_chain(m_type_ptr_storage_buffer_uint, variable,
-                                    {m_const_u0, at}));
+                                    {m_const_u0, at})));
 }
 
-DxbcTranslator::TypedRawSplit DxbcTranslator::typed_raw_begin(bool uav,
-                                                              u32 slot) {
+void DxbcTranslator::load_typed_raw_words(bool uav, u32 slot) {
+    for (u32 word = 0; word < kTypedBufferEntryWords; ++word) {
+        (void)typed_raw_word(uav, slot, word);
+    }
+}
+
+DxbcTranslator::TypedRawSplit DxbcTranslator::typed_raw_begin(bool uav, u32 slot,
+                                                              bool reads) {
     const u32 entry = typed_raw_word(uav, slot, 0);
     if (entry == 0) return {};
+    if (reads) load_typed_raw_words(uav, slot);
     const u32 raw = m_builder.emit_inotequal(
         m_type_bool,
         m_builder.emit_bitwise_and(
@@ -75,6 +101,57 @@ DxbcTranslator::TypedRawSplit DxbcTranslator::begin_typed_view_split(u32 conditi
     m_builder.emit_branch_conditional(condition, raw_block, split.texture_block);
     m_builder.emit_label_id(raw_block);
     return split;
+}
+
+DxbcTranslator::TypedRawSplit DxbcTranslator::typed_texture_begin(u32 slot,
+                                                                  u32 return_type) {
+    if (!heap_window_key(false, slot)) return {};
+    const u32 entry = typed_raw_word(false, slot, 0);
+    if (entry == 0) return {};
+    // In front of every branch, as typed_raw_begin has them.
+    load_typed_raw_words(false, slot);
+    const u32 texture = return_type == 4u   ? kTypedBufferTextureUint
+                        : return_type == 3u ? kTypedBufferTextureSint
+                                            : kTypedBufferTextureFloat;
+    return begin_typed_view_split(m_builder.emit_inotequal(
+        m_type_bool,
+        m_builder.emit_bitwise_and(m_type_uint, entry,
+                                   m_builder.emit_constant_int(m_type_uint, texture)),
+        m_const_u0));
+}
+
+u32 DxbcTranslator::typed_texture_load(u32 slot, u32 element, u32 return_type,
+                                       u32 result_type, u32 image_type) {
+    auto& b = m_builder;
+    const ResourceRange* range = find_range(DxbcRegisterClass::ShaderResource, slot);
+    const u32 entry = typed_raw_word(false, slot, 0);
+    const u32 heap_slot = descriptor_slot_index(false, slot);
+    const u32 index = heap_slot != 0 ? heap_window_aux_index(heap_slot) : 0u;
+    if (range == nullptr || index == 0) return 0;
+    const u32 in_view = b.emit_integer_compare(
+        SpvOp::OpULessThan, m_type_bool, element, typed_raw_count(false, slot));
+    const u32 read_block = b.allocate_id();
+    const u32 outside_block = b.allocate_id();
+    const u32 merge = b.allocate_id();
+    b.emit_selection_merge(merge);
+    b.emit_branch_conditional(in_view, read_block, outside_block);
+    b.emit_label_id(read_block);
+    const u32 pointer =
+        b.emit_access_chain(range->element_pointer_type, range->variable, {index});
+    if (m_nonuniform_slots.contains(heap_slot)) {
+        b.emit_decorate(index, SpvDecoration::NonUniform);
+        b.emit_decorate(pointer, SpvDecoration::NonUniform);
+    }
+    // The texture starts the entry's bias in front of FirstElement.
+    const u32 read = b.emit_image_fetch_plain(
+        result_type, b.emit_load(image_type, pointer),
+        b.emit_iadd(m_type_uint, element, typed_buffer_bias(entry)));
+    b.emit_branch(merge);
+    b.emit_label_id(outside_block);
+    const u32 outside = typed_buffer_out_of_view(result_type, return_type, entry);
+    b.emit_branch(merge);
+    b.emit_label_id(merge);
+    return b.emit_phi(result_type, {{read, read_block}, {outside, outside_block}});
 }
 
 void DxbcTranslator::typed_raw_else(TypedRawSplit& split, u32 raw_value) {
@@ -181,17 +258,20 @@ u32 DxbcTranslator::typed_raw_load(bool uav, u32 slot, u32 element,
     b.emit_label_id(read_block);
 
     const bool integer = return_type == 4u || return_type == 3u;
-    // The conversion is one out-of-line function per side buffer (see
-    // emit_typed_raw_helpers), which reads the entry's words itself.
+    // The conversion is one out-of-line function (emit_typed_raw_helpers).
+    // The entry's words are its arguments, loaded in front of the branches
+    // around the read (load_typed_raw_words): at an address constant for the
+    // draw, the Metal compiler then loads them once, not at every call.
     // D3D11.3 19.1.3.3: a component the format lacks reads 0, alpha 1.
-    u32 side = 0;
-    u32 base = 0;
-    if (!typed_raw_entry(uav, slot, side, base)) return 0;
+    if (m_typed_raw_load_fn == 0) m_typed_raw_load_fn = b.allocate_id();
     const u32 read = b.emit_bitcast(
         result_type,
         b.emit_function_call(
-            m_type_uvec4, typed_raw_load_function(side),
-            {base, element, integer ? cu(1u) : cu(0x3F800000u)}));
+            m_type_uvec4, m_typed_raw_load_fn,
+            {typed_raw_word(uav, slot, 1), typed_raw_word(uav, slot, 2),
+             typed_raw_word(uav, slot, 4), typed_raw_word(uav, slot, 5),
+             typed_raw_word(uav, slot, 6), typed_raw_word(uav, slot, 7), element,
+             integer ? cu(1u) : cu(0x3F800000u)}));
     b.emit_branch(read_end);
     b.emit_label_id(read_end);
     b.emit_branch(merge);
@@ -208,13 +288,32 @@ u32 DxbcTranslator::typed_raw_load(bool uav, u32 slot, u32 element,
     // component from bit 0. Word 7 holds it (the default mapping when the
     // view has none), applied to every value the view returns, as the
     // texture path's swizzle is.
-    // Out of line (emit_typed_raw_srv_mapping_helper).
-    return b.emit_bitcast(
+    // The default mapping keeps the value; another one is applied out of
+    // line (emit_typed_raw_srv_mapping_helper).
+    const u32 word7 = typed_raw_word(false, slot, 7);
+    const u32 mapped_block = b.allocate_id();
+    const u32 mapped_end = b.allocate_id();
+    const u32 mapped_merge = b.allocate_id();
+    const u32 unmapped = b.allocate_id();
+    b.emit_branch(unmapped);
+    b.emit_label_id(unmapped);
+    const u32 remaps = b.emit_inotequal(
+        m_type_bool, b.emit_bitwise_and(m_type_uint, word7, cu(kTypedRawMappingMask)),
+        cu(kTypedRawDefaultMapping));
+    b.emit_selection_merge(mapped_merge);
+    b.emit_branch_conditional(remaps, mapped_block, mapped_merge);
+    b.emit_label_id(mapped_block);
+    const u32 mapped = b.emit_bitcast(
         result_type,
         b.emit_function_call(
             m_type_uvec4, typed_raw_srv_mapping_function(),
-            {b.emit_bitcast(m_type_uvec4, value), typed_raw_word(false, slot, 7),
+            {b.emit_bitcast(m_type_uvec4, value), word7,
              integer ? cu(1u) : cu(0x3F800000u)}));
+    b.emit_branch(mapped_end);
+    b.emit_label_id(mapped_end);
+    b.emit_branch(mapped_merge);
+    b.emit_label_id(mapped_merge);
+    return b.emit_phi(result_type, {{value, unmapped}, {mapped, mapped_end}});
 }
 
 u32 DxbcTranslator::typed_raw_atomic(u32 slot, u32 element, SpvOp op,
@@ -313,14 +412,6 @@ bool DxbcTranslator::typed_raw_entry(bool uav, u32 slot, u32& variable, u32& bas
     return variable != 0;
 }
 
-u32 DxbcTranslator::typed_raw_load_function(u32 variable) {
-    for (const auto& [v, fn] : m_typed_raw_load_fns) {
-        if (v == variable) return fn;
-    }
-    m_typed_raw_load_fns.emplace_back(variable, m_builder.allocate_id());
-    return m_typed_raw_load_fns.back().second;
-}
-
 u32 DxbcTranslator::typed_raw_store_function(u32 variable) {
     for (const auto& [v, fn] : m_typed_raw_store_fns) {
         if (v == variable) return fn;
@@ -340,15 +431,12 @@ u32 DxbcTranslator::typed_raw_srv_mapping_function() {
 // kept out of line by spirv_to_msl (vitreoTypedRaw*). The per-channel format
 // decode is a few hundred SPIR-V instructions; inlined at every ld /
 // ld_uav_typed / store_uav_typed, a compute shader with hundreds of typed UAV
-// accesses became megabytes of MSL and its Metal compile took seconds
-// (Hogwarts Legacy: 2,655 copies, 3.6 MB). The parameters are the
-// side-buffer entry words the call site loaded; the call site keeps the
-// view-bounds test of a load and an SRV's component mapping.
+// accesses became megabytes of MSL and its Metal compile took seconds. A
+// load's parameters are the side-buffer entry words the call site loaded; the
+// call site keeps the view-bounds test of a load and an SRV's component
+// mapping.
 bool DxbcTranslator::emit_typed_raw_helpers() {
-    for (usize i = 0; i < m_typed_raw_load_fns.size(); ++i) {
-        emit_typed_raw_load_helper(m_typed_raw_load_fns[i].first,
-                                   m_typed_raw_load_fns[i].second, i);
-    }
+    if (m_typed_raw_load_fn != 0) emit_typed_raw_load_helper(m_typed_raw_load_fn);
     for (usize i = 0; i < m_typed_raw_store_fns.size(); ++i) {
         emit_typed_raw_store_helper(m_typed_raw_store_fns[i].first,
                                     m_typed_raw_store_fns[i].second, i);
@@ -399,32 +487,27 @@ void DxbcTranslator::emit_typed_raw_srv_mapping_helper() {
     b.emit_function_end();
 }
 
-// (entry base word, element, the missing alpha's bits) -> the element's
-// four channels as uint bits; the entry's words read from @p variable.
-void DxbcTranslator::emit_typed_raw_load_helper(u32 variable, u32 function,
-                                                usize index) {
+// (address low, address high, element bytes, channels R and G, B and A, word 7,
+// element, the missing alpha's bits) -> the element's four channels as uint
+// bits.
+void DxbcTranslator::emit_typed_raw_load_helper(u32 function) {
     auto& b = m_builder;
     const auto cu = [&](u32 v) { return b.emit_constant_int(m_type_uint, v); };
     const auto cf = [&](float v) { return b.emit_constant_float(m_type_float, v); };
     const u32 function_type = b.emit_type_function(
-        m_type_uvec4, {m_type_uint, m_type_uint, m_type_uint});
+        m_type_uvec4, std::vector<u32>(8, m_type_uint));
     // FunctionControl DontInline (2).
     b.emit_function_id(function, m_type_uvec4, function_type, 2u);
-    b.emit_name(function, "vitreoTypedRawLoad" + std::to_string(index));
-    const u32 p_base = b.emit_function_parameter(m_type_uint);
+    b.emit_name(function, "vitreoTypedRawLoad");
+    const u32 p_lo = b.emit_function_parameter(m_type_uint);
+    const u32 p_hi = b.emit_function_parameter(m_type_uint);
+    const u32 p_element_bytes = b.emit_function_parameter(m_type_uint);
+    const u32 p_channels01 = b.emit_function_parameter(m_type_uint);
+    const u32 p_channels23 = b.emit_function_parameter(m_type_uint);
+    const u32 p_word7 = b.emit_function_parameter(m_type_uint);
     const u32 p_element = b.emit_function_parameter(m_type_uint);
     const u32 p_missing_alpha = b.emit_function_parameter(m_type_uint);
     (void)b.emit_label();
-    const auto entry_word = [&](u32 w) {
-        return b.emit_load(
-            m_type_uint,
-            b.emit_access_chain(m_type_ptr_storage_buffer_uint, variable,
-                                {m_const_u0, b.emit_iadd(m_type_uint, p_base, cu(w))}));
-    };
-    const u32 p_lo = entry_word(1);
-    const u32 p_hi = entry_word(2);
-    const u32 p_element_bytes = entry_word(4);
-    const u32 p_word7 = entry_word(7);
     const u32 element_bytes = p_element_bytes;
     if (m_type_add_carry == 0) {
         m_type_add_carry = b.emit_type_struct({m_type_uint, m_type_uint});
@@ -495,96 +578,221 @@ void DxbcTranslator::emit_typed_raw_load_helper(u32 variable, u32 function,
     b.emit_branch(convert_block);
     b.emit_label_id(convert_block);
 
-    const std::array<u32, 2> channel_words{entry_word(5), entry_word(6)};
-    std::array<u32, 4> components{};
-    u32 shared_exponent = 0;
+    // The element's first word, and its others when it has them. A channel
+    // never crosses a word: elements of one or two bytes sit inside one
+    // word, wider ones are multiples of four bytes.
+    const u32 first = b.allocate_id();
+    b.emit(SpvOp::OpIAddCarry, {m_type_add_carry, first, p_lo, base_lo});
+    const u32 first_lo = b.emit_composite_extract(m_type_uint, first, {0});
+    const u32 first_hi = b.emit_iadd(
+        m_type_uint, b.emit_iadd(m_type_uint, p_hi, base_hi),
+        b.emit_composite_extract(m_type_uint, first, {1}));
+    const u32 word_lo = b.emit_bitwise_and(m_type_uint, first_lo, cu(~3u));
+    const u32 start_bits = b.emit_shift_left_logical(
+        m_type_uint, b.emit_bitwise_and(m_type_uint, first_lo, cu(3)), cu(3));
+    const u32 first_word = b.emit_bitcast(
+        m_type_ptr_physical_uint,
+        b.emit_composite_construct(m_type_uvec2, {word_lo, first_hi}));
+    const auto load_word = [&](u32 w) {
+        const u32 index = cu(w);
+        const u32 pointer = b.allocate_id();
+        // A constant is written to its own section and the builder stays there.
+        b.set_section(SpirvBuilder::Section::Functions);
+        b.emit(SpvOp::OpPtrAccessChain,
+               {m_type_ptr_physical_uint, pointer, first_word, index});
+        return b.emit_load_aligned(m_type_uint, pointer, 4);
+    };
+    const u32 word0 = b.emit_shift_right_logical(m_type_uint, load_word(0), start_bits);
+    // Word @p w when the element reaches it, else 0. Ends in a new block.
+    const auto optional_word = [&](u32 w) {
+        const u32 before = b.allocate_id();
+        const u32 read = b.allocate_id();
+        const u32 read_end = b.allocate_id();
+        const u32 merge = b.allocate_id();
+        b.emit_branch(before);
+        b.emit_label_id(before);
+        const u32 present = b.emit_integer_compare(
+            SpvOp::OpULessThan, m_type_bool, cu(w * 4u), element_bytes);
+        b.emit_selection_merge(merge);
+        b.emit_branch_conditional(present, read, merge);
+        b.emit_label_id(read);
+        const u32 word = load_word(w);
+        b.emit_branch(read_end);
+        b.emit_label_id(read_end);
+        b.emit_branch(merge);
+        b.emit_label_id(merge);
+        return b.emit_phi(m_type_uint, {{word, read_end}, {m_const_u0, before}});
+    };
+    const u32 word1 = optional_word(1);
+
+    // The conversion the element's channels share: the present ones are all
+    // of one kind (FLOAT11 and FLOAT10 convert alike), an absent one's is 0.
+    std::array<u32, 4> descs{};
+    std::array<u32, 4> absent{};
+    const std::array<u32, 2> channel_words{p_channels01, p_channels23};
+    u32 kind = 0;
     for (u32 c = 0; c < 4; ++c) {
         const u32 packed = channel_words[c / 2];
-        const u32 desc =
-            (c & 1u) == 0
-                ? b.emit_bitwise_and(m_type_uint, packed, cu(kChannelMask))
-                : b.emit_shift_right_logical(m_type_uint, packed, cu(16));
-        const u32 offset = b.emit_bitwise_and(m_type_uint, desc, cu(0x7F));
-        const u32 width = b.emit_bitwise_and(
-            m_type_uint, b.emit_shift_right_logical(m_type_uint, desc, cu(7)),
-            cu(0x3F));
-        const u32 kind = b.emit_bitwise_and(
-            m_type_uint, b.emit_shift_right_logical(m_type_uint, desc, cu(13)),
-            cu(7));
-        // The byte holding the channel's first bit, then its aligned word.
-        // A channel never crosses a word: elements of one or two bytes sit
-        // inside one word, wider ones are multiples of four bytes.
-        if (m_type_add_carry == 0) {
-            m_type_add_carry = b.emit_type_struct({m_type_uint, m_type_uint});
-        m_builder.set_section(SpirvBuilder::Section::Functions);
+        descs[c] = (c & 1u) == 0
+            ? b.emit_bitwise_and(m_type_uint, packed, cu(kChannelMask))
+            : b.emit_shift_right_logical(m_type_uint, packed, cu(16));
+        absent[c] = b.emit_integer_compare(
+            SpvOp::OpIEqual, m_type_bool,
+            b.emit_bitwise_and(m_type_uint, descs[c], cu(0x3Fu << 7)), m_const_u0);
+        const u32 channel_kind = b.emit_shift_right_logical(m_type_uint, descs[c], cu(13));
+        kind = c == 0 ? channel_kind
+                      : b.emit_ext_inst(m_type_uint, m_glsl_std450, 41u /* UMax */,
+                                        {kind, channel_kind});
+    }
+    const u32 shared_exponent = b.emit_inotequal(
+        m_type_bool, b.emit_bitwise_and(m_type_uint, p_word7, cu(kTypedRawSharedExponent)),
+        m_const_u0);
+    // D3D11.3 19.1.3.3: a component the format lacks reads 0, alpha 1.
+    const auto return_channels = [&](const std::array<u32, 4>& bits) {
+        std::array<u32, 4> out{};
+        for (u32 c = 0; c < 4; ++c) {
+            out[c] = b.emit_select(m_type_uint, absent[c],
+                                   c == 3 ? p_missing_alpha : m_const_u0, bits[c]);
         }
-        const u32 byte = b.allocate_id();
-        b.emit(SpvOp::OpIAddCarry,
-               {m_type_add_carry, byte, base_lo,
-                b.emit_shift_right_logical(m_type_uint, offset, cu(3))});
-        const u32 byte_lo = b.emit_composite_extract(m_type_uint, byte, {0});
-        const u32 byte_hi = b.emit_iadd(
-            m_type_uint, base_hi,
-            b.emit_composite_extract(m_type_uint, byte, {1}));
-        const u32 shift = b.emit_iadd(
+        b.emit_return_value(
+            b.emit_composite_construct(m_type_uvec4, {out[0], out[1], out[2], out[3]}));
+    };
+
+    // FLOAT16 channels are the element's halves in order.
+    const u32 half_block = b.allocate_id();
+    const u32 other_block = b.allocate_id();
+    const u32 halves_kind = b.emit_integer_compare(
+        SpvOp::OpIEqual, m_type_bool, kind, cu(static_cast<u32>(TypedRawKind::Float16)));
+    b.emit_selection_merge(other_block);
+    b.emit_branch_conditional(halves_kind, half_block, other_block);
+    b.emit_label_id(half_block);
+    {
+        std::array<u32, 4> bits{};
+        for (u32 w = 0; w < 2; ++w) {
+            const u32 pair = b.emit_ext_inst(m_type_vec2, m_glsl_std450,
+                                             kGlslStd450UnpackHalf2x16, {w == 0 ? word0 : word1});
+            for (u32 c = 0; c < 2; ++c) {
+                bits[w * 2u + c] = b.emit_bitcast(
+                    m_type_uint, b.emit_composite_extract(m_type_float, pair, {c}));
+            }
+        }
+        return_channels(bits);
+    }
+    b.emit_label_id(other_block);
+
+    // Each channel's word. Words 2 and 3 exist only for 32-bit channels at an
+    // address their element's own size does not divide.
+    struct Channel {
+        u32 width;
+        u32 word;
+        u32 shift;
+    };
+    std::array<Channel, 4> channels{};
+    std::array<u32, 4> at{};
+    for (u32 c = 0; c < 4; ++c) {
+        const u32 bit = b.emit_bitwise_and(m_type_uint, descs[c], cu(0x7F));
+        at[c] = b.emit_shift_right_logical(m_type_uint, bit, cu(5));
+        channels[c].shift = b.emit_bitwise_and(m_type_uint, bit, cu(31));
+        channels[c].width = b.emit_select(
+            m_type_uint, absent[c], cu(1),
+            b.emit_bitwise_and(m_type_uint,
+                               b.emit_shift_right_logical(m_type_uint, descs[c], cu(7)),
+                               cu(0x3F)));
+    }
+    const auto choose = [&](u32 c, std::span<const u32> words) {
+        u32 word = words.back();
+        for (usize w = words.size() - 1; w-- > 0;) {
+            word = b.emit_select(
+                m_type_uint,
+                b.emit_integer_compare(SpvOp::OpIEqual, m_type_bool, at[c],
+                                       cu(static_cast<u32>(w))),
+                words[w], word);
+        }
+        return word;
+    };
+    const u32 wide_block = b.allocate_id();
+    const u32 wide_end = b.allocate_id();
+    const u32 narrow_block = b.allocate_id();
+    const u32 chosen = b.allocate_id();
+    const u32 wide = b.emit_integer_compare(SpvOp::OpULessThan, m_type_bool, cu(8),
+                                            element_bytes);
+    b.emit_selection_merge(chosen);
+    b.emit_branch_conditional(wide, wide_block, narrow_block);
+    b.emit_label_id(wide_block);
+    const u32 word2 = load_word(2);
+    const std::array<u32, 4> wide_words{word0, word1, word2, optional_word(3)};
+    std::array<u32, 4> from_wide{};
+    for (u32 c = 0; c < 4; ++c) from_wide[c] = choose(c, wide_words);
+    b.emit_branch(wide_end);
+    b.emit_label_id(wide_end);
+    b.emit_branch(chosen);
+    b.emit_label_id(narrow_block);
+    std::array<u32, 4> from_narrow{};
+    for (u32 c = 0; c < 4; ++c) {
+        from_narrow[c] = choose(c, std::span(wide_words).first(2));
+    }
+    b.emit_branch(chosen);
+    b.emit_label_id(chosen);
+    for (u32 c = 0; c < 4; ++c) {
+        channels[c].word = b.emit_phi(
+            m_type_uint, {{from_wide[c], wide_end}, {from_narrow[c], narrow_block}});
+    }
+
+    // Shifts, not bit-field extracts: with a width that is not a constant
+    // those cost the GPU more. Each conversion computes only what it uses.
+    const auto unused_bits = [&](const Channel& channel) {
+        return b.emit_isub(m_type_uint, cu(32), channel.width);
+    };
+    const auto ones = [&](const Channel& channel) {
+        return b.emit_shift_right_logical(m_type_uint, cu(~0u), unused_bits(channel));
+    };
+    const auto code = [&](const Channel& channel) {
+        return b.emit_bitwise_and(
             m_type_uint,
-            b.emit_shift_left_logical(
-                m_type_uint, b.emit_bitwise_and(m_type_uint, byte_lo, cu(3)),
-                cu(3)),
-            b.emit_bitwise_and(m_type_uint, offset, cu(7)));
-        const u32 pointer = typed_raw_pointer_at(
-            p_lo, p_hi, b.emit_bitwise_and(m_type_uint, byte_lo, cu(~3u)),
-            byte_hi);
-        const u32 word = b.emit_load_aligned(m_type_uint, pointer, 4);
-        const u32 absent = b.emit_integer_compare(SpvOp::OpIEqual, m_type_bool,
-                                                  width, m_const_u0);
-        const u32 width1 = b.emit_select(m_type_uint, absent, cu(1), width);
-        const u32 ones = b.emit_shift_right_logical(
-            m_type_uint, cu(~0u), b.emit_isub(m_type_uint, cu(32), width1));
-        const u32 raw = b.emit_bit_field_extract(SpvOp::OpBitFieldUExtract,
-                                                 m_type_uint, word, shift,
-                                                 width1);
-        const u32 sraw = b.emit_bit_field_extract(SpvOp::OpBitFieldSExtract,
-                                                  m_type_uint, word, shift,
-                                                  width1);
-        // c / d rounded to the nearest float: the quotient from the
-        // reciprocal, then one residual step with fused multiply-adds (the
-        // device's division is not correctly rounded; the texture path's
-        // conversion is). Exact for the integer codes and divisors here.
-        const auto quotient = [&](u32 c, u32 d) {
-            const u32 r = b.emit_fdiv(m_type_float, cf(1.0f), d);
-            const u32 q = b.emit_fmul(m_type_float, c, r);
-            const u32 e = b.emit_ext_inst(
-                m_type_float, m_glsl_std450, kGlslStd450Fma,
-                {b.emit_fnegate(m_type_float, q), d, c});
-            return b.emit_ext_inst(m_type_float, m_glsl_std450, kGlslStd450Fma,
-                                   {e, r, q});
-        };
-        // UNORM: code / (2^n - 1).
-        const u32 unorm = b.emit_bitcast(
+            b.emit_shift_right_logical(m_type_uint, channel.word, channel.shift),
+            ones(channel));
+    };
+    const auto sign_extended = [&](const Channel& channel) {
+        const u32 unused = unused_bits(channel);
+        return b.emit_shift_right_arithmetic(
             m_type_uint,
-            quotient(b.emit_convert_u_to_f(m_type_float, raw),
-                     b.emit_convert_u_to_f(m_type_float, ones)));
-        // SNORM: code / (2^(n-1) - 1), the most negative code clamped to -1.
-        const u32 snorm_scale = b.emit_convert_u_to_f(
-            m_type_float, b.emit_shift_right_logical(m_type_uint, ones, cu(1)));
-        const u32 snorm = b.emit_bitcast(
-            m_type_uint,
-            b.emit_ext_inst(
-                m_type_float, m_glsl_std450, kGlslStd450FMax,
-                {quotient(b.emit_convert_s_to_f(
-                              m_type_float, b.emit_bitcast(m_type_int, sraw)),
-                          snorm_scale),
-                 cf(-1.0f)}));
-        const u32 half = b.emit_bitcast(
-            m_type_uint,
-            b.emit_composite_extract(
-                m_type_float,
-                b.emit_ext_inst(m_type_vec2, m_glsl_std450,
-                                kGlslStd450UnpackHalf2x16, {raw}),
-                {0}));
-        // FLOAT11 / FLOAT10: 5 exponent bits (bias 15), 6 or 5 mantissa bits.
-        const u32 mbits = b.emit_isub(m_type_uint, width1, cu(5));
+            b.emit_shift_left_logical(m_type_uint, channel.word,
+                                      b.emit_isub(m_type_uint, unused, channel.shift)),
+            unused);
+    };
+    // c / d rounded to the nearest float: the quotient from the reciprocal,
+    // then one residual step with fused multiply-adds (the device's division
+    // is not correctly rounded; the texture path's conversion is). Exact for
+    // the integer codes and divisors here.
+    const auto quotient = [&](u32 c, u32 d) {
+        const u32 r = b.emit_fdiv(m_type_float, cf(1.0f), d);
+        const u32 q = b.emit_fmul(m_type_float, c, r);
+        const u32 e = b.emit_ext_inst(
+            m_type_float, m_glsl_std450, kGlslStd450Fma,
+            {b.emit_fnegate(m_type_float, q), d, c});
+        return b.emit_ext_inst(m_type_float, m_glsl_std450, kGlslStd450Fma,
+                               {e, r, q});
+    };
+    // UNORM: code / (2^n - 1).
+    const auto unorm = [&](const Channel& channel) {
+        return b.emit_bitcast(
+            m_type_uint, quotient(b.emit_convert_u_to_f(m_type_float, code(channel)),
+                                  b.emit_convert_u_to_f(m_type_float, ones(channel))));
+    };
+    // SNORM: code / (2^(n-1) - 1), the most negative code clamped to -1.
+    const auto snorm = [&](const Channel& channel) {
+        const u32 scale = b.emit_convert_u_to_f(
+            m_type_float, b.emit_shift_right_logical(m_type_uint, ones(channel), cu(1)));
+        const u32 value = b.emit_convert_s_to_f(
+            m_type_float, b.emit_bitcast(m_type_int, sign_extended(channel)));
+        return b.emit_bitcast(
+            m_type_uint, b.emit_ext_inst(m_type_float, m_glsl_std450, kGlslStd450FMax,
+                                         {quotient(value, scale), cf(-1.0f)}));
+    };
+    // FLOAT11 / FLOAT10: 5 exponent bits (bias 15), 6 or 5 mantissa bits.
+    const auto small_float = [&](const Channel& channel) {
+        const u32 raw = code(channel);
+        const u32 mbits = b.emit_isub(m_type_uint, channel.width, cu(5));
         const u32 exponent = b.emit_shift_right_logical(m_type_uint, raw, mbits);
         const u32 mantissa = b.emit_bitwise_and(
             m_type_uint, raw,
@@ -595,8 +803,7 @@ void DxbcTranslator::emit_typed_raw_load_helper(u32 variable, u32 function,
         const u32 normal = b.emit_bitwise_or(
             m_type_uint,
             b.emit_shift_left_logical(
-                m_type_uint, b.emit_iadd(m_type_uint, exponent, cu(112)),
-                cu(23)),
+                m_type_uint, b.emit_iadd(m_type_uint, exponent, cu(112)), cu(23)),
             mantissa_up);
         const u32 denormal = b.emit_bitcast(
             m_type_uint,
@@ -605,73 +812,66 @@ void DxbcTranslator::emit_typed_raw_load_helper(u32 variable, u32 function,
                 {b.emit_convert_u_to_f(m_type_float, mantissa),
                  b.emit_snegate(m_type_int,
                                 b.emit_bitcast(m_type_int,
-                                               b.emit_iadd(m_type_uint, mbits,
-                                                           cu(14))))}));
-        const u32 special =
-            b.emit_bitwise_or(m_type_uint, cu(0x7F800000u), mantissa_up);
-        const u32 small_float = b.emit_select(
+                                               b.emit_iadd(m_type_uint, mbits, cu(14))))}));
+        const u32 special = b.emit_bitwise_or(m_type_uint, cu(0x7F800000u), mantissa_up);
+        return b.emit_select(
             m_type_uint,
-            b.emit_integer_compare(SpvOp::OpIEqual, m_type_bool, exponent,
-                                   m_const_u0),
+            b.emit_integer_compare(SpvOp::OpIEqual, m_type_bool, exponent, m_const_u0),
             denormal,
             b.emit_select(m_type_uint,
-                          b.emit_integer_compare(SpvOp::OpIEqual, m_type_bool,
-                                                 exponent, cu(31)),
+                          b.emit_integer_compare(SpvOp::OpIEqual, m_type_bool, exponent,
+                                                 cu(31)),
                           special, normal));
-        const auto is_kind = [&](TypedRawKind k) {
-            return b.emit_integer_compare(SpvOp::OpIEqual, m_type_bool, kind,
-                                          cu(static_cast<u32>(k)));
-        };
-        u32 bits = small_float;
-        bits = b.emit_select(m_type_uint, is_kind(TypedRawKind::Float16), half,
-                             bits);
-        bits = b.emit_select(m_type_uint, is_kind(TypedRawKind::Float), raw,
-                             bits);
-        bits = b.emit_select(m_type_uint, is_kind(TypedRawKind::Sint), sraw,
-                             bits);
-        bits = b.emit_select(m_type_uint, is_kind(TypedRawKind::Uint), raw,
-                             bits);
-        bits = b.emit_select(m_type_uint, is_kind(TypedRawKind::Snorm), snorm,
-                             bits);
-        bits = b.emit_select(m_type_uint, is_kind(TypedRawKind::Unorm), unorm,
-                             bits);
-        // R9G9B9E5_SHAREDEXP (kTypedRawSharedExponent): no sign, no implied
-        // one; mantissa * 2^(e - 15 - 9) for the 5-bit exponent e in bits
-        // 27-31 (Learn DXGI_FORMAT: a 5-bit biased (15) exponent shared by
-        // three 9-bit mantissas).
-        if (shared_exponent == 0) {
-            shared_exponent = b.emit_inotequal(
-                m_type_bool,
-                b.emit_bitwise_and(m_type_uint, p_word7,
-                                   cu(kTypedRawSharedExponent)),
-                m_const_u0);
-        }
-        const u32 shared = b.emit_bitcast(
+    };
+    // R9G9B9E5_SHAREDEXP (kTypedRawSharedExponent): no sign, no implied one;
+    // mantissa * 2^(e - 15 - 9) for the 5-bit exponent e in bits 27-31 (Learn
+    // DXGI_FORMAT: a 5-bit biased (15) exponent shared by three 9-bit
+    // mantissas).
+    const auto shared = [&](const Channel& channel) {
+        const u32 exponent = b.emit_bitcast(
+            m_type_int, b.emit_shift_right_logical(m_type_uint, word0, cu(27)));
+        return b.emit_bitcast(
             m_type_uint,
-            b.emit_ext_inst(
-                m_type_float, m_glsl_std450, 53u /* Ldexp */,
-                {b.emit_convert_u_to_f(m_type_float, raw),
-                 b.emit_isub(
-                     m_type_int,
-                     b.emit_bitcast(
-                         m_type_int,
-                         b.emit_bitwise_and(
-                             m_type_uint,
-                             b.emit_shift_right_logical(m_type_uint, word,
-                                                        cu(27)),
-                             cu(31))),
-                     b.emit_constant_int(m_type_int, 24u))}));
-        bits = b.emit_select(m_type_uint, shared_exponent, shared, bits);
-        // D3D11.3 19.1.3.3: a component the format lacks reads 0, alpha 1.
-        const u32 missing = c == 3 ? p_missing_alpha : m_const_u0;
-        components[c] = b.emit_select(m_type_uint, absent, missing, bits);
+            b.emit_ext_inst(m_type_float, m_glsl_std450, 53u /* Ldexp */,
+                            {b.emit_convert_u_to_f(m_type_float, code(channel)),
+                             b.emit_isub(m_type_int, exponent,
+                                         b.emit_constant_int(m_type_int, 24u))}));
+    };
+
+    // The format is the view's, the same for a whole draw: one branch to its
+    // conversion. UINT and FLOAT channels are their bits.
+    constexpr u32 kSharedExponentCase = 8u;
+    const u32 selector =
+        b.emit_select(m_type_uint, shared_exponent, cu(kSharedExponentCase), kind);
+    const std::array<std::pair<u32, std::function<u32(const Channel&)>>, 6> conversions{{
+        {static_cast<u32>(TypedRawKind::Unorm), unorm},
+        {static_cast<u32>(TypedRawKind::Snorm), snorm},
+        {static_cast<u32>(TypedRawKind::Sint), sign_extended},
+        {static_cast<u32>(TypedRawKind::Float11), small_float},
+        {static_cast<u32>(TypedRawKind::Float10), small_float},
+        {kSharedExponentCase, shared},
+    }};
+    const u32 plain_block = b.allocate_id();
+    const u32 converted = b.allocate_id();
+    std::vector<std::pair<u32, u32>> cases;
+    for (const auto& [value, convert] : conversions) cases.emplace_back(value, b.allocate_id());
+    b.emit_selection_merge(converted);
+    b.emit_switch(selector, plain_block, cases);
+    b.emit_label_id(plain_block);
+    std::array<std::vector<std::pair<u32, u32>>, 4> values{};
+    for (u32 c = 0; c < 4; ++c) values[c].emplace_back(code(channels[c]), plain_block);
+    b.emit_branch(converted);
+    for (usize k = 0; k < conversions.size(); ++k) {
+        b.emit_label_id(cases[k].second);
+        for (u32 c = 0; c < 4; ++c) {
+            values[c].emplace_back(conversions[k].second(channels[c]), cases[k].second);
+        }
+        b.emit_branch(converted);
     }
-    const u32 read = b.emit_bitcast(
-        m_type_uvec4,
-        b.emit_composite_construct(m_type_uvec4,
-                                   {components[0], components[1],
-                                    components[2], components[3]}));
-    b.emit_return_value(read);
+    b.emit_label_id(converted);
+    std::array<u32, 4> components{};
+    for (u32 c = 0; c < 4; ++c) components[c] = b.emit_phi(m_type_uint, values[c]);
+    return_channels(components);
     b.emit_function_end();
 }
 
@@ -721,16 +921,26 @@ void DxbcTranslator::emit_typed_raw_store_helper(u32 variable, u32 function,
                                              element_bytes);
     const u32 base_lo = b.emit_composite_extract(m_type_uint, product, {0});
     const u32 base_hi = b.emit_composite_extract(m_type_uint, product, {1});
+    // The word the element starts in, and its first bit there: a view of one
+    // or two byte elements may start inside a word.
+    const u32 first = b.allocate_id();
+    b.emit(SpvOp::OpIAddCarry, {m_type_add_carry, first, p_lo, base_lo});
+    const u32 first_lo = b.emit_composite_extract(m_type_uint, first, {0});
+    const u32 first_hi = b.emit_iadd(
+        m_type_uint, b.emit_iadd(m_type_uint, p_hi, base_hi),
+        b.emit_composite_extract(m_type_uint, first, {1}));
+    const u32 word_lo = b.emit_bitwise_and(m_type_uint, first_lo, cu(~3u));
+    const u32 start_bits = b.emit_shift_left_logical(
+        m_type_uint, b.emit_bitwise_and(m_type_uint, first_lo, cu(3)), cu(3));
     const std::array<u32, 2> channel_words{p_channels01, p_channels23};
     const u32 scope = cu(1u);      // Device
     const u32 semantics = cu(0u);  // Relaxed
     struct ChannelWrite {
-        u32 offset;
+        u32 bit;
         u32 mask;
         u32 field;
     };
     std::array<ChannelWrite, 4> writes{};
-    const u32 base_bits = b.emit_shift_left_logical(m_type_uint, base_lo, cu(3));
     for (u32 c = 0; c < 4; ++c) {
         const u32 packed = channel_words[c / 2];
         const u32 desc =
@@ -744,8 +954,8 @@ void DxbcTranslator::emit_typed_raw_store_helper(u32 variable, u32 function,
         const u32 kind = b.emit_bitwise_and(
             m_type_uint, b.emit_shift_right_logical(m_type_uint, desc, cu(13)),
             cu(7));
-        const u32 shift = b.emit_bitwise_and(
-            m_type_uint, b.emit_iadd(m_type_uint, base_bits, offset), cu(31));
+        const u32 bit = b.emit_iadd(m_type_uint, start_bits, offset);
+        const u32 shift = b.emit_bitwise_and(m_type_uint, bit, cu(31));
         const u32 absent = b.emit_integer_compare(SpvOp::OpIEqual, m_type_bool,
                                                   width, m_const_u0);
         const u32 width1 = b.emit_select(m_type_uint, absent, cu(1), width);
@@ -879,7 +1089,7 @@ void DxbcTranslator::emit_typed_raw_store_helper(u32 variable, u32 function,
             b.emit_shift_left_logical(
                 m_type_uint, b.emit_bitwise_and(m_type_uint, code, ones), shift),
             mask);
-        writes[c] = {offset, mask, field};
+        writes[c] = {bit, mask, field};
     }
     // Keep the unrelated bits even if another invocation writes a
     // neighbouring subword element between the two relaxed atomics.
@@ -892,14 +1102,13 @@ void DxbcTranslator::emit_typed_raw_store_helper(u32 variable, u32 function,
     const auto equal = [&](u32 lhs, u32 rhs) {
         return b.emit_integer_compare(SpvOp::OpIEqual, m_type_bool, lhs, rhs);
     };
-    // Layout supplies nonoverlapping fields within each element. With a
-    // DWORD-aligned view base, strides of 1, 2 and 4 cannot cross a word.
+    // Layout supplies nonoverlapping fields within each element. A view
+    // starts at a multiple of its element's size: elements of 1, 2 and 4
+    // bytes never cross a word.
     const u32 narrow = b.emit_logical(SpvOp::OpLogicalOr, m_type_bool,
         equal(element_bytes, cu(1)), equal(element_bytes, cu(2)));
-    const u32 fits = b.emit_logical(SpvOp::OpLogicalOr, m_type_bool,
+    const u32 packed_word = b.emit_logical(SpvOp::OpLogicalOr, m_type_bool,
         narrow, equal(element_bytes, cu(4)));
-    const u32 packed_word = b.emit_logical(SpvOp::OpLogicalAnd, m_type_bool,
-        fits, equal(b.emit_bitwise_and(m_type_uint, p_lo, cu(3)), m_const_u0));
     const u32 packed_block = b.allocate_id();
     const u32 channel_block = b.allocate_id();
     const u32 stored = b.allocate_id();
@@ -912,8 +1121,7 @@ void DxbcTranslator::emit_typed_raw_store_helper(u32 variable, u32 function,
         mask = b.emit_bitwise_or(m_type_uint, mask, write.mask);
         field = b.emit_bitwise_or(m_type_uint, field, write.field);
     }
-    const u32 pointer = typed_raw_pointer_at(
-        p_lo, p_hi, b.emit_bitwise_and(m_type_uint, base_lo, cu(~3u)), base_hi);
+    const u32 pointer = typed_raw_pointer_at(word_lo, first_hi, m_const_u0, m_const_u0);
     const u32 full = equal(mask, cu(~0u));
     const u32 exchange_block = b.allocate_id();
     const u32 masked_block = b.allocate_id();
@@ -932,15 +1140,10 @@ void DxbcTranslator::emit_typed_raw_store_helper(u32 variable, u32 function,
 
     b.emit_label_id(channel_block);
     for (const auto& write : writes) {
-        const u32 byte = b.allocate_id();
-        b.emit(SpvOp::OpIAddCarry,
-               {m_type_add_carry, byte, base_lo,
-                b.emit_shift_right_logical(m_type_uint, write.offset, cu(3))});
-        const u32 byte_lo = b.emit_composite_extract(m_type_uint, byte, {0});
-        const u32 byte_hi = b.emit_iadd(m_type_uint, base_hi,
-            b.emit_composite_extract(m_type_uint, byte, {1}));
-        const u32 channel_pointer = typed_raw_pointer_at(
-            p_lo, p_hi, b.emit_bitwise_and(m_type_uint, byte_lo, cu(~3u)), byte_hi);
+        const u32 byte = b.emit_shift_left_logical(
+            m_type_uint, b.emit_shift_right_logical(m_type_uint, write.bit, cu(5)), cu(2));
+        const u32 channel_pointer =
+            typed_raw_pointer_at(word_lo, first_hi, byte, m_const_u0);
         store_masked(channel_pointer, write.mask, write.field);
     }
     b.emit_branch(stored);

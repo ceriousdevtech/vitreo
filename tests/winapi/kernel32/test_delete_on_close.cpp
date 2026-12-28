@@ -7,11 +7,10 @@
 /// FILE_FLAG_DELETE_ON_CLOSE at CreateFile, and
 /// SetFileInformationByHandle(FileDispositionInfo) on an open handle.
 ///
-/// FileDispositionInfo previously returned TRUE while doing nothing. Callers
-/// that delete a directory and then re-check the path spin forever against an
-/// object that never disappears -- Chrome's setup.exe retries the deletion of
-/// its CR_*.tmp unpack directory in an unbounded loop, which is what this
-/// contract has to stop.
+/// FileDispositionInfo must not return TRUE without arming the deletion. A
+/// caller that deletes a directory and then checks the path again spins forever
+/// against an object that never disappears: an installer may retry the deletion
+/// of its temporary unpack directory in an unbounded loop.
 
 #include <gtest/gtest.h>
 
@@ -113,7 +112,7 @@ protected:
     FileOpsManager file_ops_{memory_, vfs_};
 };
 
-// 1. The regression: disposition on a file must actually remove it at close.
+// 1. Disposition on a file must actually remove it at close.
 TEST_F(DeleteOnCloseTest, FileDispositionRemovesFileOnClose) {
     Handle h = files_.create_file("C:\\sub\\present.txt",
                                   GENERIC_READ_ACCESS | DELETE_ACCESS, 0,
@@ -131,7 +130,7 @@ TEST_F(DeleteOnCloseTest, FileDispositionRemovesFileOnClose) {
         << "FileDispositionInfo must delete at close, not report a fake TRUE";
 }
 
-// 2. Chrome's shape: an empty directory opened with backup semantics.
+// 2. An empty directory opened with backup semantics.
 TEST_F(DeleteOnCloseTest, FileDispositionRemovesEmptyDirectoryOnClose) {
     Handle h = files_.create_file("C:\\emptydir", DELETE_ACCESS, 0,
                                   OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS);
@@ -201,8 +200,8 @@ TEST_F(DeleteOnCloseTest, PlainCloseKeepsFile) {
 }
 
 // 8. Windows refuses to open a directory without FILE_FLAG_BACKUP_SEMANTICS,
-//    and a trailing backslash must not defeat that check -- Chrome's installer
-//    opens "...\CR_XXXXX.tmp\" in exactly that form, so the delete-on-close
+//    and a trailing backslash must not defeat that check: an installer may
+//    open its unpack directory as "...\name.tmp\", so the delete-on-close
 //    path above is only reachable through a backup-semantics open.
 TEST_F(DeleteOnCloseTest, DirectoryOpenRequiresBackupSemantics) {
     EXPECT_EQ(files_.create_file("C:\\emptydir", DELETE_ACCESS, 0,
@@ -220,8 +219,8 @@ TEST_F(DeleteOnCloseTest, DirectoryOpenRequiresBackupSemantics) {
 
 // FILE_RENAME_INFO on x86 is { DWORD Flags; HANDLE RootDirectory (4 bytes);
 // DWORD FileNameLength; WCHAR FileName[] } -- name at offset 12 (winbase.h).
-// The handler read the x64 layout (name at 20) for every bitness, so a 32-bit
-// SetFileInformationByHandle(FileRenameInfo) renamed to garbage or failed.
+// Reading the x64 layout (name at 20) for a 32-bit caller would make its
+// SetFileInformationByHandle(FileRenameInfo) rename to garbage or fail.
 TEST_F(DeleteOnCloseTest, FileRenameInfoUsesTheX86Layout) {
     Handle h = files_.create_file("C:\\sub\\present.txt",
                                   GENERIC_READ_ACCESS | DELETE_ACCESS, 0,

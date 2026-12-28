@@ -234,9 +234,9 @@ public:
         m_src_phase = 0.0;
         // Keep the AudioQueue at the buffer's native sample rate. Pitch /
         // speed changes are applied by resampling in fill_buffer_locked.
-        // Rebuilding the queue on every SetFrequency (RCT3 park SFX / rides
-        // spam this) dominated host CPU -- AudioQueueDispose + NewOutput +
-        // Start on the UI thread.
+        // Rebuilding the queue instead would run AudioQueueDispose + NewOutput +
+        // Start on the caller's thread at every SetFrequency, and a program can
+        // call that all the time for many sounds.
     }
 
 private:

@@ -7,7 +7,7 @@ TEST_F(FileConsoleBridgeTest,
        GetFileInformationByHandleExReturnsInheritedNamedPipeName) {
     FileManager fm(vfs, handles, guest_mem);
     const Handle pipe =
-        fm.create_local_named_pipe("\\\\.\\pipe\\crashpad_1234_TEST");
+        fm.create_named_pipe_server("\\\\.\\pipe\\crashpad_1234_TEST");
     ASSERT_NE(pipe, INVALID_HANDLE);
 
     FileOpsManager file_ops(guest_mem, vfs);
@@ -40,10 +40,10 @@ TEST_F(FileConsoleBridgeTest,
 }
 
 TEST_F(FileConsoleBridgeTest,
-       GetFileInformationByHandleExReportsRequiredPipeNameBytes) {
+       GetFileInformationByHandleExFillsAShortBufferWithTheNamesStart) {
     FileManager fm(vfs, handles, guest_mem);
     const Handle pipe =
-        fm.create_local_named_pipe("\\\\.\\pipe\\crashpad_short_buffer");
+        fm.create_named_pipe_server("\\\\.\\pipe\\crashpad_short_buffer");
     ASSERT_NE(pipe, INVALID_HANDLE);
 
     FileOpsManager file_ops(guest_mem, vfs);
@@ -57,12 +57,29 @@ TEST_F(FileConsoleBridgeTest,
     ASSERT_TRUE(guest_mem.write_u32(stack + 4, pipe).is_ok());
     ASSERT_TRUE(guest_mem.write_u32(stack + 8, 2).is_ok());  // FileNameInfo
     ASSERT_TRUE(guest_mem.write_u32(stack + 12, kBufAddr).is_ok());
-    ASSERT_TRUE(guest_mem.write_u32(stack + 16, 4).is_ok());
+    // nt_file_name_information_probe "pipe ex": below 8 bytes nothing is
+    // written, from there on the length and as much of the name as fits.
+    ASSERT_TRUE(guest_mem.write_u32(stack + 16, 7).is_ok());
+    ASSERT_TRUE(guest_mem.write_u64(kBufAddr, 0x5555555555555555u).is_ok());
+    ASSERT_TRUE(guest_mem.write_u32(kBufAddr + 8, 0x55555555u).is_ok());
+    {
+        Marshaler marshaler(guest_mem);
+        marshaler.attach_cpu(cpu);
+        file_ops.impl_GetFileInformationByHandleEx(marshaler);
+    }
+    EXPECT_EQ(static_cast<u32>(cpu.gpr.rax), 0u);
+    EXPECT_EQ(get_last_error(), error_codes::ERROR_BAD_LENGTH);
+    EXPECT_EQ(guest_mem.read_u32(kBufAddr).value(), 0x55555555u);
 
+    cpu.set_sp(stack);
+    ASSERT_TRUE(guest_mem.write_u32(stack + 16, 8).is_ok());
     Marshaler marshaler(guest_mem);
     marshaler.attach_cpu(cpu);
     file_ops.impl_GetFileInformationByHandleEx(marshaler);
 
+    EXPECT_EQ(guest_mem.read_u16(kBufAddr + 4).value(), u16{'\\'});
+    EXPECT_EQ(guest_mem.read_u16(kBufAddr + 6).value(), u16{'c'});
+    EXPECT_EQ(guest_mem.read_u32(kBufAddr + 8).value(), 0x55555555u);
     EXPECT_EQ(static_cast<u32>(cpu.gpr.rax), 0u);
     EXPECT_EQ(guest_mem.read_u32(kBufAddr).value(),
               std::string_view("\\crashpad_short_buffer").size() *

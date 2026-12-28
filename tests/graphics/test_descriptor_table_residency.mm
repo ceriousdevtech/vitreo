@@ -23,6 +23,8 @@
 #include <memory>
 #include <vector>
 
+#include <mach/mach.h>
+
 using namespace vitreo::graphics;
 using vitreo::u8;
 using vitreo::u64;
@@ -46,6 +48,15 @@ namespace {
     view.mip_levels = 1;
     view.array_size = 1;
     return view;
+}
+
+[[nodiscard]] u64 footprint_bytes() {
+    task_vm_info_data_t info{};
+    mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+    if (task_info(mach_task_self(), TASK_VM_INFO, reinterpret_cast<task_info_t>(&info), &count) != KERN_SUCCESS) {
+        return 0;
+    }
+    return info.phys_footprint;
 }
 
 }  // namespace
@@ -166,6 +177,41 @@ TEST(DescriptorTable, ExplicitHeapWindowBufferBindingsTrackOffsetsAndReplacement
     ASSERT_TRUE(window->set_window({first_heap->buffer(), 8192}));
     ASSERT_TRUE(table->set_buffer(slot, window.get(), 96));
     EXPECT_EQ(check_binding(first_address + 4096 + 96), first_native);
+}
+
+// A descriptor heap's window has up to a million slots in each of its regions.
+// What the table keeps for buffer slots takes no memory for slots that hold a
+// texture or nothing, and what only a table without live words uses takes none
+// at all.
+TEST(DescriptorTable, PersistentSlotWithoutABufferTakesFewBytes) {
+    auto& device = MetalDevice::instance();
+    if (!device.available()) GTEST_SKIP() << "no Metal device";
+    if (!device.supports_descriptor_tables()) GTEST_SKIP() << "no Tier-2 argument buffers";
+    auto texture = value_texture(device, 0x33);
+    ASSERT_TRUE(texture);
+    const auto view = whole_texture_view();
+    constexpr unsigned slots = 250'000;
+    {
+        // What the first table of a process creates once.
+        auto first = device.create_descriptor_table({.slot_count = 4,
+            .slot_class = BackendDescriptorClass::Texture, .persistent = true, .explicit_ordering = true});
+        ASSERT_TRUE(first && first->valid() && first->set_texture(1, texture.get(), view));
+    }
+    const u64 before = footprint_bytes();
+    auto table = device.create_descriptor_table({.slot_count = slots,
+        .slot_class = BackendDescriptorClass::Texture, .persistent = true, .explicit_ordering = true});
+    ASSERT_TRUE(table && table->valid());
+    for (unsigned slot = 0; slot < slots; ++slot) {
+        if (slot % 2 == 0) {
+            table->clear_slot(slot);
+        } else {
+            ASSERT_TRUE(table->set_texture(slot, texture.get(), view));
+        }
+    }
+    const u64 after = footprint_bytes();
+    ASSERT_TRUE(before != 0 && after != 0);
+    // The live word, its shadow, two handles and a flag are 33 bytes.
+    EXPECT_LT(static_cast<double>(after > before ? after - before : 0) / slots, 48.0);
 }
 
 TEST(DescriptorTable, PublishedSparseSlotsRetainTypedViewsAndBackingStorageInOrder) {

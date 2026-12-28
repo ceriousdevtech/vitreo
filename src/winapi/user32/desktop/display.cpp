@@ -21,6 +21,7 @@
 #include "winapi/user32/painting/painting.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/thread/thread.hpp"
 #include "windowing/model/hwnd_manager.hpp"
 #include "windowing/model/diag_flags.hpp"
 #include "ipc/ipc_gate.hpp"
@@ -28,6 +29,7 @@
 #include "vitreo/result.hpp"
 
 #include <tuple>
+#include <utility>
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -987,7 +989,7 @@ void User32ExtManager::present_display_mode_on(windowing::HWND hwnd) {
 
 void User32ExtManager::apply_virtual_display_mode(windowing::HWND hwnd,
                                                    u32 width, u32 height,
-                                                   u32 bits_per_pixel) {
+                                                   u32 bits_per_pixel, bool exclusive) {
     m_display_mode_unowned = false;
     m_set_refresh_hz = 0;
     const bool had_mode = m_virtual_display_width > 0 && m_virtual_display_height > 0;
@@ -1013,7 +1015,10 @@ void User32ExtManager::apply_virtual_display_mode(windowing::HWND hwnd,
     if (!has_mode) {
         const windowing::HWND old_target = m_virtual_fullscreen_hwnd;
         m_virtual_fullscreen_hwnd = windowing::NULL_HWND;
+        if (old_target != windowing::NULL_HWND) m_host.set_guest_screen(old_target, false);
         m_virtual_display_width = 0;
+        if (windowing::diag::window_log())
+            windowing::diag::window_log_line("the desktop's display mode, 0x%x had the other", old_target);
         m_virtual_display_height = 0;
         m_virtual_display_bits = 32u;
         if (m_gdi_mgr) {
@@ -1036,6 +1041,7 @@ void User32ExtManager::apply_virtual_display_mode(windowing::HWND hwnd,
     }
 
     m_virtual_fullscreen_hwnd = hwnd;
+    if (hwnd != windowing::NULL_HWND) m_host.set_guest_screen(hwnd, true);
     m_virtual_display_width = static_cast<i32>(width);
     m_virtual_display_height = static_cast<i32>(height);
     m_virtual_display_bits = mode_bits;
@@ -1052,8 +1058,9 @@ void User32ExtManager::apply_virtual_display_mode(windowing::HWND hwnd,
     if (mode_changed) m_display_settings_generation.fetch_add(1, std::memory_order_release);
     if (hwnd != windowing::NULL_HWND) {
         broadcast_display_change(bits_per_pixel, width, height);
+        if (exclusive) take_exclusive_style(hwnd);
         if (!size_window_to_display(hwnd, {0, 0, static_cast<i32>(width),
-                                           static_cast<i32>(height)})) {
+                                           static_cast<i32>(height)}, exclusive)) {
             post_display_size(hwnd, width, height);
         }
     }
@@ -1064,7 +1071,7 @@ void User32ExtManager::apply_virtual_display_mode(windowing::HWND hwnd,
 }
 
 bool User32ExtManager::size_window_to_display(windowing::HWND hwnd,
-                                              const windowing::Rect& rect) {
+                                              const windowing::Rect& rect, bool topmost) {
     // The runtime takes the window to the mode with an ordinary SetWindowPos
     // (D3D9 CreateDevice/Reset with Windowed = FALSE, DirectDraw
     // DDSCL_FULLSCREEN, DXGI SetFullscreenState), so the application sees
@@ -1074,6 +1081,8 @@ bool User32ExtManager::size_window_to_display(windowing::HWND hwnd,
     // from WM_WINDOWPOSCHANGED on the pre-fullscreen size: The Sims 3 kept a
     // 2552x1326 work-area client and hit-tested every click ~1.09x too low
     // until a later mode change re-sized it.
+    constexpr u32 SWP_NOSIZE = 0x0001;
+    constexpr u32 SWP_NOMOVE = 0x0002;
     constexpr u32 SWP_NOZORDER = 0x0004;
     constexpr u32 SWP_NOACTIVATE = 0x0010;
     constexpr u32 SWP_FRAMECHANGED = 0x0020;
@@ -1082,9 +1091,10 @@ bool User32ExtManager::size_window_to_display(windowing::HWND hwnd,
         // FRAMECHANGED: a D3D9 device window was just restyled frameless
         // (style_d3d9_device_window); its client must be recomputed even when
         // the outer rectangle already covers the mode.
-        sent = apply_set_window_pos(hwnd, windowing::HWND_TOP, rect.left, rect.top,
-                                    rect.width(), rect.height(),
-                                    SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
+        sent = apply_set_window_pos(hwnd, topmost ? windowing::HWND_TOPMOST : windowing::HWND_TOP,
+                                    rect.left, rect.top, rect.width(), rect.height(),
+                                    (topmost ? 0u : SWP_NOZORDER) | SWP_NOACTIVATE |
+                                        SWP_FRAMECHANGED,
                                     /*send_messages=*/true);
     }
     if (windowing::WindowData* win = m_hwnd_mgr.find(hwnd); win != nullptr && !sent) {
@@ -1108,6 +1118,22 @@ bool User32ExtManager::size_window_to_display(windowing::HWND hwnd,
     }
     if (m_gdi_mgr) {
         m_gdi_mgr->ensure_framebuffer_size(hwnd, rect.width(), rect.height());
+    }
+    // DXGI asks for the topmost place once more. The window already has it,
+    // so it only gets WM_WINDOWPOSCHANGING (dxgi_fullscreen_refused_probe).
+    if (topmost && sent) {
+        (void)apply_set_window_pos(hwnd, windowing::HWND_TOPMOST, 0, 0, 0, 0,
+                                   SWP_NOSIZE | SWP_NOMOVE | SWP_NOACTIVATE,
+                                   /*send_messages=*/true);
+        bool frame_changed = false;
+        {
+            std::lock_guard lock(m_exclusive_styles_mutex);
+            if (const auto saved = m_exclusive_styles.find(hwnd);
+                saved != m_exclusive_styles.end()) {
+                frame_changed = std::exchange(saved->second.frame_change_due, false);
+            }
+        }
+        if (frame_changed) queue_frame_change(hwnd);
     }
     return sent;
 }
@@ -1202,27 +1228,154 @@ void User32ExtManager::post_display_size(windowing::HWND hwnd, u32 width,
 // only covers the output. Leaving restores the desktop mode (with its
 // WM_DISPLAYCHANGE, which the restore path of apply_virtual_display_mode does
 // not send for its legacy callers) and the window's own rectangle.
+//
+// The messages, their order and the styles are measured by
+// tools/oracle_probe/dxgi_fullscreen_refused_probe.c (.expected alongside) for
+// a display that keeps its mode:
+//  * entering: WM_DISPLAYCHANGE to every top-level window, although the mode
+//    is the same; WM_STYLECHANGED for the style, then for the extended style;
+//    then the window is placed over the output as a topmost window. One that
+//    covered it already gets no WM_SIZE: WM_DISPLAYCHANGE is what tells it.
+//  * leaving: WM_DISPLAYCHANGE, the two styles, then the window's own place.
 // ---------------------------------------------------------------------------
+
+namespace {
+// What a full-screen window does not have (case y): WS_POPUP and
+// WS_OVERLAPPEDWINDOW; WS_EX_DLGMODALFRAME, WS_EX_TOOLWINDOW,
+// WS_EX_WINDOWEDGE and WS_EX_CLIENTEDGE. The other styles stay.
+constexpr u32 kExclusiveDropsStyle = 0x80000000u | 0x00CF0000u;
+constexpr u32 kExclusiveDropsExStyle = 0x00000001u | 0x00000080u | 0x00000100u | 0x00000200u;
+constexpr u32 kExTopmostBit = 0x00000008u;
+// The bits ShowWindow and EnableWindow own.
+constexpr u32 kStateStyle = windowing::WS::VISIBLE | windowing::WS::DISABLED |
+                            windowing::WS::MINIMIZE | windowing::WS::MAXIMIZE;
+
+// Whether a caption or a sizing frame goes or comes. Such a window hears of a
+// frame change of its own when it next looks at its messages (case y); one
+// with WS_BORDER or WS_DLGFRAME alone does not.
+constexpr bool window_frame_changes(u32 before, u32 after) {
+    constexpr u32 kCaption = 0x00C00000u;
+    constexpr u32 kThickFrame = 0x00040000u;
+    return ((before & kCaption) == kCaption) != ((after & kCaption) == kCaption) ||
+           ((before ^ after) & kThickFrame) != 0;
+}
+}  // namespace
+
+void User32ExtManager::queue_frame_change(windowing::HWND hwnd) {
+    const u32 caller = ThreadManager::get_current_thread_id_static();
+    const u32 owner = m_hwnd_mgr.owner_thread_id(hwnd).value_or(caller);
+    (void)m_queue.notify_thread_send(caller, owner, [this, hwnd]() -> u64 {
+        constexpr u32 kFrameOnly = 0x0037;  // NOSIZE, NOMOVE, NOZORDER, NOACTIVATE, FRAMECHANGED
+        return apply_set_window_pos(hwnd, windowing::HWND_TOP, 0, 0, 0, 0, kFrameOnly,
+                                    /*send_messages=*/true);
+    });
+}
+
+void User32ExtManager::take_exclusive_style(windowing::HWND hwnd) {
+    const windowing::WindowData* win = m_hwnd_mgr.find(hwnd);
+    if (win == nullptr) return;
+    ExclusiveWindowStyle styles{win->style, win->ex_style, win->style, win->ex_style};
+    {
+        // A mode change in full screen comes here again: the window keeps the
+        // styles it has, and gets back the ones it had at first.
+        std::lock_guard lock(m_exclusive_styles_mutex);
+        if (!m_exclusive_styles.try_emplace(hwnd, styles).second) return;
+    }
+    u32 previous = 0;
+    (void)change_window_style(hwnd, false, styles.style & ~kExclusiveDropsStyle, previous);
+    (void)change_window_style(hwnd, true, styles.ex_style & ~kExclusiveDropsExStyle, previous);
+    win = m_hwnd_mgr.find(hwnd);
+    if (win == nullptr) return;
+    styles.given_style = win->style;
+    styles.given_ex_style = win->ex_style;
+    styles.frame_change_due = window_frame_changes(styles.style, styles.given_style);
+    std::lock_guard lock(m_exclusive_styles_mutex);
+    m_exclusive_styles.insert_or_assign(hwnd, styles);
+}
+
+void User32ExtManager::leave_exclusive_style(windowing::HWND hwnd, const ExclusiveWindowStyle& had,
+                                             const std::optional<windowing::Rect>& restore) {
+    const windowing::WindowData* win = m_hwnd_mgr.find(hwnd);
+    if (win == nullptr) return;
+    // A style the application changed in full screen is its own: it stays,
+    // and no message is sent for it (measured, case y).
+    const bool own_style = ((win->style ^ had.given_style) & ~kStateStyle) != 0;
+    const bool own_ex_style = ((win->ex_style ^ had.given_ex_style) & ~kExTopmostBit) != 0;
+    u32 previous = 0;
+    if (!own_style) {
+        (void)change_window_style(
+            hwnd, false, (had.style & ~kStateStyle) | (win->style & kStateStyle), previous);
+    }
+    if (!own_ex_style) (void)change_window_style(hwnd, true, had.ex_style, previous);
+
+    constexpr u32 SWP_NOSIZE = 0x0001;
+    constexpr u32 SWP_NOMOVE = 0x0002;
+    constexpr u32 SWP_NOZORDER = 0x0004;
+    constexpr u32 SWP_NOACTIVATE = 0x0010;
+    // A window that was topmost before stays so.
+    u32 flags = SWP_NOACTIVATE | ((had.ex_style & kExTopmostBit) != 0 ? SWP_NOZORDER : 0u);
+    if (!restore) flags |= SWP_NOSIZE | SWP_NOMOVE;
+    const windowing::Rect place = restore.value_or(windowing::Rect{});
+    (void)apply_set_window_pos(hwnd, windowing::HWND_NOTOPMOST, place.left, place.top,
+                               place.width(), place.height(), flags, /*send_messages=*/true);
+
+    // The frame change makes the client area again, also when the window keeps
+    // its size, and the host learns of the style with it.
+    if (!own_style && window_frame_changes(had.given_style, had.style)) {
+        queue_frame_change(hwnd);
+        return;
+    }
+
+    // A window that keeps its size gets no WM_NCCALCSIZE, which is where the
+    // host learns of a style. It decides by style and place whether the window
+    // still has the screen to itself.
+    win = m_hwnd_mgr.find(hwnd);
+    if (win == nullptr || win->minimized || !m_host.has_native_window(hwnd)) return;
+    const i32 left = win->rect.left + win->client_offset.x;
+    const i32 top = win->rect.top + win->client_offset.y;
+    const windowing::Rect frame{left, top, left + win->client_rect.width(),
+                                top + win->client_rect.height()};
+    m_host.set_frame_style(hwnd, win->style);
+    m_host.set_frame(hwnd, frame);
+}
+
+void User32ExtManager::broadcast_desktop_mode() {
+    // The desktop mode as GetSystemMetrics(SM_CXSCREEN) reports it now.
+    const windowing::MonitorInfo primary = m_host.get_primary_monitor_info();
+    broadcast_display_change(32, static_cast<u32>(std::max(0, primary.right - primary.left)),
+                             static_cast<u32>(std::max(0, primary.bottom - primary.top)));
+}
+
+bool User32ExtManager::take_foreground(windowing::HWND hwnd) {
+    const windowing::WindowData* win = m_hwnd_mgr.find(hwnd);
+    // A minimized window has nothing to show full screen (not measured).
+    if (win == nullptr || win->minimized) return false;
+    // While the user is in another application this makes the window the
+    // active one of its thread only: the foreground stays where the user put
+    // it.
+    (void)change_active_window(hwnd, windowing::WA::ACTIVE);
+    return application_active() && active_window() == hwnd;
+}
 
 bool User32ExtManager::enter_exclusive_display(windowing::HWND hwnd,
                                                const windowing::Rect& output,
                                                u32 width, u32 height,
-                                               bool change_mode) {
+                                               bool change_mode, bool dxgi) {
     if (m_hwnd_mgr.find(hwnd) == nullptr || width == 0 || height == 0) {
         return false;
     }
     if (change_mode) {
-        apply_virtual_display_mode(hwnd, width, height, 32);
+        apply_virtual_display_mode(hwnd, width, height, 32, dxgi);
         return true;
     }
     // Leaving a mode an earlier ResizeTarget selected for a desktop-sized
     // one is a resolution change too.
-    if (m_virtual_display_width > 0 && m_virtual_display_height > 0) {
-        apply_virtual_display_mode(windowing::NULL_HWND, 0, 0, 0);
-        broadcast_display_change(32, static_cast<u32>(output.width()),
-                                 static_cast<u32>(output.height()));
-    }
-    if (!size_window_to_display(hwnd, output)) {
+    const bool had_mode = m_virtual_display_width > 0 && m_virtual_display_height > 0;
+    if (had_mode) apply_virtual_display_mode(windowing::NULL_HWND, 0, 0, 0);
+    if (had_mode || dxgi) broadcast_desktop_mode();
+    m_host.set_guest_screen(hwnd, true);
+    if (dxgi) take_exclusive_style(hwnd);
+    if (!size_window_to_display(hwnd, output, dxgi)) {
         post_display_size(hwnd, static_cast<u32>(output.width()),
                           static_cast<u32>(output.height()));
     }
@@ -1236,16 +1389,20 @@ bool User32ExtManager::enter_exclusive_display(windowing::HWND hwnd,
 void User32ExtManager::leave_exclusive_display(
     windowing::HWND hwnd, bool mode_changed,
     const std::optional<windowing::Rect>& restore) {
-    if (mode_changed && m_virtual_display_width > 0 &&
-        m_virtual_display_height > 0) {
-        apply_virtual_display_mode(windowing::NULL_HWND, 0, 0, 0);
-        // The desktop mode as GetSystemMetrics(SM_CXSCREEN) reports it now.
-        const windowing::MonitorInfo primary = m_host.get_primary_monitor_info();
-        broadcast_display_change(
-            32, static_cast<u32>(std::max(0, primary.right - primary.left)),
-            static_cast<u32>(std::max(0, primary.bottom - primary.top)));
+    // Only a DXGI window has styles to get back.
+    std::optional<ExclusiveWindowStyle> styles;
+    {
+        std::lock_guard lock(m_exclusive_styles_mutex);
+        if (const auto saved = m_exclusive_styles.extract(hwnd)) styles = saved.mapped();
     }
-    if (restore && m_hwnd_mgr.find(hwnd) != nullptr) {
+    const bool had_mode =
+        mode_changed && m_virtual_display_width > 0 && m_virtual_display_height > 0;
+    if (had_mode) apply_virtual_display_mode(windowing::NULL_HWND, 0, 0, 0);
+    if (had_mode || styles) broadcast_desktop_mode();
+    m_host.set_guest_screen(hwnd, false);
+    if (styles) {
+        leave_exclusive_style(hwnd, *styles, restore);
+    } else if (restore && m_hwnd_mgr.find(hwnd) != nullptr) {
         // SWP_FRAMECHANGED: the exclusive geometry had no non-client area,
         // so the client rectangle is recomputed from the style even when
         // the outer size happens to match.
@@ -1546,6 +1703,9 @@ i32 User32ExtManager::change_display_settings(Marshaler& m, GuestAddr device_ptr
     if (previous != windowing::NULL_HWND && previous != m_virtual_fullscreen_hwnd) {
         m_host.set_window_fullscreen(previous, false);
     }
+    if (windowing::diag::window_log())
+        windowing::diag::window_log_line("display mode %ux%u presented by 0x%x", width, height,
+                                         m_virtual_fullscreen_hwnd);
     broadcast_display_change(bits != 0 ? bits : 32u, width, height);
     m_set_refresh_hz = set_rate;
     return DISP_CHANGE_SUCCESSFUL;

@@ -339,6 +339,7 @@ bool DxbcTranslator::translate_vitreo_extension(u32 opcode) {
     case kOpMesh: return translate_vx_mesh(bits);
     case kOpRayQuery: return translate_vx_ray_query(bits);
     case kOpF32P: return translate_vx_f32p(bits);
+    case kOpLoopCount: m_next_loop_count = bits; return true;
     case kOpTex: return translate_vx_tex(bits);
     case kOpBary: return translate_vx_bary(bits);
     case kOpDrawParam: {

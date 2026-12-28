@@ -9,6 +9,9 @@
 namespace vitreo::windowing {
 class HwndManager;
 }
+namespace vitreo::winapi::inline ole32 {
+class ComCoreManager;
+}
 
 namespace vitreo::winapi::inline msctf {
 
@@ -29,6 +32,8 @@ struct StoredInputScope {
 
 [[nodiscard]] std::optional<StoredInputScope> stored_input_scope(u32 hwnd);
 
-DllExports create_msctf_thunks(windowing::HwndManager* hwnd_mgr);
+/// The input scope exports and, with @p com, the Text Services Framework
+/// (tsf.hpp).
+DllExports create_msctf_thunks(windowing::HwndManager* hwnd_mgr, ComCoreManager* com = nullptr);
 
 } // namespace vitreo::winapi::msctf

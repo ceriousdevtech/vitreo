@@ -23,7 +23,7 @@
 
 #include "shader_types.hpp"
 #include "dxbc_to_spirv.hpp"
-#include "../contracts/backend_device.hpp"
+#include "../contracts/backend_bindings.hpp"
 
 #include <algorithm>
 #include <array>

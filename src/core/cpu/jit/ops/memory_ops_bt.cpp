@@ -39,6 +39,18 @@ void JitCompiler::emit_bt_write_cf(u8 bit_reg) {
     emit(arm64::str_x_uoff(REG_SCRATCH3, REG_CPU_STATE, rf_off / 8));
 }
 
+void JitCompiler::emit_bt_cf_before_write(u8 bit_reg, bool stores) {
+    // A store that faults leaves CF as it was. The bit waits in S13, whose low
+    // half AAPCS64 keeps across the slow path's helper call.
+    if (stores) emit(arm64::fmov_s_from_w(13, bit_reg));
+    else emit_bt_write_cf(bit_reg);
+}
+
+void JitCompiler::emit_bt_cf_after_store(u8 bit_reg) {
+    emit(arm64::fmov_w_from_s(bit_reg, 13));
+    emit_bt_write_cf(bit_reg);
+}
+
 void JitCompiler::emit_add_bit_base_offset(u8 ea_reg, u8 byte_off_reg) {
     if (m_block_is_64bit) {
         emit(arm64::sxtw_x(byte_off_reg, byte_off_reg));
@@ -58,14 +70,14 @@ std::optional<bool> JitCompiler::compile_memory_ops_bt(
     switch (instr.opcode) {
 
     // ---- BT / BTS / BTR / BTC r/m32, imm8 ----
-    // Intel SDM Vol. 2: imm8 selects a bit in the operand. Memory form with
-    // imm >= 32 addresses outside this dword -- leave that to the interpreter.
+    // Intel SDM Vol. 2: imm8 selects a bit in the operand, modulo 32. For a
+    // memory operand too: only an assembler turns a larger one into another
+    // address, the processor ignores the high bits.
     case Opcode::BT_RM32_IMM8:
     case Opcode::BTS_RM32_IMM8:
     case Opcode::BTR_RM32_IMM8:
     case Opcode::BTC_RM32_IMM8: {
         bool src_is_mem = !is_register_operand(op0.type);
-        if (src_is_mem && (op1.imm & ~static_cast<i64>(31)) != 0) return false;
         if (src_is_mem) {
             emit_compute_ea(REG_CALL_TMP, op0.mem, next_rip);
             emit_guest_load32(REG_SCRATCH0, REG_CALL_TMP);
@@ -75,9 +87,8 @@ std::optional<bool> JitCompiler::compile_memory_ops_bt(
         u8 bit_pos = static_cast<u8>(op1.imm & 31);
         // UBFX W4, W0, #bit_pos, #1 -- selected bit is CF; leave FlagOp intact.
         emit(arm64::ubfx_w(REG_SCRATCH4, REG_SCRATCH0, bit_pos, 1));
-        // CF before the write-back: a memory store can BLR the slow-path
-        // helper, which clobbers the caller-saved W4 holding the tested bit.
-        emit_bt_write_cf(REG_SCRATCH4);
+        const bool stores = src_is_mem && instr.opcode != Opcode::BT_RM32_IMM8;
+        emit_bt_cf_before_write(REG_SCRATCH4, stores);
         if (instr.opcode != Opcode::BT_RM32_IMM8) {
             emit_mov_imm32(REG_SCRATCH2, 1u << bit_pos);
             switch (instr.opcode) {
@@ -97,6 +108,7 @@ std::optional<bool> JitCompiler::compile_memory_ops_bt(
             }
             if (src_is_mem) {
                 emit_guest_store32(REG_SCRATCH0, REG_CALL_TMP);
+                emit_bt_cf_after_store(REG_SCRATCH4);
             } else {
                 emit_store_gpr32(REG_SCRATCH0, op0.reg);
             }
@@ -137,9 +149,8 @@ std::optional<bool> JitCompiler::compile_memory_ops_bt(
         emit_mov_imm32(REG_SCRATCH2, 1);
         emit(arm64::and_w(REG_SCRATCH4, REG_SCRATCH4, REG_SCRATCH2));
 
-        // CF before the write-back: a memory store can BLR the slow-path
-        // helper, which clobbers the caller-saved W4 holding the tested bit.
-        emit_bt_write_cf(REG_SCRATCH4);
+        const bool stores = dst_is_mem && instr.opcode != Opcode::BT_RM32_R32;
+        emit_bt_cf_before_write(REG_SCRATCH4, stores);
 
         if (instr.opcode != Opcode::BT_RM32_R32) {
             // mask = 1 << bit   -> REG_SCRATCH2
@@ -163,6 +174,7 @@ std::optional<bool> JitCompiler::compile_memory_ops_bt(
             }
             if (dst_is_mem) {
                 emit_guest_store32(REG_SCRATCH0, REG_CALL_TMP);
+                emit_bt_cf_after_store(REG_SCRATCH4);
             } else {
                 emit_store_gpr32(REG_SCRATCH0, op0.reg);
             }
@@ -171,14 +183,12 @@ std::optional<bool> JitCompiler::compile_memory_ops_bt(
     }
 
     // ---- BT / BTS / BTR / BTC r/m16, imm8 ----
-    // Intel SDM Vol. 2: 16-bit operand uses bit MOD 16. Memory form with
-    // imm >= 16 addresses outside this word -- leave that to the interpreter.
+    // Intel SDM Vol. 2: 16-bit operand uses bit MOD 16, in memory too.
     case Opcode::BT_RM16_IMM8:
     case Opcode::BTS_RM16_IMM8:
     case Opcode::BTR_RM16_IMM8:
     case Opcode::BTC_RM16_IMM8: {
         bool src_is_mem = !is_register_operand(op0.type);
-        if (src_is_mem && (op1.imm & ~static_cast<i64>(15)) != 0) return false;
         if (src_is_mem) {
             emit_compute_ea(REG_CALL_TMP, op0.mem, next_rip);
             emit_guest_load16(REG_SCRATCH0, REG_CALL_TMP);
@@ -188,9 +198,8 @@ std::optional<bool> JitCompiler::compile_memory_ops_bt(
         u8 bit_pos = static_cast<u8>(op1.imm & 15);
         // UBFX W4, W0, #bit_pos, #1 -- selected bit is CF; leave FlagOp intact.
         emit(arm64::ubfx_w(REG_SCRATCH4, REG_SCRATCH0, bit_pos, 1));
-        // CF overlay before store: emit_store_gpr16 / emit_guest_store16
-        // clobber W4 (BFI merge / region-end scratch).
-        emit_bt_write_cf(REG_SCRATCH4);
+        const bool stores = src_is_mem && instr.opcode != Opcode::BT_RM16_IMM8;
+        emit_bt_cf_before_write(REG_SCRATCH4, stores);
         if (instr.opcode != Opcode::BT_RM16_IMM8) {
             emit_mov_imm32(REG_SCRATCH2, 1u << bit_pos);
             switch (instr.opcode) {
@@ -210,6 +219,7 @@ std::optional<bool> JitCompiler::compile_memory_ops_bt(
             }
             if (src_is_mem) {
                 emit_guest_store16(REG_SCRATCH0, REG_CALL_TMP);
+                emit_bt_cf_after_store(REG_SCRATCH4);
             } else {
                 emit_store_gpr16(REG_SCRATCH0, op0.reg);
             }
@@ -246,7 +256,8 @@ std::optional<bool> JitCompiler::compile_memory_ops_bt(
         emit_mov_imm32(REG_SCRATCH2, 1);
         emit(arm64::and_w(REG_SCRATCH4, REG_SCRATCH4, REG_SCRATCH2));
 
-        emit_bt_write_cf(REG_SCRATCH4);
+        const bool stores = dst_is_mem && instr.opcode != Opcode::BT_RM16_R16;
+        emit_bt_cf_before_write(REG_SCRATCH4, stores);
 
         if (instr.opcode != Opcode::BT_RM16_R16) {
             emit_mov_imm32(REG_SCRATCH2, 1);
@@ -267,6 +278,7 @@ std::optional<bool> JitCompiler::compile_memory_ops_bt(
             }
             if (dst_is_mem) {
                 emit_guest_store16(REG_SCRATCH0, REG_CALL_TMP);
+                emit_bt_cf_after_store(REG_SCRATCH4);
             } else {
                 emit_store_gpr16(REG_SCRATCH0, op0.reg);
             }

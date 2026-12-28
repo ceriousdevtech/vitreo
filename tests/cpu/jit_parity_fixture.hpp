@@ -5,7 +5,7 @@
 //
 // Runs the same x86 machine code through both the interpreter and the JIT,
 // then diffs ALL CPU state (GPRs, flags, XMM, memory).  Any divergence is
-// a potential source of the Steam.exe crash.
+// a potential source of a guest crash.
 
 #include <gtest/gtest.h>
 #include <array>
@@ -207,11 +207,11 @@ protected:
                     EXPECT_EQ(icpu.sse.xmm[r].u8_[b], jcpu.sse.xmm[r].u8_[b])
                         << "XMM" << r << "[" << b << "] diverged";
                     // YMM[255:128] must be compared too. VEX.256 is legal in
-                    // compatibility mode and BoringSSL emits it from 32-bit
+                    // compatibility mode and crypto libraries emit it from 32-bit
                     // code, and every VEX.128 form is specified to ZERO the
                     // upper half (Intel SDM Vol. 2, 2.3.5). Comparing only
-                    // sse.xmm made a stale-or-unwritten high lane invisible to
-                    // every check_xmm test in this file.
+                    // sse.xmm would hide a stale or unwritten high lane from
+                    // every check_xmm test that uses this fixture.
                     EXPECT_EQ(icpu.avx.ymm_high[r].u8_[b],
                               jcpu.avx.ymm_high[r].u8_[b])
                         << "YMM" << r << "[" << (16 + b) << "] diverged";
@@ -267,9 +267,9 @@ protected:
 // =============================================================================
 //
 // check_parity compares GPRs, RIP and flags but never the x87 stack, so a
-// lowering that computes the wrong float passes every existing parity test.
-// SimCity 4 renders terrain with fld/fmul/faddp chains, and a wrong result
-// there is invisible to the suite while being glaringly visible on screen.
+// lowering that computes the wrong float passes every test that uses it alone.
+// A program that builds its geometry with fld/fmul/faddp chains shows such an
+// error on screen, so JitFpuParityTest returns ST0 for comparison.
 //
 // Intel SDM Vol. 1 §8.1.5.2: the PC field (control word bits 9:8) selects the
 // significand width used for arithmetic -- 00B single (24 bits), 10B double

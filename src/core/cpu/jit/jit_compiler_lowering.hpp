@@ -139,6 +139,12 @@
     /// native frames regardless: a chain can hop from such code into any
     /// other with frames live.
     [[nodiscard]] bool native_callret_block() const noexcept;
+    /// 32-bit code returns through the stack-indexed table
+    /// (VITREO_JIT_SHADOW_RSPIDX): a 32-bit program on the linear window.
+    [[nodiscard]] bool callret_table32() const noexcept;
+    /// Bytes the 32-bit RET being lowered moved ESP by; 0 where its return
+    /// address is not the 4 bytes the table goes by (66H RET).
+    u32 m_ret_release{0};
     /// The landing pad of a block the dispatcher frames (it starts at its
     /// linked entry, so the pad cannot precede it): a cold arm that pushes
     /// the continuation frame and branches to the linked entry.
@@ -393,14 +399,16 @@
     bool compile_control_jmp_rel(const DecodedInstruction& instr,
                                  u64 next_rip);
     bool compile_control_jmp_rm32(const DecodedInstruction& instr,
-                                  u64 next_rip, bool is_high_addr_mode);
+                                  u64 instr_rip, u64 next_rip,
+                                  bool is_high_addr_mode);
     bool compile_control_call_rel32(const DecodedInstruction& instr,
                                     u64 next_rip, bool is_last,
                                     bool is_high_addr_mode);
     bool compile_control_call_rm32(const DecodedInstruction& instr,
-                                   u64 next_rip, bool is_high_addr_mode);
+                                   u64 instr_rip, u64 next_rip,
+                                   bool is_high_addr_mode);
     bool compile_control_ret(const DecodedInstruction& instr,
-                             bool is_high_addr_mode);
+                             u64 instr_rip, bool is_high_addr_mode);
     bool compile_control_far(const DecodedInstruction& instr,
                              u64 next_rip, bool is_high_addr_mode);
     bool compile_control_leave(const DecodedInstruction& instr,
@@ -804,6 +812,12 @@
     /// Store W10 at linear_base + zext(W9), `width` bytes, honouring the TSO
     /// mode. Shared by the fast path and the cold stub's warm half.
     void emit_linear_store_body(int width);
+    /// Does a `width`-byte 32-bit store ask only its first byte's check byte
+    /// and leave a crossing into the next page to its release store's
+    /// alignment fault (linear_fault.hpp, kTsoCrossingVariantWords)?
+    [[nodiscard]] bool linear32_store_crosses_by_fault(int width) const noexcept;
+    /// That site's crossing variant, laid out right before its stub's entry.
+    void cold_linear_emit_crossing_variant(const ColdLinearStoreStub& s);
     /// True when a 32-bit guest store lowers to the NZCV-clean check-byte
     /// sequence, so the guest flags can be saved in its cold stub instead of
     /// around every inline store.
@@ -849,6 +863,9 @@
         const IrSnapshotEmitState& s, usize at, ir::ValueId flags);
     void ir_snap_publish_record(const IrSnapshotDeferredRecord& r);
     void ir_snap_flush_pending_record(IrSnapshotEmitState& s);
+    void ir_snap_make_record(const ir::FlagRecoveryPlan& p);
+    void ir_snap_settle_owed_record(IrSnapshotEmitState& s);
+    void ir_snap_store_recipe_operands(IrSnapshotEmitState& s, IrSnapshotOp& o);
     void ir_snap_emit_remat(IrSnapshotEmitState& s, u8 dst, ir::ValueId value);
     bool ir_snap_emit_const_bitmask(u8 dst, u64 bits, bool wide);
     void ir_snap_spill_base();
@@ -856,7 +873,14 @@
     void ir_snap_note_const_address(IrSnapshotEmitState& s, const ir::Inst& access);
     void ir_snap_predict_lazy_kind(IrSnapshotEmitState& s, usize reader_at);
     void ir_snap_exit_to(u64 target, LinkEdge edge);
+    /// One constant edge out of the block, its record (Ir32EmitState::
+    /// link_miss) stored where the edge is not linked.
+    void ir32_exit_to(const Ir32EmitState& st, u64 target, LinkEdge edge);
     void ir_snap_loop_back(u64 target);
+    [[nodiscard]] bool ir_snap_may_loop(u64 target) const;
+    void ir_snap_begin_self_loop(IrSnapshotEmitState& s);
+    void ir_snap_emit_loop_jcc(IrSnapshotEmitState& s, IrSnapshotOp& o);
+    [[nodiscard]] LinkMissFlags ir_snap_take_link_miss(IrSnapshotEmitState& s, int arm);
     void ir_snap_patch_exit(usize branch_pos, int arm, usize target_pos);
     void ir_snap_bind_join(IrSnapshotEmitState& s, u64 rip);
     void ir_snap_flush_cold_exits(IrSnapshotEmitState& s);
@@ -893,6 +917,8 @@
                               const IrXmmAccessMark& mark);
     /// Store the dirty homes in @p mask; they stay live.
     void ir_snap_xmm_store(IrSnapshotEmitState& s, u16 mask);
+    void ir_snap_xmm_load(IrSnapshotEmitState& s, u16 mask);
+    void ir_snap_xmm_begin_loop(IrSnapshotEmitState& s);
     /// Forget every home (a helper may have clobbered them).
     void ir_snap_xmm_drop(IrSnapshotEmitState& s);
     /// `emit_eval_lazy_condition`, which may call its helper on the hot path.

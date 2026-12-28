@@ -16,6 +16,8 @@
 #include "winapi/graphics/d3d12/d3d12_switches.hpp"
 #include "graphics/shaders/ia_cut_rewrite.hpp"
 
+#include "vitreo/wait_trace.hpp"
+#include <algorithm>
 #include <atomic>
 #include <functional>
 #include <memory>
@@ -238,16 +240,107 @@ struct ReplayResources {
     HeapWindowMirror null_window;
 };
 
-/// ReplayResources no Close-time translation holds, and those translations
-/// gave back, each with the last generation its operations were submitted
-/// into (0: never submitted).
-struct CloseTranslatePool {
-    struct Idle {
-        std::unique_ptr<ReplayResources> resources;
+/// What Close-time translations gave back, in that order, each with the last
+/// generation its operations were submitted into (0: never submitted), which
+/// the GPU may still be reading it for.
+template <typename T>
+class ReturnedByGeneration {
+public:
+    /// An entry nothing took for this many generations was for a busier time.
+    static constexpr u64 kIdleGenerations = 512;
+
+    void give(T value, u64 generation) {
+        m_newest = std::max(m_newest, generation);
+        m_kept.push_back({std::move(value), generation, m_newest});
+    }
+    /// The free entry given back last of those @p fits accepts, so that the
+    /// others age. What aged goes to @p surplus, for the caller to destroy
+    /// without the lock.
+    template <typename Fits>
+    [[nodiscard]] std::optional<T> take(::vitreo::graphics::GraphicsBackendDevice& backend,
+                                        const Fits& fits, std::vector<T>& surplus) {
+        u64 complete = 0;
+        const auto free = [&](const Kept& kept) {
+            if (kept.generation <= complete) return true;
+            if (!backend.generation_complete(kept.generation)) return false;
+            complete = kept.generation;
+            return true;
+        };
+        std::optional<T> taken;
+        for (usize i = m_kept.size(); i-- > 0;) {
+            if (!free(m_kept[i]) || !fits(m_kept[i].value)) continue;
+            taken = std::move(m_kept[i].value);
+            m_kept.erase(m_kept.begin() + static_cast<std::ptrdiff_t>(i));
+            break;
+        }
+        usize aged = 0;
+        while (aged < m_kept.size() && m_kept[aged].since + kIdleGenerations < m_newest &&
+               free(m_kept[aged])) {
+            surplus.push_back(std::move(m_kept[aged++].value));
+        }
+        m_kept.erase(m_kept.begin(), m_kept.begin() + static_cast<std::ptrdiff_t>(aged));
+        return taken;
+    }
+
+private:
+    struct Kept {
+        T value;
         u64 generation{0};
+        /// m_newest at the time the entry was given back: its age is counted
+        /// from there.
+        u64 since{0};
     };
+    std::vector<Kept> m_kept;
+    u64 m_newest{0};
+};
+
+/// ReplayResources no Close-time translation holds, and apart from them the
+/// chunks their lists needed beyond the first: the next list to take the same
+/// ReplayResources may need none.
+struct CloseTranslatePool {
     std::mutex mutex;
-    std::vector<Idle> idle;
+    ReturnedByGeneration<std::unique_ptr<ReplayResources>> idle;
+    ReturnedByGeneration<ReplayResources::Chunk> uploads;
+    ReturnedByGeneration<ReplayResources::Chunk> scratch;
+
+    void give(std::unique_ptr<ReplayResources> resources, u64 generation);
+    /// A free chunk of @p kept with exactly @p bytes; none has a null heap.
+    [[nodiscard]] ReplayResources::Chunk take_chunk(
+        ::vitreo::graphics::GraphicsBackendDevice& backend,
+        ReturnedByGeneration<ReplayResources::Chunk>& kept, u64 bytes);
+};
+
+/// The access object of a pass or dispatch, to tell what its shaders reach.
+struct ReachedBy {
+    std::shared_ptr<::vitreo::graphics::GpuAccess> access;
+    /// Serials of the render targets its pass writes whole: a subresource is
+    /// in one state, so none of its draws reads them.
+    std::shared_ptr<const std::vector<u64>> targets;
+};
+
+/// Slots of a view heap that an array of a shader can name
+/// (Replayer::reach_run). Plain data, since a list notes thousands.
+struct ReachedRun {
+    DescriptorHeap* heap{nullptr};
+    u64 first{0};
+    u64 end{0};
+    ArrayViews views{};
+    u32 by{0};  ///< in CloseTranslation::reached_by
+    /// The word in UPLOAD memory that bounds the slots further
+    /// (HeapWindowUpperBound), 0: none.
+    u64 bound_va{0};
+    u32 bound_scale{0};
+    u32 bound_add{0};
+    u32 bound_least{0};
+    /// The writes of the slots' group (DescriptorSlotGroup::writes) before a
+    /// translation looked at them; empty: it did not.
+    std::optional<u32> looked{};
+
+    /// The end of the slots with @p value in the bounding word.
+    [[nodiscard]] u64 end_for(u32 value) const {
+        const u64 last = std::max<u64>(bound_least, u64{value} * bound_scale + bound_add);
+        return std::min(end, first + last + 1u);
+    }
 };
 
 /// A list translated into backend operations when it was closed
@@ -266,8 +359,25 @@ struct CloseTranslation {
         u64 serial{0};
         ::vitreo::graphics::BackendDescriptorTable* table{nullptr};
         ::vitreo::graphics::BackendBuffer* side{nullptr};
-        bool aux{false};
-        bool uint_alias{false};
+        HeapWindowRegions regions{};
+        /// The slots the operations can read; in order and apart once the
+        /// translation is done.
+        std::vector<HeapWindowRange> reach{};
+        /// Those that array texture declarations read. A write after Close
+        /// ends what DescriptorHeap::reach_array_views said of them, so the
+        /// submission says it again.
+        std::vector<HeapWindowRange> array_reach{};
+        /// Slots whose view a vertex program reads as a texture only
+        /// (Replayer::vertex_record_fits), times 4 plus its class. With
+        /// another view there at submission the list is replayed.
+        std::vector<u32> textured{};
+        void add_reach(u32 begin, u32 end) { add_range(reach, begin, end); }
+        void add_array_reach(u32 begin, u32 end) { add_range(array_reach, begin, end); }
+        void order_reach();
+
+    private:
+        static void add_range(std::vector<HeapWindowRange>& ranges, u32 begin, u32 end);
+        static void order_ranges(std::vector<HeapWindowRange>& ranges);
     };
     /// A sampler heap the operations copied records of, and its write
     /// generation before the translation read any.
@@ -290,13 +400,15 @@ struct CloseTranslation {
         [[nodiscard]] bool operator==(const PlainAlpha&) const = default;
     };
     /// What the list does to query heaps, in order, applied when it is
-    /// submitted: a timestamp query's end, or a ResolveQueryData into a
-    /// READBACK buffer (null @p timestamp).
+    /// submitted: the end of a timestamp query or, with no @p timestamp, of
+    /// an occlusion query, or a ResolveQueryData into a READBACK buffer.
     struct QueryOp {
+        enum class Kind : u8 { End, Resolve } kind{Kind::End};
         GuestAddr heap{0};
         u64 serial{0};
         u32 index{0};
         std::shared_ptr<::vitreo::graphics::GpuTimestamp> timestamp;
+        std::shared_ptr<::vitreo::graphics::GpuOcclusionCounter> occlusion;
         cmd::ResolveQuery resolve{};
     };
     CloseTranslation() = default;
@@ -309,11 +421,32 @@ struct CloseTranslation {
     std::vector<Window> windows;
     std::vector<SamplerHeap> sampler_heaps;
     std::vector<PlainAlpha> plain_alpha;
+    /// What its shaders reach through the heaps. The program may write those
+    /// slots until it executes the list (Learn, DESCRIPTORS_VOLATILE).
+    std::vector<ReachedRun> reach;
+    std::vector<ReachedBy> reached_by;
     std::vector<QueryOp> query_ops;
+    /// Every occlusion counter the operations count into.
+    std::vector<std::shared_ptr<::vitreo::graphics::GpuOcclusionCounter>> occlusion_counters;
     /// READBACK buffers the operations write (Frontend::order_after_resolves).
     std::vector<std::pair<GuestAddr, u64>> readback_writes;
+    /// The resolves of its lowered draws (Frontend::add_lowered_feedback),
+    /// whose generation is known when it is submitted.
+    std::vector<std::shared_ptr<::vitreo::graphics::BackendBuffer>> lowered_feedback;
+    /// The Frontend::take_lowered_small blocks its lowered draws start from,
+    /// given back once it is submitted.
+    std::vector<std::unique_ptr<::vitreo::graphics::BackendBuffer>> lowered_small;
+    /// The operations use Frontend::translated_scratch, which only lists of
+    /// normal queues share.
+    bool shared_scratch{false};
+    /// The operations write over what they started from: a list that runs
+    /// again is replayed.
+    bool once{false};
     std::unique_ptr<ReplayResources> resources;
     std::shared_ptr<CloseTranslatePool> pool;
+    /// Nothing submits the operations again: what they use is free for other
+    /// lists once the GPU has run them.
+    void give_back_resources();
     /// The newest generation the operations were submitted into.
     std::atomic<u64> submitted{0};
     /// Frontend::run_translated: the first run took the operations, and what
@@ -333,7 +466,8 @@ struct CloseTranslation {
 struct CloseJob {
     enum class State : u8 { Queued, Running, Done };
     std::mutex mutex;
-    std::condition_variable done;
+    diagnostics::wait_trace::Condition<std::condition_variable> done{
+        diagnostics::wait_trace::Kind::D3d12Queue};
     State state{State::Queued};
     /// Null once Done: the list stays with replay.
     std::shared_ptr<CloseTranslation> result;
@@ -421,6 +555,11 @@ struct ReplayState {
         bool any_target{false};
         bool depth_read_only{false};
         bool stencil_read_only{false};
+        /// What the draws since the last barrier reach, those that say so
+        /// (Replayer::pass_access). Null before the first of them.
+        std::shared_ptr<::vitreo::graphics::GpuAccess> access;
+        /// ReachedBy::targets of the pass.
+        std::shared_ptr<const std::vector<u64>> unread_targets;
     };
     PassMemo pass_memo{};
     std::vector<Viewport> viewports;
@@ -524,9 +663,12 @@ public:
     void run(const CommandStore& commands, ReplayState& state,
              std::span<const ClosedComputeBindingPlan> compute_bindings = {},
              u64* early_flush_ns = nullptr);
-    /// Resolve every dirty slot of @p heap's window. False when the window
-    /// is no longer the table @p use was translated against.
+    /// Resolve the dirty slots of @p heap's window that @p use reaches. False
+    /// when the window is no longer the table @p use was translated against.
     bool sync_close_window(DescriptorHeap& heap, const CloseTranslation::Window& use);
+    /// Look at the slots @p translation noted that the program wrote since
+    /// it looked, or that it left for now.
+    void reach_again(const CloseTranslation& translation);
 
 private:
     Frontend& f;
@@ -538,6 +680,8 @@ private:
     bool parallel_{false};
     /// Set while translating at Close: what the operations depend on.
     CloseTranslation* translation_{nullptr};
+    /// How far its lowered draws have used Frontend::translated_scratch.
+    Frontend::TranslatedScratch scratch_{};
     /// Close-time translations sync heap windows on recording threads, so
     /// this replay syncs a heap under its window_replay_mutex too.
     const bool close_translate_{f.close_translating()};
@@ -547,6 +691,8 @@ private:
     /// that declares Buffer<T> decodes them (dxbc_to_spirv_typed_raw).
     bool raw_typed_buffers_{false};
     const bool memo_dirty_cbv_va_{switches::d3d12::d3d12_memo_dirty_cbv_va.enabled()};
+    /// Read here, not at each draw: this one looks in the environment every time.
+    const bool cull_in_draw_{switches::d3d12::d3d12_cull_in_draw.enabled()};
     const bool literal_table_window_reach_{
         switches::d3d12::d3d12_literal_table_window_reach.enabled()};
     const bool runtime_table_window_reach_{
@@ -613,7 +759,8 @@ private:
     bool upload(const void* data, usize bytes, ::vitreo::graphics::BackendBuffer*& buffer,
                 u64& offset, const u8** uploaded = nullptr,
                 ::vitreo::graphics::frame_profile::Counter category =
-                    ::vitreo::graphics::frame_profile::Counter::Count);
+                    ::vitreo::graphics::frame_profile::Counter::Count,
+                u64 alignment = D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT);
     bool upload_heap_window_params(std::span<const u32> params,
                                    ::vitreo::graphics::BackendBuffer*& buffer, u64& offset);
     enum class CbvPayload : u8 { SrvSize, UavSize, SrvNull, UavNull, SrvBias, UavBias, Limit, Count };
@@ -633,9 +780,12 @@ private:
     /// @p buffer_view: the shader declared the slot raw or structured
     /// (CompiledShader::buffer_view_ranges); a typed buffer descriptor
     /// there is bound as its element bytes.
+    /// @p array_view: the shader declared the slot as an array texture
+    /// (CompiledShader::array_texture_slot): the view is made in that shape,
+    /// and in the other one without it.
     u32 bind_view(::vitreo::graphics::BackendDescriptorTable& t, unsigned slot,
                   const Descriptor& d, bool uav, bool& bound,
-                  bool uint_view = false, bool buffer_view = false,
+                  bool uint_view = false, bool buffer_view = false, bool array_view = false,
                   Resource** resolved_resource = nullptr);
     /// bind_view for a stage table's record slot, skipped when the slot
     /// still holds what the same view last bound there
@@ -643,7 +793,7 @@ private:
     __attribute__((internal_linkage))
     u32 bind_view_memo(u32 stage, ::vitreo::graphics::BackendDescriptorTable& t,
                        unsigned slot, const Descriptor& d, bool uav, bool& bound,
-                       bool uint_view, bool buffer_view);
+                       bool uint_view, bool buffer_view, bool array_view);
     /// bind_view's phases, each called once, all in
     /// d3d12_replay_bindings.cpp: a buffer (or sampler feedback map) view,
     /// its typed-buffer form, and a 3D texture view.
@@ -662,15 +812,15 @@ private:
                             Resource* r, u32 view_dxgi, u16 mapping,
                             ::vitreo::graphics::PixelFormat view_format);
     /// Read the already published mirror under replay ownership.
-    HeapWindowMirror* clean_heap_window(DescriptorHeap& heap, bool aux, bool uint_alias);
+    HeapWindowMirror* clean_heap_window(DescriptorHeap& heap, const HeapWindowRegions& regions);
     /// @p heap's window mirror (rr.null_window for a null heap), made on
     /// first use, with dirty slots in @p ranges and from @p suffix_begin
     /// onward resolved (all when @p full). A suffix starting at count is empty.
     /// @p residue_suffixes optionally widens that union per absolute slot mod 4.
     /// Null when the backend cannot make it.
-    /// @p aux: the shader reads the auxiliary region (HeapWindowMirror::aux).
+    /// @p regions: those the shader reads.
     __attribute__((internal_linkage))
-    HeapWindowMirror* sync_heap_window(DescriptorHeap* heap, bool aux, bool uint_alias,
+    HeapWindowMirror* sync_heap_window(DescriptorHeap* heap, const HeapWindowRegions& regions,
                                        bool full, u32 suffix_begin,
                                        std::span<const HeapWindowRange> ranges,
                                        const std::array<u32, 4>* residue_suffixes,
@@ -688,18 +838,38 @@ private:
     /// Write slot @p slot of @p window from @p d.
     __attribute__((internal_linkage))
     void resolve_heap_window_slot(HeapWindowMirror& window, u32 slot,
-                                  const Descriptor* d, bool compact,
+                                  const Descriptor* d, bool array_read, bool compact,
                                   Frontend::VaLookupMemo* cbv_memo);
     __attribute__((internal_linkage))
     void finish_heap_window_slot(HeapWindowMirror& window, u32 slot,
-                                 const Descriptor* d, u32 entry, bool bound,
+                                 const Descriptor* d, bool array_read, u32 entry, bool bound,
                                  Resource* const* resolved_resource = nullptr);
+    /// The slot's view in the array region (HeapWindowRegions::array_views).
+    /// @p array_read: an array declaration reads the record
+    /// (DescriptorSlotGroup::array_read).
+    __attribute__((internal_linkage))
+    void resolve_window_array_view(HeapWindowMirror& window, u32 slot, const Descriptor& d,
+                                   bool array_read);
+    /// Tell the heap which slots the stage's array texture declarations read,
+    /// from its segments' @p bases.
+    __attribute__((internal_linkage))
+    void reach_array_views(const CompiledShader& shader, DescriptorHeap& heap,
+                           std::span<const u64> bases);
+    /// Give the typed SRV just bound to @p slot as raw memory its texture
+    /// buffer too: the entry bits that say so
+    /// (graphics::kTypedBufferTextureFloat and its kin, and the bias), or 0
+    /// when the view gets none.
+    __attribute__((internal_linkage))
+    u32 install_window_typed_texture(HeapWindowMirror& window, u32 slot,
+                                     const Descriptor& d, Resource* r);
     /// Words 1-7 of the last typed view bind_view bound as raw memory
     /// (graphics::kTypedBufferRaw in its returned entry).
     std::array<u32, 7> m_typed_raw_words{};
     struct WindowSnapshotEntry {
         u32 slot;
         bool repeated;
+        /// DescriptorSlotGroup::array_read of the slot.
+        bool array_read;
         Descriptor record;
     };
     /// A sync's slots to resolve, then copies of their records.
@@ -711,6 +881,12 @@ private:
     std::vector<WindowSnapshotEntry> m_window_snapshot;
     std::vector<::vitreo::graphics::BackendPreparedTextureView> m_window_prepared;
     std::vector<HeapWindowRange> m_window_ranges;
+    /// reach_array_views: the slots it named for the stage being bound.
+    std::vector<HeapWindowRange> m_window_array_ranges;
+    /// The side buffer of the window the vertex stage bound last.
+    ::vitreo::graphics::BackendBuffer* m_window_side{nullptr};
+    /// vertex_record_fits: the heap slot of each view of the draw's record.
+    std::vector<u32> m_record_slots;
     /// Borrowed immutable slices from rr.current for this list replay.
     /// A Metal flush cannot recycle the active chunk. reserve() clears the
     /// slices before retiring that chunk against the recording generation.
@@ -723,8 +899,12 @@ private:
     std::array<std::array<UploadMemo, static_cast<usize>(CbvPayload::Count)>,
                STAGE_COMPUTE + 1> m_cbv_payload_uploads{};
     unsigned m_window_param_recent{0};
-    std::vector<u64> m_closed_window_bases;
-    std::vector<u32> m_closed_window_params;
+    /// bind_stage_heap_window's, kept so that a bind allocates nothing.
+    std::vector<u64> m_window_bases;
+    std::vector<u32> m_window_params;
+    /// draw_view's push blocks, taken for a draw and given back after it: a
+    /// draw made within another finds none and allocates its own.
+    std::array<std::vector<u32>, 2> m_draw_push;
     std::vector<u32> m_closed_compute_push;
     bool m_time_dispatch_uploads{false};
 
@@ -790,6 +970,13 @@ private:
     bool bind_stage_sampler_records(BindStageState& s);
     [[gnu::always_inline]] __attribute__((internal_linkage))
     bool bind_stage_view_sizes(BindStageState& s);
+    /// The slot @p segment of a stage's heap window starts at in @p heap; ~0
+    /// when the stage cannot see its table (unless @p visible is known), or
+    /// that is unset or in another heap. A null @p heap becomes the table's.
+    [[nodiscard]] u64 window_segment_base(const CompiledShader::HeapWindow::Segment& segment,
+                                          const RootLayout& root, u32 stage,
+                                          const std::vector<ReplayState::RootArg>& args,
+                                          DescriptorHeap*& heap, bool visible);
     __attribute__((internal_linkage))
     bool bind_stage_heap_window(BindStageState& s,
                                 const ClosedComputeBindingPlan* compute_bindings);
@@ -835,7 +1022,92 @@ private:
         std::vector<std::unique_ptr<::vitreo::graphics::BackendBuffer>>& kept);
     /// Raster state, render pass and draw of a call whose pipeline and
     /// vertex bindings are already filled. True when the draw was recorded.
-    bool submit_draw(ReplayState& st, ::vitreo::graphics::BackendDrawCall& call);
+    /// @p access: all that its vertex stage reads and its shaders write, null
+    /// when that is not known.
+    bool submit_draw(ReplayState& st, ::vitreo::graphics::BackendDrawCall& call,
+                     std::shared_ptr<const ::vitreo::graphics::GpuAccess> access = nullptr);
+    /// @p st.pass_memo for the render targets bound now.
+    void update_pass_memo(ReplayState& st);
+
+    // What the work being recorded reaches of the memory the GPU writes
+    // (graphics::GpuAccess, d3d12_replay_access.cpp).
+    [[nodiscard]] std::shared_ptr<::vitreo::graphics::GpuAccess> new_access();
+    /// While one lives, bind_stage tells @p access what it binds: all that a
+    /// vertex stage can read, and all that any other stage can write. Null:
+    /// the work that is bound is not known.
+    class NoteReach {
+    public:
+        NoteReach(Replayer& replayer, std::shared_ptr<::vitreo::graphics::GpuAccess> access,
+                  std::shared_ptr<const std::vector<u64>> targets = nullptr);
+        ~NoteReach();
+        NoteReach(const NoteReach&) = delete;
+        NoteReach& operator=(const NoteReach&) = delete;
+
+    private:
+        Replayer& m_replayer;
+        std::shared_ptr<::vitreo::graphics::GpuAccess> m_access;
+        std::shared_ptr<const std::vector<u64>> m_targets;
+    };
+    /// Tell the access object that the draws of @p st's pass share of its
+    /// targets, and return it.
+    [[nodiscard]] const std::shared_ptr<::vitreo::graphics::GpuAccess>& pass_access(ReplayState& st);
+    /// Vertex and index buffers of a draw, and its indirect arguments.
+    void reach_input(const ReplayState& st, bool indexed, bool indirect);
+    /// While one lives, the clears and copies recorded write only @p written.
+    class WritesOnly {
+    public:
+        explicit WritesOnly(const Resource* written);
+
+    private:
+        std::optional<::vitreo::graphics::GpuAccessScope> m_scope;
+    };
+    void reach_anything(bool writes, const char* why);
+    void reach_marks(std::span<::vitreo::graphics::GpuWriteMark* const> marks, bool writes);
+    void reach_va(u64 va, bool writes);
+    void reach_view(const Descriptor& view, const ArrayViews& as);
+    /// What the tables and root descriptors of the stage bound last reach.
+    void reach_sources(u32 stage, const CompiledShader& shader);
+    /// What it reaches in the heap: segment k from slot @p bases[k] on.
+    void reach_window(const BindStageState& s, DescriptorHeap& heap, std::span<const u64> bases);
+    void reach_run(ReachedRun run);
+    void reach_slots(const ReachedRun& run);
+    /// The constant that bounds the offsets into a wide segment: its value, or
+    /// where in UPLOAD memory it is.
+    struct WindowBound {
+        u64 va{0};
+        u32 value{0};
+    };
+    [[nodiscard]] std::optional<WindowBound> window_bound(
+        const BindStageState& s, const ::vitreo::graphics::HeapWindowUpperBound& bound) const;
+    std::shared_ptr<::vitreo::graphics::GpuAccess> reach_;
+    std::shared_ptr<const std::vector<u64>> reach_targets_;
+    /// The object told last, and how many there were so far: the lists below
+    /// say what that one was told already.
+    const ::vitreo::graphics::GpuAccess* reach_last_{nullptr};
+    u64 reach_serial_{0};
+    u32 reach_views_{0};  ///< views looked at for it
+    struct ReachedVa {
+        u64 begin{0};
+        u64 end{0};
+        u64 serial{0};  ///< ~0: the GPU does not write there
+    };
+    std::array<ReachedVa, 64> reached_vas_{};
+    std::array<std::pair<u64, u64>, 64> reached_resources_{};  ///< by serial, with direction
+    struct ReachedSlots {
+        u64 serial{0};
+        const DescriptorHeap* heap{nullptr};
+        u64 first{0};
+        u64 end{0};
+        ArrayViews views{};
+    };
+    /// A draw's own tables, by their first slot, and the last long arrays,
+    /// which many draws share.
+    std::array<ReachedSlots, 32> reached_tables_{};
+    std::array<ReachedSlots, 2> reached_arrays_{};
+    u32 reached_arrays_next_{0};
+    /// The marks of the arguments ExecuteIndirect draws from; not set: they
+    /// are not known.
+    std::optional<std::span<::vitreo::graphics::GpuWriteMark* const>> indirect_marks_;
     /// A pipeline whose geometry, hull or domain stage was lowered.
     /// A geometry or tessellation draw. @p indirect set: its counts are in
     /// a GPU buffer and the CPU never reads them (assemble_on_gpu).
@@ -896,8 +1168,8 @@ private:
         /// False: the rasterizer gets no stream of it.
         bool rasterize{false};
     };
-    /// The tessellator's output for one lowered_tessellate run, read by
-    /// lowered_domain and lowered_tess_raster.
+    /// One lowered_tessellate run: what its kernels hand on, and the
+    /// tessellator's output, read by lowered_domain and lowered_tess_raster.
     struct LoweredTess {
         u32 point_capacity{0};
         u32 index_capacity{0};
@@ -917,6 +1189,15 @@ private:
         u64 points_offset{0};
         u64 connectivity_offset{0};
         u64 domain_offset{0};
+        /// Read by the steps before the domain kernel only.
+        ::vitreo::graphics::BackendComputePipeline* hull{nullptr};
+        ::vitreo::graphics::BackendComputePipeline* patch{nullptr};
+        ::vitreo::graphics::BackendComputePipeline* scan{nullptr};
+        ::vitreo::graphics::BackendBuffer* hull_words{nullptr};
+        ::vitreo::graphics::BackendBuffer* factors{nullptr};
+        ::vitreo::graphics::BackendBuffer* counts{nullptr};
+        u64 factors_offset{0};
+        u64 counts_offset{0};
     };
     template <typename Body>
     bool lowered_at_stage(LoweredDraw& s, u32 stage, const Body& body);
@@ -946,6 +1227,7 @@ private:
                                  u32 visibility, const CompiledShader& shader);
     __attribute__((internal_linkage))
     ::vitreo::graphics::BackendComputePipeline* lowered_ensure(
+        PipelineState& pso,
         std::shared_ptr<::vitreo::graphics::BackendComputePipeline>& slot,
         const CompiledShader& shader);
     __attribute__((internal_linkage))
@@ -971,6 +1253,17 @@ private:
     bool lowered_vertex_cull_pass(LoweredDraw& s, u32 record_offset);
     __attribute__((internal_linkage))
     bool lowered_tessellate(LoweredDraw& s, u32 record_offset, u32& hull_runs);
+    /// Its steps, each reading what the one before wrote: the memory and the
+    /// control words, the hull kernel, the tessellator counting (mode 0), the
+    /// sums of the counts, the tessellator writing (mode 1).
+    __attribute__((internal_linkage))
+    bool lowered_tess_begin(LoweredDraw& s, LoweredTess& t, u32& hull_runs);
+    __attribute__((internal_linkage))
+    bool lowered_tess_hull(LoweredDraw& s, const LoweredTess& t, u32 record_offset);
+    __attribute__((internal_linkage))
+    bool lowered_tess_patches(LoweredDraw& s, const LoweredTess& t, u32 mode);
+    __attribute__((internal_linkage))
+    bool lowered_tess_scan(LoweredDraw& s, const LoweredTess& t);
     [[gnu::always_inline]] __attribute__((internal_linkage))
     bool lowered_domain(LoweredDraw& s, const LoweredTess& t);
     /// The draw of the domain shader's vertices, in the draw's own pass.
@@ -1035,6 +1328,22 @@ private:
                              bool per_instance_capture = false, u32 start = 0,
                              u32 instance = 0, const CornerFetch* corner = nullptr,
                              bool force_pull = false);
+    /// The pipeline whose vertex program this draw can run: @p pso, whose
+    /// program reads @p reads through the draw's record, or the one with the
+    /// general programs (null when there is none). @p record: what
+    /// bind_vertex_record has to fill, null for nothing.
+    [[nodiscard]] PipelineState* vertex_program(ReplayState& st, PipelineState& pso,
+                                                const VertexRecord& reads,
+                                                const VertexRecord*& record);
+    /// Every stream of @p reads lies on whole dwords, and each of its views
+    /// is empty or has a texture of the class the shader declares. Leaves the
+    /// views' heap slots in m_record_slots.
+    [[nodiscard]] bool vertex_record_fits(ReplayState& st, const CompiledShader& vs,
+                                          const VertexRecord& reads);
+    /// Fills and binds the record @p call's vertex program reads, after
+    /// vertex_record_fits and the stage's own bindings.
+    [[nodiscard]] bool bind_vertex_record(ReplayState& st, ::vitreo::graphics::BackendDrawCall& call,
+                                          const VertexRecord& record);
     /// Constant buffers a flat-bound lowered stage reads, from the graphics
     /// root signature. Unbound slots read as empty (limit 0).
     bool bind_flat_constants(
@@ -1082,9 +1391,11 @@ private:
     void dispatch_mesh_views(ReplayState& st, const cmd::DispatchMesh& d,
                              const ::vitreo::graphics::BackendIndirectArgs* indirect);
     /// CPU-visible upload space: @p bytes at @p host, which the GPU reads
-    /// at (@p buffer, @p offset).
+    /// at (@p buffer, @p offset). At the alignment of a constant buffer the
+    /// rest of the last 256 bytes reads 0; a smaller one (a power of two) is
+    /// for words only the runtime's own code reads, none past their end.
     bool reserve(usize bytes, ::vitreo::graphics::BackendBuffer*& buffer, u64& offset,
-                 u8*& host);
+                 u8*& host, u64 alignment = D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT);
     /// @p bytes of @p r at @p offset as the GPU leaves them after all work
     /// recorded so far (submits and waits).
     bool gpu_read(Resource& r, u64 offset, void* out, usize bytes);
@@ -1322,9 +1633,31 @@ private:
     HoistedDraw* hoist_prepare_{nullptr};
     /// While a prepared draw records pass C: the slice it draws.
     HoistedSlice* hoist_consume_{nullptr};
-    /// While hoist_expansions records an expansion: where its outputs go.
-    LoweredTess* hoist_tess_{nullptr};
+    /// While hoist_expansions records an expansion: its domain kernel is the
+    /// last step, and where a geometry kernel's outputs go.
+    bool hoist_tess_{false};
     GeometryExpansion* hoist_geometry_{nullptr};
+    /// While one step of several prepared draws is recorded:
+    /// BackendDispatchCall::independent_group of its dispatches, else 0.
+    u32 independent_group_{0};
+    /// The instances past the first of a draw's primitive ids
+    /// (vitreo_ia_replicate), after its resolve.
+    struct IdReplication {
+        ::vitreo::graphics::BackendComputePipeline* kernel{nullptr};
+        ::vitreo::graphics::BackendBuffer* ids{nullptr};
+        u64 ids_offset{0};
+        ::vitreo::graphics::BackendBuffer* resolved{nullptr};
+        u32 vertices_per_primitive{0};
+        u32 groups{0};
+    };
+    bool replicate_ids(const IdReplication& r, u32 independent_group);
+    /// Scratch for the passes of a lowered draw: Frontend::lowered_scratch,
+    /// or translated_scratch while translating at Close.
+    bool lowered_scratch(u64 bytes, ::vitreo::graphics::BackendBuffer*& buffer, u64& offset);
+    /// Start it again unless a prepared draw still waits for its last pass.
+    void lowered_scratch_rewind();
+    /// Those of the tessellated draws hoist_window prepares: one step.
+    std::vector<IdReplication> hoist_replications_;
     /// While translating at Close: false, with the translation stopped, when
     /// the stage binds what the operations cannot carry to execution (a
     /// CBV/SRV/UAV record copied per slot, a sampler record outside a
@@ -1332,12 +1665,13 @@ private:
     bool close_translatable(const ReplayState& st, const CompiledShader& shader,
                             bool sampler_fast_hit);
     /// While translating at Close: note that the operations bind @p heap's
-    /// window @p table. False, with the translation stopped, when an earlier
-    /// operation bound another table of the same window.
+    /// window @p table and read the slots of m_window_ranges and those from
+    /// @p suffix_begin on. False, with the translation stopped, when an
+    /// earlier operation bound another table of the same window.
     bool note_close_window(const DescriptorHeap& heap,
                            ::vitreo::graphics::BackendDescriptorTable* table,
-                           ::vitreo::graphics::BackendBuffer* side, bool aux,
-                           bool uint_alias);
+                           ::vitreo::graphics::BackendBuffer* side,
+                           const HeapWindowRegions& regions, u32 suffix_begin);
     /// Apply @p command to @p st when it only sets state (no GPU work, no
     /// frontend side effect); false for every other command.
     bool apply_state(const Command& command, ReplayState& st);

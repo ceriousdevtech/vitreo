@@ -1,0 +1,114 @@
+add noaccess c0000005 ip+0 addr+0 rf1 access1 at+0
+add readonly c0000005 ip+0 addr+0 rf1 access1 at+0
+add noaccess count 0 c0000005 ip+0 addr+0 rf1 access1 at+0
+add readonly count 0 c0000005 ip+0 addr+0 rf1 access1 at+0
+cmp noaccess c0000005 ip+0 addr+0 rf1 access0 at+0
+cmp readonly no exception
+cmp noaccess count 0 c0000005 ip+0 addr+0 rf1 access0 at+0
+cmp readonly count 0 no exception
+test noaccess c0000005 ip+0 addr+0 rf1 access0 at+0
+test readonly no exception
+test noaccess count 0 c0000005 ip+0 addr+0 rf1 access0 at+0
+test readonly count 0 no exception
+neg noaccess c0000005 ip+0 addr+0 rf1 access1 at+0
+neg readonly c0000005 ip+0 addr+0 rf1 access1 at+0
+neg noaccess count 0 c0000005 ip+0 addr+0 rf1 access1 at+0
+neg readonly count 0 c0000005 ip+0 addr+0 rf1 access1 at+0
+notb noaccess c0000005 ip+0 addr+0 rf1 access1 at+0
+notb readonly c0000005 ip+0 addr+0 rf1 access1 at+0
+notb noaccess count 0 c0000005 ip+0 addr+0 rf1 access1 at+0
+notb readonly count 0 c0000005 ip+0 addr+0 rf1 access1 at+0
+xadd noaccess c0000005 ip+0 addr+0 rf1 access1 at+0
+xadd readonly c0000005 ip+0 addr+0 rf1 access1 at+0
+xadd noaccess count 0 c0000005 ip+0 addr+0 rf1 access1 at+0
+xadd readonly count 0 c0000005 ip+0 addr+0 rf1 access1 at+0
+xchg noaccess c0000005 ip+0 addr+0 rf1 access1 at+0
+xchg readonly c0000005 ip+0 addr+0 rf1 access1 at+0
+xchg noaccess count 0 c0000005 ip+0 addr+0 rf1 access1 at+0
+xchg readonly count 0 c0000005 ip+0 addr+0 rf1 access1 at+0
+cmpxchg noaccess c0000005 ip+0 addr+0 rf1 access1 at+0
+cmpxchg readonly c0000005 ip+0 addr+0 rf1 access1 at+0
+cmpxchg noaccess count 0 c0000005 ip+0 addr+0 rf1 access1 at+0
+cmpxchg readonly count 0 c0000005 ip+0 addr+0 rf1 access1 at+0
+cmpxchg8b noaccess c0000005 ip+0 addr+0 rf1 access1 at+0
+cmpxchg8b readonly c0000005 ip+0 addr+0 rf1 access1 at+0
+cmpxchg8b noaccess count 0 c0000005 ip+0 addr+0 rf1 access1 at+0
+cmpxchg8b readonly count 0 c0000005 ip+0 addr+0 rf1 access1 at+0
+shl1 noaccess c0000005 ip+0 addr+0 rf1 access1 at+0
+shl1 readonly c0000005 ip+0 addr+0 rf1 access1 at+0
+shl1 noaccess count 0 c0000005 ip+0 addr+0 rf1 access1 at+0
+shl1 readonly count 0 c0000005 ip+0 addr+0 rf1 access1 at+0
+shlcl noaccess c0000005 ip+0 addr+0 rf1 access1 at+0
+shlcl readonly c0000005 ip+0 addr+0 rf1 access1 at+0
+shlcl noaccess count 0 c0000005 ip+0 addr+0 rf1 access1 at+0
+shlcl readonly count 0 c0000005 ip+0 addr+0 rf1 access1 at+0
+sarcl noaccess c0000005 ip+0 addr+0 rf1 access1 at+0
+sarcl readonly c0000005 ip+0 addr+0 rf1 access1 at+0
+sarcl noaccess count 0 c0000005 ip+0 addr+0 rf1 access1 at+0
+sarcl readonly count 0 c0000005 ip+0 addr+0 rf1 access1 at+0
+rolcl noaccess c0000005 ip+0 addr+0 rf1 access1 at+0
+rolcl readonly c0000005 ip+0 addr+0 rf1 access1 at+0
+rolcl noaccess count 0 c0000005 ip+0 addr+0 rf1 access1 at+0
+rolcl readonly count 0 c0000005 ip+0 addr+0 rf1 access1 at+0
+rclcl noaccess c0000005 ip+0 addr+0 rf1 access1 at+0
+rclcl readonly c0000005 ip+0 addr+0 rf1 access1 at+0
+rclcl noaccess count 0 c0000005 ip+0 addr+0 rf1 access1 at+0
+rclcl readonly count 0 c0000005 ip+0 addr+0 rf1 access1 at+0
+rcrcl noaccess c0000005 ip+0 addr+0 rf1 access1 at+0
+rcrcl readonly c0000005 ip+0 addr+0 rf1 access1 at+0
+rcrcl noaccess count 0 c0000005 ip+0 addr+0 rf1 access1 at+0
+rcrcl readonly count 0 c0000005 ip+0 addr+0 rf1 access1 at+0
+shlimm0 noaccess c0000005 ip+0 addr+0 rf1 access1 at+0
+shlimm0 readonly c0000005 ip+0 addr+0 rf1 access1 at+0
+shlimm0 noaccess count 0 c0000005 ip+0 addr+0 rf1 access1 at+0
+shlimm0 readonly count 0 c0000005 ip+0 addr+0 rf1 access1 at+0
+shldcl noaccess c0000005 ip+0 addr+0 rf1 access1 at+0
+shldcl readonly c0000005 ip+0 addr+0 rf1 access1 at+0
+shldcl noaccess count 0 c0000005 ip+0 addr+0 rf1 access1 at+0
+shldcl readonly count 0 c0000005 ip+0 addr+0 rf1 access1 at+0
+shrdimm0 noaccess c0000005 ip+0 addr+0 rf1 access1 at+0
+shrdimm0 readonly c0000005 ip+0 addr+0 rf1 access1 at+0
+shrdimm0 noaccess count 0 c0000005 ip+0 addr+0 rf1 access1 at+0
+shrdimm0 readonly count 0 c0000005 ip+0 addr+0 rf1 access1 at+0
+bt noaccess c0000005 ip+0 addr+0 rf1 access0 at+0
+bt readonly no exception
+bt noaccess count 0 c0000005 ip+0 addr+0 rf1 access0 at+0
+bt readonly count 0 no exception
+bts noaccess c0000005 ip+0 addr+0 rf1 access1 at+0
+bts readonly c0000005 ip+0 addr+0 rf1 access1 at+0
+bts noaccess count 0 c0000005 ip+0 addr+0 rf1 access1 at+0
+bts readonly count 0 c0000005 ip+0 addr+0 rf1 access1 at+0
+btcr noaccess c0000005 ip+0 addr+0 rf1 access1 at+0
+btcr readonly c0000005 ip+0 addr+0 rf1 access1 at+0
+btcr noaccess count 0 c0000005 ip+0 addr+0 rf1 access1 at+0
+btcr readonly count 0 c0000005 ip+0 addr+0 rf1 access1 at+0
+movload noaccess c0000005 ip+0 addr+0 rf1 access0 at+0
+movload readonly no exception
+movload noaccess count 0 c0000005 ip+0 addr+0 rf1 access0 at+0
+movload readonly count 0 no exception
+movstore noaccess c0000005 ip+0 addr+0 rf1 access1 at+0
+movstore readonly c0000005 ip+0 addr+0 rf1 access1 at+0
+movstore noaccess count 0 c0000005 ip+0 addr+0 rf1 access1 at+0
+movstore readonly count 0 c0000005 ip+0 addr+0 rf1 access1 at+0
+setcc noaccess c0000005 ip+0 addr+0 rf1 access1 at+0
+setcc readonly c0000005 ip+0 addr+0 rf1 access1 at+0
+setcc noaccess count 0 c0000005 ip+0 addr+0 rf1 access1 at+0
+setcc readonly count 0 c0000005 ip+0 addr+0 rf1 access1 at+0
+div8zero  c0000094 ip+0 addr+0 rf1 params0
+div8over  c0000095 ip+0 addr+0 rf1 params0
+div16over  c0000095 ip+0 addr+0 rf1 params0
+div32zero  c0000094 ip+0 addr+0 rf1 params0
+div32over  c0000095 ip+0 addr+0 rf1 params0
+idiv8over  c0000095 ip+0 addr+0 rf1 params0
+idiv32min  c0000095 ip+0 addr+0 rf1 params0
+idiv32zero  c0000094 ip+0 addr+0 rf1 params0
+divmover  c0000095 ip+0 addr+0 rf1 params0
+idivmzero  c0000094 ip+0 addr+0 rf1 params0
+divmfault  c0000005 ip+0 addr+0 rf1 access0 at+65536
+div64over  c0000095 ip+0 addr+0 rf1 params0
+idiv64min  c0000095 ip+0 addr+0 rf1 params0
+div64zero  c0000094 ip+0 addr+0 rf1 params0
+cmpxchg16b noaccess c0000005 ip+0 addr+0 rf1 access1 at+0
+cmpxchg16b readonly c0000005 ip+0 addr+0 rf1 access1 at+0
+cmpxchg16b noaccess count 0 c0000005 ip+0 addr+0 rf1 access1 at+0
+cmpxchg16b readonly count 0 c0000005 ip+0 addr+0 rf1 access1 at+0

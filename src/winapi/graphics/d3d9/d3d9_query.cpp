@@ -31,6 +31,7 @@
 ///   the same count with colour or depth writes disabled. END without BEGIN
 ///   is a ready 0.
 
+#include "winapi/graphics/d3d9/d3d9_cs.hpp"
 #include "winapi/graphics/d3d9/d3d9_state.hpp"
 
 #include "winapi/core/marshaler.hpp"
@@ -50,7 +51,6 @@ constexpr u32 D3DQUERYTYPE_TIMESTAMPDISJOINT = 11;
 constexpr u32 D3DQUERYTYPE_TIMESTAMPFREQ = 12;
 constexpr u32 D3DISSUE_END = 1u << 0;
 constexpr u32 D3DISSUE_BEGIN = 1u << 1;
-constexpr u32 D3DGETDATA_FLUSH = 1u << 0;
 constexpr u32 S_FALSE_D3D = 0x00000001u;
 /// GpuTimestamp::gpu_time_ns is host-clock nanoseconds, so TIMESTAMP ticks
 /// are nanoseconds and TIMESTAMPFREQ is 1 GHz.
@@ -141,9 +141,9 @@ void D3D9Manager::dispatch_device_query(Marshaler& m, usize slot,
 }
 
 void D3D9Manager::restart_occlusion_interval(DeviceState& state) {
-    // The open pass counts into the interval it was created with; end it so
-    // the next draw opens a pass counting into the new one.
-    if (state.render_pass) flush_render_pass(state);
+    // Each draw carries the interval it was recorded in, and the worker makes
+    // the open pass count into it: a renderer brackets every object it tests,
+    // and neither end of a bracket waits for the draws before it.
     state.occlusion_interval.reset();
     if (state.counting_queries.empty() || m_backend == nullptr) return;
     state.occlusion_interval = m_backend->create_occlusion_counter();
@@ -231,6 +231,7 @@ void D3D9Manager::dispatch_query(Marshaler& m, usize slot, u32 self) {
             }
             counting.erase(found);
             restart_occlusion_interval(*device);
+            query.stream_position = D3d9SubmitQueue::instance().position();
             query.phase = QueryState::Phase::Issued;
             break;
         }
@@ -257,7 +258,6 @@ void D3D9Manager::dispatch_query(Marshaler& m, usize slot, u32 self) {
     case 7: { // GetData
         const GuestAddr data = m.arg_ptr(1);
         const u32 size = static_cast<u32>(m.arg(2));
-        const u32 flags = static_cast<u32>(m.arg(3));
         if (query.phase == QueryState::Phase::Building) {
             m.set_return(S_FALSE_D3D);
             return;
@@ -265,7 +265,15 @@ void D3D9Manager::dispatch_query(Marshaler& m, usize slot, u32 self) {
         if (query.phase == QueryState::Phase::Issued) {
             bool ready = true;
             bool failed = false;
+            bool submitted = query.flushed;
             if (query.type == D3DQUERYTYPE_OCCLUSION) {
+                // A counter names the GPU work it waits for once its draws
+                // have been recorded there; until then it would read as one
+                // that nothing counted into.
+                if (!D3d9SubmitQueue::instance().executed(query.stream_position)) {
+                    d3d9_cs_flush();
+                }
+                u64 newest = 0;
                 for (const auto& interval : query.intervals) {
                     if (!interval) {
                         failed = true;
@@ -275,7 +283,14 @@ void D3D9Manager::dispatch_query(Marshaler& m, usize slot, u32 self) {
                     if (generation != 0 &&
                         !m_backend->generation_complete(generation)) {
                         ready = false;
+                        newest = std::max(newest, generation);
                     }
+                }
+                // Present or another query's poll may have submitted the
+                // draws already.
+                if (const u64 recording = m_backend->recording_generation();
+                    recording != 0 && newest < recording) {
+                    submitted = true;
                 }
             } else if (!query.end_point) {
                 failed = true;
@@ -290,16 +305,19 @@ void D3D9Manager::dispatch_query(Marshaler& m, usize slot, u32 self) {
                 return;
             }
             if (!ready) {
-                // D3DGETDATA_FLUSH submits; so does the first poll without
-                // it, as a driver does on its own, so a caller spinning
-                // without the flag still sees the result arrive.
-                if ((flags & D3DGETDATA_FLUSH) != 0 || !query.flushed) {
+                // The first poll submits, with D3DGETDATA_FLUSH or, as a
+                // driver does on its own, without it: a caller spinning
+                // without the flag still sees the result arrive. The query's
+                // commands need no second submission, so a caller that spins
+                // with the flag only looks.
+                if (!submitted) {
                     if (device != nullptr && device->render_pass &&
                         query.type == D3DQUERYTYPE_OCCLUSION) {
                         flush_render_pass(*device);
                     }
                     d3d9_cs_flush();
                     m_backend->flush();
+                    if (device != nullptr) device->draws_since_submit = 0;
                     query.flushed = true;
                 }
                 m.set_return(S_FALSE_D3D);

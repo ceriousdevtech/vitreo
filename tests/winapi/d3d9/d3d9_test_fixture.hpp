@@ -80,15 +80,33 @@ protected:
         return *entry;
     }
 
-    u32 invoke(D3D9InterfaceId iface, usize slot,
-               std::initializer_list<u32> args) {
+    void write_arguments(std::initializer_list<u32> args) {
         usize index = 0;
         for (const u32 argument : args) {
             EXPECT_TRUE(memory_.write_u32(
                 cpu_.gpr.rsp + 4 + index * sizeof(u32), argument).is_ok());
             ++index;
         }
-        export_named(d3d9_method_export_name(iface, slot)).handler(marshaler_);
+    }
+
+    /// The method's brief form (DirectHandler::brief): whether it made the
+    /// call.
+    bool invoke_brief(D3D9InterfaceId iface, usize slot,
+                      std::initializer_list<u32> args) {
+        write_arguments(args);
+        const DirectHandler& direct =
+            export_named(d3d9_method_export_name(iface, slot)).direct;
+        return direct.brief != nullptr &&
+               direct.brief(direct.context, marshaler_, direct.slot);
+    }
+
+    /// The call as the guest's reaches it: in brief when the method can.
+    u32 invoke(D3D9InterfaceId iface, usize slot,
+               std::initializer_list<u32> args) {
+        if (!invoke_brief(iface, slot, args)) {
+            call_export(export_named(d3d9_method_export_name(iface, slot)),
+                        marshaler_);
+        }
         // DrawPrimitive / DrawIndexedPrimitive / Draw*UP / Clear / GPU
         // ColorFill enqueue on the D3D9 CS. Tests inspect the mock backend
         // immediately, so wait.
@@ -104,13 +122,8 @@ protected:
     /// sees, with the worker still recording behind it.
     u32 invoke_queued(D3D9InterfaceId iface, usize slot,
                       std::initializer_list<u32> args) {
-        usize index = 0;
-        for (const u32 argument : args) {
-            EXPECT_TRUE(memory_.write_u32(
-                cpu_.gpr.rsp + 4 + index * sizeof(u32), argument).is_ok());
-            ++index;
-        }
-        export_named(d3d9_method_export_name(iface, slot)).handler(marshaler_);
+        write_arguments(args);
+        call_export(export_named(d3d9_method_export_name(iface, slot)), marshaler_);
         return static_cast<u32>(cpu_.gpr.rax);
     }
 

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// SSE idiom detection for JIT fusion (CPU-041)
+// SSE idiom detection for JIT fusion
 
 #include "idiom_detector.hpp"
 

@@ -70,9 +70,8 @@ DllExports create_crt_stdio_thunks(CrtStdioManager& mgr, capsule::Vfs& vfs,
     add_crt_stdio_transfer_exports(exports, ctx);
     add_crt_stdio_position_exports(exports, ctx);
     // _fflush_nolock / _getc_nolock (Learn): fflush and getc without taking
-    // the stream lock. Vitreo's stream lock is the table's
-    // (crt_stdio_export_locking.cpp binds a *_nolock name like its base), so
-    // the bodies are the same.
+    // the stream lock. The bodies are the same: the lock is taken around them,
+    // by name (crt_stdio_export_locking.cpp).
     for (const char* base : {"fflush", "getc"}) {
         for (usize i = 0; i < exports.entries.size(); ++i) {
             if (exports.entries[i].name != base) continue;

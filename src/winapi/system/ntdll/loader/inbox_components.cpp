@@ -4,6 +4,8 @@
 
 #include "winapi/system/ntdll/loader/inbox_components.hpp"
 
+#include "winapi/system/ntdll/loader/burn_bundle.hpp"
+
 #include "capsule/vfs/vfs.hpp"
 #include "core/compression/cabinet.hpp"
 #include "core/compression/seven_zip.hpp"
@@ -67,6 +69,23 @@ constexpr std::string_view kIcuX86Url =
     "https://api.nuget.org/v3-flatcontainer/microsoft.icu.icu4c.runtime.win-x86/72.1.0.3/"
     "microsoft.icu.icu4c.runtime.win-x86.72.1.0.3.nupkg";
 
+// Microsoft Visual C++ v14 Redistributable (Visual Studio 2015 and later; Learn,
+// "Microsoft Visual C++ Redistributable latest supported downloads"): what
+// https://aka.ms/vc14/vc_redist.{x64,x86}.exe led to when this was recorded.
+constexpr std::string_view kVisualCppVersion = "14.52.37025.0";
+constexpr std::string_view kVisualCppX64Url =
+    "https://download.visualstudio.microsoft.com/download/pr/"
+    "c5d455ba-0384-409f-a5c4-c8faba4b0205/"
+    "7ACA0477C32519E54D888102ECF02495C8C05F83D61858A73BF75958DDC29835/VC_redist.x64.exe";
+constexpr std::string_view kVisualCppX64Sha256 =
+    "7aca0477c32519e54d888102ecf02495c8c05f83d61858a73bf75958ddc29835";
+constexpr std::string_view kVisualCppX86Url =
+    "https://download.visualstudio.microsoft.com/download/pr/"
+    "9b86116f-5f77-4f8f-8eba-bcea3cbdddc6/"
+    "067B997E8E2D444EDA6F5ADCE816FCAB23154192C4C04F8EEBB24B01A757F4BF/VC_redist.x86.exe";
+constexpr std::string_view kVisualCppX86Sha256 =
+    "067b997e8e2d444eda6f5adce816fcab23154192c4c04f8eebb24b01a757f4bf";
+
 constexpr InboxComponent kComponents[] = {
     {"d3dcompiler_47.dll", true, InboxArchive::Cabinet, kD3dCompilerX64Url,
      "fil3585cb2ea5db13cc0838f8d06b5c9679",
@@ -98,6 +117,7 @@ constexpr InboxComponent kComponents[] = {
      "1439baacbb87fa45d19ca9710d45ff726036808ccb64b1fc014d305d7a09d92a", "72.1.0.3"},
     {"icudt72.dll", false, InboxArchive::Zip, kIcuX86Url, "runtimes/win-x86/native/icudt72.dll",
      "c128609ac3084761f5640fb49d244e0df52b9fe72c8da3b5c17b6edc24de05e7", "72.1.0.3"},
+#include "winapi/system/ntdll/loader/inbox_visual_cpp.inc"
 };
 
 std::string sha256_hex(std::span<const u8> bytes) {
@@ -178,6 +198,12 @@ public:
                 return std::nullopt;
             }
             bytes = std::move(extracted).value();
+        } else if (component.archive == InboxArchive::BurnBundle) {
+            OpenCabinet* cabinet = bundle_cabinet(component.member, why);
+            if (cabinet == nullptr) return std::nullopt;
+            auto file = cabinet->file(component.inner_member, why);
+            if (!file) return std::nullopt;
+            bytes = std::move(*file);
         } else {
             const std::vector<u8>* member = seven_zip_member(component.member, why);
             if (member == nullptr) return std::nullopt;
@@ -197,6 +223,55 @@ public:
     }
 
 private:
+    /// A cabinet that several files are taken out of: each folder, the unit
+    /// of compression, is decoded once.
+    struct OpenCabinet {
+        std::vector<u8> bytes;
+        std::optional<compression::cabinet::Cabinet> cabinet;
+        std::map<u16, std::vector<u8>> folders;
+
+        std::optional<std::vector<u8>> file(std::string_view name, std::string& why) {
+            why = "the cabinet has no usable member " + std::string(name);
+            const auto* entry = cabinet->find_file(name);
+            if (entry == nullptr || entry->spans_cabinets()) return std::nullopt;
+            auto folder = folders.find(entry->folder_index);
+            if (folder == folders.end()) {
+                auto decoded = cabinet->extract_folder(entry->folder_index);
+                if (decoded.is_err()) return std::nullopt;
+                folder = folders.emplace(entry->folder_index, std::move(decoded).value()).first;
+            }
+            const auto slice = compression::cabinet::Cabinet::slice_file(*entry, folder->second);
+            if (slice.is_err()) return std::nullopt;
+            why.clear();
+            return std::vector<u8>(slice.value().begin(), slice.value().end());
+        }
+    };
+
+    /// The cabinet @p name out of the installer's payload: its containers
+    /// after the first, which is the user interface.
+    OpenCabinet* bundle_cabinet(std::string_view name, std::string& why) {
+        if (auto it = cabinets_.find(std::string(name)); it != cabinets_.end()) return &it->second;
+        const auto containers = burn_containers(bytes_);
+        if (containers.size() < 2) {
+            why = "the download is not an installer with cabinets";
+            return nullptr;
+        }
+        for (usize i = 1; i < containers.size(); ++i) {
+            auto member = cabinet_member(containers[i], name, why);
+            if (!member) continue;
+            OpenCabinet opened;
+            opened.bytes = std::move(*member);
+            auto parsed = compression::cabinet::Cabinet::parse(opened.bytes);
+            if (parsed.is_err()) {
+                why = "the installer's " + std::string(name) + " is not a cabinet";
+                return nullptr;
+            }
+            opened.cabinet = std::move(parsed).value();
+            return &cabinets_.emplace(std::string(name), std::move(opened)).first->second;
+        }
+        return nullptr;
+    }
+
     static std::optional<std::vector<u8>> cabinet_member(std::span<const u8> cab,
                                                          std::string_view name, std::string& why) {
         auto parsed = compression::cabinet::Cabinet::parse(cab);
@@ -237,7 +312,16 @@ private:
     bool download_ok_ = false;
     std::optional<compression::seven_zip::Archive> archive_;
     std::map<std::string, std::vector<u8>> members_;
+    std::map<std::string, OpenCabinet> cabinets_;
 };
+
+/// "api.nuget.org" of "https://api.nuget.org/v3/...": where a download comes from,
+/// for the log.
+std::string_view host_of(std::string_view url) {
+    if (const usize scheme = url.find("://"); scheme != std::string_view::npos)
+        url.remove_prefix(scheme + 3);
+    return url.substr(0, url.find('/'));
+}
 
 bool install(capsule::Vfs& vfs, const InboxComponent& component, bool is_64bit_process);
 
@@ -349,12 +433,10 @@ bool install(capsule::Vfs& vfs, const InboxComponent& component, bool is_64bit_p
         return true;
     }
 
-    const char* source = component.archive == InboxArchive::Zip
-                             ? "Microsoft's package from nuget.org"
-                             : "Microsoft's copy from download.microsoft.com";
-    std::fprintf(stderr, "[vitreo] %s (%s) is part of Windows and not in this capsule: "
-                         "fetching %s\n",
-                 std::string(component.dll).c_str(), arch, source);
+    std::fprintf(stderr, "[vitreo] %s (%s) is not in this capsule: fetching Microsoft's copy "
+                         "from %s\n",
+                 std::string(component.dll).c_str(), arch,
+                 std::string(host_of(component.url)).c_str());
     std::string why;
     std::optional<std::vector<u8>> file;
     const auto response = platform::macos::http_request("GET", std::string(component.url));

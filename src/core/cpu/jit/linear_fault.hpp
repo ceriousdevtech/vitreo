@@ -19,6 +19,7 @@
 
 #pragma once
 
+#include <vector>
 #include <vitreo/common.hpp>
 
 namespace vitreo::cpu {
@@ -44,9 +45,21 @@ void unregister_linear_reservation(u8* base);
 /// both powers of two. While it is registered the handler takes a refused
 /// direct access (direct_access.hpp) for what it is. False when one is
 /// registered already, or the handler is not installed.
-[[nodiscard]] bool register_linear_jit_view(GuestAddr low, GuestAddr high);
+/// [image_low, image_high) is the part below, for an executable that cannot be
+/// moved, or empty.
+[[nodiscard]] bool register_linear_jit_view(GuestAddr low, GuestAddr high,
+                                            GuestAddr image_low = 0,
+                                            GuestAddr image_high = 0);
 
-/// Withdraw the JIT view before its mapping goes away.
+/// Register the JIT view of a 32-bit guest (GuestMemory::enable_linear32_jit_view),
+/// which has guest address 0 at host address @p base, a multiple of 4 GiB. One
+/// view is registered at a time, of either kind.
+[[nodiscard]] bool register_linear32_jit_view(usize base);
+
+/// True only while exactly that view is registered.
+[[nodiscard]] bool linear32_jit_view_registered(usize base);
+
+/// Withdraw the JIT view, of either kind, before its mapping goes away.
 void unregister_linear_jit_view();
 
 /// True only while exactly this JIT view is registered. Direct accesses must
@@ -70,7 +83,10 @@ public:
     [[nodiscard]] bool acquire(u8* base, usize size);
     /// Also own the registration of the reservation's JIT view. Requires a
     /// successful acquire(); released by reset() with the reservation.
-    [[nodiscard]] bool acquire_jit_view(GuestAddr low, GuestAddr high);
+    [[nodiscard]] bool acquire_jit_view(GuestAddr low, GuestAddr high,
+                                        GuestAddr image_low = 0, GuestAddr image_high = 0);
+    /// The same for the JIT view of a 32-bit guest.
+    [[nodiscard]] bool acquire_jit_view32(usize base);
     void reset() noexcept;
     [[nodiscard]] explicit operator bool() const noexcept {
         return m_base != nullptr;
@@ -153,6 +169,21 @@ struct JitFlagRecovery {
     [[nodiscard]] static constexpr bool is_cpu_state_gpr(u8 reg) noexcept {
         return reg >= kCpuStateGpr && reg < kCpuStateGpr + 16;
     }
+    /// The definition stored this operand where its record keeps it
+    /// (`flag_src` / `flag_dst`), and only the op byte is missing from
+    /// CpuState: its low `width` bits, or all of it.
+    static constexpr u8 kStored = 0x60;
+    static constexpr u8 kStoredWhole = 0x61;
+    /// Added to a register code: the operand is bits 15:8 of that register
+    /// (AH, CH, DH, BH). Not a modifier of the codes above.
+    static constexpr u8 kHighByte = 0x80;
+    /// Whether @p reg names a register, and which one without `kHighByte`.
+    [[nodiscard]] static constexpr bool names_register(u8 reg) noexcept {
+        return reg != kImmediate && reg != kStored && reg != kStoredWhole;
+    }
+    [[nodiscard]] static constexpr u8 register_of(u8 reg) noexcept {
+        return static_cast<u8>(reg & 0x7Fu);
+    }
 
     /// How `flag_dst` is obtained. The two modes exist because the two common
     /// x86 shapes leave the record's operands in genuinely different places.
@@ -179,6 +210,17 @@ struct JitFlagRecovery {
         /// record. `src_reg` is unused (`kImmediate`).
         MergeCf = 2,
     };
+    static constexpr u8 kModeMask = 0x03;
+    /// Added to `mode`: the record is the one a block that loops to itself left
+    /// at the end of its last iteration, and no back edge writes it. The first
+    /// iteration still has the record the block was entered with in CpuState:
+    /// the descriptor applies only once the hop counter (W22) has moved from
+    /// what the loop stored on entry (JitContext::loop_entry_hops).
+    ///
+    /// With `MergeCf` the descriptor always applies, and it is the CF the
+    /// INC/DEC inherited that is in CpuState in the first iteration and in the
+    /// last iteration's record from then on: `jit_carried_record` has that one.
+    static constexpr u8 kLoopCarried = 0x04;
 
     /// `FlagState::FlagOp` as a raw byte. Zero is `FlagOp::None`, which means
     /// this interval elides nothing and the handler must not touch the record.
@@ -189,12 +231,12 @@ struct JitFlagRecovery {
     /// `DirectDst`: host X register holding `flag_dst`. `RecomputeDst`: host X
     /// register holding the first x86 operand. `kImmediate` for either.
     u8 dst_reg{kImmediate};
-    /// Meaningful low bits of each host register: 32 or 64. A 32-bit guest's
-    /// pins carry bits 31:0 only, and a record rebuilt from the full 64-bit
-    /// host value would disagree with the interpreter on every flag above the
-    /// operand width.
+    /// Meaningful low bits of each host register: 8, 16, 32 or 64. A 32-bit
+    /// guest's pins carry bits 31:0 only, and a record rebuilt from the full
+    /// 64-bit host value would disagree with the interpreter on every flag
+    /// above the operand width.
     u8 width{32};
-    /// One of `Mode`.
+    /// One of `Mode`, with `kLoopCarried` or not.
     u8 mode{DirectDst};
     u64 src_imm{0};
     u64 dst_imm{0};
@@ -297,6 +339,17 @@ struct JitFaultMetadata {
                                          u32 cold_offset = 0,
                                          u32 cold_size = 0);
 
+/// Append to @p out the map publish_jit_rip_block would publish, in the form a
+/// translation image keeps (timage::BlockEntry::rip_map_offset): no address of
+/// this process is in it. False, @p out unchanged, when the sites are not
+/// ones a fault can be recovered from.
+[[nodiscard]] bool pack_jit_rip_map(u32 code_size, const JitRipSite* sites,
+                                    u32 site_count, const JitPinMap& pins,
+                                    u32 cold_offset, u32 cold_size,
+                                    std::vector<u8>& out);
+/// Whether a packed map can start at @p at with @p available bytes behind it.
+[[nodiscard]] bool packed_rip_map_fits(const u8* at, usize available) noexcept;
+
 /// Recover a compiled block's live pin map and, when @p host_pc belongs to an
 /// instruction interval, its precise guest RIP. Async-signal-safe. Returns
 /// true when the PC belongs to published block metadata; has_guest_rip
@@ -328,6 +381,40 @@ struct JitFaultMetadata {
 /// inactive or names an op it cannot recompute.
 bool jit_rebuild_flag_record(const JitFlagRecovery& fr, u64 src_value,
                              u64 dst_value, CpuState& cpu) noexcept;
+
+/// The previous iteration's record, out of a `MergeCf | kLoopCarried`
+/// descriptor: `src_reg`/`src_imm` are its source, `dst_imm` has the rest
+/// (`pack_carried_record`), and 0 there says that its CF is `src_imm`.
+[[nodiscard]] JitFlagRecovery jit_carried_record(const JitFlagRecovery& fr) noexcept;
+[[nodiscard]] constexpr u64 pack_carried_record(u8 op, u8 width, u8 dst_reg,
+                                                bool recompute) noexcept {
+    return u64{op} | (u64{width} << 8) | (u64{dst_reg} << 16) | (u64{recompute} << 24);
+}
+
+/// Make the record @p fr describes in CpuState, with @p read(reg) for the value
+/// of an operand's register. @p iterated: the thread is not in the first
+/// iteration of the block's own loop (`JitFlagRecovery::kLoopCarried`).
+template <typename Read>
+bool jit_recover_flag_record(const JitFlagRecovery& fr, bool iterated, const Read& read,
+                             CpuState& cpu) noexcept {
+    if (!fr.active()) return false;
+    JitFlagRecovery own = fr;
+    own.mode = static_cast<u8>(fr.mode & JitFlagRecovery::kModeMask);
+    if ((fr.mode & JitFlagRecovery::kLoopCarried) != 0) {
+        if (own.mode != JitFlagRecovery::MergeCf) {
+            if (!iterated) return false;
+        } else {
+            if (iterated) {
+                const JitFlagRecovery last = jit_carried_record(fr);
+                (void)jit_rebuild_flag_record(last, read(last.src_reg), read(last.dst_reg), cpu);
+            }
+            own.src_reg = JitFlagRecovery::kImmediate;
+            own.src_imm = 0;
+            own.dst_imm = 0;
+        }
+    }
+    return jit_rebuild_flag_record(own, read(own.src_reg), read(own.dst_reg), cpu);
+}
 
 /// Retire every block wholly contained in [lo, hi). The caller must first
 /// prevent new JIT admission and drain every arena lease.

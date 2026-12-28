@@ -289,7 +289,7 @@ void register_ntdll(RuntimeContext& ctx, winapi::DllExports& forwarded_to_ntdll,
             [&ctx](u64 address) {
                 auto path = ctx.fmm_mgr.mapped_file_path(static_cast<GuestAddr>(address));
                 if (path.empty()) {
-                    const auto module = ctx.module_mgr.module_for_address(
+                    const auto module = ctx.module_mgr.module_image_for_address(
                         static_cast<GuestAddr>(address));
                     if (module.info) path = module.info->path;
                 }

@@ -74,6 +74,26 @@ struct FieldAccessPlan {
     };
     Note note;
 
+    /// For a 32-bit guest's view (jit_memory_emit_direct32.cpp): as of code
+    /// position `pos` X@p reg is the host address, in the view, of W@p base +
+    /// `offset`, or of the guest address `offset`.
+    struct ViewNote {
+        bool valid{false};
+        bool constant{false};
+        u8 reg{0xFF};
+        u8 base{0xFF};
+        u32 offset{0};
+        usize pos{0};
+        u32 used{0};
+    };
+    /// The registers they are in, one each.
+    static constexpr u8 kViewNote = 6;
+    ViewNote view[2];
+    u32 view_clock{0};
+    [[nodiscard]] u8 view_register(const ViewNote& at) const noexcept {
+        return static_cast<u8>(kViewNote + (&at - view));
+    }
+
     /// Said by each tier of the access it is about to emit. Its lowering is a
     /// straight line around the access:
     bool straight{false};
@@ -85,6 +105,7 @@ struct FieldAccessPlan {
     void forget() noexcept {
         shared = {};
         note = {};
+        for (ViewNote& at : view) at = {};
     }
     void begin_block() noexcept {
         arms.clear();

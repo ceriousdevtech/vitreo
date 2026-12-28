@@ -135,6 +135,11 @@ public:
         ShareMode share,
         std::string_view path) override;
 
+    /// The bytes all file systems of this process have read and written so far.
+    /// The host's own count of a process's disk traffic also has the memory it
+    /// pages in and out.
+    [[nodiscard]] static u64 bytes_moved() noexcept;
+
     [[nodiscard]] Result<usize, VfsError> read(
         FileHandle handle,
         std::span<u8> buffer

@@ -355,6 +355,8 @@ public:
     [[nodiscard]] std::shared_ptr<void>& devenum_state_slot() noexcept { return m_devenum_state; }
     /// CLSID_DragDropHelper objects and drag contexts (drag_drop_helper.cpp).
     [[nodiscard]] std::shared_ptr<void>& drag_drop_helper_state_slot() noexcept { return m_drag_drop_helper_state; }
+    /// msctf's text services objects (ui/msctf/tsf.cpp owns the type).
+    [[nodiscard]] std::shared_ptr<void>& tsf_state_slot() noexcept { return m_tsf_state; }
     /// quartz's Filter Mapper objects (filter_mapper.cpp owns the type).
     [[nodiscard]] std::shared_ptr<void>& filter_mapper_state_slot() noexcept { return m_filter_mapper_state; }
     /// The instances a WMI namespace holds when a query runs (wmi_provider.hpp),
@@ -2063,6 +2065,7 @@ private:
     std::shared_ptr<void> m_dxdiag_state;
     std::shared_ptr<void> m_devenum_state;
     std::shared_ptr<void> m_drag_drop_helper_state;
+    std::shared_ptr<void> m_tsf_state;
     std::shared_ptr<void> m_filter_mapper_state;
     WmiInstancesProvider m_wmi_instances_provider;
     std::shared_ptr<void> m_wmi_state;

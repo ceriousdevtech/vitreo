@@ -3,19 +3,18 @@
 ///        JIT store helpers run before publishing a region into the inline
 ///        store fast path.
 ///
-/// Measured on a Chrome browser-process startup profile this single function
-/// was 8.02% of CPU-bound time -- on its own more than half of what all emitted
-/// guest code cost. It was a page-by-page walk of the *whole* published region
-/// on *every* store that missed the inline path, with no coarse reject and no
-/// memo, so a region that can never be published (it holds compiled code) paid
-/// a full walk per store forever.
+/// The probe runs on *every* store that misses the inline path, and a region
+/// that holds compiled code can never be published, so its stores miss every
+/// time. A page-by-page walk of the *whole* published region per store, with no
+/// coarse reject and no memo, takes 8.02% of the CPU-bound time of a large
+/// program's startup, more than half of what all emitted guest code costs.
 ///
 /// These tests pin the two properties the optimisation must not break:
 ///   - it must never under-report (that is the direction that lets the JIT run
 ///     a stale translation of rewritten guest bytes), and
 ///   - the memo must expire whenever the page map changes.
 /// Plus a scaling measurement, so a regression that restores the linear walk is
-/// visible as a number rather than as a vibe.
+/// visible as a number.
 
 #include <gtest/gtest.h>
 
@@ -24,6 +23,7 @@
 #include <chrono>
 #include <cstdio>
 #include <thread>
+#include <utility>
 #include <vector>
 
 using namespace vitreo;
@@ -170,23 +170,64 @@ TEST_F(JitCodePageScanTest, ConcurrentRetainReleaseKeepsCountsExact) {
     }
 }
 
-TEST_F(JitCodePageScanTest, CodeAliasStaysMarkedUntilBothSidesAreReleased) {
-    constexpr GuestAddr image = 0x0000'0003'0000'4000ull;
-    m_mem->add_code_alias(kBase, image, 0x4000);
+// A window onto pages that are executed elsewhere counts as code pages while the
+// alias exists, whether or not anything was translated yet: a store into it must
+// reach the helper that reports it for the pages it lands in.
+TEST_F(JitCodePageScanTest, ACodeAliasWindowIsMarkedUntilTheAliasGoes) {
+    constexpr GuestAddr code = 0x0000'0003'0000'4000ull;
+    constexpr GuestAddr window = kBase;
+    m_mem->add_code_alias(window, code, 0x4000);
+    m_mem->add_code_alias(window, code + 0x100000, 0x2000);  // a second target
 
-    const GuestAddr low_page = kBase + 0x1000;
-    const GuestAddr high_page = image + 0x1000;
-    m_mem->retain_jit_code_page(high_page);
-    m_mem->retain_jit_code_page(low_page);
-    m_mem->release_jit_code_page(high_page);
-    EXPECT_TRUE(m_mem->jit_code_pages_overlap(low_page, 1));
-    EXPECT_TRUE(m_mem->jit_code_pages_overlap(high_page, 1));
-    EXPECT_FALSE(m_mem->jit_code_pages_overlap(kBase, 1));
-    EXPECT_FALSE(m_mem->jit_code_pages_overlap(image, 1));
+    EXPECT_TRUE(m_mem->jit_code_pages_overlap(window + 0x1000, 1));
+    EXPECT_FALSE(m_mem->jit_code_lines_overlap(window + 0x1000, 1));
+    EXPECT_FALSE(m_mem->jit_code_pages_overlap(window + 0x4000, 1));
+    EXPECT_FALSE(m_mem->jit_code_pages_overlap(code, 0x4000));
+    EXPECT_TRUE(m_mem->overlaps_code_alias(window + 0x3FFF, 1));
+    EXPECT_FALSE(m_mem->overlaps_code_alias(window + 0x4000, 1));
 
-    m_mem->release_jit_code_page(low_page);
-    EXPECT_FALSE(m_mem->jit_code_pages_overlap(low_page, 1));
-    EXPECT_FALSE(m_mem->jit_code_pages_overlap(high_page, 1));
+    // A translation of the target neither adds to the window's mark nor takes
+    // it along when it goes.
+    m_mem->retain_jit_code_page(code + 0x1000);
+    EXPECT_TRUE(m_mem->jit_code_lines_overlap(code + 0x1000, 1));
+    m_mem->release_jit_code_page(code + 0x1000);
+    EXPECT_FALSE(m_mem->jit_code_pages_overlap(code + 0x1000, 1));
+    EXPECT_TRUE(m_mem->jit_code_pages_overlap(window + 0x1000, 1));
+
+    m_mem->remove_code_aliases(code, 0x4000);  // the first target is unmapped
+    EXPECT_TRUE(m_mem->jit_code_pages_overlap(window + 0x1000, 1));
+    EXPECT_FALSE(m_mem->jit_code_pages_overlap(window + 0x2000, 1));
+    m_mem->remove_code_aliases(window, 0x4000);  // the window itself
+    EXPECT_FALSE(m_mem->jit_code_pages_overlap(window, 0x4000));
+    EXPECT_FALSE(m_mem->overlaps_code_alias(window, 0x4000));
+}
+
+TEST_F(JitCodePageScanTest, AStoreThroughACodeAliasIsReportedForEveryTarget) {
+    constexpr GuestAddr first = 0x0500'0000;
+    constexpr GuestAddr second = 0x0600'0000;
+    for (const GuestAddr at : {kBase, first, second}) {
+        ASSERT_TRUE(m_mem->map_region(at, 0x4000, MemoryProtection::ReadWrite).is_ok());
+    }
+    m_mem->add_code_alias(kBase, first, 0x4000);
+    m_mem->add_code_alias(kBase + 0x2000, second, 0x2000);
+    m_mem->retain_jit_code_page(first + 0x2000);
+    m_mem->retain_jit_code_page(second);
+
+    std::vector<std::pair<GuestAddr, usize>> seen;
+    m_mem->set_thread_executable_write_observer([&](GuestAddr addr, usize size, u64) {
+        seen.emplace_back(addr, size);
+        return true;
+    });
+    ASSERT_TRUE(m_mem->write_u32(kBase + 0x2010, 1).is_ok());
+    m_mem->clear_thread_executable_write_observer();
+    using Seen = std::vector<std::pair<GuestAddr, usize>>;
+    EXPECT_EQ(seen, (Seen{{first + 0x2010, 4}, {second + 0x10, 4}}));
+    // An interpreter holding decoded code of either target looks again.
+    const auto& mark = GuestMemory::thread_executable_write_mark();
+    for (const GuestAddr at : {first + 0x2000, second}) {
+        EXPECT_LT(mark.addr, at + 0x1000);
+        EXPECT_GT(mark.addr + mark.size, at);
+    }
 }
 
 // ---------------------------------------------------------------------------

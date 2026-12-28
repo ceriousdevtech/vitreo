@@ -1,5 +1,5 @@
 /// @file test_s1_windowing.cpp
-/// @brief S1 (Steam API audit, windowing) contract tests.
+/// @brief Contract tests of the user32 windowing functions.
 ///
 /// Every expected value comes from a Windows 11 measurement committed under
 /// tools/oracle_probe/ (s1win_api_probe.expected, s1win_class_probe.expected,
@@ -448,7 +448,8 @@ TEST_F(S1WindowingTest, WindowLongIndicesAndExtraBytes) {
 // window procedure is the predefined dialog procedure, which calls whatever
 // DWLP_DLGPROC holds now. A subclasser that saved GWLP_WNDPROC before a
 // later SetWindowLongPtr(DWLP_DLGPROC) must still reach the new DLGPROC when
-// it chains (NSIS: UAC plug-in subclasses, then nsDialogs swaps the DLGPROC).
+// it chains (one installer plug-in may subclass the dialog, and another then
+// swaps the DLGPROC).
 TEST_F(S1WindowingTest, DialogWndProcIsThePredefinedDialogProcedure) {
     constexpr u64 kDefDlgW = 0x7FF000001000ull, kDefDlgA = 0x7FF000001010ull;
     constexpr u64 kDlgProc = 0x140005EACull, kSubclass = 0x180003044ull, kNewDlgProc = 0x3FFA01001E3Cull;
@@ -1867,7 +1868,7 @@ TEST_F(S1WindowingTest, UpdateLayeredWindowIndirectRejectsDirtyRectOutsideWindow
 }
 
 // ---------------------------------------------------------------------------
-// SumatraPDF-install imports (tools/oracle_probe/u32_char_dde_probe)
+// DDE, ShowWindowAsync and GetComboBoxInfo (tools/oracle_probe/u32_char_dde_probe)
 // ---------------------------------------------------------------------------
 
 TEST_F(S1WindowingTest, DdeLParamPackingMeasured) {

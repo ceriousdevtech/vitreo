@@ -78,8 +78,8 @@ TEST_F(Kernel32CpuzTest,
 // CancelIoEx on a pending overlapped ConnectNamedPipe completes it with
 // STATUS_CANCELLED / ERROR_OPERATION_ABORTED right away
 // (tools/oracle_probe/s4_pipe_connect_probe.expected cancelioex_*). The
-// connect used to be an uncancellable 100 ms accept loop that CancelIoEx
-// reported as ERROR_NOT_FOUND and that kept accepting after CloseHandle.
+// connect must not be an accept loop that CancelIoEx reports as
+// ERROR_NOT_FOUND and that keeps accepting after CloseHandle.
 TEST_F(Kernel32CpuzTest, CancelIoExAbortsPendingOverlappedConnectNamedPipe) {
     if (!ipc::ipc_enabled()) GTEST_SKIP() << "requires VITREO_IPC=1";
 
@@ -151,7 +151,7 @@ TEST_F(Kernel32CpuzTest, CancelIoExAbortsPendingOverlappedConnectNamedPipe) {
 // disconnect fails with ERROR_PIPE_NOT_CONNECTED, the pipe can be armed
 // again, and Disconnect + CloseHandle keeps STATUS_PIPE_DISCONNECTED
 // (tests/oracle_data/pipe_pending_connect_end_probe{32,64}.expected).
-// The connect used to stay STATUS_PENDING forever, hanging a
+// A connect that stayed STATUS_PENDING would hang a
 // GetOverlappedResult(bWait=TRUE) waiter on shutdown.
 TEST_F(Kernel32CpuzTest, DisconnectNamedPipeCompletesPendingOverlappedConnect) {
     if (!ipc::ipc_enabled()) GTEST_SKIP() << "requires VITREO_IPC=1";
@@ -533,10 +533,10 @@ TEST_F(Kernel32CpuzTest, OverlappedPipeWritesRemainPendingUnderBackpressure) {
 }
 
 TEST_F(Kernel32CpuzTest, ShutdownOverlappedPipeIoJoinsWithoutDeadlock) {
-    // Regression: shutdown held m_overlapped_pipe_io_mutex while joining
-    // jthreads that call consume_pending_pipe_io (same mutex). CEF network
-    // and storage utilities then hung after TerminateProcess and never
-    // exited the host pid, so Chromium never restarted them.
+    // Shutdown must not hold m_overlapped_pipe_io_mutex while it joins
+    // jthreads that call consume_pending_pipe_io (same mutex): both sides
+    // would wait forever. A process would then hang after TerminateProcess,
+    // and a parent that waits for its end would never start it again.
     constexpr GuestAddr overlapped = DATA_BASE + 0x500;
     constexpr GuestAddr read_buffer = DATA_BASE + 0x600;
     const GuestAddr stack = cpu.sp();
@@ -587,9 +587,9 @@ TEST_F(Kernel32CpuzTest, ShutdownOverlappedPipeIoJoinsWithoutDeadlock) {
 TEST_F(Kernel32CpuzTest,
        SkipCompletionPortOnSuccessStillQueuesAsyncPipeCompletions) {
     // FILE_SKIP_COMPLETION_PORT_ON_SUCCESS must not drop packets for I/O that
-    // previously returned ERROR_IO_PENDING. Chromium Mojo sets this flag on
-    // its platform-channel pipes and waits on the completion port for async
-    // reads; suppressing those packets stalls ChildProcessHost::Ping.
+    // previously returned ERROR_IO_PENDING. A program can set this flag on its
+    // pipes and wait on the completion port for async reads; without those
+    // packets it would wait forever.
     constexpr GuestAddr overlapped = DATA_BASE + 0x500;
     constexpr GuestAddr read_buffer = DATA_BASE + 0x600;
     constexpr GuestAddr bytes_out = DATA_BASE + 0x700;

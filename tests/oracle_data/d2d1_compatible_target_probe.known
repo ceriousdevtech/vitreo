@@ -1,0 +1,15 @@
+# Pixel formats other than BGRA8 (and RGBA8/A8 bitmaps) and the GDI interop
+# interface are refused with an UNIMPLEMENTED line in the log.
+case21=00000000 out=1 =>> case21=80004001 out=0
+case22=00000000 out=1 =>> case22=80004001 out=0
+case23=00000000 out=1 =>> case23=80004001 out=0
+case24=00000000 out=1 =>> case24=80004001 out=0
+bitmap7=00000000 out=1 =>> bitmap7=80004001 out=0
+bitmap9=00000000 out=1 =>> bitmap9=80004001 out=0
+ gdi child=00000000 parent=00000000 =>  gdi child=80004002 parent=80004002
+# The Mac's GPU ends at 16384 pixels.
+[hardware] maximum=8388608,8388608 => maximum=16384,16384
+[hardware] bitmap24=00000000 out=1 =>> bitmap24=8899001d out=0
+# The recording is of a software target; Windows' hardware target differs from
+# it in this line alone.
+[hardware] supported default=1 software=1 hardware=0 => supported default=1 software=0 hardware=1

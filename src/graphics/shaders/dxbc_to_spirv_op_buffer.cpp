@@ -190,7 +190,7 @@ bool DxbcTranslator::translate_ld_raw() {
             load_guarded_word_span(
                 memory.type == Sm4OperandType::UnorderedAccessView,
                 memory.index0, found_var, pointer_type,
-                indexed_through_member, origin, max_src - min_src + 1u,
+                indexed_through_member, false, origin, max_src - min_src + 1u,
                 span);
             for (u32 lane = 0; lane < 4u; ++lane) {
                 if ((destination.write_mask & (1u << lane)) == 0u) continue;
@@ -383,54 +383,16 @@ bool DxbcTranslator::translate_ld_structured() {
                                     indexed_through_member)) {
         return false;
     }
-    // A literal structure index and offset make a literal address (the
-    // u32 arithmetic the instruction defines, folded here): computed in the
-    // shader, each such read was a chain of bitcasts and arithmetic on
-    // constants.
-    u32 literal_element = 0;
-    u32 literal_offset = 0;
-    u32 base_bytes = 0;
-    if (immediate_uint(element, literal_element) &&
-        immediate_uint(offset, literal_offset)) {
-        base_bytes = m_builder.emit_constant_int(
-            m_type_uint, literal_element * stride + literal_offset);
-    } else {
-        u32 element_bits = 0;
-        u32 offset_bits = 0;
-        if (!load_vec4(element, element_bits)) return false;
-        if (!load_vec4(offset, offset_bits)) return false;
-        const u32 element_index = m_builder.emit_composite_extract(
-            m_type_uint, m_builder.emit_bitcast(m_type_uvec4, element_bits),
-            {0u});
-        const u32 byte_offset = m_builder.emit_composite_extract(
-            m_type_uint, m_builder.emit_bitcast(m_type_uvec4, offset_bits),
-            {0u});
-        const u32 stride_id = m_builder.emit_constant_int(m_type_uint, stride);
-        base_bytes = m_builder.emit_iadd(
-            m_type_uint,
-            m_builder.emit_imul(m_type_uint, element_index, stride_id),
-            byte_offset);
-    }
-    // Word index: byte addresses in a structured buffer are 4-byte
-    // aligned, so this is a shift, not a rounding division.
-    const bool literal_address = element.is_immediate && offset.is_immediate &&
-                                 immediate_uint(element, literal_element) &&
-                                 immediate_uint(offset, literal_offset);
-    const u32 base_word =
-        literal_address
-            ? m_builder.emit_constant_int(
-                  m_type_uint, (literal_element * stride + literal_offset) >> 2u)
-            : m_builder.emit_shift_right_logical(
-                  m_type_uint, base_bytes,
-                  m_builder.emit_constant_int(m_type_uint, 2u));
+    u32 base_word = 0;
+    if (!structured_word(element, offset, stride, base_word)) return false;
     const u32 member = m_builder.emit_constant_int(m_type_uint, 0u);
     // Only the words the resource swizzle selects for an enabled
     // destination component are read (as ld_raw reads them): the others
     // reach no register. They are the span [min_src, max_src]; a word
     // outside it is never loaded and stays 0, which the swizzle never
-    // picks. Loading all four made every one-component read of a
+    // picks. Loading all four would make every one-component read of a
     // structure a four-word load with its crossing test, a large part of
-    // the Metal source of buffer-heavy shaders (Hogwarts Legacy).
+    // the Metal source of buffer-heavy shaders.
     u32 min_src = 3u;
     u32 max_src = 0u;
     for (u32 lane = 0; lane < 4u; ++lane) {
@@ -444,7 +406,14 @@ bool DxbcTranslator::translate_ld_structured() {
         // No component written: nothing is read.
     } else if (guards_buffer(resource)) {
         // Learn ld_structured: a word past the view reads as 0. The read
-        // words are consecutive; one span test covers them.
+        // words are consecutive; one span test covers them. A view holds
+        // whole structures: words that end inside theirs are all in the view
+        // or all outside it. A DXIL BufferLoad always reads four words, past
+        // the end of its structure too.
+        u32 field = 0;
+        const bool one_element =
+            immediate_uint(offset, field) && field <= stride &&
+            (max_src + 1u) * 4u <= stride - field;
         const u32 origin =
             min_src == 0u
                 ? base_word
@@ -455,7 +424,7 @@ bool DxbcTranslator::translate_ld_structured() {
         load_guarded_word_span(
             resource.type == Sm4OperandType::UnorderedAccessView,
             resource.index0, resource_var, word_pointer_type,
-            indexed_through_member, origin, max_src - min_src + 1u, span);
+            indexed_through_member, one_element, origin, max_src - min_src + 1u, span);
         for (u32 i = min_src; i <= max_src; ++i) words[i] = span[i - min_src];
     } else {
         for (u32 i = min_src; i <= max_src; ++i) {
@@ -482,8 +451,10 @@ bool DxbcTranslator::translate_ld_structured() {
         }
         const u32 miss = tiled_words_status(
             resource.type == Sm4OperandType::UnorderedAccessView,
-            resource.index0, base_bytes, destination.write_mask,
-            resource.swizzle);
+            resource.index0,
+            m_builder.emit_shift_left_logical(
+                m_type_uint, base_word, m_builder.emit_constant_int(m_type_uint, 2u)),
+            destination.write_mask, resource.swizzle);
         if (miss == 0 || !store_tiled_status(miss)) return false;
     }
     return true;
@@ -519,24 +490,10 @@ bool DxbcTranslator::translate_store_structured() {
                                     indexed_through_member)) {
         return false;
     }
-    u32 element_bits = 0, offset_bits = 0, value_bits = 0;
-    if (!load_vec4(element, element_bits)) return false;
-    if (!load_vec4(offset, offset_bits)) return false;
+    u32 value_bits = 0;
     if (!load_vec4(source, value_bits)) return false;
-    const u32 element_index = m_builder.emit_composite_extract(
-        m_type_uint, m_builder.emit_bitcast(m_type_uvec4, element_bits),
-        {0u});
-    const u32 byte_offset = m_builder.emit_composite_extract(
-        m_type_uint, m_builder.emit_bitcast(m_type_uvec4, offset_bits),
-        {0u});
-    const u32 stride_id = m_builder.emit_constant_int(m_type_uint, stride);
-    const u32 base_bytes = m_builder.emit_iadd(
-        m_type_uint,
-        m_builder.emit_imul(m_type_uint, element_index, stride_id),
-        byte_offset);
-    const u32 base_word = m_builder.emit_shift_right_logical(
-        m_type_uint, base_bytes,
-        m_builder.emit_constant_int(m_type_uint, 2u));
+    u32 base_word = 0;
+    if (!structured_word(element, offset, stride, base_word)) return false;
     const u32 member = m_builder.emit_constant_int(m_type_uint, 0u);
     const u32 values = m_builder.emit_bitcast(m_type_uvec4, value_bits);
     for (u32 lane = 0; lane < 4u; ++lane) {

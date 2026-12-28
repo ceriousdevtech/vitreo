@@ -49,6 +49,10 @@ Window g_windows[kMaxWindows];
 // g_windows_mutex for writers, read lock-free by the handler.
 std::atomic<u64> g_view_low{0};
 std::atomic<u64> g_view_high{0};
+std::atomic<u64> g_view_image_low{0};
+std::atomic<u64> g_view_image_high{0};
+// The registered view of a 32-bit guest (register_linear32_jit_view).
+std::atomic<u64> g_view32_base{0};
 
 // note_shared_mem_helper_range. Read lock-free in the handler.
 std::atomic<uintptr_t> g_shared_helper_lo{0};
@@ -154,23 +158,53 @@ void unregister_linear_reservation(u8* base) {
     }
 }
 
-bool register_linear_jit_view(GuestAddr low, GuestAddr high) {
+bool register_linear_jit_view(GuestAddr low, GuestAddr high, GuestAddr image_low,
+                              GuestAddr image_high) {
     if (!std::has_single_bit(low) || !std::has_single_bit(high) || low >= high ||
+        image_low > image_high || image_high > low ||
         !g_installed.load(std::memory_order_acquire) ||
         g_trampoline.load(std::memory_order_acquire) == nullptr) {
         return false;
     }
     std::lock_guard<std::mutex> lk(g_windows_mutex);
-    if (g_view_high.load(std::memory_order_relaxed) != 0) return false;
+    if (g_view_high.load(std::memory_order_relaxed) != 0 ||
+        g_view32_base.load(std::memory_order_relaxed) != 0) {
+        return false;
+    }
+    g_view_image_low.store(image_low, std::memory_order_release);
+    g_view_image_high.store(image_high, std::memory_order_release);
     g_view_low.store(low, std::memory_order_release);
     g_view_high.store(high, std::memory_order_release);
     return true;
 }
 
+bool register_linear32_jit_view(usize base) {
+    if (base == 0 || (base & 0xFFFF'FFFFull) != 0 ||
+        !g_installed.load(std::memory_order_acquire) ||
+        g_trampoline.load(std::memory_order_acquire) == nullptr) {
+        return false;
+    }
+    std::lock_guard<std::mutex> lk(g_windows_mutex);
+    if (g_view_high.load(std::memory_order_relaxed) != 0 ||
+        g_view32_base.load(std::memory_order_relaxed) != 0) {
+        return false;
+    }
+    g_view32_base.store(base, std::memory_order_release);
+    return true;
+}
+
+bool linear32_jit_view_registered(usize base) {
+    return base != 0 && g_installed.load(std::memory_order_acquire) &&
+           g_view32_base.load(std::memory_order_acquire) == base;
+}
+
 void unregister_linear_jit_view() {
     std::lock_guard<std::mutex> lk(g_windows_mutex);
+    g_view32_base.store(0, std::memory_order_release);
     g_view_high.store(0, std::memory_order_release);
     g_view_low.store(0, std::memory_order_release);
+    g_view_image_high.store(0, std::memory_order_release);
+    g_view_image_low.store(0, std::memory_order_release);
 }
 
 bool linear_jit_view_registered(GuestAddr low, GuestAddr high) {
@@ -207,10 +241,19 @@ bool LinearReservationRegistration::acquire(u8* base, usize size) {
     return true;
 }
 
-bool LinearReservationRegistration::acquire_jit_view(GuestAddr low, GuestAddr high) {
-    if (m_base == nullptr || m_view || !register_linear_jit_view(low, high)) {
+bool LinearReservationRegistration::acquire_jit_view(GuestAddr low, GuestAddr high,
+                                                     GuestAddr image_low,
+                                                     GuestAddr image_high) {
+    if (m_base == nullptr || m_view ||
+        !register_linear_jit_view(low, high, image_low, image_high)) {
         return false;
     }
+    m_view = true;
+    return true;
+}
+
+bool LinearReservationRegistration::acquire_jit_view32(usize base) {
+    if (m_base == nullptr || m_view || !register_linear32_jit_view(base)) return false;
     m_view = true;
     return true;
 }

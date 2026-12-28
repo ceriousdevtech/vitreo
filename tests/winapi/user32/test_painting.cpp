@@ -285,8 +285,8 @@ TEST_F(PaintingWithGdiTest, InvalidateRgn_UnknownRegionStillSchedulesAPaint) {
 TEST_F(PaintingWithHwndTest,
        InvalidateNullRect_UsesRealClientSizeNotDefault800x600) {
     // ShowWindow's first-show InvalidateRect(NULL) must seed the update region
-    // from the live client rect. Defaults of 800x600 previously leaked into
-    // GetUpdateRect for Battle.net Login (~354x681).
+    // from the live client rect. GetUpdateRect hands that region to the program,
+    // so it must never hold a default size such as 800x600.
     const auto hwnd = create_client(354, 681);
     ASSERT_NE(hwnd, windowing::NULL_HWND);
 
@@ -373,8 +373,9 @@ TEST_F(PaintingWithHwndTest, GetClientRect_LocalZeroClientReportsZero) {
 }
 
 TEST_F(PaintingTest, GetClientRect_PeerHwndUsesRegistryClientSize) {
-    // CEF GPU GetClientRect on the browser Login child must match the
-    // published client size, not the historical 800x600 paint default.
+    // A browser engine's GPU process calls GetClientRect on a window of the
+    // browser process. The answer must match the client size that process
+    // published, not a default size such as 800x600.
     namespace fs = std::filesystem;
     const fs::path root = fs::temp_directory_path() /
         ("vitreo-getclientrect-peer-" + std::to_string(::getpid()));
@@ -523,8 +524,8 @@ TEST_F(PaintingTest, FillRect_UnknownDcFails) {
 }
 
 // DrawText on a DC nobody created draws nothing and returns 0, as a NULL DC
-// does on Windows 11 (s3gdi_drawtext_probe "NULL dc ret=0"); the old fixed 16
-// described text that was never drawn.
+// does on Windows 11 (s3gdi_drawtext_probe "NULL dc ret=0"): any other value
+// would describe text that was never drawn.
 TEST_F(PaintingTest, DrawText_UnknownDcReturnsZero) {
     Rect rc{0, 0, 200, 200};
     EXPECT_EQ(mgr.draw_text(0x1000, "Hello", rc, 0), 0);

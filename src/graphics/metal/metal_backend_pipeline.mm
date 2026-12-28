@@ -8,8 +8,10 @@
 #import <QuartzCore/CAMetalLayer.h>
 #import <objc/runtime.h>
 #include "graphics/common/frame_profile.hpp"
+#include "graphics/common/lent_priority.hpp"
 #include "graphics/metal/graphics_metal_switches.hpp"
 #include "metal_device.hpp"
+#include "graphics/shaders/msl_stage_links.hpp"
 #include "graphics/shaders/compile_profile.hpp"
 #include "graphics/common/diagnostic_path.hpp"
 #include "graphics/metal/metal_buffer.hpp"
@@ -34,7 +36,6 @@
 #include "core/memory/host_memory_floor.hpp"
 
 #include <mach/mach.h>
-#include <compression.h>
 
 #include <algorithm>
 #include <array>
@@ -58,8 +59,57 @@
 #include "graphics/metal/metal_backend_enums.hpp"
 #include "graphics/metal/metal_backend_pipeline.hpp"
 #include "graphics/shaders/msl_point_size.hpp"
+#include "graphics/shaders/translation_cache.hpp"
 
 using namespace vitreo;
+
+/// A compiled library's metallib file as Metal holds it. Not in the headers:
+/// asked for only where the library answers to it.
+@interface NSObject (VitreoLibraryContents)
+- (NSData*)libraryDataContents;
+@end
+
+/// What a draw or dispatch records as its pipeline while the pipeline state
+/// is still being built. It keeps the finished state for as long as a
+/// recorded command or the pipeline keeps it.
+@interface VitreoDeferredPipelineState : NSObject
+/// The build @p operation runs; finish: ends it.
+- (instancetype)initWithOperation:(NSOperation*)operation;
+/// The build is over; nil when it failed. Called once.
+- (void)finish:(id)state;
+/// The state, waiting for finish:.
+- (id)wait;
+@end
+
+@implementation VitreoDeferredPipelineState {
+    std::atomic<bool> _ready;
+    std::mutex _mutex;
+    std::condition_variable _done;
+    __weak NSOperation* _operation;
+    id _state;
+}
+- (instancetype)initWithOperation:(NSOperation*)operation {
+    if ((self = [super init]) != nil) _operation = operation;
+    return self;
+}
+- (void)finish:(id)state {
+    {
+        std::lock_guard<std::mutex> lock(_mutex);
+        _state = state;
+        _ready.store(true, std::memory_order_release);
+    }
+    _done.notify_all();
+}
+- (id)wait {
+    if (!_ready.load(std::memory_order_acquire)) {
+        // A build still in the queue goes next: the GPU's work waits for it.
+        _operation.queuePriority = NSOperationQueuePriorityVeryHigh;
+        std::unique_lock<std::mutex> lock(_mutex);
+        _done.wait(lock, [&] { return _ready.load(std::memory_order_relaxed); });
+    }
+    return _state;
+}
+@end
 
 namespace vitreo::graphics {
 
@@ -193,9 +243,11 @@ MTLVertexFormat metal_vertex_format(BackendVertexFormat format) {
     case BackendVertexFormat::UInt1010102:
         return MTLVertexFormatUInt1010102Normalized;
     case BackendVertexFormat::FloatRG11B10:
-        return MTLVertexFormatFloatRG11B10;
+        if (@available(macOS 14.0, *)) return MTLVertexFormatFloatRG11B10;
+        return MTLVertexFormatInvalid;
     case BackendVertexFormat::FloatRGB9E5:
-        return MTLVertexFormatFloatRGB9E5;
+        if (@available(macOS 14.0, *)) return MTLVertexFormatFloatRGB9E5;
+        return MTLVertexFormatInvalid;
     case BackendVertexFormat::Dec3N:
         // D3DDECLTYPE_DEC3N is signed 10:10:10 normalized (w forced to 1).
         // Metal's matching packed format is Int1010102Normalized.
@@ -289,7 +341,12 @@ NSString* metal_shader_source(const std::string& msl, const std::string& entry) 
     return metal_shader_source(msl, entry, enabled_sampler_features());
 }
 
-NSString* metal_shader_source(const std::string& msl, const std::string& entry, unsigned features) {
+NSString* metal_shader_source(const std::string& text, const std::string& entry, unsigned features) {
+    // Every stage of every pipeline passes here, so both sides of a link
+    // between two stages are declared component by component alike.
+    const bool links = msl_has_stage_links(text);
+    const std::string split = links ? msl_with_scalar_stage_links(text) : std::string();
+    const std::string& msl = links ? split : text;
     const unsigned active = features & sampler_features_in_msl(msl);
     std::string source;
     if ((active & static_cast<unsigned>(SamplerFeature::MinMax)) != 0)
@@ -320,6 +377,115 @@ NSString* metal_entry_name(const std::string& entry) {
 }
 
 namespace {
+
+/// Compiled libraries, kept on disk (TranslationCache::metal_libraries).
+///
+/// Metal keeps what it compiled for each app itself, but only the first
+/// gigabyte: once its file is full nothing is added and nothing is dropped,
+/// and whatever a program compiles past that is compiled again at every
+/// start. One library costs its compiler 80-500 ms, reading one back 0.1 ms.
+class StoredLibrary {
+public:
+    StoredLibrary(id<MTLDevice> device, NSString* source, MTLCompileOptions* options)
+        : m_device(device), m_cache(TranslationCache::metal_libraries()) {
+        if (!m_cache.enabled()) return;
+        TranslationKey key(TranslationKind::MslToLibrary);
+        const char* const text = source.UTF8String;
+        const char* const gpu = device.name.UTF8String;
+        if (text == nullptr || gpu == nullptr) return;
+        key.bytes(text, std::strlen(text)).bytes(gpu, std::strlen(gpu));
+        // The default language version follows the SDK this was built with.
+        key.u32_value(__MAC_OS_X_VERSION_MAX_ALLOWED);
+        key.u32_value(options.preserveInvariance ? 1u : 0u);
+        if (@available(macOS 15.0, *)) {
+            key.u32_value(static_cast<u32>(options.mathMode));
+        } else {
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
+            key.u32_value(options.fastMathEnabled ? 0x100u : 0x101u);
+#pragma clang diagnostic pop
+        }
+        m_key = key.finish();
+        m_usable = true;
+    }
+
+    /// The library an earlier compile stored; nil when there is none, or
+    /// when Metal does not take it (it is then dropped).
+    [[nodiscard]] id<MTLLibrary> load(NSString* entry) const {
+        if (!m_usable) return nil;
+        std::vector<u8> bytes;
+        if (!m_cache.lookup(m_key, bytes) || bytes.empty()) {
+            compile_profile::note(compile_profile::LibraryStoreMiss);
+            return nil;
+        }
+        dispatch_data_t data = dispatch_data_create(bytes.data(), bytes.size(), nullptr,
+                                                    DISPATCH_DATA_DESTRUCTOR_DEFAULT);
+        NSError* error = nil;
+        id<MTLLibrary> library = [m_device newLibraryWithData:data error:&error];
+        if (library == nil || ![library.functionNames containsObject:entry]) {
+            m_cache.remove(m_key);
+            compile_profile::note(compile_profile::LibraryStoreMiss);
+            return nil;
+        }
+        compile_profile::note(compile_profile::LibraryStoreHit);
+        return library;
+    }
+
+    void keep(id<MTLLibrary> library) const {
+        if (!m_usable || library == nil) return;
+        NSObject* const object = (NSObject*)library;
+        if (![object respondsToSelector:@selector(libraryDataContents)]) return;
+        @autoreleasepool {
+            NSData* const data = [object libraryDataContents];
+            [[maybe_unused]] const id handed_over =
+                contents_are_handed_over(object) ? (__bridge_transfer id)(__bridge void*)data : nil;
+            if (![data isKindOfClass:[NSData class]] || data.length < 4 ||
+                std::memcmp(data.bytes, "MTLB", 4) != 0) {
+                return;
+            }
+            const auto* const first = static_cast<const u8*>(data.bytes);
+            m_cache.store(m_key, std::vector<u8>(first, first + data.length));
+        }
+    }
+
+private:
+    /// Whether each call of libraryDataContents makes a copy whose reference
+    /// the caller has to give back, as macOS 26 does it: the copy outlives the
+    /// pool, and the library does not hold it, for the next one is another.
+    /// Asked once.
+    static bool contents_are_handed_over(NSObject* library) {
+        static const bool handed_over = [library] {
+            __weak NSData* first = nil;
+            @autoreleasepool { first = [library libraryDataContents]; }
+            @autoreleasepool {
+                NSData* const left = first;
+                return left != nil && [library libraryDataContents] != left;
+            }
+        }();
+        return handed_over;
+    }
+
+    id<MTLDevice> m_device;
+    TranslationCache& m_cache;
+    std::array<u8, 32> m_key{};
+    bool m_usable{false};
+};
+
+/// Waits, @p lock holding its mutex, for the thread that makes what @p slot
+/// is for, which gets this one's class meanwhile. This one may be raised only
+/// while it waits already: looked at now and then.
+template <typename Slot>
+void wait_until_ready(Slot& slot, std::unique_lock<std::mutex>& lock) {
+    while (!slot.ready) {
+        const qos_class_t own = LentPriority::current_class();
+        slot.work.lend(own);
+        if (own >= QOS_CLASS_USER_INTERACTIVE) {
+            slot.cv.wait(lock);
+        } else {
+            (void)slot.cv.wait_for(lock, std::chrono::milliseconds(5));
+        }
+    }
+}
 
 /// Compiled shader functions, shared by every pipeline built from the same
 /// MSL.
@@ -375,6 +541,7 @@ public:
                 slot = it->second;
             } else {
                 slot = std::make_shared<Slot>();
+                slot->work.begin();  // nobody else has the slot yet
                 m_functions.emplace(key, slot);
                 frame_profile::adjust_live("mtl-functions", 1);
                 compile_here = true;
@@ -402,25 +569,32 @@ public:
                 m_reused.fetch_add(1, std::memory_order_relaxed);
             } else {
                 const auto t0 = std::chrono::steady_clock::now();
-                slot->cv.wait(lock, [&] { return slot->ready; });
+                wait_until_ready(*slot, lock);
                 m_waited.fetch_add(1, std::memory_order_relaxed);
                 m_wait_ns.fetch_add(elapsed_ns(t0), std::memory_order_relaxed);
             }
             if (slot->function == nil) failure = slot->failure;
             return slot->function;
         }
-        const auto t0 = std::chrono::steady_clock::now();
-        NSError* error = nil;
-        compile_profile::begin(compile_profile::MetalLibrary);
-        id<MTLLibrary> library =
-            [device newLibraryWithSource:metal_shader_source(source, entry)
-                                 options:metal_compile_options(math_mode,
-                                                               invariance)
-                                   error:&error];
-        compile_profile::end(compile_profile::MetalLibrary, elapsed_ns(t0));
-        m_compile_ns.fetch_add(elapsed_ns(t0), std::memory_order_relaxed);
-        m_compiled.fetch_add(1, std::memory_order_relaxed);
-        finish(key, slot, library, error, entry);
+        NSString* const text = metal_shader_source(source, entry);
+        MTLCompileOptions* const options = metal_compile_options(math_mode, invariance);
+        const StoredLibrary stored(device, text, options);
+        if (id<MTLLibrary> kept = stored.load(metal_entry_name(entry))) {
+            m_loaded.fetch_add(1, std::memory_order_relaxed);
+            finish(key, slot, kept, nil, entry);
+        } else {
+            const auto t0 = std::chrono::steady_clock::now();
+            NSError* error = nil;
+            compile_profile::begin(compile_profile::MetalLibrary);
+            id<MTLLibrary> library = [device newLibraryWithSource:text
+                                                          options:options
+                                                            error:&error];
+            compile_profile::end(compile_profile::MetalLibrary, elapsed_ns(t0));
+            m_compile_ns.fetch_add(elapsed_ns(t0), std::memory_order_relaxed);
+            m_compiled.fetch_add(1, std::memory_order_relaxed);
+            finish(key, slot, library, error, entry);
+            stored.keep(library);
+        }
         std::lock_guard<std::mutex> lock(slot->mutex);
         if (slot->function == nil) failure = slot->failure;
         return slot->function;
@@ -451,15 +625,38 @@ public:
             pump(device);
             return;
         }
+        // Reading a stored library back takes less than handing it on.
+        const unsigned features = enabled_sampler_features();
+        if (TranslationCache::metal_libraries().enabled()) {
+            const StoredLibrary stored(device, metal_shader_source(source, entry, features),
+                                       metal_compile_options(math_mode, invariance));
+            if (id<MTLLibrary> kept = stored.load(metal_entry_name(entry))) {
+                m_loaded.fetch_add(1, std::memory_order_relaxed);
+                finish(key, slot, kept, nil, entry);
+                return;
+            }
+        }
         m_prefetched.fetch_add(1, std::memory_order_relaxed);
         {
             std::lock_guard<std::mutex> queue_lock(m_queue_mutex);
             slot->queued = true;
-            Job job{key, slot, source, entry, math_mode, invariance, enabled_sampler_features()};
+            Job job{key, slot, source, entry, math_mode, invariance, features};
             if (urgent) m_queue.push_front(std::move(job));
             else m_queue.push_back(std::move(job));
         }
         pump(device);
+    }
+
+    /// Every finished function no one else is waiting for.
+    void forget_for_test() {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        std::erase_if(m_functions, [](const auto& entry) {
+            const std::shared_ptr<Slot>& slot = entry.second;
+            if (slot.use_count() != 1) return false;
+            std::lock_guard<std::mutex> hold(slot->mutex);
+            return slot->ready;
+        });
+        m_finished.clear();
     }
 
     void note_pipeline_state(u64 ns) {
@@ -487,26 +684,28 @@ public:
         const u64 reused = m_reused.exchange(0);
         const u64 waited = m_waited.exchange(0);
         const u64 prefetched = m_prefetched.exchange(0);
+        const u64 loaded = m_loaded.exchange(0);
         const u64 claimed = m_claimed.exchange(0);
         const u64 states = m_states.exchange(0);
         const double compile_ms = m_compile_ns.exchange(0) / 1e6;
         const double wait_ms = m_wait_ns.exchange(0) / 1e6;
         const double state_ms = m_state_ns.exchange(0) / 1e6;
         if (compiled == 0 && reused == 0 && waited == 0 && states == 0 &&
-            prefetched == 0) {
+            prefetched == 0 && loaded == 0) {
             return;
         }
         std::fprintf(stderr,
                      "[metal] shader compiles over %.1f s: %llu libraries "
                      "compiled at draw (%.0f ms, %llu of them taken from the "
                      "prefetch queue), %llu ready, %llu waited on a "
-                     "prefetch (%.0f ms), %llu prefetches queued; %llu "
-                     "pipeline states (%.0f ms)\n",
+                     "prefetch (%.0f ms), %llu prefetches queued, %llu read "
+                     "from disk; %llu pipeline states (%.0f ms)\n",
                      window, static_cast<unsigned long long>(compiled),
                      compile_ms, static_cast<unsigned long long>(claimed),
                      static_cast<unsigned long long>(reused),
                      static_cast<unsigned long long>(waited), wait_ms,
                      static_cast<unsigned long long>(prefetched),
+                     static_cast<unsigned long long>(loaded),
                      static_cast<unsigned long long>(states), state_ms);
     }
 
@@ -538,6 +737,8 @@ private:
         std::mutex mutex;
         std::condition_variable cv;
         bool ready{false};
+        /// The thread that compiles it, unless Metal does on its own.
+        LentPriority work;
         id<MTLFunction> function{nil};
         std::string failure;
         /// A prefetch waiting in m_queue, not yet handed to Metal.
@@ -611,11 +812,13 @@ private:
             const Key key = job.key;
             const std::shared_ptr<Slot> slot = job.slot;
             const std::string entry = job.entry;
+            NSString* const text = metal_shader_source(job.source, job.entry, job.features);
+            MTLCompileOptions* const options =
+                metal_compile_options(job.math_mode, job.invariance);
             const auto submitted = std::chrono::steady_clock::now();
             compile_profile::begin(compile_profile::MetalLibrary);
-            [device newLibraryWithSource:metal_shader_source(job.source, job.entry, job.features)
-                                 options:metal_compile_options(job.math_mode,
-                                                               job.invariance)
+            [device newLibraryWithSource:text
+                                 options:options
                        completionHandler:^(id<MTLLibrary> library,
                                            NSError* error) {
                          compile_profile::end(compile_profile::MetalLibrary,
@@ -629,6 +832,7 @@ private:
                          // Metal can complete inline. In that case the
                          // current submitter loops instead of recursing.
                          pump(device);
+                         if (library != nil) StoredLibrary(device, text, options).keep(library);
                        }];
         }
     }
@@ -680,18 +884,19 @@ private:
                         : "entry point '" + entry + "' not found";
             }
             slot->ready = true;
+            slot->work.end();
         }
         slot->cv.notify_all();
         if (function != nil) retire_oldest(key);
     }
 
     /// Bound the retained functions. Each holds its MTLLibrary (~1.7 MB
-    /// measured: Hogwarts Legacy's 14k functions were most of a 24 GB
-    /// footprint). A finished function past kRetainedFunctions is released,
-    /// oldest first; asking for it again compiles it from Metal's on-disk
-    /// cache. One still compiling or waited on is never retired (its slot is
-    /// shared). Render states keep their own references to the functions
-    /// they were built from (SynchronousRenderStateCache::Slot).
+    /// measured: 14,000 functions were most of a 24 GB footprint). A finished
+    /// function past kRetainedFunctions is released, oldest first; asking for
+    /// it again compiles it from Metal's on-disk cache. One still compiling
+    /// or waited on is never retired (its slot is shared). Render states keep
+    /// their own references to the functions they were built from
+    /// (SynchronousRenderStateCache::Slot).
     void retire_oldest(const Key& finished) {
         std::lock_guard<std::mutex> lock(m_mutex);
         m_finished.push_back(finished);
@@ -719,6 +924,7 @@ private:
     std::atomic<u64> m_reused{0};
     std::atomic<u64> m_waited{0};
     std::atomic<u64> m_prefetched{0};
+    std::atomic<u64> m_loaded{0};
     std::atomic<u64> m_compile_ns{0};
     std::atomic<u64> m_wait_ns{0};
     std::atomic<u64> m_states{0};
@@ -757,6 +963,7 @@ class SynchronousRenderStateCache {
         std::mutex mutex;
         std::condition_variable cv;
         std::atomic<bool> ready{false};
+        LentPriority work;
         // Retain pointer identities for the entire cache entry lifetime.
         id<MTLDevice> device;
         id<MTLFunction> vertex;
@@ -795,6 +1002,8 @@ public:
         std::string{}.swap(key.shape.fragment_entry_point);
         key.shape.cache_key = 0;
         key.shape.synchronous_compile = true;
+        key.shape.compile_on_caller = false;
+        key.shape.deferred_compile = false;
         std::shared_ptr<Slot> slot;
         bool create = false;
         {
@@ -821,6 +1030,7 @@ public:
                 slot->device = device;
                 slot->vertex = pipeline.vertexFunction;
                 slot->fragment = pipeline.fragmentFunction;
+                slot->work.begin();  // nobody else has the slot yet
                 m_states.emplace(key, Entry{slot, ++m_clock});
                 create = true;
             }
@@ -834,6 +1044,7 @@ public:
                 slot->state = state;
                 slot->error = error != nullptr ? *error : nil;
                 slot->ready.store(true, std::memory_order_release);
+                slot->work.end();
             }
             slot->cv.notify_all();
             if (state == nil) {
@@ -845,9 +1056,16 @@ public:
             }
         }
         std::unique_lock lock(slot->mutex);
-        slot->cv.wait(lock, [&] { return slot->ready.load(std::memory_order_acquire); });
+        wait_until_ready(*slot, lock);
         if (error != nullptr) *error = slot->error;
         return slot->state;
+    }
+    void forget_for_test() {
+        std::lock_guard lock(m_mutex);
+        std::erase_if(m_states, [](const auto& entry) {
+            return entry.second.slot.use_count() == 1 &&
+                   entry.second.slot->ready.load(std::memory_order_acquire);
+        });
     }
 private:
     static constexpr usize kRetainedStates = 512;
@@ -1083,8 +1301,9 @@ void configure_color_attachments(MTLRenderPipelineDescriptor* pipeline,
         target.alphaBlendOperation = metal_blend_operation(independent
             ? desc.blend_operations_alpha[slot]
             : desc.blend_operation_alpha);
-        target.writeMask = metal_color_write_mask(independent
-            ? desc.color_write_masks[slot] : desc.color_write_mask);
+        target.writeMask = metal_color_write_mask(
+            independent || slot != 0 ? desc.color_write_masks[slot]
+                                     : desc.color_write_mask);
     }
 }
 
@@ -1208,6 +1427,13 @@ void report_failed_pipeline_state(NSError* error,
 
 } // namespace
 
+void forget_compiled_pipelines_for_test() {
+    @autoreleasepool {
+        SynchronousRenderStateCache::instance().forget_for_test();
+        MetalFunctionCache::instance().forget_for_test();
+    }
+}
+
 id<MTLFunction> metal_cached_shader_function(
     id<MTLDevice> device, const std::string& source, const std::string& entry,
     BackendMathMode math_mode, bool invariance, bool wait, std::string& failure) {
@@ -1225,6 +1451,21 @@ MetalBackendPipeline::MetalBackendPipeline(void* device,
     @autoreleasepool {
         id<MTLDevice> mtl_device = (__bridge id<MTLDevice>)device;
         if (mtl_device == nil) return;
+        if (desc.deferred_compile && !desc.dynamic_vertex_strides) {
+            const unsigned features = enabled_sampler_features();
+            const auto job = std::make_shared<BackendPipelineDesc>(desc);
+            job->deferred_compile = false;
+            m_state = start_deferred_pipeline_state([mtl_device, job, features]() -> void* {
+                const ScopedSamplerFeatures scoped(features);
+                MetalBackendPipeline built((__bridge void*)mtl_device, *job);
+                return built.release_state();
+            });
+            keep_for_rebuild(device, desc,
+                             sampler_features_in_msl(desc.vertex_shader_msl) |
+                                 sampler_features_in_msl(desc.fragment_shader_msl),
+                             features);
+            return;
+        }
         const std::string linked_vertex_msl = linked_vertex_source(desc);
         // Read once: the functions below compile with it, and a pipeline
         // built without the MIN/MAX reduction rebuilds itself later.
@@ -1246,12 +1487,13 @@ MetalBackendPipeline::MetalBackendPipeline(void* device,
         // draw waits for the slower one, not for their sum. get() below
         // reuses a compile already running and only compiles inline when
         // the prefetch is still sitting in the queue.
-        if (!linked_vertex_msl.empty()) {
+        const bool together = !desc.compile_on_caller;
+        if (together && !linked_vertex_msl.empty()) {
             MetalFunctionCache::instance().prefetch(
                 mtl_device, linked_vertex_msl, desc.vertex_entry_point,
                 desc.vertex_math_mode, desc.preserve_invariance);
         }
-        if (desc.rasterization_enabled && !desc.fragment_shader_msl.empty()) {
+        if (together && desc.rasterization_enabled && !desc.fragment_shader_msl.empty()) {
             MetalFunctionCache::instance().prefetch(
                 mtl_device, desc.fragment_shader_msl, desc.fragment_entry_point,
                 desc.fragment_math_mode, false);
@@ -1381,30 +1623,68 @@ MetalBackendPipeline::MetalBackendPipeline(void* device,
         }
         m_state = (__bridge_retained void*)state;
         m_dynamic_vertex_strides = dynamic_stride != 0;
-        if ((source_features & ~compiled_features) != 0) {
-            BackendPipelineDesc kept = desc;
-            // Assigning an empty string frees the buffer; clear() would
-            // keep each copy's capacity alive inside the rebuild closure.
-            kept.vertex_shader_msl = std::string();
-            kept.fragment_shader_msl = std::string();
-            kept.synchronous_compile = true;
-            kept.cache_key = 0;
-            auto vertex = intern_msl_source(desc.vertex_shader_msl);
-            auto fragment = intern_msl_source(desc.fragment_shader_msl);
-            m_sampler_features = std::make_unique<SamplerFeatureRebuild>(
-                source_features, compiled_features, [device, kept = std::move(kept), vertex, fragment]() mutable -> void* {
-                    kept.vertex_shader_msl = vertex->str();
-                    kept.fragment_shader_msl = fragment->str();
-                    MetalBackendPipeline fresh(device, kept);
-                    return fresh.release_state();
-                });
-        }
+        keep_for_rebuild(device, desc, source_features, compiled_features);
         if (m_dynamic_vertex_strides) {
             for (unsigned slot = 0; slot < layout_used.size() && slot < 32; ++slot) {
                 if (layout_used[slot]) m_dynamic_stream_mask |= 1u << slot;
             }
         }
     }
+}
+
+void MetalBackendPipeline::keep_for_rebuild(void* device, const BackendPipelineDesc& desc,
+                                            unsigned source_features,
+                                            unsigned compiled_features) {
+    if ((source_features & ~compiled_features) == 0) return;
+    BackendPipelineDesc kept = desc;
+    // Assigning an empty string frees the buffer; clear() would
+    // keep each copy's capacity alive inside the rebuild closure.
+    kept.vertex_shader_msl = std::string();
+    kept.fragment_shader_msl = std::string();
+    kept.synchronous_compile = true;
+    kept.deferred_compile = false;
+    kept.cache_key = 0;
+    auto vertex = intern_packed(desc.vertex_shader_msl);
+    auto fragment = intern_packed(desc.fragment_shader_msl);
+    m_sampler_features = std::make_unique<SamplerFeatureRebuild>(
+        source_features, compiled_features,
+        [device, kept = std::move(kept), vertex, fragment]() mutable -> void* {
+            kept.vertex_shader_msl = vertex->str();
+            kept.fragment_shader_msl = fragment->str();
+            MetalBackendPipeline fresh(device, kept);
+            return fresh.release_state();
+        });
+}
+
+void* start_deferred_pipeline_state(std::function<void*()> build) {
+    // First come, first built. A build mostly waits for Metal's compiler,
+    // which runs as many compiles at once as the Mac has cores.
+    static NSOperationQueue* const queue = [] {
+        NSOperationQueue* made = [[NSOperationQueue alloc] init];
+        made.name = @"dev.vitreo.pipeline-states";
+        made.qualityOfService = NSQualityOfServiceUserInitiated;
+        made.maxConcurrentOperationCount =
+            std::clamp<unsigned>(std::thread::hardware_concurrency() * 3 / 4, 2u, 12u);
+        return made;
+    }();
+    NSBlockOperation* const operation = [[NSBlockOperation alloc] init];
+    VitreoDeferredPipelineState* const pending =
+        [[VitreoDeferredPipelineState alloc] initWithOperation:operation];
+    const auto work = std::make_shared<std::function<void*()>>(std::move(build));
+    [operation addExecutionBlock:^{
+      @autoreleasepool {
+          [pending finish:(__bridge_transfer id)(*work)()];
+      }
+    }];
+    [queue addOperation:operation];
+    return (__bridge_retained void*)pending;
+}
+
+void* metal_pipeline_state_of(void* recorded) noexcept {
+    if (recorded == nullptr) return nullptr;
+    static const Class deferred = [VitreoDeferredPipelineState class];
+    if (object_getClass((__bridge id)recorded) != deferred) return recorded;
+    return (__bridge void*)[(__bridge VitreoDeferredPipelineState*)recorded wait];
 }
 
 namespace {
@@ -1461,64 +1741,6 @@ void* metal_depth_free_twin(void* render_pipeline_state) noexcept {
 
 void release_retained_metal_object(void* object) {
     if (object != nullptr) CFRelease(object);
-}
-
-PackedMslSource::PackedMslSource(const std::string& text) : m_size(text.size()) {
-    if (!text.empty()) {
-        // LZ4 never needs more than size + size / 255 + 16 bytes.
-        m_packed.resize(text.size() + text.size() / 255 + 64);
-        const usize written = compression_encode_buffer(
-            m_packed.data(), m_packed.size(),
-            reinterpret_cast<const u8*>(text.data()), text.size(), nullptr,
-            COMPRESSION_LZ4);
-        if (written != 0 && written < text.size()) {
-            m_packed.resize(written);
-        } else {
-            m_packed.assign(text.begin(), text.end());
-            m_raw = true;
-        }
-    }
-    m_packed.shrink_to_fit();
-}
-
-std::string PackedMslSource::str() const {
-    if (m_raw || m_size == 0) {
-        return std::string(reinterpret_cast<const char*>(m_packed.data()), m_packed.size());
-    }
-    std::string text(m_size, '\0');
-    const usize read = compression_decode_buffer(
-        reinterpret_cast<u8*>(text.data()), text.size(), m_packed.data(),
-        m_packed.size(), nullptr, COMPRESSION_LZ4);
-    if (read != m_size) {
-        std::fprintf(stderr, "[metal] PackedMslSource: LZ4 decode returned %zu of %zu bytes\n",
-                     static_cast<size_t>(read), static_cast<size_t>(m_size));
-        std::abort();
-    }
-    return text;
-}
-
-bool PackedMslSource::same_text(const std::string& text) const {
-    return text.size() == m_size && str() == text;
-}
-
-std::shared_ptr<const PackedMslSource> intern_msl_source(const std::string& text) {
-    static std::mutex mutex;
-    static auto* table = new std::unordered_map<
-        size_t, std::vector<std::weak_ptr<const PackedMslSource>>>();
-    const size_t hash = std::hash<std::string>{}(text);
-    std::lock_guard<std::mutex> lock(mutex);
-    auto& bucket = (*table)[hash];
-    for (auto it = bucket.begin(); it != bucket.end();) {
-        if (auto held = it->lock()) {
-            if (held->same_text(text)) return held;
-            ++it;
-        } else {
-            it = bucket.erase(it);
-        }
-    }
-    auto held = std::make_shared<const PackedMslSource>(text);
-    bucket.push_back(held);
-    return held;
 }
 
 std::unique_ptr<BackendPipeline> MetalDevice::create_pipeline(

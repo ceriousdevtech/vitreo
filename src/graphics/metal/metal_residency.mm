@@ -63,6 +63,10 @@ struct MetalResidency::State {
     std::unordered_map<void*, Root> roots;
     /// Roots whose last use ended since the last commit.
     std::vector<void*> removed;
+    /// The second queue, and the roots only its work up to a generation may
+    /// still use.
+    void* second_queue{nullptr};
+    std::vector<std::pair<u64, std::vector<void*>>> awaiting_second;
 };
 
 MetalResidency& MetalResidency::instance() {
@@ -190,37 +194,78 @@ bool MetalResidency::has_pending_removals() const {
 
 void MetalResidency::on_commit(void* command_buffer) {
     if (m_set == nullptr || command_buffer == nullptr) return;
+    id<MTLCommandBuffer> buffer = (__bridge id<MTLCommandBuffer>)command_buffer;
     std::vector<void*> removed;
     {
         std::lock_guard<std::mutex> lock(m_state->mutex);
         if (m_state->removed.empty()) return;
+        if (m_state->second_queue != nullptr &&
+            (__bridge void*)buffer.commandQueue == m_state->second_queue) {
+            return;
+        }
         removed.swap(m_state->removed);
     }
-    id<MTLCommandBuffer> buffer = (__bridge id<MTLCommandBuffer>)command_buffer;
     void* const set_handle = m_set;
     State* const state = m_state;
+    // Taken after the roots: whatever the second queue was given that may use
+    // them is at or before it.
+    const u64 second = MetalSubmitQueue::instance().independent_generation();
     auto list = std::make_shared<std::vector<void*>>(std::move(removed));
     [buffer addCompletedHandler:^(id<MTLCommandBuffer>) {
-        std::vector<void*> released;
-        {
+        if (second != 0) {
             std::lock_guard<std::mutex> lock(state->mutex);
-            id<MTLResidencySet> set = (__bridge id<MTLResidencySet>)set_handle;
-            for (void* root : *list) {
-                const auto r = state->roots.find(root);
-                if (r == state->roots.end()) continue;
-                r->second.queued = false;
-                // In use again since: it stays in the set.
-                if (r->second.count != 0) continue;
-                if (r->second.in_set) {
-                    [set removeAllocation:(__bridge id<MTLAllocation>)root];
-                    released.push_back(root);
-                }
-                state->roots.erase(r);
+            // Marked complete before independent_completed() takes this lock:
+            // one of the two sees the other.
+            if (!MetalSubmitQueue::instance().independent_complete(second)) {
+                state->awaiting_second.emplace_back(second, std::move(*list));
+                return;
             }
-            if (!released.empty()) [set commit];
         }
-        for (void* root : released) CFRelease(root);
+        remove_roots(*state, set_handle, *list);
     }];
+}
+
+void MetalResidency::remove_roots(State& state, void* set_handle, const std::vector<void*>& roots) {
+    std::vector<void*> released;
+    {
+        std::lock_guard<std::mutex> lock(state.mutex);
+        id<MTLResidencySet> set = (__bridge id<MTLResidencySet>)set_handle;
+        for (void* root : roots) {
+            const auto r = state.roots.find(root);
+            if (r == state.roots.end()) continue;
+            r->second.queued = false;
+            // In use again since: it stays in the set.
+            if (r->second.count != 0) continue;
+            if (r->second.in_set) {
+                [set removeAllocation:(__bridge id<MTLAllocation>)root];
+                released.push_back(root);
+            }
+            state.roots.erase(r);
+        }
+        if (!released.empty()) [set commit];
+    }
+    for (void* root : released) CFRelease(root);
+}
+
+void MetalResidency::add_queue(void* command_queue) {
+    if (m_set == nullptr) return;
+    [(__bridge id<MTLCommandQueue>)command_queue addResidencySet:(__bridge id<MTLResidencySet>)m_set];
+    std::lock_guard<std::mutex> lock(m_state->mutex);
+    m_state->second_queue = command_queue;
+}
+
+void MetalResidency::independent_completed(u64 generation) {
+    if (m_set == nullptr) return;
+    std::vector<void*> roots;
+    {
+        std::lock_guard<std::mutex> lock(m_state->mutex);
+        std::erase_if(m_state->awaiting_second, [&](const auto& waiting) {
+            if (waiting.first > generation) return false;
+            roots.insert(roots.end(), waiting.second.begin(), waiting.second.end());
+            return true;
+        });
+    }
+    if (!roots.empty()) remove_roots(*m_state, m_set, roots);
 }
 
 #pragma clang diagnostic pop

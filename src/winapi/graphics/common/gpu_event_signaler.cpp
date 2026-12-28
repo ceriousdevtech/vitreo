@@ -21,9 +21,11 @@ GpuEventSignaler::~GpuEventSignaler() {
         m_stop = true;
     }
     m_word->wake();
-    m_completion_cv.notify_all();
     if (m_thread.joinable()) m_thread.join();
-    if (m_completion_thread.joinable()) m_completion_thread.join();
+    for (CompletionLane* lane : {&m_completions, &m_independent_completions}) {
+        lane->cv.notify_all();
+        if (lane->thread.joinable()) lane->thread.join();
+    }
 }
 
 void GpuEventSignaler::set_signal_function(SignalFn fn) {
@@ -107,29 +109,28 @@ void GpuEventSignaler::signal_after(
         signal_now(event_handle);
         return;
     }
-    {
-        std::lock_guard<std::mutex> lock(m_mutex);
-        m_completions.push_back({nullptr, 0, std::move(completion), event_handle});
-        ensure_completion_thread_locked();
-    }
-    m_completion_cv.notify_one();
+    add_completion(m_completions, {nullptr, 0, std::move(completion), event_handle});
 }
 
 void GpuEventSignaler::run_after(
     std::shared_ptr<::vitreo::graphics::GpuCompletion> completion,
-    std::function<void()> action) {
+    std::function<void()> action, Order order) {
     if (!action) return;
     if (!completion) {
         action();
         return;
     }
+    add_completion(order == Order::Independent ? m_independent_completions : m_completions,
+                   {nullptr, 0, std::move(completion), 0, std::move(action)});
+}
+
+void GpuEventSignaler::add_completion(CompletionLane& lane, Request request) {
     {
         std::lock_guard<std::mutex> lock(m_mutex);
-        m_completions.push_back(
-            {nullptr, 0, std::move(completion), 0, std::move(action)});
-        ensure_completion_thread_locked();
+        lane.requests.push_back(std::move(request));
+        if (!lane.thread.joinable()) lane.thread = std::thread([this, &lane] { run_completions(lane); });
     }
-    m_completion_cv.notify_one();
+    lane.cv.notify_one();
 }
 
 void GpuEventSignaler::cancel(const ::vitreo::graphics::BackendFence* fence) {
@@ -169,7 +170,8 @@ void GpuEventSignaler::rebind(const ::vitreo::graphics::BackendFence* from,
 
 usize GpuEventSignaler::pending() const {
     std::lock_guard<std::mutex> lock(m_mutex);
-    return m_pending.size() + m_completions.size();
+    return m_pending.size() + m_completions.requests.size() +
+           m_independent_completions.requests.size();
 }
 
 void GpuEventSignaler::ensure_thread_locked() {
@@ -177,20 +179,15 @@ void GpuEventSignaler::ensure_thread_locked() {
     m_thread = std::thread([this] { run(); });
 }
 
-void GpuEventSignaler::ensure_completion_thread_locked() {
-    if (m_completion_thread.joinable()) return;
-    m_completion_thread = std::thread([this] { run_completions(); });
-}
-
-void GpuEventSignaler::run_completions() {
+void GpuEventSignaler::run_completions(CompletionLane& lane) {
     run_ahead_of_guest_threads("vitreo-gpu-completion");
     for (;;) {
         std::shared_ptr<::vitreo::graphics::GpuCompletion> completion;
         {
             std::unique_lock<std::mutex> lock(m_mutex);
-            m_completion_cv.wait(lock, [this] { return m_stop || !m_completions.empty(); });
+            lane.cv.wait(lock, [&] { return m_stop || !lane.requests.empty(); });
             if (m_stop) return;
-            completion = m_completions.front().completion;
+            completion = lane.requests.front().completion;
         }
         // Outside the lock: new requests keep arriving behind this one.
         (void)completion->wait();
@@ -199,11 +196,11 @@ void GpuEventSignaler::run_completions() {
         SignalFn signal;
         {
             std::lock_guard<std::mutex> lock(m_mutex);
-            Request& done = m_completions.front();
+            Request& done = lane.requests.front();
             action = std::move(done.action);
             event_handle = done.event_handle;
             signal = m_signal;
-            m_completions.pop_front();
+            lane.requests.pop_front();
         }
         if (action) {
             action();

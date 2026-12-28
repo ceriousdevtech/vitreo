@@ -24,6 +24,8 @@ inline constexpr u32 kCryptEPendingClose = 0x8009200Fu;
 inline constexpr u32 kCryptENoKeyProperty = 0x8009200Bu;
 inline constexpr u32 kNteBadAlgid = 0x80090008u;
 inline constexpr u32 kNteBadSignature = 0x80090006u;
+inline constexpr u32 kNoUnicodeTranslation = 1113;  // ERROR_NO_UNICODE_TRANSLATION
+inline constexpr u32 kEndOfMedia = 1100;            // ERROR_END_OF_MEDIA
 } // namespace err
 
 /// One `[vitreo] UNIMPLEMENTED <dll>!<api>: <case>` line per distinct case.
@@ -78,6 +80,9 @@ void impl_CertDeleteCertificateFromStore(
 void impl_CertCreateCertificateContext(Marshaler& m, Crypt32Manager& mgr);
 void impl_CertComparePublicKeyInfo(Marshaler& m);
 void impl_CertGetIntendedKeyUsage(Marshaler& m);
+void impl_CertGetPublicKeyLength(Marshaler& m);
+void impl_CertRDNValueToStrA(Marshaler& m);
+void impl_CertRDNValueToStrW(Marshaler& m);
 
 /// A SignerInfo's signed attributes against @p cert and the content they
 /// digest: 0, or STATUS_INVALID_SIGNATURE / CRYPT_E_HASH_VALUE

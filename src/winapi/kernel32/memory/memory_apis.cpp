@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
 /// @file memory_apis.cpp
-/// @brief IsBadWritePtr, GlobalMemoryStatusEx and GlobalMemoryStatus.
+/// @brief GlobalMemoryStatusEx and GlobalMemoryStatus.
 ///
 /// The pointer-validity probe and the two physical/virtual memory status
 /// queries, both filled from host memory statistics.
@@ -79,13 +79,6 @@ namespace vitreo::winapi::inline kernel32 {
 // =============================================================================
 // Memory
 // =============================================================================
-
-void Kernel32ExtManager::impl_IsBadWritePtr(Marshaler& m) {
-    // BOOL IsBadWritePtr(LPVOID lp, UINT_PTR ucb)
-    (void)m.arg_ptr(0);
-    (void)m.arg(1);
-    m.set_return(0); // FALSE -- memory is writable
-}
 
 void Kernel32ExtManager::impl_GlobalMemoryStatusEx(Marshaler& m) {
     // BOOL GlobalMemoryStatusEx(LPMEMORYSTATUSEX lpBuffer)

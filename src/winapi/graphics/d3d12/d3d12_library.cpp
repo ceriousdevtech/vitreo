@@ -26,6 +26,8 @@
 #include "core/memory/guest_memory.hpp"
 
 #include <vitreo/hash.hpp>
+#include <algorithm>
+#include <array>
 #include <cstdio>
 #include <cstring>
 
@@ -89,6 +91,7 @@ u64 Frontend::library_adapter_key() const {
 }
 
 std::vector<u8> Frontend::serialize_library(const PipelineLibrary& library) const {
+    std::lock_guard hold(library.mutex);
     std::vector<u8> entries;
     for (const auto& entry : library.entries) {
         put_u32(entries, static_cast<u32>(entry.name.size()));
@@ -151,7 +154,7 @@ u32 Frontend::deserialize_library(const std::vector<u8>& blob,
         entry.compute = p[8] != 0;
         entry.from_stream = p[9] != 0;
         p += 12;
-        library.entries.push_back(std::move(entry));
+        library.add(std::move(entry));
     }
     if (p != end) return E_INVALIDARG;
     return S_OK;
@@ -160,11 +163,20 @@ u32 Frontend::deserialize_library(const std::vector<u8>& blob,
 bool Frontend::read_wide_name(GuestAddr address, std::u16string& out) const {
     out.clear();
     if (address == 0) return false;
-    for (u32 index = 0; index < 4096; ++index) {
-        const auto unit = m_memory.read_u16(address + index * 2);
-        if (unit.is_err()) return false;
-        if (unit.value() == 0) return true;
-        out.push_back(static_cast<char16_t>(unit.value()));
+    // A block at a time that stays inside one page, so nothing behind the
+    // name's end is asked for that might not be there.
+    std::array<Byte, 128> block{};
+    for (u32 units = 0; units < 4096;) {
+        const u64 to_page_end = 0x1000u - (address & 0xFFFu);
+        const usize bytes = to_page_end < 2 ? 2 : std::min<u64>(to_page_end & ~u64{1}, block.size());
+        if (m_memory.read_bytes(address, block.data(), bytes).is_err()) return false;
+        for (usize at = 0; at < bytes; at += 2, ++units) {
+            const auto unit = static_cast<char16_t>(static_cast<u8>(block[at]) |
+                                                    (static_cast<u8>(block[at + 1]) << 8));
+            if (unit == 0) return true;
+            out.push_back(unit);
+        }
+        address += bytes;
     }
     return false;
 }
@@ -215,15 +227,14 @@ void Frontend::pipeline_library_load(Marshaler& m, PipelineLibrary& library,
     const GuestAddr out = m.arg_ptr(4);
     if (out != 0) (void)write_pointer(out, 0);
     std::u16string name;
-    PipelineLibrary::Entry* entry = nullptr;
+    bool stored = false;
     if (read_wide_name(m.arg_ptr(1), name)) {
-        for (auto& candidate : library.entries) {
-            if (candidate.name == name) entry = &candidate;
-        }
+        std::lock_guard hold(library.mutex);
+        stored = library.find(name) != nullptr;
     }
     Device* device = find<Device>(library.device, Kind::Device);
     // Measured: a name never stored is E_INVALIDARG.
-    if (entry == nullptr || device == nullptr) {
+    if (!stored || device == nullptr) {
         m.set_return(refuse(E_INVALIDARG,
                             "ID3D12PipelineLibrary::Load*: %s",
                             device == nullptr ? "the library's device is gone"
@@ -241,17 +252,24 @@ void Frontend::pipeline_library_load(Marshaler& m, PipelineLibrary& library,
         create_pipeline_state(m, *device, 2, &built);
     }
     if (!built) return;  // the creator's own failure is already returned
+    // One that is not handed out goes the way of a released one.
+    struct Unused {
+        BuildPool& pool;
+        std::unique_ptr<PipelineState>& pipeline;
+        ~Unused() {
+            if (pipeline) pool.retire(std::move(pipeline));
+        }
+    } unused{m_build_pool, built};
     // The build ran outside the frontend lock (build_pipeline_unlocked):
     // another thread may have stored into this library (moving its entries)
     // or released it meanwhile.
     PipelineLibrary* current = find_serial<PipelineLibrary>(
         library_address, library_serial, Kind::PipelineLibrary);
-    entry = nullptr;
-    if (current != nullptr) {
-        for (auto& candidate : current->entries) {
-            if (candidate.name == name) entry = &candidate;
-        }
-    }
+    // Held until the entry names the pipeline handed out: of two threads that
+    // load one name, the second gets the first one's.
+    std::unique_lock<std::mutex> hold;
+    if (current != nullptr) hold = std::unique_lock(current->mutex);
+    PipelineLibrary::Entry* const entry = current != nullptr ? current->find(name) : nullptr;
     if (entry == nullptr) {
         m.set_return(refuse(E_INVALIDARG,
                             "ID3D12PipelineLibrary::Load*: the library or its entry went away "
@@ -291,7 +309,8 @@ void Frontend::pipeline_library_load(Marshaler& m, PipelineLibrary& library,
         m.set_return(E_POINTER);
         return;
     }
-    const u32 hr = return_new_object(std::move(built), m.arg_ptr(3), out);
+    const u32 hr = return_new_object(std::move(built), m.arg_ptr(3), out,
+                                     m_lock.mode() == FrontendRwLock::Mode::Shared);
     if (hr == S_OK) {
         GuestAddr address = 0;
         (void)read_pointer(out, address);
@@ -318,11 +337,10 @@ void Frontend::pipeline_library_method(Marshaler& m, PipelineLibrary& library,
             m.set_return(E_INVALIDARG);
             return;
         }
-        for (const auto& entry : library.entries) {
-            if (entry.name == name) {
-                m.set_return(E_INVALIDARG);
-                return;
-            }
+        std::lock_guard hold(library.mutex);
+        if (library.find(name) != nullptr) {
+            m.set_return(E_INVALIDARG);
+            return;
         }
         PipelineLibrary::Entry entry;
         entry.name = std::move(name);
@@ -331,7 +349,7 @@ void Frontend::pipeline_library_method(Marshaler& m, PipelineLibrary& library,
         entry.from_stream = pso->from_stream;
         entry.live = pso->address;
         entry.live_serial = pso->serial;
-        library.entries.push_back(std::move(entry));
+        library.add(std::move(entry));
         m.set_return(S_OK);
         return;
     }

@@ -81,7 +81,6 @@ struct D3D9Manager::SceneDispatch {
         u32 rt_h{0};
         u32 rt_level{0};
         std::vector<std::array<u32, 4>> areas;
-        bool whole_target{false};
         bool to_back_buffer{false};
         ::vitreo::graphics::BackendTexture2D* rt_color{nullptr};
         std::array<::vitreo::graphics::BackendTexture2D*, 4> rt_colors{};
@@ -91,7 +90,11 @@ struct D3D9Manager::SceneDispatch {
         std::array<std::array<u8, 16>, 4> color_texels{};
         std::array<unsigned, 4> color_texel_bytes{};
         std::array<unsigned, 4> color_levels{};
-        ::vitreo::graphics::BackendTexture2D* depth_target{nullptr};
+        std::array<::vitreo::graphics::BackendTexture2D*, 4> partial_targets{};
+        DepthAttachment depth;
+        bool clear_depth{false};
+        bool clear_stencil{false};
+        std::vector<std::array<u32, 4>> depth_rects;
     };
 
     [[gnu::always_inline]] void set_render_target() {
@@ -150,10 +153,11 @@ struct D3D9Manager::SceneDispatch {
                              target->surface->height, target->surface->format);
             }
         }
-        // IDirect3DDevice9::SetRenderTarget resets both the viewport and the
-        // scissor rectangle to the complete target. This applies to every
-        // successful call, including rebinding the surface already current.
-        if (target != nullptr) {
+        mgr.draw_capture_note("V target %u %08x\n", index, surface);
+        // Target 0 takes the viewport and the scissor rectangle along to its
+        // full size, also when it is the surface already bound; targets 1 to
+        // 3 leave both alone (tools/oracle_probe/d3d9_viewport_reset_probe).
+        if (index == 0) {
             state.viewport = {0u, 0u, target->surface->width,
                               target->surface->height, f32_bits(0.0f),
                               f32_bits(1.0f)};
@@ -199,9 +203,14 @@ struct D3D9Manager::SceneDispatch {
             m.set_return(D3D_OK);
             return;
         }
-        if (surface != 0) (void)mgr.add_ref(surface);
+        // The automatic depth stencil's base reference is device ownership,
+        // not the binding, as for the back buffer.
+        if (surface != 0 && surface != state.implicit_depth_stencil_surface) {
+            (void)mgr.add_ref(surface);
+        }
         mgr.flush_render_pass(state);
-        if (state.depth_stencil_surface != 0) {
+        if (state.depth_stencil_surface != 0 &&
+            state.depth_stencil_surface != state.implicit_depth_stencil_surface) {
             (void)mgr.release(state.depth_stencil_surface);
         }
         state.depth_stencil_surface = surface;
@@ -344,8 +353,9 @@ struct D3D9Manager::SceneDispatch {
                          static_cast<i64>(state.viewport[0]) + state.viewport[2],
                          static_cast<i64>(state.viewport[1]) + state.viewport[3]};
         clip_clear_area(region, {0, 0, c.rt_w, c.rt_h});
-        if (const auto it = state.render_states.find(d3d9_draw_detail::D3DRS_SCISSORTESTENABLE);
-            it != state.render_states.end() && it->second != 0) {
+        if (const u32* const scissor_test = state.render_states.find(
+                d3d9_draw_detail::D3DRS_SCISSORTESTENABLE);
+            scissor_test != nullptr && *scissor_test != 0) {
             clip_clear_area(region, {state.scissor[0], state.scissor[1], state.scissor[2],
                                      state.scissor[3]});
         }
@@ -372,9 +382,6 @@ struct D3D9Manager::SceneDispatch {
     /// Resolve the bound colour targets and read the depth and stencil
     /// values.
     [[gnu::always_inline]] void clear_resolve_targets(ClearCall& c) {
-        c.whole_target = c.areas.size() == 1 && c.areas[0][0] == 0 &&
-                         c.areas[0][1] == 0 && c.areas[0][2] == c.rt_w &&
-                         c.areas[0][3] == c.rt_h;
         c.to_back_buffer =
             state.render_target_surface == 0 ||
             state.render_target_surface == state.back_buffer_surface;
@@ -425,53 +432,89 @@ struct D3D9Manager::SceneDispatch {
         return true;
     }
 
-    /// Decide whether the clear stays partial, with each target's clear
-    /// texel, or widens to the whole target.
-    [[gnu::always_inline]] void clear_plan_partial(ClearCall& c) {
+    /// Report a clear that covers more than Windows clears, a few times.
+    static void clear_report_widened(const ClearCall& c, const char* what) {
+        static int reported = 0;
+        if (reported++ < 4) {
+            std::fprintf(stderr,
+                         "[vitreo] UNIMPLEMENTED d3d9!Clear: a %ux%u part of %s "
+                         "(all of it is cleared)\n",
+                         c.areas[0][2], c.areas[0][3], what);
+        }
+    }
+
+    /// Whether the clear area is all of a @p width x @p height surface.
+    [[nodiscard]] static bool clear_covers(const std::vector<std::array<u32, 4>>& areas,
+                                           u32 width, u32 height) {
+        return areas.size() == 1 && areas[0] == std::array<u32, 4>{0, 0, width, height};
+    }
+
+    /// Decide whether the colour clear is partial, with each target's clear
+    /// texel, or covers the whole targets.
+    [[gnu::always_inline]] void clear_plan_color(ClearCall& c) {
+        if ((c.flags & D3DCLEAR_TARGET) == 0 || clear_covers(c.areas, c.rt_w, c.rt_h)) {
+            return;
+        }
         // A partial clear is a fill per rectangle, which needs single-sample
-        // textures in a format whose clear texel is known. Otherwise widen
-        // to the whole target, as before, and say so once.
-        c.partial = !c.whole_target;
+        // textures in a format whose clear texel is known.
         const char* widened = nullptr;
-        if (c.partial && c.to_back_buffer) widened = "the back buffer";
-        if (c.partial && widened == nullptr && (c.flags & D3DCLEAR_TARGET) != 0) {
-            for (u32 slot = 0; slot < c.rt_colors.size() && widened == nullptr; ++slot) {
-                ::vitreo::graphics::BackendTexture2D* target = c.rt_colors[slot];
-                if (target == nullptr) continue;
-                const u32 surface_id =
-                    slot == 0 ? state.render_target_surface : state.render_target_surfaces[slot];
-                ComObject* surface = mgr.find(surface_id, D3D9InterfaceId::Surface);
-                if (target->desc().sample_count > 1) {
-                    widened = "a multisampled render target";
-                } else if (surface == nullptr || !surface->surface ||
-                           !d3d9_encode_clear_texel(surface->surface->format,
-                                                    target->desc().pixel_format,
-                                                    unpack_d3dcolor(c.color), c.color,
-                                                    c.color_texels[slot],
-                                                    c.color_texel_bytes[slot])) {
-                    widened = "a render target format without a clear texel";
-                } else {
-                    c.color_levels[slot] = slot == 0 ? c.rt_level : surface->surface->level;
-                }
+        for (u32 slot = 0; slot < c.rt_colors.size() && widened == nullptr; ++slot) {
+            const u32 bound =
+                slot == 0 ? state.render_target_surface : state.render_target_surfaces[slot];
+            const u32 surface_id = slot == 0 && bound == 0 ? state.back_buffer_surface : bound;
+            if (surface_id == 0) continue;
+            ComObject* surface = mgr.find(surface_id, D3D9InterfaceId::Surface);
+            ::vitreo::graphics::BackendTexture2D* target = c.rt_colors[slot];
+            if (slot == 0 && c.to_back_buffer && surface != nullptr && surface->surface) {
+                target = surface->surface->swap_chain_color;
+            }
+            if (target == nullptr) {
+                widened = "a render target without a texture";
+            } else if (target->desc().sample_count > 1) {
+                widened = "a multisampled render target";
+            } else if (surface == nullptr || !surface->surface ||
+                       !d3d9_encode_clear_texel(surface->surface->format,
+                                                target->desc().pixel_format,
+                                                unpack_d3dcolor(c.color), c.color,
+                                                c.color_texels[slot],
+                                                c.color_texel_bytes[slot])) {
+                widened = "a render target whose format has no clear texel";
+            } else {
+                c.color_levels[slot] = slot == 0 ? c.rt_level : surface->surface->level;
+                c.partial_targets[slot] = target;
             }
         }
-        if (c.partial && widened == nullptr &&
-            (c.flags & (D3DCLEAR_ZBUFFER | D3DCLEAR_STENCIL)) != 0) {
-            c.depth_target = mgr.resolve_depth_attachment(state, c.rt_w, c.rt_h);
-            if (c.depth_target == nullptr || c.depth_target->desc().sample_count > 1) {
-                widened = "this depth-stencil surface";
-            }
+        c.partial = widened == nullptr;
+        if (widened != nullptr) clear_report_widened(c, widened);
+    }
+
+    /// Which planes of the bound depth stencil surface are cleared, and where.
+    [[gnu::always_inline]] void clear_plan_depth(ClearCall& c) {
+        if ((c.flags & (D3DCLEAR_ZBUFFER | D3DCLEAR_STENCIL)) == 0) return;
+        c.depth = mgr.depth_attachment(state);
+        if (c.depth.texture == nullptr) return;
+        c.clear_depth = (c.flags & D3DCLEAR_ZBUFFER) != 0;
+        c.clear_stencil = (c.flags & D3DCLEAR_STENCIL) != 0 && c.depth.has_stencil;
+        if (!c.clear_depth && !c.clear_stencil) {
+            c.depth = {};
+            return;
         }
-        if (widened != nullptr) {
-            c.partial = false;
-            static int reported = 0;
-            if (reported++ < 4) {
-                std::fprintf(stderr,
-                             "[d3d9] Clear: a %ux%u partial clear of %s is widened "
-                             "to the whole target\n",
-                             c.areas[0][2], c.areas[0][3], widened);
+        if (clear_covers(c.areas, c.depth.width, c.depth.height)) return;
+        if (c.depth.texture->desc().sample_count > 1) {
+            // Only the render target's own extent matters: everything of the
+            // surface that can be seen is cleared when that is covered.
+            if (!clear_covers(c.areas, c.rt_w, c.rt_h)) {
+                clear_report_widened(c, "a multisampled depth stencil surface");
             }
+            return;
         }
+        const ClearArea all{0, 0, c.depth.width, c.depth.height};
+        for (const auto& a : c.areas) {
+            add_clear_area(c.depth_rects, all,
+                           {a[0], a[1], static_cast<i64>(a[0]) + a[2],
+                            static_cast<i64>(a[1]) + a[3]});
+        }
+        if (c.depth_rects.empty()) c.depth = {};
     }
 
     /// Cube face a bound surface renders to (0 when it has none).
@@ -499,14 +542,19 @@ struct D3D9Manager::SceneDispatch {
         snap.depth = c.depth_value;
         snap.stencil = c.stencil;
         snap.to_back_buffer = c.to_back_buffer;
-        snap.swap_chain_depth = c.to_back_buffer && !mgr.back_buffer_depth_is_foreign(state);
+        snap.depth_target = c.depth.texture;
+        snap.depth_level = c.depth.level;
+        snap.depth_slice = c.depth.slice;
+        snap.clear_depth = c.clear_depth;
+        snap.clear_stencil = c.clear_stencil;
+        snap.depth_rects = std::move(c.depth_rects);
         snap.partial = c.partial;
         if (c.partial) {
+            snap.rt_colors = c.partial_targets;
             snap.rects = std::move(c.areas);
             snap.color_texels = c.color_texels;
             snap.color_texel_bytes = c.color_texel_bytes;
             snap.rt_color_levels = c.color_levels;
-            snap.depth_target = c.depth_target;
         }
         if (state.render_pass) {
             snap.pass_to_end = std::move(state.render_pass);
@@ -522,10 +570,9 @@ struct D3D9Manager::SceneDispatch {
             if (clear_bb_trace <= 32 || (clear_bb_trace & 0xFFu) == 0) {
                 VITREO_TRACE(
                     "[d3d9] Clear TARGET backbuffer #%u color=0x%08x "
-                    "flags=0x%x depth_pending=%u after-draw=%u "
+                    "flags=0x%x after-draw=%u "
                     "in_scene=%u frame=%llu\n",
                     clear_bb_trace, c.color, c.flags,
-                    state.depth_pending_clear ? 1u : 0u,
                     state.diagnostic_draw, state.in_scene ? 1u : 0u,
                     static_cast<unsigned long long>(
                         state.diagnostic_frame));
@@ -560,19 +607,14 @@ struct D3D9Manager::SceneDispatch {
         if (!clear_collect_areas(c)) return;
         clear_resolve_targets(c);
         if (!clear_check_targets(c)) return;
-        clear_plan_partial(c);
-
-        if ((c.flags & D3DCLEAR_ZBUFFER) != 0 && !c.partial) {
-            state.depth_clear_value = c.depth_value;
-            // Next begin_render_pass on T1 consumes this. Worker may also
-            // record swap-chain clear_depth; a redundant load-action clear
-            // is correct. Test backends reject clear_depth and rely on this.
-            state.depth_pending_clear = true;
-            // The depth cleared is the bound depth stencil surface's: the
-            // swap chain's only when that is the automatic one.
-            state.depth_pending_clear_back_buffer =
-                c.to_back_buffer && !mgr.back_buffer_depth_is_foreign(state);
-        }
+        clear_plan_color(c);
+        clear_plan_depth(c);
+        mgr.draw_capture_note("C %x %08x %g %x %08x %08x %u %u %u %u %u %d %d\n", c.flags,
+                              c.color, static_cast<double>(c.depth_value), c.stencil,
+                              state.render_target_surface, state.depth_stencil_surface,
+                              static_cast<u32>(c.areas.size()), c.areas[0][0], c.areas[0][1],
+                              c.areas[0][2], c.areas[0][3], c.partial ? 1 : 0,
+                              c.depth_rects.empty() ? 0 : 1);
 
         D3d9ClearSnapshot snap{};
         clear_fill_snapshot(c, snap);

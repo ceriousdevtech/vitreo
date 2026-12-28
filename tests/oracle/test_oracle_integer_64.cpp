@@ -524,8 +524,8 @@ TEST_F(OracleInteger64, PushfqPopfq) {
 // Intel SDM Vol. 2 PUSH/POP: a 66H operand-size override selects a 16-bit
 // operand in every mode, 64-bit included -- RSP moves by 2 and exactly two
 // bytes are transferred. Promoting these to the 8-byte default drifts RSP by
-// 6 per instruction, which is how an obfuscated Spotify.dll VM ended up
-// popping a qword straddling two stack slots.
+// 6 per instruction, and a later 8-byte pop then reads a qword that straddles
+// two stack slots.
 TEST_F(OracleInteger64, PushAxMovesRspByTwo) {
     State s = seed_state();
     s.gpr[4] = vitreo::oracle::kMemVa + 0x100;
@@ -560,7 +560,7 @@ TEST_F(OracleInteger64, PushImm16MovesRspByTwo) {
     run_triplet(s, {0x66, 0x68, 0x34, 0x12}, opts);  // push 0x1234
 }
 
-// The obfuscator shape that actually broke: a 16-bit push followed by a
+// A shape that obfuscated code uses: a 16-bit push followed by a
 // 64-bit pop leaves RSP 6 bytes higher and loads a qword that straddles the
 // two-byte slot, not the value pushed.
 TEST_F(OracleInteger64, PushAxThenPopRbxLeavesRspSixHigher) {

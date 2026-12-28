@@ -85,7 +85,7 @@ TEST_F(JitExecTest, DivRm32NativeRaisesDivideErrorWithoutCommitting) {
     m_cpu->gpr.set32(ECX, 5); // EDX >= divisor => quotient overflow
     EXPECT_EQ(jit_run(code, sizeof(code)), JitExecResult::Continue);
     ASSERT_TRUE(m_cpu->pending_raise.active);
-    EXPECT_EQ(m_cpu->pending_raise.code, 0xC0000094u);
+    EXPECT_EQ(m_cpu->pending_raise.code, 0xC0000095u);  // STATUS_INTEGER_OVERFLOW
     EXPECT_EQ(m_cpu->rip, 0x1000u);
     EXPECT_EQ(m_cpu->gpr.get32(EAX), 7u);
     EXPECT_EQ(m_cpu->gpr.get32(EDX), 5u);
@@ -114,7 +114,7 @@ TEST_F(JitExecTest, IdivRm32IsNativeAndExceptionCorrect) {
     m_cpu->gpr.set32(ECX, 0xFFFFFFFFu); // / -1 overflows signed dword
     EXPECT_EQ(jit_run(code, sizeof(code)), JitExecResult::Continue);
     ASSERT_TRUE(m_cpu->pending_raise.active);
-    EXPECT_EQ(m_cpu->pending_raise.code, 0xC0000094u);
+    EXPECT_EQ(m_cpu->pending_raise.code, 0xC0000095u);  // STATUS_INTEGER_OVERFLOW
     EXPECT_EQ(m_cpu->rip, 0x1000u);
     EXPECT_EQ(m_cpu->gpr.get32(EAX), 0x80000000u);
     EXPECT_EQ(m_cpu->gpr.get32(EDX), 0xFFFFFFFFu);
@@ -195,7 +195,7 @@ TEST_F(JitExecTest, DivRm8NativeRaisesDivideErrorWithoutCommitting) {
     m_cpu->gpr.set32(ECX, 1);
     EXPECT_EQ(jit_run(code, sizeof(code)), JitExecResult::Continue);
     ASSERT_TRUE(m_cpu->pending_raise.active);
-    EXPECT_EQ(m_cpu->pending_raise.code, 0xC0000094u);
+    EXPECT_EQ(m_cpu->pending_raise.code, 0xC0000095u);  // STATUS_INTEGER_OVERFLOW
     EXPECT_EQ(m_cpu->rip, 0x1000u);
     EXPECT_EQ(m_cpu->gpr.get32(EAX), 0x100u);
 }
@@ -290,7 +290,7 @@ TEST_F(JitExecTest, DivRm16NativeRaisesDivideErrorWithoutCommitting) {
     m_cpu->gpr.set32(ECX, 5);
     EXPECT_EQ(jit_run(code, sizeof(code)), JitExecResult::Continue);
     ASSERT_TRUE(m_cpu->pending_raise.active);
-    EXPECT_EQ(m_cpu->pending_raise.code, 0xC0000094u);
+    EXPECT_EQ(m_cpu->pending_raise.code, 0xC0000095u);  // STATUS_INTEGER_OVERFLOW
     EXPECT_EQ(m_cpu->rip, 0x1000u);
     EXPECT_EQ(m_cpu->gpr.get32(EAX), 7u);
     EXPECT_EQ(m_cpu->gpr.get32(EDX), 5u);
@@ -310,7 +310,7 @@ TEST_F(JitExecTest, IdivRm16NativeRaisesDivideErrorWithoutCommitting) {
     EXPECT_EQ(jit_run(code, sizeof(code)), JitExecResult::Continue);
     ASSERT_TRUE(m_cpu->pending_raise.active);
     EXPECT_TRUE(m_cpu->pending_raise.from_helper);
-    EXPECT_EQ(m_cpu->pending_raise.code, 0xC0000094u);
+    EXPECT_EQ(m_cpu->pending_raise.code, 0xC0000095u);  // STATUS_INTEGER_OVERFLOW
     EXPECT_EQ(m_cpu->rip, 0x1000u);
     EXPECT_EQ(m_cpu->gpr.get32(EAX), 0xAAAA8000u);
     EXPECT_EQ(m_cpu->gpr.get32(EDX), 0xBBBBFFFFu);

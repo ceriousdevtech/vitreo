@@ -142,7 +142,7 @@ struct ListedRecord {
 };
 static_assert(sizeof(ListedRecord) == 16);
 
-// Each command buffer bump-allocates from its own tracked private slab.
+// Each command buffer bump-allocates from its own private slab.
 constexpr usize kClampSlabBytes = 64 * 1024;
 constexpr usize kFreeClampSlabs = 8;
 constexpr usize kMinimumScatteredRecords = 8;
@@ -152,10 +152,17 @@ struct ClampSlabPool {
     std::vector<void*> available;
 };
 
-ClampSlabPool& clamp_slab_pool() {
+ClampSlabPool& clamp_slab_pool(bool untracked) {
     // Native Metal completion handlers can still run at process shutdown.
-    static auto* pool = new ClampSlabPool;
-    return *pool;
+    static auto* pools = new ClampSlabPool[2];
+    return pools[untracked ? 1 : 0];
+}
+
+/// @p untracked: only the recorder's fences order what writes and reads it.
+id<MTLBuffer> new_clamp_buffer(id<MTLDevice> device, usize bytes, bool untracked) {
+    const MTLResourceOptions tracking =
+        untracked ? MTLResourceHazardTrackingModeUntracked : MTLResourceHazardTrackingModeDefault;
+    return [device newBufferWithLength:bytes options:MTLResourceStorageModePrivate | tracking];
 }
 
 /// A shadow buffer and the command buffers that may still read it: the
@@ -166,13 +173,14 @@ ClampSlabPool& clamp_slab_pool() {
 struct ClampLease {
     void* buffer{nullptr};  ///< retained id<MTLBuffer>
     bool pooled{false};
+    bool untracked{false};
     std::atomic<u32> users{1};
 };
 
 void release_clamp_lease(ClampLease* lease) {
     if (lease->users.fetch_sub(1, std::memory_order_acq_rel) != 1) return;
     if (lease->pooled) {
-        auto& free = clamp_slab_pool();
+        auto& free = clamp_slab_pool(lease->untracked);
         std::lock_guard lock(free.mutex);
         if (free.available.size() < kFreeClampSlabs) {
             free.available.push_back(lease->buffer);
@@ -202,8 +210,8 @@ ClampLease* lease_clamp_buffer(void* buffer, bool pooled, id<MTLCommandBuffer> c
     return lease;
 }
 
-ClampLease* acquire_clamp_slab(id<MTLCommandBuffer> command_buffer) {
-    auto& pool = clamp_slab_pool();
+ClampLease* acquire_clamp_slab(id<MTLCommandBuffer> command_buffer, bool untracked) {
+    auto& pool = clamp_slab_pool(untracked);
     void* slab = nullptr;
     {
         std::lock_guard lock(pool.mutex);
@@ -213,11 +221,12 @@ ClampLease* acquire_clamp_slab(id<MTLCommandBuffer> command_buffer) {
         }
     }
     if (slab == nullptr) {
-        id<MTLBuffer> made = [command_buffer.device newBufferWithLength:kClampSlabBytes
-                                                                options:MTLResourceStorageModePrivate];
+        id<MTLBuffer> made = new_clamp_buffer(command_buffer.device, kClampSlabBytes, untracked);
         slab = made != nil ? (__bridge_retained void*)made : nullptr;
     }
-    return lease_clamp_buffer(slab, true, command_buffer);
+    ClampLease* const lease = lease_clamp_buffer(slab, true, command_buffer);
+    if (lease != nullptr) lease->untracked = untracked;
+    return lease;
 }
 
 enum class ClampKernel : u8 { Strided, Scattered, Listed };
@@ -356,7 +365,7 @@ template <class Visit>
         visit(BufferWriteRange{draw.ps_statistics, draw.ps_statistics_off, kToEnd})) {
         return WriteVisit::Stopped;
     }
-    for (usize i = BACKEND_UAV_TEXTURE_BASE; i < draw.textures.size(); ++i) {
+    for (usize i = draw.uav_texture_base; i < draw.textures.size(); ++i) {
         if (draw.textures[i] == nullptr) continue;
         const BufferWriteRange range = texture_write_range(draw.textures[i]);
         if (range.buffer != nullptr && visit(range)) return WriteVisit::Stopped;
@@ -509,9 +518,8 @@ void MetalSubmitQueue::clamp_arena_clear() {
     clamp_cache_clear();
     for (void* lease : m_clamp_leases) release_clamp_lease(static_cast<ClampLease*>(lease));
     m_clamp_leases.clear();
-    m_clamp_slab = nullptr;
+    m_clamp_slabs = {};
     m_clamp_command_buffer_serial = 0;
-    m_clamp_slab_used = 0;
 }
 
 void MetalSubmitQueue::clamp_follow_command_buffer() {
@@ -546,16 +554,49 @@ void MetalSubmitQueue::clamp_follow_command_buffer() {
 }
 
 MetalSubmitQueue::ClampView MetalSubmitQueue::reserve_clamp_slab(void* native_cb, usize bytes) {
-    if (m_clamp_slab == nullptr || bytes > kClampSlabBytes - m_clamp_slab_used) {
-        ClampLease* lease = acquire_clamp_slab((__bridge id<MTLCommandBuffer>)native_cb);
-        m_clamp_slab = lease != nullptr ? lease->buffer : nullptr;
+    const bool untracked = m_clamp_access.has_value();
+    ClampSlab& slab = m_clamp_slabs[untracked ? 1 : 0];
+    if (slab.buffer == nullptr || bytes > kClampSlabBytes - slab.used) {
+        ClampLease* lease = acquire_clamp_slab((__bridge id<MTLCommandBuffer>)native_cb, untracked);
         if (lease != nullptr) m_clamp_leases.push_back(lease);
-        m_clamp_slab_used = 0;
+        slab = {lease != nullptr ? lease->buffer : nullptr, 0};
     }
-    if (m_clamp_slab == nullptr) return {};
-    const ClampView view{m_clamp_slab, m_clamp_slab_used, kArgsRecordBytes};
-    m_clamp_slab_used += bytes;
+    if (slab.buffer == nullptr) return {};
+    const ClampView view{slab.buffer, slab.used, kArgsRecordBytes};
+    slab.used += bytes;
     return view;
+}
+
+/// While one lives, the clamp kernels encoded belong to pass @p open.
+class MetalSubmitQueue::ClampAccess {
+public:
+    ClampAccess(MetalSubmitQueue& queue, const CsBeginPass* open)
+        : m_queue(queue), m_before(std::exchange(queue.m_clamp_access, std::nullopt)) {
+        if (open == nullptr || !open->access || !queue.m_recorder || !queue.m_recorder->stage_ordering() ||
+            diagnostics::ab_cycle_off("vertex-waits")) return;
+        queue.m_clamp_access = queue.pass_access(*open, false);
+    }
+    ~ClampAccess() { m_queue.m_clamp_access = m_before; }
+    ClampAccess(const ClampAccess&) = delete;
+    ClampAccess& operator=(const ClampAccess&) = delete;
+
+    /// The scan goes on into @p next, whose draws may read something else.
+    /// @p computing: a kernel is encoded already.
+    void carry(const CsBeginPass& next, bool computing) {
+        if (!m_queue.m_clamp_access) return;
+        const MetalPassAccess access = m_queue.pass_access(next, false);
+        m_queue.m_clamp_access->join(access);
+        if (computing) m_queue.m_recorder->add_vertex_access(access);
+    }
+
+private:
+    MetalSubmitQueue& m_queue;
+    std::optional<MetalPassAccess> m_before;
+};
+
+void MetalSubmitQueue::begin_clamp_compute() {
+    if (m_clamp_access) m_recorder->begin_vertex_compute(*m_clamp_access);
+    else m_recorder->begin_compute();
 }
 
 MetalSubmitQueue::ClampView MetalSubmitQueue::find_clamp_shadow(void* args, u64 limit, u32 multiple,
@@ -720,6 +761,8 @@ MetalSubmitQueue::ClampView MetalSubmitQueue::clamped_indexed_indirect_args(
             }
         }
     }
+    std::optional<ClampAccess> access;
+    if (resume) access.emplace(*this, &*resume);
     const auto reopen = [&] {
         if (!resume) return true;
         const bool opened = reopen_pass(pass_id, &*resume);
@@ -743,7 +786,7 @@ MetalSubmitQueue::ClampView MetalSubmitQueue::clamped_indexed_indirect_args(
         shadow = (__bridge id<MTLBuffer>)slab.buffer;
         shadow_offset = slab.offset;
     } else {
-        id<MTLBuffer> made = [cb.device newBufferWithLength:bytes options:MTLResourceStorageModePrivate];
+        id<MTLBuffer> made = new_clamp_buffer(cb.device, bytes, m_clamp_access.has_value());
         if (ClampLease* lease = lease_clamp_buffer(
                 made != nil ? (__bridge_retained void*)made : nullptr, false, cb)) {
             m_clamp_leases.push_back(lease);
@@ -757,7 +800,7 @@ MetalSubmitQueue::ClampView MetalSubmitQueue::clamped_indexed_indirect_args(
 
     // Separate preclamp runs write disjoint shadow slices. They can use
     // one compute encoder, and all stores precede the render encoder.
-    if (preclamp_compute == nullptr || !*preclamp_compute) m_recorder->begin_compute();
+    if (preclamp_compute == nullptr || !*preclamp_compute) begin_clamp_compute();
     if (!m_recorder->has_open_compute()) {
         (void)reopen();
         return {};
@@ -826,7 +869,7 @@ bool MetalSubmitQueue::preclamp_scattered(const CsDraw& draw, std::vector<usize>
     if (worklist == nil) return false;
     const auto shadow = reserve_clamp_slab((__bridge void*)cb, offsets.size() * kArgsRecordBytes);
     if (shadow.buffer == nullptr) return false;
-    if (!computing) m_recorder->begin_compute();
+    if (!computing) begin_clamp_compute();
     if (!m_recorder->has_open_compute()) return false;
     computing = true;
     m_recorder->set_compute_pipeline(pipeline);
@@ -887,7 +930,7 @@ void MetalSubmitQueue::preclamp_listed(std::vector<ListedClamp>& records, bool& 
                                              options:MTLResourceStorageModeShared];
             if (worklist == nil) break;
         }
-        if (!computing) m_recorder->begin_compute();
+        if (!computing) begin_clamp_compute();
         if (!m_recorder->has_open_compute()) break;
         computing = true;
         m_recorder->set_compute_pipeline(pipeline);
@@ -939,6 +982,7 @@ void MetalSubmitQueue::preclamp_pass(OpList::iterator from, OpList::iterator end
     usize stride = kArgsRecordBytes;
     u32 count = 0;
     bool computing = false;
+    ClampAccess access(*this, open);
     // Runs of one record, built together per argument buffer at the end.
     std::vector<ListedClamp> listed;
     const auto flush = [&] {
@@ -1129,6 +1173,9 @@ void MetalSubmitQueue::preclamp_pass(OpList::iterator from, OpList::iterator end
                         // keyframe (encode_op).
                         written = std::move(probe);
                         run_valid = false;
+                        for (auto passed = it; passed != after; ++passed) {
+                            if (passed->kind == OpKind::BeginPass) access.carry(*passed->begin, computing);
+                        }
                         if (stops) {
                             stop = after;
                             break;
@@ -1141,7 +1188,10 @@ void MetalSubmitQueue::preclamp_pass(OpList::iterator from, OpList::iterator end
         }
         ++it;
         stop = it;
-        if (carried(op)) continue;
+        if (carried(op)) {
+            if (op.kind == OpKind::BeginPass) access.carry(*op.begin, computing);
+            continue;
+        }
         if (op.kind == OpKind::Draw && op.draw) {
             // encode: a full draw is state the DrawRuns after it do not know.
             run_valid = false;

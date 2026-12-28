@@ -295,11 +295,12 @@ bool GuestMemory::identity_prepare_span(GuestAddr guest_addr, usize size,
     // when the region was mapped, and allocated guest pages cannot turn into
     // host pages while the region exists. The walk is one
     // mach_vm_region_recurse per VM entry, linear in the size of the whole
-    // VM map, and it was the cost: a CEF renderer spent 1.67 s of its 2.03 s
-    // of startup VirtualAlloc time in it. vm_map_protect validates the entire
-    // range before changing anything, so when the kernel refuses (a hole, or
-    // a page whose max protection forbids the request) nothing was applied
-    // and the verifying walk below repairs the span exactly as before.
+    // VM map, and it would dominate: 1.67 s of the 2.03 s that a browser
+    // engine's renderer process spends in VirtualAlloc at startup.
+    // vm_map_protect validates the entire range before changing anything, so
+    // when the kernel refuses (a hole, or a page whose max protection forbids
+    // the request) nothing was applied and the verifying walk below repairs
+    // the span.
     if (existing_guest_region &&
         mach_vm_protect(mach_task_self(), lo, hi - lo, FALSE, host_prot) ==
             KERN_SUCCESS) {

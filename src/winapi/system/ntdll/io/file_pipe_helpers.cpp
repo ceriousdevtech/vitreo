@@ -239,7 +239,11 @@ void pipe_diag_payload(const char* operation, Handle handle,
     const int fd = ::open(
         path.c_str(), O_WRONLY | O_CREAT | O_TRUNC | O_CLOEXEC, 0600);
     if (fd < 0) return false;
-    const bool ok = write_all_fd(fd, &metadata, sizeof(metadata));
+    // The name as its first instance spelled it follows the record; every
+    // handle to the pipe reports that spelling.
+    const std::string_view name = config.name.empty() ? win_name : std::string_view(config.name);
+    const bool ok = write_all_fd(fd, &metadata, sizeof(metadata)) &&
+                    write_all_fd(fd, name.data(), name.size());
     const int close_result = ::close(fd);
     return ok && close_result == 0;
 }
@@ -252,6 +256,11 @@ void pipe_diag_payload(const char* operation, Handle handle,
 
     PipeMetadata metadata{};
     const bool ok = read_all_fd(fd, &metadata, sizeof(metadata));
+    std::string name;
+    char part[512];
+    for (ssize_t n = 0; ok && (n = ::read(fd, part, sizeof(part))) > 0;) {
+        name.append(part, static_cast<usize>(n));
+    }
     (void)::close(fd);
     if (!ok || metadata.magic != PIPE_METADATA_MAGIC ||
         metadata.version != PIPE_METADATA_VERSION ||
@@ -269,6 +278,7 @@ void pipe_diag_payload(const char* operation, Handle handle,
     config.output_buffer_size = metadata.output_buffer_size;
     config.max_instances = metadata.max_instances;
     config.default_timeout_ms = metadata.default_timeout_ms;
+    config.name = std::move(name);
     return config;
 }
 

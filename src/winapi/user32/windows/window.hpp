@@ -98,6 +98,12 @@ public:
     void set_destroy_activation_callback(WindowActivationCallback cb) {
         m_destroy_activation_callback = std::move(cb);
     }
+    /// Called with the windows of a thread that has ended, before they are
+    /// freed, so activation and focus leave them.
+    void set_thread_windows_callback(
+        std::function<void(const std::vector<windowing::HWND>&)> cb) {
+        m_thread_windows_callback = std::move(cb);
+    }
     /// Called for every window after WM_NCDESTROY, before its HWND is freed.
     void set_destroyed_callback(std::function<void(windowing::HWND)> cb) {
         m_destroyed_callback = std::move(cb);
@@ -146,6 +152,10 @@ public:
     /// DestroyWindow core logic
     bool destroy_window(windowing::HWND hwnd);
 
+    /// The windows of a thread that has ended: "If a thread is terminated, the
+    /// system destroys its windows" without calling their procedures.
+    void destroy_thread_windows(u32 thread_id);
+
 private:
     windowing::HwndManager& m_hwnd_mgr;
     WindowClassManager& m_class_mgr;
@@ -162,6 +172,8 @@ private:
     std::function<bool(u64)> m_menu_validator;
     bool m_child_layered_allowed{true};
     std::function<void(windowing::HWND)> m_destroyed_callback;
+    std::function<void(const std::vector<windowing::HWND>&)>
+        m_thread_windows_callback;
     CbtCreateCallback m_cbt_create_callback;
     WindowOps m_ops;
     std::function<void(u32, windowing::HWND)> m_win_event_callback;
@@ -173,6 +185,11 @@ private:
     /// DestroyWindow's teardown of @p hwnd and its descendants, after the
     /// top-level call has hidden it and destroyed its owned windows.
     void destroy_tree(windowing::HWND hwnd);
+    /// WM_NCDESTROY to every window below @p root and then to it, each freed
+    /// after its own.
+    void free_tree(windowing::HWND root);
+    /// Free the native object, the state kept per window and the HWND.
+    void free_window(windowing::HWND hwnd);
 
     /// The steps of create_window, in the order it runs them (window.cpp).
     /// A step returning false means CreateWindowEx fails: it has set the

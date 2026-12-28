@@ -726,17 +726,15 @@ TEST_F(JitLinear64Test, StackCrossingIntoMixedPageRejectsDeniedBytes) {
     }
 }
 
-// RV There Yet r4 and Satisfactory r9: '[linear-fault] ADRALN raised as a
-// guest AV: ... insn=140009dd ... meta=1 site=1' at a valid address, a
-// crashed Foreground Worker. Two threads take a fresh crossing-by- fault
-// site's alignment fault together; the first one's retry rewrites the site to
-// `B variant` while the second is still classifying ITS fault -- after the
-// stale-fault test and the patched-site test have read the ordered access,
-// before the site recognizer reads the word again and finds a B. Neither
-// shape matched, and the fault, attributed to its instruction (meta=1
-// site=1), became the guest's. The seam lands the site's own patch exactly
-// there. The access that faulted no longer exists, so the thread must re-run
-// the site through its variant and never raise; a crossing into unmapped
+// Two threads take a fresh crossing-by-fault site's alignment fault together.
+// The first one's retry rewrites the site to `B variant` while the second is
+// still classifying ITS fault -- after the stale-fault test and the patched-site
+// test have read the ordered access, before the site recognizer reads the word
+// again and finds a B. Neither shape matches then, and the fault, attributed to
+// its instruction ('[linear-fault] ADRALN ... meta=1 site=1'), would become a
+// guest access violation at a valid address. The seam lands the site's own patch
+// exactly there. The access that faulted no longer exists, so the thread must
+// re-run the site through its variant and never raise; a crossing into unmapped
 // memory, on which the variant's plain access faults for real, must still
 // raise at the guest address.
 namespace patch_while_classified {
@@ -767,7 +765,7 @@ TEST_F(JitLinear64Test, CrossingFaultWhoseSiteIsPatchedWhileClassifiedReRunsTheS
     ScopedEnvironmentFlag ordered("VITREO_JIT_TSO_ORDERED", "1");
     m_jit = std::make_unique<JitCompiler>(*m_memory);
     m_jit->set_block_cache(m_cache.get());
-    // 8 bytes at +12 cross the granule at +16 (the logged guest=..3c).
+    // 8 bytes at +12 cross the granule at +16.
     const GuestAddr mapped = kData64 + 12;
     const GuestAddr unmapped = kUnmapped64 + 12;
     ASSERT_EQ(reinterpret_cast<uintptr_t>(m_memory->host_ptr(mapped, 8)) & 0xFu,
@@ -937,10 +935,9 @@ TEST_F(JitLinear64Test, CrossingByFaultOutOfMixedPageTakesTheHelper) {
 // [DMB, STR] in two separate CASes. A SECOND thread executing the same hot
 // site with a granule-crossing address inside that window takes its alignment
 // SIGBUS against the half-patched pair, and a recognizer that accepts only
-// the marker sends exactly that fault down the guest-ACCESS_VIOLATION path.
-// Measured live: CEF's GPU and network-service processes crash-looped on
-// 0xc0000005 at stable hot sites, every faulting address straddling a 16-byte
-// granule -- the original "73s vs 41s" Steam regression. These tests put the
+// the marker sends exactly that fault down the guest-ACCESS_VIOLATION path:
+// a multithreaded program then dies on 0xc0000005 at a hot site, with a
+// faulting address that straddles a 16-byte granule. These tests put the
 // site into the mid-patch state BY HAND -- precisely thread B's world -- and
 // require the access to succeed and the patch to complete.
 TEST_F(JitLinear64Test, CrossingStoreInMidPatchStateStillSucceeds) {

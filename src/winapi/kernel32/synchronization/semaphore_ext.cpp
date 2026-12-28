@@ -100,42 +100,17 @@ void Kernel32ExtManager::impl_ReleaseSemaphore(Marshaler& m) {
     m.set_return(1);
 }
 
-void Kernel32ExtManager::impl_CreateSemaphoreA(Marshaler& m) {
-    (void)m.arg_ptr(0);
-    i32 initial = static_cast<i32>(m.arg(1));
-    i32 maximum = static_cast<i32>(m.arg(2));
-    GuestAddr name_ptr = m.arg_ptr(3);
-    std::string name;
-    if (name_ptr) {
-        auto r = m.read_ansi_string(name_ptr, 260);
-        if (r.is_ok()) name = r.value();
-    }
-    if (maximum <= 0 || initial < 0 || initial > maximum) {
-        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
-        m.set_return(0);
-        return;
-    }
-    if (m_sync_manager) {
-        Handle h = m_sync_manager->create_semaphore(initial, maximum, name);
-        VITREO_TRACE("[k32ext] CreateSemaphoreA(init=%d,max=%d,name='%s') -> 0x%x\n",
-                     initial, maximum, name.c_str(), h);
-        m.set_return(static_cast<u64>(h));
-        return;
-    }
-    u32 handle = 0xCE000000u + (++m_semaphore_counter);
-    synthetic_handles::note_issued(static_cast<Handle>(handle));
-    set_last_error(error_codes::ERROR_SUCCESS);
-    m.set_return(handle);
-}
+void Kernel32ExtManager::impl_CreateSemaphoreA(Marshaler& m) { create_semaphore(m, false); }
+void Kernel32ExtManager::impl_CreateSemaphoreW(Marshaler& m) { create_semaphore(m, true); }
 
-void Kernel32ExtManager::impl_CreateSemaphoreW(Marshaler& m) {
+void Kernel32ExtManager::create_semaphore(Marshaler& m, bool wide) {
     const GuestAddr attributes = m.arg_ptr(0);
     i32 initial = static_cast<i32>(m.arg(1));
     i32 maximum = static_cast<i32>(m.arg(2));
     GuestAddr name_ptr = m.arg_ptr(3);
     std::string name;
     if (name_ptr) {
-        auto r = m.read_wide_string(name_ptr);
+        auto r = wide ? m.read_wide_string(name_ptr) : m.read_ansi_string(name_ptr, 260);
         if (r.is_ok()) name = r.value();
     }
     if (maximum <= 0 || initial < 0 || initial > maximum) {
@@ -155,21 +130,11 @@ void Kernel32ExtManager::impl_CreateSemaphoreW(Marshaler& m) {
         inherit = value.value() != 0;
     }
     if (m_sync_manager) {
-        // The descriptor is validated like CreateEvent's (SACL labels and
-        // audit ACEs; tools/oracle_probe/sync_sacl_label_probe.c). The
-        // semaphore object itself does not keep it yet.
-        if (attributes) {
-            object_access::Descriptor security;
-            if (!m_sync_manager->capture_object_security(
-                    security, sync_security_attributes_factory(m, attributes))) {
-                m.set_return(0);
-                return;
-            }
-        }
-        Handle h = m_sync_manager->create_semaphore(
-            initial, maximum, name, inherit, sync_access::SEMAPHORE_ALL_ACCESS);
-        VITREO_TRACE("[k32ext] CreateSemaphoreW(init=%d,max=%d,name='%s') -> 0x%x\n",
-                     initial, maximum, name.c_str(), h);
+        const Handle h = m_sync_manager->create_semaphore(
+            initial, maximum, name, inherit, sync_access::SEMAPHORE_ALL_ACCESS,
+            sync_security_attributes_factory(m, attributes));
+        VITREO_TRACE("[k32ext] CreateSemaphore%c(init=%d,max=%d,name='%s') -> 0x%x\n",
+                     wide ? 'W' : 'A', initial, maximum, name.c_str(), h);
         m.set_return(static_cast<u64>(h));
         return;
     }

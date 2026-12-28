@@ -11,9 +11,9 @@
 
 TEST_F(Kernel32CpuzTest, K32GetProcessMemoryInfoReportsRealWorkingSet) {
     // Zeroing PROCESS_MEMORY_COUNTERS and returning TRUE is indistinguishable
-    // from a process using no memory. Unreal takes UsedPhysical straight from
-    // WorkingSetSize, so its GC concluded there was nothing to collect and the
-    // Ark dedicated server allocated without bound until the host ran out of
+    // from a process using no memory. A program whose garbage collector takes
+    // its memory use from WorkingSetSize then concludes that there is nothing
+    // to collect, and allocates without bound until the host runs out of
     // memory. A zero working set for a live process is never truthful.
     constexpr GuestAddr out = DATA_BASE + 0x600;
     cpu.init_long_mode();
@@ -57,8 +57,7 @@ TEST_F(Kernel32CpuzTest, K32GetProcessMemoryInfoReportsRealWorkingSet) {
 // Falling through to the generic missing-export stub is an x86 ABI bug, not
 // just a wrong return value: that stub cleans up zero bytes because it cannot
 // know a missing function's stdcall argument size. For this two-argument
-// stdcall it leaked 8 bytes of the caller's stack on every call. Spotify's
-// browser process invokes it during startup.
+// stdcall it leaks 8 bytes of the caller's stack on every call.
 TEST_F(Kernel32CpuzTest, RegisterApplicationRestart_DeclaresStdcallArity) {
     auto exports = create_kernel32_ext_thunks(mgr);
     auto entry = std::find_if(
@@ -87,8 +86,7 @@ TEST_F(Kernel32CpuzTest, RegisterApplicationRestart_DeclaresStdcallArity) {
 
 // CompareObjectHandles on two handles that do not name one object: FALSE with
 // ERROR_NOT_SAME_OBJECT = 1656 (winerror.h; measured on Windows 11 x64 for
-// two events, an event vs a mutex, and GetCurrentThread() vs an event). The
-// constant used to be 657 (ERROR_PWD_TOO_LONG).
+// two events, an event vs a mutex, and GetCurrentThread() vs an event).
 TEST_F(Kernel32CpuzTest, CompareObjectHandlesMismatchIsErrorNotSameObject1656) {
     auto exports = create_kernel32_ext_thunks(mgr);
     auto it = std::find_if(exports.entries.begin(), exports.entries.end(),
@@ -387,7 +385,7 @@ TEST_F(Kernel32CpuzTest, IsProcessCriticalMatchesOracleForEveryHandleKind) {
 }
 
 // CreateProcessW/A carry every UTF-16 unit (and CP_ACP byte) to the child;
-// narrowing each unit to its low byte corrupted non-ASCII arguments
+// narrowing each unit to its low byte would corrupt non-ASCII arguments
 // (process_contract_probe.expected: the child sees x\u00e9\u20ac\U0001F600).
 TEST_F(Kernel32CpuzTest, CreateProcessPreservesNonAsciiCommandLine) {
     std::string seen;
@@ -455,8 +453,8 @@ TEST_F(Kernel32CpuzTest, ReadConsoleWReadsTypedTextAndRejectsNonConsoleHandles) 
     mgr.set_console_manager(nullptr);
 }
 
-// CEF launches a sandboxed child and then records when it started. Chromium
-// CHECKs the result and executes IMMEDIATE_CRASH (`int3; ud2`) on FALSE, so
+// Learn GetProcessTimes: hProcess is any process handle with query access. A
+// program may start a child, record when it started and treat FALSE as fatal, so
 // querying a *tracked child* -- not just the current process -- has to succeed.
 TEST_F(Kernel32CpuzTest, GetProcessTimes_TrackedChildHandleSucceeds) {
     constexpr GuestAddr creation = DATA_BASE + 0x840;

@@ -250,6 +250,17 @@ TEST(ImagePlacementTest, OnlyHighEntropyExecutablesGetTheJitView) {
     auto fixed = make_pe(0x140000000ull, 0x100000, false, true);
     fixed.dll_characteristics = 0x0160;  // no relocations: stays at its base
     const bool unmovable = pe::wants_linear_jit_view(fixed);
+    const pe::UnmovableImageRange at = pe::unmovable_image_range(fixed);
+    fixed.dll_characteristics = 0x0120;  // not DYNAMIC_BASE either, as linkers write it
+    const bool unmovable_too = pe::wants_linear_jit_view(fixed);
+    fixed.dll_characteristics = 0x0100;
+    const bool unmovable_low = pe::wants_linear_jit_view(fixed);
+    fixed.dll_characteristics = 0x0160;
+    fixed.size_of_image = 0x40000000;  // reaches into the host's memory
+    const bool too_large = pe::wants_linear_jit_view(fixed);
+    auto elsewhere = make_pe(0x180000000ull, 0x100000, false, true);
+    elsewhere.dll_characteristics = 0x0160;
+    const bool too_high = pe::wants_linear_jit_view(elsewhere);
     auto narrow = make_pe(0x400000, 0x100000, true, false);
     narrow.dll_characteristics = 0x0160;
     const bool x86 = pe::wants_linear_jit_view(narrow);
@@ -264,7 +275,13 @@ TEST(ImagePlacementTest, OnlyHighEntropyExecutablesGetTheJitView) {
     EXPECT_FALSE(low);
     EXPECT_EQ(low_teb, pe::PRIMARY_TEB_ADDRESS);
     EXPECT_GE(low_base, 0x00003FF600000000ull) << "the ordinary window's range";
-    EXPECT_FALSE(unmovable);
+    EXPECT_TRUE(unmovable);
+    EXPECT_EQ(at.low, 0x140000000ull);
+    EXPECT_EQ(at.high, 0x140100000ull);
+    EXPECT_TRUE(unmovable_too);
+    EXPECT_FALSE(unmovable_low);
+    EXPECT_FALSE(too_large);
+    EXPECT_FALSE(too_high);
     EXPECT_FALSE(x86);
     EXPECT_FALSE(off);
 }

@@ -137,7 +137,7 @@ bool Replayer::pipeline_statistics_open(const ReplayState& st) const {
 
 bool Replayer::rasterization_disabled(const ReplayState& st) const {
     const PipelineState* pso = st.pso;
-    return pso != nullptr && !pso->ps.present && !pso->graphics.depth_enable &&
+    return pso != nullptr && !pso->ps->present && !pso->graphics.depth_enable &&
            !pso->graphics.stencil_enable;
 }
 
@@ -304,7 +304,7 @@ void Replayer::count_draw(ReplayState& st, bool indexed,
 
     // The rasterized draw's capture: its vertex shader's outputs, keyed
     // draw-relative (SV_VertexID's value + instance x stride).
-    const bool capturing = rasterized && pso.statistics_clip.valid &&
+    const bool capturing = rasterized && pso.statistics_clip->valid &&
                            !pso.statistics_capture_registers.empty();
     if (rasterized && !capturing) {
         statistics_unmeasured(st, 1u << ::vitreo::graphics::STAT_C_PRIMITIVES,
@@ -624,7 +624,7 @@ void Replayer::count_geometry(ReplayState& st, u32 invocations,
     params.raster_stream = raster_stream < 4u ? raster_stream : 4u;
     params.record_vec4s = gs.output_record_vec4s;
     if (rasterized && params.raster_stream < 4u) {
-        const auto& layout = pso.lowered_clip[params.raster_stream];
+        const auto& layout = (*pso.lowered_clip)[params.raster_stream];
         if (layout.valid) {
             set_clip_layout(layout, params);
             params.flags =
@@ -666,7 +666,7 @@ void Replayer::count_raster_clipper(ReplayState& st, u32 primitives,
     constexpr u32 kClipCounters = (1u << ::vitreo::graphics::STAT_C_INVOCATIONS) |
                                   (1u << ::vitreo::graphics::STAT_C_PRIMITIVES);
     const PipelineState& pso = *st.pso;
-    if (!pso.raster.clip.valid) {
+    if (!pso.raster.clip->valid) {
         // "The clipper will execute for each triangle"; what it makes needs
         // the position.
         add_statistic(st, ::vitreo::graphics::STAT_C_INVOCATIONS, primitives);
@@ -734,7 +734,7 @@ void Replayer::count_clip(ReplayState& st, ::vitreo::graphics::BackendBuffer* re
     const auto record = statistics_record(st);
     ::vitreo::graphics::BackendComputePipeline* kernel =
         f.statistics_kernel(::vitreo::graphics::kStatsTessellationEntryPoint);
-    const auto& layout = pso.lowered_clip[0];
+    const auto& layout = (*pso.lowered_clip)[0];
     if (!record || kernel == nullptr || !layout.valid ||
         primitives > 0xFFFFFFFFull) {
         statistics_unmeasured(st, kClipCounters,
@@ -761,7 +761,7 @@ void Replayer::count_clip(ReplayState& st, ::vitreo::graphics::BackendBuffer* re
     ::vitreo::graphics::StatsKernelParams params{};
     params.vertices_per_primitive = std::max(pso.per_vertex_primitive, 1u);
     params.record_vec4s =
-        static_cast<u32>(std::max<usize>(pso.capture_registers.size(), 1));
+        static_cast<u32>(std::max<usize>(pso.capture->capture_registers.size(), 1));
     set_clip_layout(layout, params);
     params.flags = ::vitreo::graphics::STATS_FLAG_CLIP |
                    (pso.graphics.depth_clip ? ::vitreo::graphics::STATS_FLAG_DEPTH_CLIP : 0u);
@@ -785,7 +785,7 @@ void Replayer::count_clip(ReplayState& st, ::vitreo::graphics::BackendBuffer* re
                               "draw failed");
         return;
     }
-    f.m_lowered_feedback.push_back({words, generation()});
+    f.add_lowered_feedback(words, generation());
 }
 
 void Replayer::count_tessellation(ReplayState& st, u32 vpp, u32 index_capacity,
@@ -813,7 +813,7 @@ void Replayer::count_tessellation(ReplayState& st, u32 vpp, u32 index_capacity,
     params.flags = ::vitreo::graphics::STATS_FLAG_ADD_DS_INVOCATIONS;
     params.record_vec4s = record_vec4s;
     if (rasterized) {
-        const auto& layout = pso.lowered_clip[0];
+        const auto& layout = (*pso.lowered_clip)[0];
         if (layout.valid) {
             set_clip_layout(layout, params);
             params.flags |=
@@ -849,8 +849,8 @@ void Replayer::count_tessellation(ReplayState& st, u32 vpp, u32 index_capacity,
 void Replayer::count_dispatch(ReplayState& st, const cmd::Dispatch& d,
                               const ::vitreo::graphics::BackendIndirectArgs* indirect) {
     if (!pipeline_statistics_open(st) || st.pso == nullptr) return;
-    const u64 threads = u64{st.pso->cs.threads_x} * st.pso->cs.threads_y *
-                        st.pso->cs.threads_z;
+    const u64 threads = u64{st.pso->cs->threads_x} * st.pso->cs->threads_y *
+                        st.pso->cs->threads_z;
     if (indirect == nullptr) {
         // CSInvocations: "Number of individual Compute Shader threads
         // invoked" (D3D11.3 20.4.7).

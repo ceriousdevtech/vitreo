@@ -338,7 +338,7 @@ ExecResult exec_div(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
             u16 ax = ctx.cpu.gpr.get16(static_cast<u8>(RegIndex::RAX));
             u16 quotient = ax / divisor;
             if (quotient > 0xFF) {
-                ctx.exception = CpuException::DivideError;
+                ctx.exception = CpuException::Overflow;
                 return ExecResult::Exception;
             }
             u8 remainder = static_cast<u8>(ax % divisor);
@@ -358,7 +358,7 @@ ExecResult exec_div(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
                            ctx.cpu.gpr.get16(static_cast<u8>(RegIndex::RAX));
             u32 quotient = dividend / divisor;
             if (quotient > 0xFFFF) {
-                ctx.exception = CpuException::DivideError;
+                ctx.exception = CpuException::Overflow;
                 return ExecResult::Exception;
             }
             u16 remainder = static_cast<u16>(dividend % divisor);
@@ -376,7 +376,7 @@ ExecResult exec_div(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
                            ctx.cpu.gpr.get32(static_cast<u8>(RegIndex::RAX));
             u64 quotient = dividend / divisor;
             if (quotient > 0xFFFFFFFFULL) {
-                ctx.exception = CpuException::DivideError;
+                ctx.exception = CpuException::Overflow;
                 return ExecResult::Exception;
             }
             u32 remainder = static_cast<u32>(dividend % divisor);
@@ -387,7 +387,7 @@ ExecResult exec_div(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
         }
         case Opcode::DIV_RM64:
             if (!divide_rdx_rax<false>(ctx.cpu, src)) {
-                ctx.exception = CpuException::DivideError;
+                ctx.exception = src == 0 ? CpuException::DivideError : CpuException::Overflow;
                 return ExecResult::Exception;
             }
             return ExecResult::Continue;
@@ -419,7 +419,7 @@ ExecResult exec_idiv(ExecContext& ctx, const DecodedInstruction& instr) noexcept
             i16 ax = static_cast<i16>(ctx.cpu.gpr.get16(static_cast<u8>(RegIndex::RAX)));
             i16 quotient = ax / divisor;
             if (quotient > 127 || quotient < -128) {
-                ctx.exception = CpuException::DivideError;
+                ctx.exception = CpuException::Overflow;
                 return ExecResult::Exception;
             }
             i8 remainder = static_cast<i8>(ax % divisor);
@@ -438,7 +438,7 @@ ExecResult exec_idiv(ExecContext& ctx, const DecodedInstruction& instr) noexcept
                 ctx.cpu.gpr.get16(static_cast<u8>(RegIndex::RAX)));
             i32 quotient = dividend / divisor;
             if (quotient > 32767 || quotient < -32768) {
-                ctx.exception = CpuException::DivideError;
+                ctx.exception = CpuException::Overflow;
                 return ExecResult::Exception;
             }
             i16 remainder = static_cast<i16>(dividend % divisor);
@@ -457,7 +457,7 @@ ExecResult exec_idiv(ExecContext& ctx, const DecodedInstruction& instr) noexcept
                 ctx.cpu.gpr.get32(static_cast<u8>(RegIndex::RAX)));
             i64 quotient = dividend / divisor;
             if (quotient > 2147483647LL || quotient < -2147483648LL) {
-                ctx.exception = CpuException::DivideError;
+                ctx.exception = CpuException::Overflow;
                 return ExecResult::Exception;
             }
             i32 remainder = static_cast<i32>(dividend % divisor);
@@ -467,7 +467,7 @@ ExecResult exec_idiv(ExecContext& ctx, const DecodedInstruction& instr) noexcept
         }
         case Opcode::IDIV_RM64:
             if (!divide_rdx_rax<true>(ctx.cpu, src)) {
-                ctx.exception = CpuException::DivideError;
+                ctx.exception = src == 0 ? CpuException::DivideError : CpuException::Overflow;
                 return ExecResult::Exception;
             }
             return ExecResult::Continue;

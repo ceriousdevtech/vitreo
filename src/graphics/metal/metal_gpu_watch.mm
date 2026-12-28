@@ -129,16 +129,20 @@ void watchdog_loop() {
             for (const EventWait& wait : entry.waits) {
                 id<MTLSharedEvent> event =
                     (__bridge id<MTLSharedEvent>)wait.event;
-                unsigned long long now = 0;
-                if ([event respondsToSelector:@selector(signaledValue)]) {
-                    now = static_cast<unsigned long long>(event.signaledValue);
+                if (![event respondsToSelector:@selector(signaledValue)]) {
+                    // An MTLEvent, whose value the CPU cannot read.
+                    std::fprintf(stderr,
+                                 "[metal] GPU WATCHDOG:   waits for event %p to reach %llu\n",
+                                 wait.event, static_cast<unsigned long long>(wait.value));
+                    continue;
                 }
+                const auto reached = static_cast<unsigned long long>(event.signaledValue);
                 std::fprintf(stderr,
                              "[metal] GPU WATCHDOG:   waits for event %p to "
                              "reach %llu; it is at %llu%s\n",
                              wait.event,
-                             static_cast<unsigned long long>(wait.value), now,
-                             now < wait.value ? "  <-- UNSATISFIED" : "");
+                             static_cast<unsigned long long>(wait.value), reached,
+                             reached < wait.value ? "  <-- UNSATISFIED" : "");
             }
             std::fflush(stderr);
         }

@@ -16,6 +16,9 @@
 /// to [0,1] in the image; the stats carry the real values. The marker is
 /// removed once the dump is written. App-agnostic: it reads resources, it
 /// never interprets them. The D3D11 counterpart is d3d11_rt_dump.cpp.
+///
+/// /tmp/vitreo-d3d12-memory.<pid> makes the next Present (checked every 30)
+/// log one line of where the GPU memory is (log_memory).
 
 #include "winapi/graphics/d3d12/d3d12_internal.hpp"
 
@@ -24,13 +27,16 @@
 #include <unistd.h>
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cerrno>
 #include <cmath>
 #include <cstdio>
 #include <cstring>
+#include <map>
 #include <string>
 #include <sys/stat.h>
+#include <unordered_set>
 #include <vector>
 
 namespace vitreo::winapi::inline d3d12 {
@@ -64,6 +70,12 @@ float small_float(u32 bits, u32 mantissa_bits) {
     if (exponent == 31) return mantissa != 0 ? NAN : INFINITY;
     return std::ldexp(static_cast<float>(mantissa | (1u << mantissa_bits)),
                       static_cast<int>(exponent) - 15 - static_cast<int>(mantissa_bits));
+}
+
+/// A linear value of any range as one a picture can hold: light values of a
+/// scene run from thousandths to thousands.
+float compress(float v) {
+    return v <= 0.0f ? 0.0f : std::log2(1.0f + v * 16.0f) / 16.0f;
 }
 
 /// Decode one texel of host format @p format at @p p. False when the
@@ -313,6 +325,18 @@ void Frontend::stage_write_textures(const std::string& dir) {
 
 void Frontend::stage_snapshot(const std::string& label, GuestAddr only) {
     ++m_stage_events;
+    const StageFilter& filter = m_stage_filter;
+    if (filter.width != 0 &&
+        (m_stage_draws.size() < filter.first || m_stage_draws.size() > filter.last)) {
+        return;
+    }
+    if (only != 0 && filter.width != 0) {
+        const Resource* target = find<Resource>(only, Kind::Resource);
+        if (target == nullptr || target->desc.width != filter.width ||
+            target->desc.height != filter.height) {
+            return;
+        }
+    }
     if (m_stage_shots.size() > 600) return;  // bounded: ~4 GB at most
     if (only != 0 && std::find(m_stage_tracked.begin(), m_stage_tracked.end(), only) ==
                          m_stage_tracked.end()) {
@@ -388,6 +412,113 @@ void Frontend::maybe_present_dump(GuestAddr buffer, u64 buffer_serial) {
     std::fprintf(stderr, "[d3d12-present-dump] %s\n", file.c_str());
 }
 
+namespace {
+
+[[nodiscard]] std::string memory_marker() {
+    return "/tmp/vitreo-d3d12-memory." + std::to_string(::getpid());
+}
+
+/// What the program holds (ID3D12Heap, committed and placed resources), the
+/// memories the frontend keeps for it, and what the device has allocated. The
+/// difference between the last two is the backend's own, or held by something
+/// that outlived its resource.
+void log_memory(Frontend& f) {
+    struct Sum {
+        u64 count{0};
+        u64 bytes{0};
+        void add(u64 more) { ++count; bytes += more; }
+        [[nodiscard]] unsigned long long mib() const { return bytes >> 20; }
+        [[nodiscard]] unsigned long long number() const { return count; }
+    };
+    Sum heaps, cpu_heaps, buffers, cpu_buffers, textures, placed, memories, unnamed, views, evicted;
+    std::map<u64, u64> heap_sizes;
+    std::unordered_set<const Memory*> named;
+    for (const auto& [address, object] : f.m_objects) {
+        if (object->kind == Kind::Heap) {
+            const auto& heap = static_cast<const Heap&>(*object);
+            if (!heap.memory) continue;
+            named.insert(heap.memory.get());
+            (heap.memory->cpu_visible ? cpu_heaps : heaps).add(heap.memory->size);
+            if (!heap.memory->cpu_visible) ++heap_sizes[heap.memory->size];
+            if (heap.residency.load(std::memory_order_relaxed) == 0) evicted.add(heap.memory->size);
+        } else if (object->kind == Kind::DescriptorHeap) {
+            views.add(static_cast<const DescriptorHeap&>(*object).records.size());
+        } else if (object->kind == Kind::Resource) {
+            const auto& resource = static_cast<const Resource&>(*object);
+            if (resource.memory) named.insert(resource.memory.get());
+            u64 own = 0;
+            if (resource.placed) {
+                placed.add(resource.placed_bytes);
+            } else if (resource.memory) {
+                own = resource.memory->size;
+                (resource.memory->cpu_visible ? cpu_buffers : buffers).add(own);
+            } else if (resource.texture || resource.texture3d) {
+                const ResourceDescription& d = resource.desc;
+                ResourceDesc desc{};
+                desc.dimension = d.dimension;
+                desc.width = d.width;
+                desc.height = d.height;
+                desc.depth_or_array_size = static_cast<u16>(d.depth_or_array_size);
+                desc.mip_levels = static_cast<u16>(d.mip_levels);
+                desc.format = d.format;
+                desc.sample_count = d.sample_count;
+                desc.sample_quality = d.sample_quality;
+                desc.layout = d.layout;
+                desc.flags = d.flags;
+                own = resource_allocation_info(1, {desc}, {}, f.layout(), nullptr).size;
+                textures.add(own);
+            }
+            if (own != 0 && resource.residency.load(std::memory_order_relaxed) == 0) evicted.add(own);
+        }
+    }
+    for (const auto& [va, memory] : f.m_va_ranges) {
+        memories.add(memory->size);
+        if (!named.contains(memory)) unnamed.add(memory->size);
+    }
+    ::vitreo::graphics::BackendVideoMemoryInfo device{};
+    (void)f.m_backend.query_video_memory(device);
+    std::fprintf(stderr,
+                 "[d3d12-memory] heaps %llu/%llu MiB, CPU-visible %llu/%llu MiB; committed: "
+                 "textures %llu/%llu MiB, buffers %llu/%llu MiB, CPU-visible %llu/%llu MiB; "
+                 "placed %llu/%llu MiB; memories %llu/%llu MiB, without an object %llu/%llu MiB; "
+                 "descriptors %llu; evicted %llu/%llu MiB (MakeResident %llu calls/%llu objects, Evict "
+                 "%llu/%llu); the device has %llu MiB, budget %llu MiB\n",
+                 heaps.number(), heaps.mib(), cpu_heaps.number(), cpu_heaps.mib(),
+                 textures.number(), textures.mib(), buffers.number(), buffers.mib(),
+                 cpu_buffers.number(), cpu_buffers.mib(), placed.number(), placed.mib(),
+                 memories.number(), memories.mib(), unnamed.number(), unnamed.mib(),
+                 static_cast<unsigned long long>(views.bytes), evicted.number(), evicted.mib(),
+                 static_cast<unsigned long long>(f.m_make_resident_calls.load()),
+                 static_cast<unsigned long long>(f.m_make_resident_objects.load()),
+                 static_cast<unsigned long long>(f.m_evict_calls.load()),
+                 static_cast<unsigned long long>(f.m_evict_objects.load()),
+                 static_cast<unsigned long long>(device.current_usage >> 20),
+                 static_cast<unsigned long long>(device.budget >> 20));
+    std::string sizes;
+    for (const auto& [bytes, count] : heap_sizes) {
+        sizes += " " + std::to_string(count) + "x" + std::to_string(bytes >> 10) + "K";
+    }
+    std::fprintf(stderr, "[d3d12-memory] heaps by size:%s\n", sizes.c_str());
+}
+
+}  // namespace
+
+bool Frontend::dump_requested() const {
+    if (m_stage_capturing) return true;
+    static const std::array<std::string, 6> markers = [] {
+        const std::string pid = "." + std::to_string(::getpid());
+        return std::array<std::string, 6>{
+            memory_marker(),
+            "/tmp/vitreo-present-dump" + pid, "/tmp/vitreo-d3d12-stage-dump" + pid,
+            "/tmp/vitreo-d3d12-stage-dump", "/tmp/vitreo-d3d12-rt-dump" + pid,
+            "/tmp/vitreo-d3d12-rt-dump"};
+    }();
+    return std::any_of(markers.begin(), markers.end(), [](const std::string& marker) {
+        struct stat st{};
+        return ::stat(marker.c_str(), &st) == 0;
+    });
+}
+
 void Frontend::maybe_rt_dump() {
     if (m_stage_capturing) {
         // The frame is captured: write it.
@@ -426,6 +557,7 @@ void Frontend::maybe_rt_dump() {
                         float v = c == 1 ? t[0] : t[ch];
                         if (std::isnan(v)) v = 1.0f;
                         sum[ch] += v;
+                        if (m_stage_filter.width != 0) v = compress(v);
                         v = std::min(std::max(v, 0.0f), 1.0f);
                         row[o + ch] = static_cast<u8>(v * 255.0f + 0.5f);
                     }
@@ -475,6 +607,7 @@ void Frontend::maybe_rt_dump() {
     }
     static std::atomic<u32> presents{0};
     if (presents.fetch_add(1, std::memory_order_relaxed) % 30u != 0) return;
+    if (::unlink(memory_marker().c_str()) == 0) log_memory(*this);
     {
         const std::string stage_marker =
             "/tmp/vitreo-d3d12-stage-dump." + std::to_string(::getpid());
@@ -484,6 +617,15 @@ void Frontend::maybe_rt_dump() {
                                 ? "/tmp/vitreo-d3d12-stage-dump"
                                 : nullptr;
         if (found != nullptr) {
+            m_stage_filter = StageFilter{};
+            if (std::FILE* text = std::fopen(found, "r")) {
+                StageFilter read;
+                if (std::fscanf(text, "%u %u %u %u", &read.width, &read.height, &read.first,
+                                &read.last) == 4) {
+                    m_stage_filter = read;
+                }
+                std::fclose(text);
+            }
             (void)::unlink(found);
             m_stage_capturing = true;
             m_stage_executes = 0;
@@ -654,6 +796,80 @@ void Frontend::maybe_rt_dump() {
             std::fwrite(row.data(), 1, row.size(), img);
         }
         std::fclose(img);
+    }
+    // Colour arrays and cubes: every slice of every mip level in stats.txt,
+    // and one picture with six slices (a cube's faces) in a row, taken from
+    // the first level that is at most 256 wide.
+    std::fprintf(stats, "\n-- arrays: slice, mip, mean of each channel, max, NaN and infinite texels\n");
+    for (const auto& [address, object] : m_objects) {
+        if (object->kind != Kind::Resource) continue;
+        const auto& resource = static_cast<const Resource&>(*object);
+        const u32 slices = resource.desc.depth_or_array_size;
+        if (resource.texture == nullptr || resource.texture3d != nullptr || slices < 2) continue;
+        if ((resource.desc.flags & (D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET |
+                                    D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS)) == 0) {
+            continue;
+        }
+        const auto host = resource.texture->desc().pixel_format;
+        const u32 bpp = ::vitreo::graphics::format_table(host).bytes_per_pixel;
+        float probe[4];
+        int channels = 0;
+        const u8 zero[16] = {};
+        if (depth_format(host) || bpp == 0 || bpp > 16 || !decode(host, zero, probe, channels)) {
+            continue;
+        }
+        const u32 w0 = static_cast<u32>(resource.desc.width), h0 = resource.desc.height;
+        const u32 mips = std::max<u32>(1u, resource.desc.mip_levels);
+        u32 shown = 0;
+        while (shown + 1u < mips && (w0 >> shown) > 256u) ++shown;
+        const u32 pw = std::max(1u, w0 >> shown), ph = std::max(1u, h0 >> shown);
+        const u32 rows = (slices + 5u) / 6u;
+        std::vector<u8> atlas(static_cast<usize>(pw) * 6u * ph * rows * 3u);
+        for (u32 slice = 0; slice < slices; ++slice) {
+            for (u32 mip = 0; mip < mips; ++mip) {
+                const u32 w = std::max(1u, w0 >> mip), h = std::max(1u, h0 >> mip);
+                std::vector<u8> raw(static_cast<usize>(w) * h * bpp);
+                if (!resource.texture->readback_slice(mip, slice, raw.data(), w * bpp)) break;
+                double sum[3]{};
+                float most = 0.0f;
+                u32 nans = 0, infinite = 0;
+                for (usize i = 0; i < static_cast<usize>(w) * h; ++i) {
+                    float t[4];
+                    int c = 0;
+                    (void)decode(host, raw.data() + i * bpp, t, c);
+                    for (int ch = 0; ch < 3; ++ch) {
+                        float v = c == 1 ? t[0] : t[ch];
+                        if (std::isnan(v)) {
+                            ++nans;
+                            continue;
+                        }
+                        if (std::isinf(v)) {
+                            ++infinite;
+                            continue;
+                        }
+                        sum[ch] += v;
+                        most = std::max(most, v);
+                        if (mip == shown) {
+                            const usize x = (slice % 6u) * pw + i % w, y = (slice / 6u) * ph + i / w;
+                            atlas[(y * pw * 6u + x) * 3u + static_cast<usize>(ch)] = static_cast<u8>(
+                                std::min(std::max(compress(v), 0.0f), 1.0f) * 255.0f + 0.5f);
+                        }
+                    }
+                }
+                const double n = static_cast<double>(w) * h;
+                std::fprintf(stats, "array %llx %ux%u fmt %u slice %u mip %u mean %.4g %.4g %.4g max %.4g nan %u inf %u\n",
+                             static_cast<unsigned long long>(address), w0, h0, resource.desc.format,
+                             slice, mip, sum[0] / n, sum[1] / n, sum[2] / n, most, nans, infinite);
+            }
+        }
+        char file[512];
+        std::snprintf(file, sizeof(file), "%s/array_%llx_%ux%u_mip%u.ppm", dir.c_str(),
+                      static_cast<unsigned long long>(address), w0, h0, shown);
+        if (std::FILE* img = std::fopen(file, "wb")) {
+            std::fprintf(img, "P6\n%u %u\n255\n", pw * 6u, ph * rows);
+            std::fwrite(atlas.data(), 1, atlas.size(), img);
+            std::fclose(img);
+        }
     }
     // Named UAV buffers: how much of each the frame left non-zero (a light
     // list a compute pass builds, a counter), as 32-bit words.

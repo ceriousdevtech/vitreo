@@ -3,10 +3,11 @@
 /// @brief Native WIC factory, decoder/frame and format-converter objects.
 /// Authoritative interfaces: Microsoft Learn IWICImagingFactory,
 /// IWICBitmapDecoder and IWICBitmapSource; ABI constants: Windows SDK.
-/// Filename BMP and native-byte stream PNG are supported; unsupported
-/// codecs, native layouts and interface methods fail explicitly.
+/// Filename BMP and GIF and native-byte stream PNG, JPEG and GIF are
+/// supported; unsupported codecs, native layouts and interface methods fail explicitly.
 
 #include "wic.hpp"
+#include "wic_gif.hpp"
 #include "wic_istream.hpp"
 #include "vitreo/com_iids.hpp"
 
@@ -45,6 +46,7 @@ constexpr u32 kClassENotAvailable = 0x80040111u;
 constexpr u32 kHrFileNotFound = 0x80070002u; // HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND)
 constexpr u32 kWincodecWrongState = 0x88982F04u;
 constexpr u32 kWincodecNotInitialized = 0x88982F0Cu;
+constexpr u32 kWincodecThumbnailUnavailable = 0x88982F44u;
 constexpr u32 kWincodecPaletteUnavailable = 0x88982F45u;
 constexpr u32 kWincodecComponentNotFound = 0x88982F50u;
 constexpr u32 kWincodecBadHeader = 0x88982F61u;
@@ -71,6 +73,14 @@ constexpr Guid kIidFormatConverter{
     0x00000301u, 0xA8F2u, 0x4877u, {0xBA, 0x0A, 0xFD, 0x2B, 0x66, 0x45, 0xFB, 0x94}};
 constexpr Guid kContainerFormatBmp{
     0x0AF1D87Eu, 0xFCFEu, 0x4188u, {0xBD, 0xEB, 0xA7, 0x90, 0x64, 0x71, 0xCB, 0xE3}};
+constexpr Guid kContainerFormatGif{
+    0x1F8A5601u, 0x7D4Du, 0x4CBDu, {0x9C, 0x82, 0x1B, 0xC8, 0xD4, 0xEE, 0xB9, 0xA5}};
+constexpr Guid kIidMetadataQueryReader{
+    0x30989668u, 0xE1C9u, 0x4597u, {0xB3, 0x95, 0x45, 0x8E, 0xED, 0xB8, 0x08, 0xDF}};
+constexpr Guid kIidMetadataBlockReader{
+    0xFEAA2A8Du, 0xB3F3u, 0x43E4u, {0xB2, 0x5C, 0xD1, 0xDE, 0x99, 0x0A, 0x1A, 0xE1}};
+constexpr Guid kIidEnumString{
+    0x00000101u, 0x0000u, 0x0000u, {0xC0, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x46}};
 
 // Every WIC pixel format GUID is {6FDDC324-4E03-4BFE-B185-3D77768DC9xx}: the
 // last byte indexes the format (wincodec.h).
@@ -167,11 +177,20 @@ struct Image {
     u32 height{0};
     u16 bits_per_pixel{0};
     std::vector<u8> rgba; // top-down RGBA8, opaque
+    std::shared_ptr<const GifFile> gif;  // pixels are decoded at CopyPixels
+    u32 gif_frame{0};
+    /// Frame whose palette the decoder reports; shared with its frames.
+    std::shared_ptr<std::atomic<u32>> gif_current;
+    std::shared_ptr<GifPixels> gif_pixels;  ///< shared with its frames too
+
+    [[nodiscard]] const GifFrame* frame() const { return gif ? &gif->frames[gif_frame] : nullptr; }
 };
 
 /// ClassFactory: the IClassFactory windowscodecs.dll!DllGetClassObject
 /// hands out for the imaging factory coclasses.
-enum class Kind { Factory, Decoder, Frame, Converter, ClassFactory, Palette, Stream };
+enum class Kind {
+    Factory, Decoder, Frame, Converter, ClassFactory, Palette, Stream, QueryReader, Names
+};
 
 struct Object {
     Kind kind{Kind::Factory};
@@ -183,6 +202,10 @@ struct Object {
     u32 palette_type{WICBitmapPaletteTypeCustom};
     std::shared_ptr<WicStream> stream;
     GuestAddr stream_unknown{};
+    std::shared_ptr<const MetadataBlocks> metadata; // query reader
+    std::optional<usize> block;                     // query reader of one block
+    std::vector<std::u16string> names;              // IEnumString
+    usize next{0};
 };
 
 } // namespace
@@ -287,6 +310,22 @@ constexpr std::array<std::string_view, 5> kClassFactoryMethods{{
     "Vitreo_WIC_ClassFactory_LockServer",
 }};
 
+// wincodec.h IWICMetadataQueryReader and objidl.h IEnumString.
+constexpr std::array<std::string_view, 7> kQueryReaderMethods{{
+    "Vitreo_WIC_QueryInterface", "Vitreo_WIC_AddRef", "Vitreo_WIC_Release",
+    "Vitreo_WIC_QueryReader_GetContainerFormat",
+    "Vitreo_WIC_QueryReader_GetLocation",
+    "Vitreo_WIC_QueryReader_GetMetadataByName",
+    "Vitreo_WIC_QueryReader_GetEnumerator",
+}};
+constexpr std::array<std::string_view, 7> kNamesMethods{{
+    "Vitreo_WIC_QueryInterface", "Vitreo_WIC_AddRef", "Vitreo_WIC_Release",
+    "Vitreo_WIC_Names_Next", "Vitreo_WIC_Names_Skip",
+    "Vitreo_WIC_Names_Reset", "Vitreo_WIC_Names_Clone",
+}};
+
+u32 wic_gap(std::string_view api, std::string_view text);
+
 GuestAddr make_object(ComCoreManager& mgr, Marshaler& m,
                       std::span<const std::string_view> names, Object state) {
     const GuestAddr object = mgr.allocate_builtin_object(m, names);
@@ -317,15 +356,16 @@ struct WicRect {
 /// the whole bitmap), cbStride is the destination row pitch, and the buffer
 /// must hold every selected row at that pitch -- WIC reports a short buffer
 /// as WINCODEC_ERR_INSUFFICIENTBUFFER rather than writing a partial image.
-u32 copy_pixels(Marshaler& m, const Image& image, u8 format, GuestAddr rect_ptr,
-                u32 stride, u32 buffer_size, GuestAddr buffer) {
+/// check_copy finds the rectangle; write_pixels copies it.
+u32 check_copy(Marshaler& m, const Image& image, bool indexed, u8 format, GuestAddr rect_ptr,
+               u32 stride, u32 buffer_size, GuestAddr buffer, WicRect& rect) {
     const u32 bytes_per_pixel = emit_bytes_per_pixel(format);
     const u32 packed_depth=indexed_bits(format);
     if (bytes_per_pixel == 0&&!packed_depth) return kWincodecUnsupportedOperation;
-    if(packed_depth&&image.indices.empty())return kENotImpl;
+    if(packed_depth&&!indexed)return kENotImpl;
     if (buffer == 0) return kEInvalidArg;
 
-    WicRect rect{0, 0, static_cast<i32>(image.width),
+    rect = {0, 0, static_cast<i32>(image.width),
                  static_cast<i32>(image.height)};
     if (rect_ptr != 0) {
         auto r = m.read_struct<WicRect>(rect_ptr);
@@ -341,8 +381,14 @@ u32 copy_pixels(Marshaler& m, const Image& image, u8 format, GuestAddr rect_ptr,
     if (stride < row_bytes) return kEInvalidArg;
     const u64 required =
         static_cast<u64>(stride) * (static_cast<u64>(rect.height) - 1) + row_bytes;
-    if (buffer_size < required) return kWincodecInsufficientBuffer;
+    return buffer_size < required ? kWincodecInsufficientBuffer : kSOk;
+}
 
+u32 write_pixels(Marshaler& m, const Image& image, u8 format, const WicRect& rect,
+                 u32 stride, GuestAddr buffer) {
+    const u32 bytes_per_pixel = emit_bytes_per_pixel(format);
+    const u32 packed_depth=indexed_bits(format);
+    const u64 row_bytes = packed_depth?(static_cast<u64>(rect.width)*packed_depth+7)/8:static_cast<u64>(rect.width) * bytes_per_pixel;
     std::vector<u8> row(static_cast<usize>(row_bytes));
     for (i32 y = 0; y < rect.height; ++y) {
         if(packed_depth){
@@ -391,6 +437,14 @@ u32 copy_pixels(Marshaler& m, const Image& image, u8 format, GuestAddr rect_ptr,
         }
     }
     return kSOk;
+}
+
+u32 copy_pixels(Marshaler& m, const Image& image, u8 format, GuestAddr rect_ptr,
+                u32 stride, u32 buffer_size, GuestAddr buffer) {
+    WicRect rect{};
+    const u32 hr = check_copy(m, image, !image.indices.empty(), format, rect_ptr, stride,
+                              buffer_size, buffer, rect);
+    return hr == kSOk ? write_pixels(m, image, format, rect, stride, buffer) : hr;
 }
 
 u32 not_impl(Marshaler& m, usize argc) {
@@ -454,10 +508,16 @@ u32 wic_query_interface(ComCoreManager& mgr, Marshaler& m) {
         break;
     case Kind::Decoder:
         supported = supported || same_guid(iid.value(), kIidBitmapDecoder);
+        if (same_guid(iid.value(), kIidMetadataBlockReader))
+            (void)wic_gap("IWICBitmapDecoder::QueryInterface", "IWICMetadataBlockReader");
+        if (same_guid(iid.value(), kIidBitmapFrameDecode))
+            (void)wic_gap("IWICBitmapDecoder::QueryInterface", "IWICBitmapFrameDecode");
         break;
     case Kind::Frame:
         supported = supported || same_guid(iid.value(), kIidBitmapSource) ||
                     same_guid(iid.value(), kIidBitmapFrameDecode);
+        if (same_guid(iid.value(), kIidMetadataBlockReader))
+            (void)wic_gap("IWICBitmapFrameDecode::QueryInterface", "IWICMetadataBlockReader");
         break;
     case Kind::Converter:
         supported = supported || same_guid(iid.value(), kIidBitmapSource) ||
@@ -465,6 +525,12 @@ u32 wic_query_interface(ComCoreManager& mgr, Marshaler& m) {
         break;
     case Kind::Palette:
         supported = supported || same_guid(iid.value(), kIidPalette);
+        break;
+    case Kind::QueryReader:
+        supported = supported || same_guid(iid.value(), kIidMetadataQueryReader);
+        break;
+    case Kind::Names:
+        supported = supported || same_guid(iid.value(), kIidEnumString);
         break;
     case Kind::ClassFactory:
         supported = supported || same_guid(iid.value(), kIID_IClassFactory);
@@ -562,6 +628,26 @@ u32 wic_factory_create_stream(ComCoreManager& mgr, Marshaler& m) {
 // IWICImagingFactory
 // ---------------------------------------------------------------------------
 
+namespace {
+
+/// The decoder object of a parsed GIF. Its palette is that of the frame read
+/// last: at first frame 0 on demand, or the last frame when loading all.
+Object gif_decoder(std::shared_ptr<const GifFile> file, u32 mode) {
+    auto image = std::make_shared<Image>();
+    image->container = kContainerFormatGif;
+    image->gif_current = std::make_shared<std::atomic<u32>>(
+        mode == WICDecodeMetadataCacheOnDemand ? 0 : static_cast<u32>(file->frames.size() - 1));
+    image->gif_pixels = std::make_shared<GifPixels>();
+    image->gif = std::move(file);
+    Object state;
+    state.kind = Kind::Decoder;
+    state.image = std::move(image);
+    state.format = kPf8bppIndexed;
+    return state;
+}
+
+} // namespace
+
 u32 wic_factory_create_decoder_from_filename(ComCoreManager& mgr, Marshaler& m) {
     // HRESULT CreateDecoderFromFilename(LPCWSTR wzFilename,
     //     const GUID* pguidVendor, DWORD dwDesiredAccess,
@@ -570,7 +656,7 @@ u32 wic_factory_create_decoder_from_filename(ComCoreManager& mgr, Marshaler& m) 
     const GuestAddr filename_ptr = m.arg_ptr(1);
     (void)m.arg_ptr(2);
     (void)m.arg(3);
-    (void)m.arg(4);
+    const u32 mode = static_cast<u32>(m.arg(4));
     const GuestAddr out = m.arg_ptr(5);
     if (out == 0) return kEPointer;
     (void)m.write_ptr(out, 0);
@@ -599,22 +685,27 @@ u32 wic_factory_create_decoder_from_filename(ComCoreManager& mgr, Marshaler& m) 
     // Container detection is by signature, as WIC's codec selection is: a
     // file no installed codec claims is COMPONENTNOTFOUND, a BMP whose
     // header does not parse is BADHEADER.
-    if (file.size() < 2 || file[0] != 'B' || file[1] != 'M') {
-        return kWincodecComponentNotFound;
-    }
-    auto decoded = decode_bmp_file(std::span<const u8>(file.data(), file.size()));
-    if (!decoded) return kWincodecBadHeader;
-
-    auto image = std::make_shared<Image>();
-    image->width = static_cast<u32>(decoded->width);
-    image->height = static_cast<u32>(decoded->height);
-    image->bits_per_pixel = decoded->bits_per_pixel;
-    image->rgba = std::move(decoded->rgba);
-
     Object state;
-    state.kind = Kind::Decoder;
-    state.image = image;
-    state.format = native_format_for_depth(image->bits_per_pixel);
+    if (is_gif(file)) {
+        auto gif = std::make_shared<GifFile>();
+        if (const u32 hr = parse_gif_file(file, *gif); hr != kSOk) return hr;
+        state = gif_decoder(std::move(gif), mode);
+    } else if (file.size() < 2 || file[0] != 'B' || file[1] != 'M') {
+        return kWincodecComponentNotFound;
+    } else {
+        auto decoded = decode_bmp_file(std::span<const u8>(file.data(), file.size()));
+        if (!decoded) return kWincodecBadHeader;
+
+        auto image = std::make_shared<Image>();
+        image->width = static_cast<u32>(decoded->width);
+        image->height = static_cast<u32>(decoded->height);
+        image->bits_per_pixel = decoded->bits_per_pixel;
+        image->rgba = std::move(decoded->rgba);
+
+        state.kind = Kind::Decoder;
+        state.image = image;
+        state.format = native_format_for_depth(image->bits_per_pixel);
+    }
     const GuestAddr decoder = make_object(mgr, m, kDecoderMethods, state);
     if (decoder == 0) return kEOutOfMemory;
     if (m.write_ptr(out, decoder).is_err()) {
@@ -773,17 +864,24 @@ u32 wic_palette_method(ComCoreManager& mgr,Marshaler& m,usize slot){
     }
 }
 
-namespace {u32 source_state(ComCoreManager&,GuestAddr,Object&);}
+namespace {
+u32 source_state(ComCoreManager&,GuestAddr,Object&);
+/// Fill the caller's IWICPalette, Vitreo's own or a guest implementation.
+u32 give_palette(ComCoreManager& mgr,Marshaler& m,GuestAddr palette,const std::vector<u32>& colors){
+    auto destination=find_object(mgr,palette);
+    if(destination&&destination->kind==Kind::Palette){std::lock_guard lock(context(mgr).mutex);auto it=context(mgr).objects.find(palette);if(it==context(mgr).objects.end())return kEInvalidArg;it->second.colors=colors;it->second.palette_type=WICBitmapPaletteTypeCustom;return kSOk;}
+    if(!mgr.guest_call())return wic_gap("IWICBitmapSource::CopyPalette","guest palette interface dispatcher unavailable");
+    WicGuestStream scratch(mgr,m,palette);if(!scratch.scratch)return kEOutOfMemory;
+    if(m.memory().write_bytes(scratch.scratch,reinterpret_cast<const u8*>(colors.data()),colors.size()*sizeof(u32)).is_err())return kEPointer;
+    const u64 args[]={palette,scratch.scratch,colors.size()};return mgr.call_guest_slot(m,palette,palette_InitializeCustom,args,3);
+}
+}
 u32 wic_source_copy_palette(ComCoreManager& mgr,Marshaler& m){
     const auto self=m.arg_ptr(0),palette=m.arg_ptr(1);if(!palette)return kEInvalidArg;
     Object source;if(const auto hr=source_state(mgr,self,source);hr!=kSOk)return hr;
+    if(const auto* gif=source.image->frame();gif&&gif->empty())return WINCODEC_ERR_BADIMAGE;
     if(!indexed_bits(source.format)||source.image->palette.empty())return kWincodecPaletteUnavailable;
-    auto destination=find_object(mgr,palette);
-    if(destination&&destination->kind==Kind::Palette){std::lock_guard lock(context(mgr).mutex);auto it=context(mgr).objects.find(palette);if(it==context(mgr).objects.end())return kEInvalidArg;it->second.colors=source.image->palette;it->second.palette_type=WICBitmapPaletteTypeCustom;return kSOk;}
-    if(!mgr.guest_call())return wic_gap("IWICBitmapSource::CopyPalette","guest palette interface dispatcher unavailable");
-    WicGuestStream scratch(mgr,m,palette);if(!scratch.scratch)return kEOutOfMemory;
-    if(m.memory().write_bytes(scratch.scratch,reinterpret_cast<const u8*>(source.image->palette.data()),source.image->palette.size()*sizeof(u32)).is_err())return kEPointer;
-    const u64 args[]={palette,scratch.scratch,source.image->palette.size()};return mgr.call_guest_slot(m,palette,palette_InitializeCustom,args,3);
+    return give_palette(mgr,m,palette,source.image->palette);
 }
 
 u32 wic_factory_create_decoder_from_stream(ComCoreManager& mgr,Marshaler& m) {
@@ -804,12 +902,12 @@ u32 wic_factory_create_decoder_from_stream(ComCoreManager& mgr,Marshaler& m) {
     // Arbitration examines the current prefix; EOF allows pattern probing
     // from the beginning (measured on Windows, independently of GDI+).
     const bool jpeg=signature.size()>=3&&signature[0]==0xff&&signature[1]==0xd8&&signature[2]==0xff;
-    if(!signature.empty()&&!is_png(signature)&&!is_bmp(signature)&&!jpeg){
-      if((signature.size()>=3&&signature[0]==0xff&&signature[1]==0xd8&&signature[2]==0xff)||
-         (signature.size()>=6&&std::memcmp(signature.data(),"GIF8",4)==0)||
-         (signature.size()>=4&&((signature[0]=='I'&&signature[1]=='I')||(signature[0]=='M'&&signature[1]=='M')))||
+    bool gif=is_gif(signature);
+    if(gif&&initial)return WINCODEC_ERR_BADHEADER;
+    if(!signature.empty()&&!is_png(signature)&&!is_bmp(signature)&&!jpeg&&!gif){
+      if((signature.size()>=4&&((signature[0]=='I'&&signature[1]=='I')||(signature[0]=='M'&&signature[1]=='M')))||
          (signature.size()>=4&&signature[0]==0&&signature[1]==0&&signature[2]==1&&signature[3]==0))
-        return stream_gap("JPEG/GIF/TIFF/ICO native stream codec unsupported");
+        return stream_gap("TIFF/ICO native stream codec unsupported");
       return kWincodecComponentNotFound;
     }
     if(initial&&!signature.empty())return stream_gap("embedded nonzero-offset image arbitration");
@@ -821,7 +919,15 @@ u32 wic_factory_create_decoder_from_stream(ComCoreManager& mgr,Marshaler& m) {
     }
     auto image=std::make_shared<Image>();
     u8 format=0;
-    if(jpeg){
+    gif=gif||is_gif(bytes);
+    if(gif){
+      // The whole file is scanned here; the stream stays at its end.
+      bytes.clear();hr=input.all(bytes);if(hr)return hr;
+      auto file=std::make_shared<GifFile>();
+      if(hr=parse_gif_file(bytes,*file);hr){(void)input.seek(initial,STREAM_SEEK_SET);return hr;}
+      auto decoder=gif_decoder(std::move(file),mode);
+      image=std::move(decoder.image);format=decoder.format;
+    }else if(jpeg){
       if(stream_size>0xffffffffu)return stream_gap("JPEG compressed stream exceeds IStream ULONG read capacity");
       WicGuestStream compressed(mgr,m,stream,static_cast<usize>(stream_size));
       hr=compressed.seek(0,STREAM_SEEK_SET);if(hr)return hr;
@@ -976,8 +1082,9 @@ u32 wic_decoder_get_frame_count(ComCoreManager& mgr, Marshaler& m) {
     if (out == 0) return kEPointer;
     auto object = find_object(mgr,self);
     if (!object || object->kind != Kind::Decoder) return kEInvalidArg;
-    // A BMP container holds exactly one frame.
-    return m.write_u32(out, 1).is_ok() ? kSOk : kEPointer;
+    // BMP, PNG and JPEG containers hold exactly one frame.
+    const u32 count = object->image->gif ? static_cast<u32>(object->image->gif->frames.size()) : 1;
+    return m.write_u32(out, count).is_ok() ? kSOk : kEPointer;
 }
 
 u32 wic_decoder_get_frame(ComCoreManager& mgr, Marshaler& m) {
@@ -989,10 +1096,21 @@ u32 wic_decoder_get_frame(ComCoreManager& mgr, Marshaler& m) {
     (void)m.write_ptr(out, 0);
     auto object = find_object(mgr,self);
     if (!object || object->kind != Kind::Decoder) return kEInvalidArg;
-    if (index != 0) return kWincodecFrameMissing;
     Object state;
     state.kind = Kind::Frame;
     state.image = object->image;
+    if (const auto& gif = object->image->gif) {
+        if (index >= gif->frames.size()) return gif->end_status;
+        auto image = std::make_shared<Image>(*object->image);
+        image->gif_frame = index;
+        const GifFrame& frame = *image->frame();
+        image->width = frame.empty() ? 0 : frame.width;
+        image->height = frame.empty() ? 0 : frame.height;
+        image->palette = gif_palette(frame.table, frame.transparent);
+        state.image = std::move(image);
+    } else if (index != 0) {
+        return kWincodecFrameMissing;
+    }
     state.format = object->format;
     state.initialized = true;
     const GuestAddr frame = make_object(mgr, m, kFrameMethods, state);
@@ -1004,6 +1122,252 @@ u32 wic_decoder_get_frame(ComCoreManager& mgr, Marshaler& m) {
     }
     return kSOk;
 }
+
+u32 wic_decoder_copy_palette(ComCoreManager& mgr, Marshaler& m) {
+    const GuestAddr self = m.arg_ptr(0);
+    const GuestAddr palette = m.arg_ptr(1);
+    const auto object = find_object(mgr, self);
+    if (!object || object->kind != Kind::Decoder) return kEInvalidArg;
+    const auto& gif = object->image->gif;
+    if (!gif) return kWincodecPaletteUnavailable;
+    if (!palette) return kEInvalidArg;
+    const GifFrame& frame = gif->frames[*object->image->gif_current];
+    return give_palette(mgr, m, palette, gif_palette(gif->table, frame.transparent));
+}
+
+// ---------------------------------------------------------------------------
+// IWICMetadataQueryReader and the IEnumString over its names
+// ---------------------------------------------------------------------------
+
+namespace {
+
+GuestAddr make_query_reader(ComCoreManager& mgr, Marshaler& m,
+                            std::shared_ptr<const MetadataBlocks> metadata,
+                            std::optional<usize> block) {
+    Object state;
+    state.kind = Kind::QueryReader;
+    state.metadata = std::move(metadata);
+    state.block = block;
+    return make_object(mgr, m, kQueryReaderMethods, std::move(state));
+}
+
+GuestAddr make_names(ComCoreManager& mgr, Marshaler& m, std::vector<std::u16string> names,
+                     usize next) {
+    Object state;
+    state.kind = Kind::Names;
+    state.names = std::move(names);
+    state.next = next;
+    return make_object(mgr, m, kNamesMethods, std::move(state));
+}
+
+/// Hand a new object to the caller, or drop it when @p out is not writable.
+u32 give_object(ComCoreManager& mgr, Marshaler& m, GuestAddr out, GuestAddr object) {
+    if (!object) return kEOutOfMemory;
+    if (m.write_ptr(out, object).is_ok()) return kSOk;
+    std::lock_guard lock(context(mgr).mutex);
+    context(mgr).objects.erase(object);
+    return kEPointer;
+}
+
+/// @p size bytes and a terminator of @p unit bytes in CoTaskMemAlloc memory.
+GuestAddr task_copy(ComCoreManager& mgr, Marshaler& m, const void* data, usize size, usize unit) {
+    const GuestAddr at = mgr.co_task_mem_alloc_guest(size + unit);
+    const u16 end = 0;
+    if (!at || (size && m.memory().write_bytes(at, static_cast<const Byte*>(data), size).is_err()) ||
+        (unit && m.memory().write_bytes(at + size, reinterpret_cast<const Byte*>(&end), unit).is_err()))
+        return 0;
+    return at;
+}
+
+/// GetMetadataQueryReader of a decoder (kFrame false) or of a frame.
+template <bool kFrame>
+u32 wic_get_query_reader(ComCoreManager& mgr, Marshaler& m) {
+    const GuestAddr self = m.arg_ptr(0);
+    const GuestAddr out = m.arg_ptr(1);
+    const auto object = find_object(mgr, self);
+    if (!object || object->kind != (kFrame ? Kind::Frame : Kind::Decoder) || !out) return kEInvalidArg;
+    (void)m.write_ptr(out, 0);
+    if (!object->image->gif)
+        return wic_gap(kFrame ? "IWICBitmapFrameDecode::GetMetadataQueryReader"
+                              : "IWICBitmapDecoder::GetMetadataQueryReader",
+                       "metadata of a container other than GIF");
+    return give_object(mgr, m, out,
+                       make_query_reader(mgr, m, kFrame ? object->image->frame()->metadata
+                                                        : object->image->gif->metadata, {}));
+}
+
+u32 wic_reader_get_container_format(ComCoreManager& mgr, Marshaler& m) {
+    const auto reader = find_object(mgr, m.arg_ptr(0));
+    const GuestAddr out = m.arg_ptr(1);
+    if (!reader || reader->kind != Kind::QueryReader || !out) return kEInvalidArg;
+    return write_guid(m, out, reader->block ? (*reader->metadata)[*reader->block].format
+                                            : kContainerFormatGif) ? kSOk : kEPointer;
+}
+
+u32 wic_reader_get_location(ComCoreManager& mgr, Marshaler& m) {
+    // HRESULT GetLocation(UINT cchMaxLength, WCHAR* wzNamespace, UINT* pcchActualLength)
+    const auto reader = find_object(mgr, m.arg_ptr(0));
+    const u32 room = static_cast<u32>(m.arg(1));
+    const GuestAddr text = m.arg_ptr(2), length = m.arg_ptr(3);
+    if (!reader || reader->kind != Kind::QueryReader || !length) return kEInvalidArg;
+    const std::u16string path =
+        reader->block ? metadata_names(*reader->metadata, {})[*reader->block] : u"/";
+    const u32 size = static_cast<u32>(path.size() + 1);
+    if (text) {
+        if (room < size) return kWincodecInsufficientBuffer;
+        if (m.memory().write_bytes(text, reinterpret_cast<const Byte*>(path.c_str()),
+                                   size * sizeof(char16_t)).is_err())
+            return kEPointer;
+    }
+    return m.write_u32(length, size).is_ok() ? kSOk : kEPointer;
+}
+
+u32 wic_reader_get_metadata_by_name(ComCoreManager& mgr, Marshaler& m) {
+    // HRESULT GetMetadataByName(LPCWSTR wzName, PROPVARIANT* pvarMetadataValue)
+    // A NULL value asks only whether the name exists.
+    const auto reader = find_object(mgr, m.arg_ptr(0));
+    const GuestAddr name = m.arg_ptr(1), value = m.arg_ptr(2);
+    if (!reader || reader->kind != Kind::QueryReader || !name) return kEInvalidArg;
+    std::u16string path;
+    for (;;) {
+        const auto unit = m.read_u16(name + path.size() * 2);
+        if (unit.is_err()) {
+            (void)m.raise_access_violation(false, name + path.size() * 2);
+            return kEInvalidArg;
+        }
+        if (!unit.value()) break;
+        path.push_back(static_cast<char16_t>(unit.value()));
+    }
+    if (value) {
+        const auto type = m.read_u16(value);
+        if (type.is_err()) {
+            (void)m.raise_access_violation(false, value);
+            return kEInvalidArg;
+        }
+        if (type.value() != 0 /* VT_EMPTY */) return kEInvalidArg;
+    }
+    // Only a frame whose image descriptor is bad has no block at all.
+    if (reader->metadata->empty()) return WINCODEC_ERR_BADIMAGE;
+    const auto match = find_metadata(*reader->metadata, reader->block, path);
+    if (match.status != kSOk || !value) return match.status;
+
+    constexpr u16 kVtUnknown = 13, kVtLpstr = 30, kVtUi1Vector = 0x1011;
+    const GuestAddr data = value + 8;
+    u16 type = kVtUnknown;
+    bool written = false;
+    if (match.block) {
+        const GuestAddr nested = make_query_reader(mgr, m, reader->metadata, match.block);
+        if (const u32 hr = give_object(mgr, m, data, nested); hr != kSOk) return hr;
+        written = true;
+    } else {
+        const MetadataValue& item = match.item->value;
+        type = item.type;
+        if (type == kVtLpstr || type == kVtUi1Vector) {
+            const GuestAddr copy = task_copy(mgr, m, item.bytes.data(), item.bytes.size(),
+                                             type == kVtLpstr ? 1 : 0);
+            if (!copy) return kEOutOfMemory;
+            written = type == kVtLpstr
+                          ? m.write_ptr(data, copy).is_ok()
+                          : m.write_u32(data, static_cast<u32>(item.bytes.size())).is_ok() &&
+                                m.write_ptr(data + (m.cpu_is_64bit() ? 8 : 4), copy).is_ok();
+        } else {
+            written = m.write_u32(data, item.number).is_ok();
+        }
+    }
+    return written && m.write_u16(value, type).is_ok() ? kSOk : kEPointer;
+}
+
+u32 wic_reader_get_enumerator(ComCoreManager& mgr, Marshaler& m) {
+    const auto reader = find_object(mgr, m.arg_ptr(0));
+    const GuestAddr out = m.arg_ptr(1);
+    if (!reader || reader->kind != Kind::QueryReader || !out) return kEInvalidArg;
+    return give_object(mgr, m, out,
+                       make_names(mgr, m, metadata_names(*reader->metadata, reader->block), 0));
+}
+
+/// Move an enumerator to @p next; false when it no longer exists.
+bool set_next(ComCoreManager& mgr, GuestAddr self, usize next) {
+    std::lock_guard lock(context(mgr).mutex);
+    const auto it = context(mgr).objects.find(self);
+    if (it == context(mgr).objects.end()) return false;
+    it->second.next = next;
+    return true;
+}
+
+u32 wic_names_next(ComCoreManager& mgr, Marshaler& m) {
+    // HRESULT Next(ULONG celt, LPOLESTR* rgelt, ULONG* pceltFetched)
+    const GuestAddr self = m.arg_ptr(0);
+    const u32 wanted = static_cast<u32>(m.arg(1));
+    const GuestAddr out = m.arg_ptr(2), fetched = m.arg_ptr(3);
+    const auto names = find_object(mgr, self);
+    if (!names || names->kind != Kind::Names || !out) return kEInvalidArg;
+    const u32 count = static_cast<u32>(std::min<usize>(wanted, names->names.size() - names->next));
+    for (u32 i = 0; i < count; ++i) {
+        const auto& name = names->names[names->next + i];
+        const GuestAddr copy = task_copy(mgr, m, name.data(), name.size() * 2, 2);
+        if (!copy) return kEOutOfMemory;
+        if (m.write_ptr(out + u64{i} * (m.cpu_is_64bit() ? 8 : 4), copy).is_err()) return kEPointer;
+    }
+    if (!set_next(mgr, self, names->next + count)) return kEInvalidArg;
+    if (fetched && m.write_u32(fetched, count).is_err()) return kEPointer;
+    // Fewer than asked for is still S_OK here; S_FALSE is "none left".
+    return count || !wanted ? kSOk : kSFalse;
+}
+
+u32 wic_names_skip(ComCoreManager& mgr, Marshaler& m) {
+    const GuestAddr self = m.arg_ptr(0);
+    const u32 count = static_cast<u32>(m.arg(1));
+    const auto names = find_object(mgr, self);
+    if (!names || names->kind != Kind::Names) return kEInvalidArg;
+    const usize left = names->names.size() - names->next;
+    if (!set_next(mgr, self, names->next + std::min<usize>(count, left))) return kEInvalidArg;
+    return count <= left ? kSOk : kSFalse;
+}
+
+u32 wic_names_reset(ComCoreManager& mgr, Marshaler& m) {
+    return set_next(mgr, m.arg_ptr(0), 0) ? kSOk : kEInvalidArg;
+}
+
+u32 wic_names_clone(ComCoreManager& mgr, Marshaler& m) {
+    const auto names = find_object(mgr, m.arg_ptr(0));
+    const GuestAddr out = m.arg_ptr(1);
+    if (!names || names->kind != Kind::Names || !out) return kEInvalidArg;
+    return give_object(mgr, m, out, make_names(mgr, m, names->names, names->next));
+}
+
+/// GetPreview, GetThumbnail and GetColorContexts: a GIF has none of them.
+template <u32 kGifStatus>
+u32 absent(ComCoreManager& mgr, Marshaler& m, std::string_view api) {
+    const auto object = find_object(mgr, m.arg_ptr(0));
+    if (object && object->image && object->image->gif) return kGifStatus;
+    return wic_gap(api, "container other than GIF");
+}
+
+u32 copy_gif_pixels(Marshaler& m, const Image& image, u8 format, GuestAddr rect_ptr,
+                    u32 stride, u32 buffer_size, GuestAddr buffer) {
+    const GifFrame& frame = *image.frame();
+    if (frame.empty()) return WINCODEC_ERR_BADIMAGE;
+    *image.gif_current = image.gif_frame;
+    WicRect rect{};
+    if (const u32 hr = check_copy(m, image, true, format, rect_ptr, stride, buffer_size, buffer, rect);
+        hr != kSOk) {
+        return hr;
+    }
+    Image pixels;  // the rows of the rectangle
+    pixels.width = image.width;
+    pixels.height = static_cast<u32>(rect.height);
+    pixels.indices = image.gif_pixels->rows(frame, image.gif_frame, static_cast<usize>(rect.y),
+                                            static_cast<usize>(rect.height));
+    rect.y = 0;
+    pixels.rgba.reserve(pixels.indices.size() * 4);
+    for (const u8 index : pixels.indices) {
+        const u32 color = index < image.palette.size() ? image.palette[index] : 0xff000000u;
+        for (const u32 shift : {16u, 8u, 0u, 24u}) pixels.rgba.push_back(static_cast<u8>(color >> shift));
+    }
+    return write_pixels(m, pixels, format, rect, stride, buffer);
+}
+
+} // namespace
 
 // ---------------------------------------------------------------------------
 // IWICBitmapSource (frames and converters)
@@ -1079,6 +1443,9 @@ u32 wic_source_copy_pixels(ComCoreManager& mgr, Marshaler& m) {
       pixels.width=width;pixels.height=height;pixels.rgba.resize(argb.size()*4);
       for(usize i=0;i<argb.size();++i){pixels.rgba[i*4]=argb[i]>>16;pixels.rgba[i*4+1]=argb[i]>>8;pixels.rgba[i*4+2]=argb[i];pixels.rgba[i*4+3]=argb[i]>>24;}
       return copy_pixels(m,pixels,object.format,rect,stride,size,buffer);
+    }
+    if (object.image->gif) {
+        return copy_gif_pixels(m, *object.image, object.format, rect, stride, size, buffer);
     }
     if(object.image->stream){
       Image pixels;
@@ -1272,14 +1639,8 @@ namespace {
 
 void wic_Decoder_Initialize(Marshaler& m) { (void)not_impl(m, 3); m.set_return(kWincodecWrongState); }
 
-void wic_Decoder_CopyPalette(Marshaler& m) { (void)not_impl(m, 2); m.set_return(kWincodecPaletteUnavailable); }
-
 constexpr ExportRow<void> kWicDecoderInitializeExports[] = {
     row<void, wic_Decoder_Initialize>("Vitreo_WIC_Decoder_Initialize", 0, 12),
-};
-
-constexpr ExportRow<void> kWicDecoderCopyPaletteExports[] = {
-    row<void, wic_Decoder_CopyPalette>("Vitreo_WIC_Decoder_CopyPalette", 0, 8),
 };
 
 }  // namespace
@@ -1344,11 +1705,17 @@ void append_wic_thunks(DllExports& exports, ComCoreManager& mgr) {
     add("Vitreo_WIC_Decoder_GetContainerFormat", 8,
         wic_decoder_get_container_format);
     stub("Vitreo_WIC_Decoder_GetDecoderInfo", 8);
-    append_rows(exports, kWicDecoderCopyPaletteExports);
-    stub("Vitreo_WIC_Decoder_GetMetadataQueryReader", 8);
-    stub("Vitreo_WIC_Decoder_GetPreview", 8);
-    stub("Vitreo_WIC_Decoder_GetColorContexts", 16);
-    stub("Vitreo_WIC_Decoder_GetThumbnail", 8);
+    add("Vitreo_WIC_Decoder_CopyPalette", 8, wic_decoder_copy_palette);
+    add("Vitreo_WIC_Decoder_GetMetadataQueryReader", 8, wic_get_query_reader<false>);
+    add("Vitreo_WIC_Decoder_GetPreview", 8, [](ComCoreManager& core, Marshaler& call) {
+        return absent<kWincodecUnsupportedOperation>(core, call, "IWICBitmapDecoder::GetPreview");
+    });
+    add("Vitreo_WIC_Decoder_GetColorContexts", 16, [](ComCoreManager& core, Marshaler& call) {
+        return absent<kWincodecUnsupportedOperation>(core, call, "IWICBitmapDecoder::GetColorContexts");
+    });
+    add("Vitreo_WIC_Decoder_GetThumbnail", 8, [](ComCoreManager& core, Marshaler& call) {
+        return absent<kWincodecThumbnailUnavailable>(core, call, "IWICBitmapDecoder::GetThumbnail");
+    });
     add("Vitreo_WIC_Decoder_GetFrameCount", 8, wic_decoder_get_frame_count);
     add("Vitreo_WIC_Decoder_GetFrame", 12, wic_decoder_get_frame);
 
@@ -1357,9 +1724,22 @@ void append_wic_thunks(DllExports& exports, ComCoreManager& mgr) {
     add("Vitreo_WIC_Source_GetResolution", 12, wic_source_get_resolution);
     add("Vitreo_WIC_Source_CopyPalette",8,wic_source_copy_palette);
     add("Vitreo_WIC_Source_CopyPixels", 20, wic_source_copy_pixels);
-    stub("Vitreo_WIC_Frame_GetMetadataQueryReader", 8);
-    stub("Vitreo_WIC_Frame_GetColorContexts", 16);
-    stub("Vitreo_WIC_Frame_GetThumbnail", 8);
+    add("Vitreo_WIC_Frame_GetMetadataQueryReader", 8, wic_get_query_reader<true>);
+    add("Vitreo_WIC_Frame_GetColorContexts", 16, [](ComCoreManager& core, Marshaler& call) {
+        return absent<kWincodecUnsupportedOperation>(core, call, "IWICBitmapFrameDecode::GetColorContexts");
+    });
+    add("Vitreo_WIC_Frame_GetThumbnail", 8, [](ComCoreManager& core, Marshaler& call) {
+        return absent<kWincodecThumbnailUnavailable>(core, call, "IWICBitmapFrameDecode::GetThumbnail");
+    });
+
+    add("Vitreo_WIC_QueryReader_GetContainerFormat", 8, wic_reader_get_container_format);
+    add("Vitreo_WIC_QueryReader_GetLocation", 16, wic_reader_get_location);
+    add("Vitreo_WIC_QueryReader_GetMetadataByName", 12, wic_reader_get_metadata_by_name);
+    add("Vitreo_WIC_QueryReader_GetEnumerator", 8, wic_reader_get_enumerator);
+    add("Vitreo_WIC_Names_Next", 16, wic_names_next);
+    add("Vitreo_WIC_Names_Skip", 8, wic_names_skip);
+    add("Vitreo_WIC_Names_Reset", 4, wic_names_reset);
+    add("Vitreo_WIC_Names_Clone", 8, wic_names_clone);
 
     add("Vitreo_WIC_Converter_Initialize", 32, wic_converter_initialize);
     add("Vitreo_WIC_Converter_CanConvert", 16, wic_converter_can_convert);

@@ -1,0 +1,224 @@
+token_label                        info=00000010 size: 0/122 full: 1/4321 same_need=1 control=8810 owner=none group=none dacl=absent sacl=rev2[11/00/00000001/S-1-16-12288]
+token_label_low_absolute           info=00000010 set: 1/4321
+token_after_low                    info=00000010 size: 0/122 full: 1/4321 same_need=1 control=8010 owner=none group=none dacl=absent sacl=rev2[11/00/00000001/S-1-16-4096]
+token_label_med_relative           info=00000010 set: 1/4321
+token_after_med                    info=00000010 size: 0/122 full: 1/4321 same_need=1 control=8010 owner=none group=none dacl=absent sacl=rev2[11/00/00000003/S-1-16-8192]
+token_ogd                          info=00000007 size: 0/122 full: 1/4321 same_need=1 control=8004 owner=S-1-5-32-544 group=DOMAIN-513 dacl=rev2[00/00/000f01ff/S-1-5-32-544 00/00/000f01ff/S-1-5-18 00/00/0002001f/LOGON] sacl=absent
+token_dacl_absolute                info=00000004 set: 1/4321
+token_after_dacl                   info=00000017 size: 0/122 full: 1/4321 same_need=1 control=8014 owner=S-1-5-32-544 group=DOMAIN-513 dacl=rev2[00/00/00000002/S-1-1-0 00/00/000f01ff/USER] sacl=rev2[11/00/00000003/S-1-16-8192]
+token_nullsacl_label               info=00000010 set: 1/4321
+token_after_nullsacl               info=00000010 size: 0/122 full: 1/4321 same_need=1 control=8010 owner=none group=none dacl=absent sacl=rev2[]
+event_ogd                          info=00000007 size: 0/122 full: 1/4321 same_need=1 control=8004 owner=S-1-5-32-544 group=DOMAIN-513 dacl=rev2[00/00/001f0003/S-1-5-32-544 00/00/001f0003/S-1-5-18 00/00/00120001/LOGON] sacl=absent
+event_label                        info=00000010 size: 0/122 full: 1/4321 same_need=1 control=8800 owner=none group=none dacl=absent sacl=absent
+event_zero                         info=00000000 size: 0/122 full: 1/4321 same_need=1 control=8000 owner=none group=none dacl=absent sacl=absent
+event_sacl                         info=00000008 size: 0/5 full: 0/5 need0=77777777 need=77777777
+event_label_low_absolute           info=00000010 set: 1/4321
+event_after_low                    info=00000010 size: 0/122 full: 1/4321 same_need=1 control=8010 owner=none group=none dacl=absent sacl=rev2[11/00/00000001/S-1-16-4096]
+event_dacl_absolute                info=00000004 set: 1/4321
+event_after_dacl                   info=00000007 size: 0/122 full: 1/4321 same_need=1 control=8004 owner=S-1-5-32-544 group=DOMAIN-513 dacl=rev2[00/00/00100002/S-1-1-0 00/00/001f0003/USER] sacl=absent
+event_dacl_relative                info=00000004 set: 1/4321
+event_after_dacl_relative          info=00000017 size: 0/122 full: 1/4321 same_need=1 control=8014 owner=S-1-5-32-544 group=DOMAIN-513 dacl=rev2[00/00/00100002/S-1-1-0 00/00/001f0003/USER] sacl=rev2[11/00/00000001/S-1-16-4096]
+event_dacl_protected               info=80000004 set: 1/4321
+event_after_protected              info=00000004 size: 0/122 full: 1/4321 same_need=1 control=8004 owner=none group=none dacl=rev2[00/00/00100002/S-1-1-0 00/00/001f0003/USER] sacl=absent
+event_dacl_unprotected             info=20000004 set: 1/4321
+event_after_unprotected            info=00000004 size: 0/122 full: 1/4321 same_need=1 control=8004 owner=none group=none dacl=rev2[00/00/00100002/S-1-1-0 00/00/001f0003/USER] sacl=absent
+event_dacl_not_in_sd               info=00000004 set: 1/4321
+event_after_not_in_sd              info=00000004 size: 0/122 full: 1/4321 same_need=1 control=8004 owner=none group=none dacl=null sacl=absent
+event_dacl_null                    info=00000004 set: 1/4321
+event_after_null                   info=00000004 size: 0/122 full: 1/4321 same_need=1 control=8004 owner=none group=none dacl=null sacl=absent
+event_owner_group                  info=00000003 set: 1/4321
+event_after_owner_group            info=00000007 size: 0/122 full: 1/4321 same_need=1 control=8004 owner=USER group=USER dacl=null sacl=absent
+event_owner_missing                info=00000001 set: 0/1338
+event_group_missing                info=00000002 set: 0/1338
+event_label_not_in_sd              info=00000010 set: 1/4321
+event_after_label_not_in_sd        info=00000010 size: 0/122 full: 1/4321 same_need=1 control=8010 owner=none group=none dacl=absent sacl=rev2[]
+event_label_with_dacl_sd           info=00000010 set: 1/4321
+event_dacl_with_label_sd           info=00000004 set: 1/4321
+event_after_mixed                  info=00000014 size: 0/122 full: 1/4321 same_need=1 control=8014 owner=none group=none dacl=null sacl=rev2[]
+event_sacl                         info=00000008 set: 0/5
+event_zero_info                    info=00000000 set: 1/4321
+event_zero_info_null_sd            info=00000000 set: 0/998
+event_unknown_info                 info=00000400 set: 1/4321
+event_null_sd                      info=00000004 set: 0/998
+event_owner_system                 info=00000001 set: 1/4321
+event_revision_2                   info=00000004 set: 0/1305
+event_acl_size_4                   info=00000004 set: 0/1336
+event_acl_revision_9               info=00000004 set: 0/1336
+event_ace_past_end                 info=00000004 set: 0/1336
+synchronize_get_dacl               info=00000004 size: 0/5 full: 0/5 need0=77777777 need=77777777
+synchronize_get_label              info=00000010 size: 0/5 full: 0/5 need0=77777777 need=77777777
+synchronize_set_dacl               info=00000004 set: 0/5
+synchronize_set_label              info=00000010 set: 0/5
+synchronize_set_group              info=00000002 set: 0/5
+synchronize_set_zero               info=00000000 set: 1/4321
+read_control_get_dacl              info=00000004 size: 0/122 full: 1/4321 same_need=1 control=8004 owner=none group=none dacl=null sacl=absent
+read_control_get_label             info=00000010 size: 0/122 full: 1/4321 same_need=1 control=8010 owner=none group=none dacl=absent sacl=rev2[]
+read_control_set_dacl              info=00000004 set: 0/5
+read_control_set_label             info=00000010 set: 0/5
+read_control_set_group             info=00000002 set: 0/5
+read_control_set_zero              info=00000000 set: 1/4321
+write_dac_get_dacl                 info=00000004 size: 0/5 full: 0/5 need0=77777777 need=77777777
+write_dac_get_label                info=00000010 size: 0/5 full: 0/5 need0=77777777 need=77777777
+write_dac_set_dacl                 info=00000004 set: 1/4321
+write_dac_set_label                info=00000010 set: 0/5
+write_dac_set_group                info=00000002 set: 0/5
+write_dac_set_zero                 info=00000000 set: 1/4321
+write_owner_get_dacl               info=00000004 size: 0/5 full: 0/5 need0=77777777 need=77777777
+write_owner_get_label              info=00000010 size: 0/5 full: 0/5 need0=77777777 need=77777777
+write_owner_set_dacl               info=00000004 set: 0/5
+write_owner_set_label              info=00000010 set: 1/4321
+write_owner_set_group              info=00000002 set: 1/4321
+write_owner_set_zero               info=00000000 set: 1/4321
+unnamed_ogd                        info=00000007 size: 0/122 full: 1/4321 same_need=1 control=8000 owner=none group=none dacl=absent sacl=absent
+unnamed_label                      info=00000010 size: 0/122 full: 1/4321 same_need=1 control=8000 owner=none group=none dacl=absent sacl=absent
+unnamed_dacl                       info=00000004 set: 0/1350
+unnamed_label_low                  info=00000010 set: 0/1350
+unnamed_section_ogd                info=00000007 size: 0/122 full: 1/4321 same_need=1 control=8000 owner=none group=none dacl=absent sacl=absent
+unnamed_section_label              info=00000010 set: 0/1350
+process_label                      info=00000010 size: 0/122 full: 1/4321 same_need=1 control=8810 owner=none group=none dacl=absent sacl=rev2[11/00/00000003/S-1-16-12288]
+process_pseudo_label               info=00000010 size: 0/122 full: 1/4321 same_need=1 control=8810 owner=none group=none dacl=absent sacl=rev2[11/00/00000003/S-1-16-12288]
+process_ogd                        info=00000007 size: 0/122 full: 1/4321 same_need=1 control=8004 owner=S-1-5-32-544 group=DOMAIN-513 dacl=rev2[00/00/001fffff/S-1-5-32-544 00/00/001fffff/S-1-5-18 00/00/00121411/LOGON] sacl=absent
+process_dacl                       info=00000004 set: 1/4321
+process_pseudo_after_dacl          info=00000004 size: 0/122 full: 1/4321 same_need=1 control=8004 owner=none group=none dacl=rev2[00/00/00100002/S-1-1-0 00/00/001fffff/USER] sacl=absent
+process_pseudo_label_med           info=00000010 set: 1/4321
+process_after_label_med            info=00000010 size: 0/122 full: 1/4321 same_need=1 control=8010 owner=none group=none dacl=absent sacl=rev2[11/00/00000003/S-1-16-8192]
+thread_label                       info=00000010 size: 0/122 full: 1/4321 same_need=1 control=8810 owner=none group=none dacl=absent sacl=rev2[11/00/00000003/S-1-16-12288]
+thread_label_med                   info=00000010 set: 1/4321
+thread_pseudo_after_label          info=00000010 size: 0/122 full: 1/4321 same_need=1 control=8010 owner=none group=none dacl=absent sacl=rev2[11/00/00000003/S-1-16-8192]
+thread_ogd                         info=00000007 size: 0/122 full: 1/4321 same_need=1 control=8004 owner=S-1-5-32-544 group=DOMAIN-513 dacl=rev2[00/00/001fffff/S-1-5-32-544 00/00/001fffff/S-1-5-18 00/00/00121848/LOGON] sacl=absent
+handle_null                        info=00000004 set: 0/6
+handle_bad                         info=00000004 set: 0/6
+handle_null_sd_null                info=00000004 set: 0/998
+get_handle_null                    info=00000004 size: 0/6 full: 0/6 need0=77777777 need=77777777
+get_handle_bad                     info=00000004 size: 0/6 full: 0/6 need0=77777777 need=77777777
+get_short_buffer 0/122 need=20
+get_null_needed 0/998
+get_null_buffer 0/998 need=30583
+sd_protected                       info=00000004 set: 1/4321
+sd_protected_after                 info=00000004 size: 0/122 full: 1/4321 same_need=1 control=9004 owner=none group=none dacl=rev2[00/00/00100002/S-1-1-0 00/00/001f0003/USER] sacl=absent
+sd_unprotected                     info=00000004 set: 1/4321
+sd_unprotected_after               info=00000004 size: 0/122 full: 1/4321 same_need=1 control=8004 owner=none group=none dacl=rev2[00/00/00100002/S-1-1-0 00/00/001f0003/USER] sacl=absent
+sd_auto_inherited                  info=00000004 set: 1/4321
+sd_auto_inherited_after            info=00000004 size: 0/122 full: 1/4321 same_need=1 control=8404 owner=none group=none dacl=rev2[00/00/00100002/S-1-1-0 00/00/001f0003/USER] sacl=absent
+sd_auto_inherited_noreq            info=00000004 set: 1/4321
+sd_auto_inherited_noreq_after      info=00000004 size: 0/122 full: 1/4321 same_need=1 control=8004 owner=none group=none dacl=rev2[00/00/00100002/S-1-1-0 00/00/001f0003/USER] sacl=absent
+label_above_caller                 info=00000010 set: 0/1299
+label_of_caller                    info=00000010 set: 1/4321
+label_mask_ff                      info=00000010 set: 1/4321
+label_mask_ff_after                info=00000010 size: 0/122 full: 1/4321 same_need=1 control=8010 owner=none group=none dacl=absent sacl=rev2[]
+label_two_aces                     info=00000010 set: 1/4321
+label_two_aces_after               info=00000010 size: 0/122 full: 1/4321 same_need=1 control=8010 owner=none group=none dacl=absent sacl=rev2[11/00/00000001/S-1-16-4096 11/00/00000002/S-1-16-4096]
+label_info_audit_ace               info=00000010 set: 1/4321
+label_info_audit_ace_after         info=00000010 size: 0/122 full: 1/4321 same_need=1 control=8010 owner=none group=none dacl=absent sacl=rev2[]
+label_info_allow_ace               info=00000010 set: 1/4321
+label_sid_not_label                info=00000010 set: 0/1299
+label_sid_not_label_after          info=00000010 size: 0/122 full: 1/4321 same_need=1 control=8010 owner=none group=none dacl=absent sacl=rev2[]
+section_named_ogd                  info=00000007 size: 0/122 full: 1/4321 same_need=1 control=8004 owner=S-1-5-32-544 group=DOMAIN-513 dacl=rev2[00/00/000f001f/S-1-5-32-544 00/00/000f001f/S-1-5-18 00/00/0002000d/LOGON] sacl=absent
+section_named_label                info=00000010 size: 0/122 full: 1/4321 same_need=1 control=8800 owner=none group=none dacl=absent sacl=absent
+section_named_set_label            info=00000010 set: 1/4321
+section_named_after_label          info=00000010 size: 0/122 full: 1/4321 same_need=1 control=8010 owner=none group=none dacl=absent sacl=rev2[11/00/00000001/S-1-16-4096]
+section_named_set_dacl             info=00000004 set: 1/4321
+section_named_after_dacl           info=00000004 size: 0/122 full: 1/4321 same_need=1 control=8004 owner=none group=none dacl=rev2[00/00/00000002/S-1-1-0 00/00/000f001f/USER] sacl=absent
+mutex_named_ogd                    info=00000007 size: 0/122 full: 1/4321 same_need=1 control=8004 owner=S-1-5-32-544 group=DOMAIN-513 dacl=rev2[00/00/001f0001/S-1-5-32-544 00/00/001f0001/S-1-5-18 00/00/00120001/LOGON] sacl=absent
+mutex_named_label                  info=00000010 size: 0/122 full: 1/4321 same_need=1 control=8800 owner=none group=none dacl=absent sacl=absent
+mutex_named_set_label              info=00000010 set: 1/4321
+mutex_named_after_label            info=00000010 size: 0/122 full: 1/4321 same_need=1 control=8010 owner=none group=none dacl=absent sacl=rev2[11/00/00000001/S-1-16-4096]
+mutex_named_set_dacl               info=00000004 set: 1/4321
+mutex_named_after_dacl             info=00000004 size: 0/122 full: 1/4321 same_need=1 control=8004 owner=none group=none dacl=rev2[00/00/00100000/S-1-1-0 00/00/001f0001/USER] sacl=absent
+mutex_unnamed_ogd                  info=00000007 size: 0/122 full: 1/4321 same_need=1 control=8000 owner=none group=none dacl=absent sacl=absent
+mutex_unnamed_label                info=00000010 size: 0/122 full: 1/4321 same_need=1 control=8000 owner=none group=none dacl=absent sacl=absent
+mutex_unnamed_set_label            info=00000010 set: 0/1350
+mutex_unnamed_after_label          info=00000010 size: 0/122 full: 1/4321 same_need=1 control=8000 owner=none group=none dacl=absent sacl=absent
+mutex_unnamed_set_dacl             info=00000004 set: 0/1350
+mutex_unnamed_after_dacl           info=00000004 size: 0/122 full: 1/4321 same_need=1 control=8000 owner=none group=none dacl=absent sacl=absent
+semaphore_named_ogd                info=00000007 size: 0/122 full: 1/4321 same_need=1 control=8004 owner=S-1-5-32-544 group=DOMAIN-513 dacl=rev2[00/00/001f0003/S-1-5-32-544 00/00/001f0003/S-1-5-18 00/00/00120001/LOGON] sacl=absent
+semaphore_named_label              info=00000010 size: 0/122 full: 1/4321 same_need=1 control=8800 owner=none group=none dacl=absent sacl=absent
+semaphore_named_set_label          info=00000010 set: 1/4321
+semaphore_named_after_label        info=00000010 size: 0/122 full: 1/4321 same_need=1 control=8010 owner=none group=none dacl=absent sacl=rev2[11/00/00000001/S-1-16-4096]
+semaphore_named_set_dacl           info=00000004 set: 1/4321
+semaphore_named_after_dacl         info=00000004 size: 0/122 full: 1/4321 same_need=1 control=8004 owner=none group=none dacl=rev2[00/00/00100002/S-1-1-0 00/00/001f0003/USER] sacl=absent
+semaphore_unnamed_ogd              info=00000007 size: 0/122 full: 1/4321 same_need=1 control=8000 owner=none group=none dacl=absent sacl=absent
+semaphore_unnamed_label            info=00000010 size: 0/122 full: 1/4321 same_need=1 control=8000 owner=none group=none dacl=absent sacl=absent
+semaphore_unnamed_set_label        info=00000010 set: 0/1350
+semaphore_unnamed_after_label      info=00000010 size: 0/122 full: 1/4321 same_need=1 control=8000 owner=none group=none dacl=absent sacl=absent
+semaphore_unnamed_set_dacl         info=00000004 set: 0/1350
+semaphore_unnamed_after_dacl       info=00000004 size: 0/122 full: 1/4321 same_need=1 control=8000 owner=none group=none dacl=absent sacl=absent
+timer_named_ogd                    info=00000007 size: 0/122 full: 1/4321 same_need=1 control=8004 owner=S-1-5-32-544 group=DOMAIN-513 dacl=rev2[00/00/001f0003/S-1-5-32-544 00/00/001f0003/S-1-5-18 00/00/00120001/LOGON] sacl=absent
+timer_named_label                  info=00000010 size: 0/122 full: 1/4321 same_need=1 control=8800 owner=none group=none dacl=absent sacl=absent
+timer_named_set_label              info=00000010 set: 1/4321
+timer_named_after_label            info=00000010 size: 0/122 full: 1/4321 same_need=1 control=8010 owner=none group=none dacl=absent sacl=rev2[11/00/00000001/S-1-16-4096]
+timer_named_set_dacl               info=00000004 set: 1/4321
+timer_named_after_dacl             info=00000004 size: 0/122 full: 1/4321 same_need=1 control=8004 owner=none group=none dacl=rev2[00/00/00100002/S-1-1-0 00/00/001f0003/USER] sacl=absent
+timer_unnamed_ogd                  info=00000007 size: 0/122 full: 1/4321 same_need=1 control=8000 owner=none group=none dacl=absent sacl=absent
+timer_unnamed_label                info=00000010 size: 0/122 full: 1/4321 same_need=1 control=8000 owner=none group=none dacl=absent sacl=absent
+timer_unnamed_set_label            info=00000010 set: 0/1350
+timer_unnamed_after_label          info=00000010 size: 0/122 full: 1/4321 same_need=1 control=8000 owner=none group=none dacl=absent sacl=absent
+timer_unnamed_set_dacl             info=00000004 set: 0/1350
+timer_unnamed_after_dacl           info=00000004 size: 0/122 full: 1/4321 same_need=1 control=8000 owner=none group=none dacl=absent sacl=absent
+job_named_ogd                      info=00000007 size: 0/122 full: 1/4321 same_need=1 control=8004 owner=S-1-5-32-544 group=DOMAIN-513 dacl=rev2[00/00/001f003f/S-1-5-32-544 00/00/001f003f/S-1-5-18 00/00/00120004/LOGON] sacl=absent
+job_named_label                    info=00000010 size: 0/122 full: 1/4321 same_need=1 control=8810 owner=none group=none dacl=absent sacl=rev2[11/00/00000001/S-1-16-12288]
+job_named_set_label                info=00000010 set: 1/4321
+job_named_after_label              info=00000010 size: 0/122 full: 1/4321 same_need=1 control=8010 owner=none group=none dacl=absent sacl=rev2[11/00/00000001/S-1-16-4096]
+job_named_set_dacl                 info=00000004 set: 1/4321
+job_named_after_dacl               info=00000004 size: 0/122 full: 1/4321 same_need=1 control=8004 owner=none group=none dacl=rev2[00/00/00100002/S-1-1-0 00/00/001f003f/USER] sacl=absent
+job_unnamed_ogd                    info=00000007 size: 0/122 full: 1/4321 same_need=1 control=8004 owner=S-1-5-32-544 group=DOMAIN-513 dacl=rev2[00/00/001f003f/S-1-5-32-544 00/00/001f003f/S-1-5-18 00/00/00120004/LOGON] sacl=absent
+job_unnamed_label                  info=00000010 size: 0/122 full: 1/4321 same_need=1 control=8810 owner=none group=none dacl=absent sacl=rev2[11/00/00000001/S-1-16-12288]
+job_unnamed_set_label              info=00000010 set: 1/4321
+job_unnamed_after_label            info=00000010 size: 0/122 full: 1/4321 same_need=1 control=8010 owner=none group=none dacl=absent sacl=rev2[11/00/00000001/S-1-16-4096]
+job_unnamed_set_dacl               info=00000004 set: 1/4321
+job_unnamed_after_dacl             info=00000004 size: 0/122 full: 1/4321 same_need=1 control=8004 owner=none group=none dacl=rev2[00/00/00100002/S-1-1-0 00/00/001f003f/USER] sacl=absent
+iocp_unnamed_ogd                   info=00000007 size: 0/122 full: 1/4321 same_need=1 control=8000 owner=none group=none dacl=absent sacl=absent
+iocp_unnamed_label                 info=00000010 size: 0/122 full: 1/4321 same_need=1 control=8000 owner=none group=none dacl=absent sacl=absent
+iocp_unnamed_set_label             info=00000010 set: 0/1350
+iocp_unnamed_after_label           info=00000010 size: 0/122 full: 1/4321 same_need=1 control=8000 owner=none group=none dacl=absent sacl=absent
+iocp_unnamed_set_dacl              info=00000004 set: 0/1350
+iocp_unnamed_after_dacl            info=00000004 size: 0/122 full: 1/4321 same_need=1 control=8000 owner=none group=none dacl=absent sacl=absent
+pipe_named_ogd                     info=00000007 size: 0/122 full: 1/4321 same_need=0 control=8004 owner=S-1-5-32-544 group=DOMAIN-513 dacl=rev2[00/00/001f01ff/S-1-5-18 00/00/001f01ff/S-1-5-32-544 00/00/001f01ff/S-1-5-32-544 00/00/00120089/S-1-1-0 00/00/00120089/S-1-5-7] sacl=absent
+pipe_named_label                   info=00000010 size: 0/122 full: 1/4321 same_need=0 control=8000 owner=none group=none dacl=absent sacl=absent
+pipe_named_set_label               info=00000010 set: 1/4321
+pipe_named_after_label             info=00000010 size: 0/122 full: 1/4321 same_need=0 control=8010 owner=none group=none dacl=absent sacl=rev2[11/00/00000001/S-1-16-4096]
+pipe_named_set_dacl                info=00000004 set: 1/4321
+pipe_named_after_dacl              info=00000004 size: 0/122 full: 1/4321 same_need=0 control=8004 owner=none group=none dacl=rev2[00/00/00100002/S-1-1-0 00/00/001f01ff/USER] sacl=absent
+anonymous_pipe_ogd                 info=00000007 size: 0/122 full: 1/4321 same_need=0 control=8004 owner=S-1-5-32-544 group=DOMAIN-513 dacl=rev2[00/00/001f01ff/S-1-5-32-544 00/00/001f01ff/S-1-5-18 00/00/001200a9/LOGON] sacl=absent
+anonymous_pipe_label               info=00000010 size: 0/122 full: 1/4321 same_need=0 control=8000 owner=none group=none dacl=absent sacl=absent
+anonymous_pipe_set_label           info=00000010 set: 0/5
+generic_event                      info=00000004 set: 1/4321
+generic_event                      info=00000004 size: 0/122 full: 1/4321 same_need=1 control=8004 owner=none group=none dacl=rev2[00/00/001f0003/S-1-1-0 00/00/00020001/S-1-1-0 00/00/00020002/S-1-1-0 00/00/00120000/S-1-1-0] sacl=absent
+generic_mutex                      info=00000004 set: 1/4321
+generic_mutex                      info=00000004 size: 0/122 full: 1/4321 same_need=1 control=8004 owner=none group=none dacl=rev2[00/00/001f0001/S-1-1-0 00/00/00020001/S-1-1-0 00/00/00020000/S-1-1-0 00/00/00120000/S-1-1-0] sacl=absent
+generic_semaphore                  info=00000004 set: 1/4321
+generic_semaphore                  info=00000004 size: 0/122 full: 1/4321 same_need=1 control=8004 owner=none group=none dacl=rev2[00/00/001f0003/S-1-1-0 00/00/00020001/S-1-1-0 00/00/00020002/S-1-1-0 00/00/00120000/S-1-1-0] sacl=absent
+generic_timer                      info=00000004 set: 1/4321
+generic_timer                      info=00000004 size: 0/122 full: 1/4321 same_need=1 control=8004 owner=none group=none dacl=rev2[00/00/001f0003/S-1-1-0 00/00/00020001/S-1-1-0 00/00/00020002/S-1-1-0 00/00/00120000/S-1-1-0] sacl=absent
+generic_section                    info=00000004 set: 1/4321
+generic_section                    info=00000004 size: 0/122 full: 1/4321 same_need=1 control=8004 owner=none group=none dacl=rev2[00/00/000f001f/S-1-1-0 00/00/00020005/S-1-1-0 00/00/00020002/S-1-1-0 00/00/00020008/S-1-1-0] sacl=absent
+generic_job                        info=00000004 set: 1/4321
+generic_job                        info=00000004 size: 0/122 full: 1/4321 same_need=1 control=8004 owner=none group=none dacl=rev2[00/00/001f003f/S-1-1-0 00/00/00020004/S-1-1-0 00/00/0002000b/S-1-1-0 00/00/00120000/S-1-1-0] sacl=absent
+generic_token                      info=00000004 set: 1/4321
+generic_token                      info=00000004 size: 0/122 full: 1/4321 same_need=1 control=8004 owner=none group=none dacl=rev2[00/00/000f01ff/S-1-1-0 00/00/0002001a/S-1-1-0 00/00/000201e0/S-1-1-0 00/00/00020005/S-1-1-0] sacl=absent
+generic_thread                     info=00000004 set: 1/4321
+generic_thread                     info=00000004 size: 0/122 full: 1/4321 same_need=1 control=8004 owner=none group=none dacl=rev2[00/00/001fffff/S-1-1-0 00/00/00020048/S-1-1-0 00/00/00020437/S-1-1-0 00/00/00121800/S-1-1-0] sacl=absent
+generic_process                    info=00000004 set: 1/4321
+generic_process                    info=00000004 size: 0/122 full: 1/4321 same_need=1 control=8004 owner=none group=none dacl=rev2[00/00/001fffff/S-1-1-0 00/00/00020410/S-1-1-0 00/00/00020bea/S-1-1-0 00/00/00121001/S-1-1-0] sacl=absent
+generic_pipe                       info=00000004 set: 1/4321
+generic_pipe                       info=00000004 size: 0/122 full: 1/4321 same_need=0 control=8004 owner=none group=none dacl=rev2[00/00/001f01ff/S-1-1-0 00/00/00120089/S-1-1-0 00/00/00120116/S-1-1-0 00/00/001200a0/S-1-1-0] sacl=absent
+order_bad_handle_bad_sd            info=00000004 set: 0/6
+order_no_access_bad_sd             info=00000004 set: 0/5
+order_no_access_null_sd            info=00000004 set: 0/998
+order_unnamed_bad_sd               info=00000004 set: 0/1305
+order_unnamed_missing_owner        info=00000001 set: 0/1338
+order_unnamed_high_label           info=00000010 set: 0/1350
+order_unnamed_zero_info            info=00000000 set: 0/1350
+order_zero_info_bad_sd             info=00000000 set: 0/1305
+order_get_null_needed_big_buffer 0/998
+order_get_bad_handle_null_buffer 0/998 need=7777
+pipe_need_size_query 0/122 need=20
+pipe_need_full 1/4321 need=0
+pipe_without_write_dac             info=00000004 set: 0/5
+file_label                         info=00000010 size: 0/122 full: 1/4321 same_need=1 control=8000 owner=none group=none dacl=absent sacl=absent
+file_dacl_absolute                 info=00000004 set: 1/4321
+file_after_dacl                    info=00000004 size: 0/122 full: 1/4321 same_need=1 control=8004 owner=none group=none dacl=rev2[00/00/00100002/S-1-1-0 00/00/001f01ff/USER] sacl=absent
+file_label_low                     info=00000010 set: 1/4321
+file_after_label                   info=00000010 size: 0/122 full: 1/4321 same_need=1 control=8010 owner=none group=none dacl=absent sacl=rev2[11/00/00000001/S-1-16-4096]
+file_null_sd                       info=00000004 set: 0/998
+done

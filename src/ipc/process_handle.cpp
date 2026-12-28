@@ -42,9 +42,9 @@ void cache_process_times_from_rusage(ProcessObject* obj) {
                           reinterpret_cast<rusage_info_t*>(&ri)) != 0) {
         return;
     }
-    obj->kernel_filetime.store(ri.ri_system_time / 100ULL,
+    obj->kernel_filetime.store(filetime_from_host_ticks(ri.ri_system_time),
                                std::memory_order_relaxed);
-    obj->user_filetime.store(ri.ri_user_time / 100ULL,
+    obj->user_filetime.store(filetime_from_host_ticks(ri.ri_user_time),
                              std::memory_order_relaxed);
     static mach_timebase_info_data_t timebase = [] {
         mach_timebase_info_data_t tb{};
@@ -410,7 +410,8 @@ u32 windows_process_id(const ProcessObject& process) {
     if (id != 0) return id;
     // A handle duplicated into a child still names the parent's host pid.
     // The capsule registry is what maps that back to the Windows client ID.
-    // Returning 0 makes Chromium execute its int3 CHECK.
+    // A result of 0 reads as a failure, and a program that asserts success (a
+    // browser engine does) ends itself with int3.
     if (process.pid > 0) {
         const u32 windows = windows_process_id_for_host(
             static_cast<u32>(process.pid));

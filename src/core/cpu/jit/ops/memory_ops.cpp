@@ -304,17 +304,15 @@ bool JitCompiler::compile_locked(const DecodedInstruction& instr,
         // the interpreter (process mutex + CF-only). Bit-string EA is inside
         // the helper (addr + signed_index/8).
         //
-        // All three operand widths share one helper family because the memory
-        // bit-string form is operand-size independent: the helper touches the
+        // All three operand widths share one helper family: it changes the
         // single byte at base + (index >> 3), bit index & 7, for 16, 32 and 64
-        // alike. `exec_bt` in the interpreter does exactly this and reduces
-        // modulo the operand size only on the REGISTER bit-base form, which
-        // never reaches compile_locked (LOCK on a register destination is #UD).
+        // alike, and takes the operand size only to check that the whole unit
+        // that holds the bit is accessible, as `exec_bt` does.
         //
-        // The only width-dependent term is how the bit index is sign-extended,
-        // and the interpreter pins it: an imm8 offset is unsigned 0..255 at
-        // every width, while a register offset is signed at ITS OWN operand
-        // width (i16 / i32 / i64). Sign-extending is not cosmetic -- a negative
+        // The bit index is sign-extended by width too, as the interpreter
+        // does: an imm8 offset is taken modulo the operand width, while a
+        // register offset is signed at ITS OWN operand width
+        // (i16 / i32 / i64). Sign-extending is not cosmetic -- a negative
         // index must address a byte BELOW the operand, and zero-extending a
         // 32-bit index instead sends it ~4 GiB above it.
         //
@@ -342,14 +340,15 @@ bool JitCompiler::compile_locked(const DecodedInstruction& instr,
                 break;
             }
         } else {
-            // Imm8 bit index is unsigned 0..255 (interpreter contract).
-            emit_mov_imm64(kValueStage, static_cast<i64>(op1.imm & 0xFF));
+            // Only a register offset leaves the operand.
+            emit_mov_imm64(kValueStage, op1.imm & (operand_size(op0.type) * 8 - 1));
         }
         emit_locked_ea(REG_SCRATCH2, op0.mem);
         emit(arm64::mov_x(0, REG_CPU_STATE));
         emit(arm64::ldr_x_uoff(1, REG_JIT_CTX, JIT_CTX_OFF_MEMORY >> 3));
         emit(arm64::mov_x(2, REG_SCRATCH2));
         emit(arm64::mov_x(3, kValueStage));
+        emit(arm64::movz_w(4, static_cast<u16>(operand_size(op0.type))));
         void* helper = reinterpret_cast<void*>(&jit_lock_bt64);
         switch (instr.opcode) {
         case Opcode::BTS_RM64_R64:

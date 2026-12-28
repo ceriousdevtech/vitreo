@@ -844,14 +844,15 @@ TEST_F(JitX64InlineMemTest, Bts16HighAddressDoesNotAliasLowShadowRegion) {
         << "16-bit BTS on a >4GB bit base was truncated onto its low 32 bits";
 }
 
-// Spotify FileDescriptor wrapper ctor: xor edi,edi then MOV [rax+disp], rdi
+// A constructor that clears its object: xor edi,edi then MOV [rax+disp], rdi
 // for every qword through +0xD8. A 16-bit or skipped store at +0x70 leaves
-// 0xFE00xxxx and CreateFlatAlloc sign-extends it into a huge operator new.
+// 0xFE00xxxx of the heap's fill there, and a program that sign-extends such a
+// field into an allocation size asks for a huge block.
 TEST_F(JitX64InlineMemTest, QwordZeroStoresClearFeFillThrough0x70) {
     std::vector<u8> fe(0xE0, 0xFE);
     ASSERT_TRUE(m_memory->write_bytes(kDataA, fe.data(), fe.size()));
 
-    // Bytes from Spotify.dll 0x16bc2c2..0x16bc355 (rdi already 0).
+    // mov [rax+disp], rdi for disp 0 to 0xD8 in steps of 8 (rdi already 0).
     const std::vector<u8> stores = {
         0x48, 0x89, 0x38, 0x48, 0x89, 0x78, 0x08, 0x48, 0x89, 0x78, 0x10,
         0x48, 0x89, 0x78, 0x18, 0x48, 0x89, 0x78, 0x20, 0x48, 0x89, 0x78, 0x28,
@@ -995,8 +996,8 @@ TEST_F(JitX64InlineMemTest, SelfModifyingCodeRunsTheRewrittenBytes) {
 // ---------------------------------------------------------------------------
 // A MEM_WRITE_WATCH region must never reach the inline store fast path: the
 // emitted store writes host memory with no hook of any kind, so a page written
-// through it would be reported CLEAN by GetWriteWatch -- and a guest GC frees
-// live objects on a clean lie (getwritewatch_gc_landmine).
+// through it would be reported CLEAN by GetWriteWatch -- and a guest GC that
+// trusts the answer would free live objects.
 //
 // Observable: two stores to two different pages of a watched region. If the
 // first store publishes the region, the second is inline and its page is never
@@ -1084,10 +1085,10 @@ TEST_F(JitX64InlineMemTest,
 // processor executes the NEW bytes. Native JIT stores leave the block for
 // that case (jit_store_rewrites_running_code). An instruction the x64 JIT
 // has no lowering for runs through jit_interpret_decoded instead; its store
-// retired the cached translation but the rest of the compiled block used to
-// keep running the stale bytes (Assassin's Creed Origins' protection
-// decrypts a CPUID with `sub dword [rip+0], imm32` and executed the old
-// `jmp $+1`, landing mid-instruction).
+// retires the cached translation, and the compiled block must be left too, or
+// the rest of it runs the stale bytes. (A copy protection that decrypts a
+// CPUID with `sub dword [rip+0], imm32` would then execute the old `jmp $+1`
+// and land mid-instruction.)
 //
 // ROL r/m32 by an immediate other than 1 is delegated in a 64-bit block (its
 // OF follows the by-CL rule, which only the interpreter models), so it is
@@ -1176,10 +1177,10 @@ TEST_F(JitX64InlineMemTest, DelegatedStoreIntoNextInstructionRunsNewBytes) {
 // interpreter (jit_exchange_rewrites_code), which runs the instruction at
 // CpuState.rip. The XCHG is not the block's first instruction here, so RIP
 // still names the block start unless the lowering publishes its own address;
-// the interpreter then re-ran `inc ecx` and never performed the exchange.
-// Mono patches a JIT call site this way (`xchg [rsi-0xb], rdi` over the
-// imm64 of `mov r11, imm64; call r11`); a linked entry into that block left
-// RIP at an earlier block's instruction and corrupted the guest stack.
+// the interpreter would then re-run `inc ecx` and never perform the exchange.
+// A guest JIT can patch a call site this way (`xchg [rsi-0xb], rdi` over the
+// imm64 of `mov r11, imm64; call r11`); a linked entry into that block would
+// leave RIP at an earlier block's instruction and corrupt the guest stack.
 TEST_F(JitX64InlineMemTest, ExchangeIntoCodePageAfterFirstInstructionRunsOnce) {
     // +0  inc ecx
     // +2  xchg [rbx], rdx      rbx points into this same code page

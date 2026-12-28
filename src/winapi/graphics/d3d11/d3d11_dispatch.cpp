@@ -517,6 +517,8 @@ void D3D11Manager::execute_dispatch(
                 shader->bytecode.size())) ^
                 (variant_key.first * 0x9E3779B97F4A7C15ull) ^
                 (variant_key.second * 0xC2B2AE3D27D4EB4Full);
+            // As the draws: recorded now, waited for when encoded.
+            desc.deferred_compile = true;
             built = m_backend.create_compute_pipeline(desc);
             if (built && !built->valid()) built.reset();
             if (!built) {

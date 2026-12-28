@@ -4,6 +4,8 @@
 #include "graphics/metal/metal_gpu_profile.hpp"
 #include "graphics/metal/metal_gpu_watch.hpp"
 #include "graphics/metal/metal_timestamp_samples.hpp"
+#include "graphics/contracts/gpu_access.hpp"
+#include "graphics/metal/metal_pass_access.hpp"
 #include <vitreo/common.hpp>
 
 #include <array>
@@ -57,14 +59,22 @@ public:
     void recycle_constant_slabs_after_present();
 
     // -- Render pass ---
-    void begin_render_pass(void* descriptor);   // MTLRenderPassDescriptor*
+    /// @p descriptor: MTLRenderPassDescriptor*.
+    void begin_render_pass(void* descriptor, const MetalPassAccess& access = {});
     void end_render_pass();
     /// Count the samples that pass depth and stencil into the open pass's
     /// visibilityResultBuffer at @p offset (MTLVisibilityResultModeCounting).
     void set_visibility_counting(usize offset);
 
     // -- Render state ---
-    void set_render_pipeline(void* pso);        // id<MTLRenderPipelineState>
+    /// @p pso: what a draw recorded as its pipeline, waited for when it is
+    /// still compiling (metal_pipeline_state_of). False when there is no
+    /// encoder or the compile failed: nothing may be drawn then.
+    [[nodiscard]] bool set_render_pipeline(void* pso);
+    /// Whether the open encoder has the pipeline of the draw encoded last.
+    [[nodiscard]] bool has_render_pipeline() const noexcept {
+        return m_render_pipeline_bound;
+    }
     void set_depth_stencil(void* state);        // id<MTLDepthStencilState>
 
     /// True while a render pass is open. Callers must not record draw state
@@ -198,6 +208,10 @@ public:
     /// @p concurrent: MTLDispatchTypeConcurrent, whose dispatches the caller
     /// orders with memory_barrier_compute; otherwise serial.
     void begin_compute(bool concurrent = false);
+    /// A compute encoder that does part of the vertex work of the render pass
+    /// after it: it waits for what those vertex stages read, not for the
+    /// compute work before it, and every later vertex stage waits for it.
+    void begin_vertex_compute(const MetalPassAccess& access);
     void end_compute();
     [[nodiscard]] long begin_compute_profile(void* pso,
                                              gpu_profile::ComputeDispatch kind,
@@ -322,6 +336,34 @@ public:
     /// a pass split across encoders), and so do compute and blit encoders
     /// (the steps of one backend operation).
     void stage_barrier(u32 before, u32 after);
+    /// Whether stage_barrier orders the encoders.
+    [[nodiscard]] bool stage_ordering() const noexcept { return m_stage_ordering; }
+    /// The open render encoder goes on with another pass (or the encoder of
+    /// begin_vertex_compute works for another one): its vertex side waits for
+    /// @p access as well. Every fence it can name was updated by an encoder
+    /// that ended before this one began, so the wait cannot deadlock.
+    void add_vertex_access(const MetalPassAccess& access);
+    /// What a GpuWriteMark keeps of the encoder opened last for @p stage
+    /// (kFragmentStage, kComputeStage). 0 without stage_barrier ordering.
+    static constexpr usize kFragmentStage = 1, kComputeStage = 2;
+    [[nodiscard]] u64 position(usize stage) const noexcept {
+        return m_stage_ordering ? m_position_base | m_stage_sequence[stage] : 0;
+    }
+    /// @p position in this recorder's own order; 0 for another recorder's,
+    /// which only events order against this one.
+    [[nodiscard]] u64 sequence_of(u64 position) const noexcept {
+        constexpr unsigned shift = GpuWriteMark::kQueueShift;
+        return (position >> shift) == (m_position_base >> shift) ? position & ((u64{1} << shift) - 1) : 0;
+    }
+    /// While set, compute and blit work writes only what carries its position
+    /// (GpuWriteMark). Otherwise every later vertex stage waits for it.
+    void set_writes_marked(bool marked) noexcept { m_writes_marked = marked; }
+    /// Whether a barrier inside the open render encoder ordered vertex stages
+    /// after fragment stages.
+    [[nodiscard]] bool vertex_barrier_in_pass() const noexcept { return m_vertex_barrier_in_pass; }
+    /// Tests: per stage, the last position complete before the vertex side of
+    /// the encoder opened last for it could run.
+    [[nodiscard]] const std::array<u64, 3>& last_vertex_covers() const noexcept { return m_last_vertex_covers; }
     [[nodiscard]] bool has_open_compute() const noexcept {
         return m_compute_encoder != nullptr;
     }
@@ -463,18 +505,57 @@ private:
     using StageFences = std::vector<std::shared_ptr<StageFence>>;
     [[nodiscard]] std::shared_ptr<StageFence> take_stage_fence(usize stage);
     /// Encode, on the open encoder, the waits stage @p stage still needs.
-    void encode_stage_waits(void* encoder, int kind, usize stage, const StageFences& wanted);
+    /// @p whole: the list names every vertex stage up to its last one.
+    void encode_stage_waits(void* encoder, int kind, usize stage, const StageFences& wanted, bool whole = true);
+    /// The same for its vertex side: one pass of the encoder.
+    void encode_vertex_waits(void* encoder, int kind, const MetalPassAccess& access);
+    /// The open render encoder writes as @p access says. Its fragment stage
+    /// stands for its vertex stage too, which runs before it.
+    void note_pass_writes(const MetalPassAccess& access) noexcept {
+        if (!access.writes_marked) m_stage_unknown[kFragmentStage] = m_stage_open[kFragmentStage]->sequence;
+    }
+    /// The open compute or blit encoder writes something.
+    void note_compute_writes() noexcept {
+        if (m_stage_open[kComputeStage] && !m_writes_marked) {
+            m_stage_unknown[kComputeStage] = m_stage_open[kComputeStage]->sequence;
+        }
+    }
+    /// The fence to wait for so that position @p need of @p stage is complete
+    /// (those stages run in order); null when nothing is left to wait for.
+    [[nodiscard]] std::shared_ptr<StageFence> recent_fence(usize stage, u64 need) const;
+    void open_compute_encoder(bool concurrent, const MetalPassAccess* vertex);
     /// Drop the fences another one in the list covers, and repeats.
     static void prune_stage_fences(StageFences& fences);
     bool m_stage_ordering{false};
     std::array<u64, kStageCount> m_stage_sequence{};
     std::array<std::shared_ptr<StageFence>, kStageCount> m_stage_open;
     std::array<StageFences, kStageCount> m_stage_done, m_stage_wait;
+    /// The newest fences of the fragment and compute stages, in order, for
+    /// vertex stages that wait for one position (kRecentFences each).
+    static constexpr usize kRecentFences = 128;
+    std::array<StageFences, kStageCount> m_stage_recent;
+    /// Positions complete whatever the fences say (ordering_full_barrier).
+    std::array<u64, kStageCount> m_stage_complete{};
+    /// The last positions whose writes carry no mark: every vertex stage
+    /// waits for them.
+    std::array<u64, kStageCount> m_stage_unknown{};
+    /// The last encoder of begin_vertex_compute; each waits for the one before.
+    std::shared_ptr<StageFence> m_vertex_compute;
+    /// This recorder's number, above GpuWriteMark::kQueueShift.
+    u64 m_position_base{0};
+    bool m_writes_marked{false};
+    /// The open encoder's vertex side has waited for what it reads, whatever
+    /// barriers follow.
+    bool m_open_exact{false};
+    bool m_vertex_barrier_in_pass{false};
+    std::array<u64, 3> m_last_vertex_covers{};
     StageFences m_stage_earlier;  ///< stage_barrier's list, empty between calls
     void* m_order_event{nullptr};  ///< id<MTLEvent>, ordering_full_barrier
     u64 m_order_event_value{0};
     /// An encoder just began: wait for m_wait_fences and take a fence.
-    void ordering_encoder_began(void* encoder, int kind);
+    /// @p vertex: what its vertex side waits for; on a compute encoder, that
+    /// it has no other side (begin_vertex_compute).
+    void ordering_encoder_began(void* encoder, int kind, const MetalPassAccess* vertex = nullptr);
     /// The open encoder is about to end: update its fence.
     void ordering_encoder_ending(void* encoder, int kind);
     [[nodiscard]] void* take_fence();

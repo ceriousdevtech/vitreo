@@ -14,6 +14,7 @@
 #include "graphics/shaders/dxbc_parser.hpp"
 #include "graphics/shaders/dxbc_to_spirv.hpp"
 #include "graphics/shaders/dxbc_to_spirv_sm4.hpp"
+#include "graphics/shaders/dxbc_vitreo_ext.hpp"
 #include "graphics/shaders/dxil_to_dxbc.hpp"
 #include "graphics/shaders/dxil_raytracing.hpp"
 #include "graphics/shaders/spirv_to_msl.hpp"
@@ -123,6 +124,23 @@ DxbcContainer lowered(const char* name) {
     return parse_dxbc(r.container.data(), r.container.size());
 }
 
+/// One run per declared range, each at its own 64-slot window, as a
+/// descriptor-table translation needs for SM 5.1. @p next: the first free
+/// slot of each set.
+DxbcTranslationOptions table_options(const DxbcContainer& c, u32 (&next)[4]) {
+    DxbcTranslationOptions options{};
+    for (const auto& d : c.binding_declarations) {
+        const u32 set = d.register_class == DxbcRegisterClass::ConstantBuffer ? 0
+                        : d.register_class == DxbcRegisterClass::ShaderResource ? 1
+                        : d.register_class == DxbcRegisterClass::Sampler ? 2 : 3;
+        options.register_remap.push_back({d.register_class, d.space, d.lower,
+                                          d.unbounded() ? kDxbcUnboundedRange : d.count(), set,
+                                          next[set]});
+        next[set] += 64;
+    }
+    return options;
+}
+
 TEST(DxilLower, ExecShaderDeclaresTheSm51Ranges) {
     // cs_exec.dxil.txt dx.resources: SRV 0 [4 x StructuredBuffer<uint2>] t0
     // space1 stride 8; SRV 1 ByteAddressBuffer[] t0.. space2; SRV 2 [2 x
@@ -168,19 +186,8 @@ class DxilLowerCompute : public ::testing::TestWithParam<const char*> {};
 TEST_P(DxilLowerCompute, TranslatesToSpirvAndMsl) {
     const DxbcContainer c = lowered(GetParam());
     ASSERT_TRUE(c.valid());
-    DxbcTranslationOptions options{};
-    // One run per declared range, each at its own 64-slot window, as a
-    // descriptor-table translation needs for SM 5.1.
     u32 next[4] = {};
-    for (const auto& d : c.binding_declarations) {
-        const u32 set = d.register_class == DxbcRegisterClass::ConstantBuffer ? 0
-                        : d.register_class == DxbcRegisterClass::ShaderResource ? 1
-                        : d.register_class == DxbcRegisterClass::Sampler ? 2 : 3;
-        options.register_remap.push_back({d.register_class, d.space, d.lower,
-                                          d.unbounded() ? kDxbcUnboundedRange : d.count(), set,
-                                          next[set]});
-        next[set] += 64;
-    }
+    DxbcTranslationOptions options = table_options(c, next);
     // The stage emulations the D3D12 frontend translates with
     // (d3d12_pipeline.cpp): a geometry shader and a hull shader become
     // compute kernels reading a record per input vertex / control point,
@@ -313,6 +320,65 @@ TEST(DxilLower, WaveSizeIsReadFromBothTags) {
         EXPECT_EQ(r.wave_size_min, w.min) << w.name;
         EXPECT_EQ(r.wave_size_max, w.max) << w.name;
     }
+}
+
+// Per loop in program order, how often it runs at most, as VX_LOOP_COUNT
+// says before it; 0 for a loop without one.
+std::vector<u32> loop_counts(const DxbcContainer& c) {
+    using dxbc_spirv_detail::Sm4Opcode;
+    std::vector<u32> counts;
+    u32 next = 0;
+    for (usize at = 8; at + 4 <= c.bytecode.size();) {
+        u32 token = 0;
+        std::memcpy(&token, c.bytecode.data() + at, sizeof(token));
+        const u32 opcode = token & 0x7FFu, length = (token >> 24) & 0x7Fu;
+        if (length == 0u) break;
+        if (opcode == dxbc_vitreo_ext::kOpLoopCount) {
+            std::memcpy(&next, c.bytecode.data() + at + 8, sizeof(next));
+        } else {
+            if (opcode == static_cast<u32>(Sm4Opcode::LOOP)) counts.push_back(next);
+            next = 0;
+        }
+        at += usize{length} * 4u;
+    }
+    return counts;
+}
+
+TEST(DxilLower, ALoopThatEndsByItselfSaysWhen) {
+    // d3d12_sm6: cs_flow's first loop has a limit from a buffer, its second
+    // goes on while two tests hold, one of them y + 1 < 8. cs_alu counts to
+    // 32 with another way out, gs_quads to 3.
+    EXPECT_EQ(loop_counts(lowered("cs_flow")), (std::vector<u32>{0u, 8u}));
+    EXPECT_EQ(loop_counts(lowered("cs_alu")), (std::vector<u32>{32u}));
+    EXPECT_EQ(loop_counts(lowered("gs_quads")), (std::vector<u32>{3u}));
+}
+
+TEST(DxilLower, RegistersUsedByComponentAreFourVariables) {
+    const DxbcContainer c = lowered("cs_flow");
+    ASSERT_TRUE(c.valid());
+    u32 next[4] = {};
+    const auto translated = translate_dxbc_to_spirv(c, table_options(c, next));
+    ASSERT_TRUE(translated.valid()) << translated.failure;
+    std::set<std::string> names;
+    const auto& words = translated.spirv;
+    for (usize i = 5; i < words.size(); i += words[i] >> 16) {
+        if ((words[i] & 0xFFFFu) == static_cast<u32>(dxbc_spirv_detail::SpvOp::OpName)) {
+            names.insert(reinterpret_cast<const char*>(words.data() + i + 2));
+        }
+    }
+    // r0.x is the branch target register; no instruction uses r0 whole.
+    EXPECT_TRUE(names.contains("r0_x"));
+    EXPECT_FALSE(names.contains("r0"));
+}
+
+TEST(DxilLower, DenormalsMayStayFromShaderModel62OnUnlessTheModeSaysOtherwise) {
+    const auto optional = [](const char* name) {
+        return dxbc_math_contract(lowered(name)).denormals_optional;
+    };
+    EXPECT_FALSE(optional("cs_alu"));     // SM 6.0
+    EXPECT_TRUE(optional("cs_alu_65"));   // SM 6.5, no attribute
+    EXPECT_FALSE(optional("cs_denorm_ftz"));
+    EXPECT_FALSE(optional("cs_denorm_preserve"));
 }
 
 TEST(DxilLower, ForwardMergeScopesDoNotIntroduceBackedges) {
@@ -507,6 +573,36 @@ TEST(DxilLower, WaveAndWideOpsBecomeExtensionInstructions) {
     // cs_half: the half multiply, divide and add each round (VX_F16), as do
     // the two fptruncs and the bitcast to i16.
     EXPECT_GE(extension_counts("cs_half")[2], 6u);
+}
+
+TEST(DxilLower, AnOperationThatGivesAHalfIsNotRounded) {
+    // cs_halfx: |x|, saturate and -x are a mov of a half, min and max give
+    // one of their operands. Its sums and products are rounded.
+    using dxbc_spirv_detail::Sm4Opcode;
+    const DxbcContainer c = lowered("cs_halfx");
+    ASSERT_TRUE(c.valid());
+    std::vector<u32> words(c.bytecode.size() / 4);
+    std::memcpy(words.data(), c.bytecode.data(), words.size() * 4);
+    u32 rounded = 0;
+    for (usize at = 2, before = 0; at < words.size();) {
+        const u32 opcode = words[at] & 0x7FFu, length = (words[at] >> 24) & 0x7Fu;
+        ASSERT_NE(length, 0u);
+        // Round: the control (an immediate of four), then the destination.
+        if (opcode == dxbc_vitreo_ext::kOpF16 &&
+            words[at + 2] == static_cast<u32>(dxbc_vitreo_ext::F16Op::Round)) {
+            ++rounded;
+            const u32 last = words[before] & 0x7FFu;
+            const bool exact = last == static_cast<u32>(Sm4Opcode::MOV) ||
+                               last == static_cast<u32>(Sm4Opcode::MIN) ||
+                               last == static_cast<u32>(Sm4Opcode::MAX);
+            const bool its_result = words[before + 1] == words[at + 6] &&
+                                    words[before + 2] == words[at + 7];
+            EXPECT_FALSE(exact && its_result) << "instruction at DWORD " << before;
+        }
+        before = at;
+        at += length;
+    }
+    EXPECT_GT(rounded, 0u);
 }
 
 // SV_ViewID (DirectX-Specs "View Instancing"; DXIL ViewID, opcode 138):

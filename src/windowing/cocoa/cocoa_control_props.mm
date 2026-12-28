@@ -739,7 +739,7 @@ bool CocoaBridge::activate_window(HWND hwnd) {
     // siblings must not steal key during the transition.
     m_preferred_key_hwnd.store(hwnd, std::memory_order_release);
     vtr_run_on_main_sync(^{
-        [NSApp activateIgnoringOtherApps:YES];
+        request_app_activation();
         elevate_window_above_fullscreen(hwnd, window);
         [window makeKeyAndOrderFront:nil];
         restack_owned_windows_above(hwnd);
@@ -1576,7 +1576,7 @@ std::string CocoaBridge::show_vfs_folder_picker(
         // window that was key before the picker gets key status back rather
         // than leaving AppKit to choose another window.
         NSWindow* const previous_key = [NSApp keyWindow];
-        [NSApp activateIgnoringOtherApps:YES];
+        request_app_activation();
         NSModalResponse response = [NSApp runModalForWindow:window];
 
         if (response == NSModalResponseOK && dataSource.selectedPath.length > 0) {

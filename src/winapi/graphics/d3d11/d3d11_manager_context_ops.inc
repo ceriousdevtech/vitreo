@@ -277,13 +277,20 @@
     [[gnu::always_inline]] __attribute__((internal_linkage))
     void context_get_bound_objects(Marshaler& m, usize slot, GuestAddr self);
     [[gnu::always_inline]] __attribute__((internal_linkage))
-    void context_om_get_render_targets_and_uavs(Marshaler& m, GuestAddr self);
+    void context_om_get_render_targets_and_uavs(Marshaler& m,
+                                                const BoundOutputs& outputs);
     [[gnu::always_inline]] __attribute__((internal_linkage))
     void context_ia_get_vertex_buffers(Marshaler& m, GuestAddr self);
     [[gnu::always_inline]] __attribute__((internal_linkage))
     void context_rs_get_rects(Marshaler& m, usize slot, GuestAddr self);
     [[gnu::always_inline]] __attribute__((internal_linkage))
-    void context_om_get_render_targets(Marshaler& m, GuestAddr self);
+    void context_om_get_render_targets(Marshaler& m,
+                                       const BoundOutputs& outputs);
+    /// OMGetRenderTargets (slot 89) and
+    /// OMGetRenderTargetsAndUnorderedAccessViews (slot 90) with @p outputs
+    /// bound.
+    void get_bound_outputs(Marshaler& m, usize slot,
+                           const BoundOutputs& outputs);
     /// impl_ContextMethod's own pieces (d3d11_context.cpp): the UAV write
     /// note it holds across the call, the D3D10 gate's refusal, and the
     /// slots it serves itself. Each has internal linkage and one call site;
@@ -458,6 +465,9 @@ public:
     /// device has a worker.
     void cs_drain_for_test(GuestAddr context);
     [[nodiscard]] bool cs_active_for_test(GuestAddr context);
+    /// Tests only: how often a call of the device of @p context waited for
+    /// the worker (cs_drain_for_test itself does not count).
+    [[nodiscard]] u64 cs_waits_for_test(GuestAddr context);
     /// The worker's thread: release_private_data_interfaces parks guest
     /// releases for the calling thread instead of running guest code.
     [[nodiscard]] static bool on_cs_worker() noexcept;

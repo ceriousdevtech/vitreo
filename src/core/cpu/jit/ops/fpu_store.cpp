@@ -185,13 +185,14 @@ bool JitCompiler::compile_fpu_store_m64(
 //
 // A store NARROWS, and narrowing is a rounding step that obeys RC and
 // raises PE when it is inexact; FpuState::store_m32 (reached through
-// jit_fpu_peek_m32) is the reference. This lowering therefore does not
-// try to round at all. It proves the ST(0) value is ALREADY exactly a
+// jit_fpu_peek_m32) is the reference. The first path below does not
+// round at all: it proves the ST(0) value is ALREADY exactly a
 // binary32 normal -- explicit integer bit set, low 40 significand bits
 // clear, exponent inside the binary32 normal range -- and in that case
 // the narrowing is the identity: no rounding, no PE, and the answer does
-// not depend on RC or on precision control. Everything else is the
-// helper's.
+// not depend on RC or on precision control. An inexact value in the
+// same range is rounded in line when RC is nearest and #P is masked.
+// Everything else is the helper's.
 //
 // That value test replaces the old control-word guard in compile_fpu,
 // which asked the wrong question. `PC == 53` does not imply the register
@@ -268,7 +269,7 @@ bool JitCompiler::compile_fpu_store_m32(
     emit(0);  // CBZ -> slow (field 255: Inf/NaN or overflow)
     emit(arm64::ubfx_x(REG_SCRATCH2, REG_SCRATCH0, 0, 40));
     const usize inexact_branch = m_code_buf.size();
-    emit(0);  // CBNZ -> slow (more than 24 significant bits)
+    emit(0);  // CBNZ -> round (more than 24 significant bits)
     const usize unnormal_branch = m_code_buf.size();
     emit(0);  // TBZ bit 63 -> slow (unnormal: no explicit integer bit)
 
@@ -289,6 +290,51 @@ bool JitCompiler::compile_fpu_store_m32(
     emit(arm64::lsl_w_imm(REG_CALL_TMP, REG_CALL_TMP, 31));
     const usize zero_done_branch = m_code_buf.size();
     emit(0);
+
+    // Inexact, under the control word nearly every guest runs with: round to
+    // nearest even, #P masked. Integer rounding, so no host environment is
+    // needed. X0 = significand, W1 = sign/exponent, X2 = the 40 bits that go
+    // (not zero), W4 = binary32 exponent field, 1..254. Everything the helper
+    // needs is still in memory if a test below sends the store there.
+    constexpr u32 cw_off = static_cast<u32>(
+        offsetof(CpuState, fpu) + offsetof(FpuState, control_word));
+    const usize round_pos = m_code_buf.size();
+    emit(0);  // TBZ bit 63 -> slow (unnormal)
+    emit(arm64::ldrh_uoff(REG_SCRATCH3, REG_CPU_STATE, cw_off >> 1));
+    const usize masked_branch = m_code_buf.size();
+    emit(0);  // TBZ PM -> slow (#P unmasked)
+    emit(arm64::ubfx_w(REG_SCRATCH3, REG_SCRATCH3, 10, 2));
+    const usize rc_branch = m_code_buf.size();
+    emit(0);  // CBNZ -> slow (directed rounding)
+    // Up iff rest > half, or rest == half and the kept part is odd:
+    // rest + odd - 1 >= 2^39.
+    emit(arm64::lsr_x_imm(17, REG_SCRATCH0, 40));
+    emit(arm64::ubfx_x(REG_EA_TMP, REG_SCRATCH0, 40, 1));
+    emit(arm64::add_x(REG_SCRATCH2, REG_SCRATCH2, REG_EA_TMP));
+    emit(arm64::sub_x_imm(REG_SCRATCH2, REG_SCRATCH2, 1));
+    emit(arm64::lsr_x_imm(REG_SCRATCH2, REG_SCRATCH2, 39));
+    // The integer bit in W17 carries into the exponent field, and so does a
+    // round-up out of the significand.
+    emit(arm64::add_w(17, 17, REG_SCRATCH2));
+    emit(arm64::sub_w_imm(REG_SCRATCH4, REG_SCRATCH4, 1));
+    emit(arm64::lsl_w_imm(REG_SCRATCH4, REG_SCRATCH4, 23));
+    emit(arm64::add_w(17, 17, REG_SCRATCH4));
+    emit(arm64::ubfx_w(REG_SCRATCH3, 17, 23, 8));
+    emit(arm64::movz_w(REG_SCRATCH4, 0xFF));
+    emit(arm64::eor_w(REG_SCRATCH3, REG_SCRATCH3, REG_SCRATCH4));
+    const usize carry_branch = m_code_buf.size();
+    emit(0);  // CBZ -> slow (rounded up to 2^128: #O)
+    emit(arm64::lsr_w_imm(REG_SCRATCH3, REG_SCRATCH1, 15));
+    emit(arm64::bfi_w(17, REG_SCRATCH3, 31, 1));
+    // FSW: PE, and C1 = rounded up.
+    emit(arm64::ldrh_uoff(REG_EA_TMP, REG_CPU_STATE, status_offset >> 1));
+    emit(arm64::movz_w(REG_SCRATCH3, FPU_SW_PE));
+    emit(arm64::orr_w(REG_EA_TMP, REG_EA_TMP, REG_SCRATCH3));
+    emit(arm64::bfi_w(REG_EA_TMP, REG_SCRATCH2, 9, 1));
+    emit(arm64::strh_uoff(REG_EA_TMP, REG_CPU_STATE, status_offset >> 1));
+    emit(arm64::mov_w(REG_CALL_TMP, 17));
+    const usize rounded_branch = m_code_buf.size();
+    emit(0);  // B -> store
 
     const usize slow_pos = m_code_buf.size();
     emit(arm64::mov_x(0, REG_CPU_STATE));
@@ -311,7 +357,17 @@ bool JitCompiler::compile_fpu_store_m32(
     m_code_buf[high_branch] = arm64::cbz_w(
         REG_SCRATCH2, static_cast<i32>(slow_pos - high_branch) * 4);
     m_code_buf[inexact_branch] = arm64::cbnz_x(
-        REG_SCRATCH2, static_cast<i32>(slow_pos - inexact_branch) * 4);
+        REG_SCRATCH2, static_cast<i32>(round_pos - inexact_branch) * 4);
+    m_code_buf[round_pos] = arm64::tbz(
+        REG_SCRATCH0, 63, static_cast<i32>(slow_pos - round_pos) * 4);
+    m_code_buf[masked_branch] = arm64::tbz(
+        REG_SCRATCH3, 5, static_cast<i32>(slow_pos - masked_branch) * 4);
+    m_code_buf[rc_branch] = arm64::cbnz_w(
+        REG_SCRATCH3, static_cast<i32>(slow_pos - rc_branch) * 4);
+    m_code_buf[carry_branch] = arm64::cbz_w(
+        REG_SCRATCH3, static_cast<i32>(slow_pos - carry_branch) * 4);
+    m_code_buf[rounded_branch] = arm64::b_imm(
+        static_cast<i32>(store_pos - rounded_branch) * 4);
     m_code_buf[unnormal_branch] = arm64::tbz(
         REG_SCRATCH0, 63, static_cast<i32>(slow_pos - unnormal_branch) * 4);
     m_code_buf[pseudo_branch] = arm64::cbnz_x(

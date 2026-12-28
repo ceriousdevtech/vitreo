@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 #include "d2d1.hpp"
 #include "core/memory/guest_memory.hpp"
+#include "d2d1_compatible_contract.inc"
 #include "d2d1_contract.inc"
 #include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
@@ -56,6 +57,11 @@ bool D2DManager::bind_thunks(const ThunkRegistry &registry) {
       return false;
     m_target_methods[slot] = address.value();
   }
+  auto get_bitmap = registry.get_thunk_address(
+      "d2d1.dll", "_D2D1_BitmapTarget_GetBitmap", true);
+  if (get_bitmap.is_err())
+    return false;
+  m_get_bitmap = get_bitmap.value();
   for (usize slot = 0; slot < std::size(brush_methods); ++slot) {
     auto address = registry.get_thunk_address(
         "d2d1.dll", std::string("_D2D1_Brush_") + brush_methods[slot].name,
@@ -248,6 +254,10 @@ DllExports create_d2d1_thunks(D2DManager &manager) {
         {std::string("_D2D1_Target_") + target_methods[slot].name, 0,
          [&manager, slot](Marshaler &m) { manager.target_method(m, slot); },
          target_methods[slot].bytes, true});
+  exports.entries.push_back(
+      {"_D2D1_BitmapTarget_GetBitmap", 0,
+       [&manager](Marshaler &m) { manager.get_target_bitmap(m); },
+       get_bitmap_bytes, true});
   for (usize slot = 0; slot < std::size(brush_methods); ++slot)
     exports.entries.push_back(
         {std::string("_D2D1_Brush_") + brush_methods[slot].name, 0,

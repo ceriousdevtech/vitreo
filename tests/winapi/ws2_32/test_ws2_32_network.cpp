@@ -345,7 +345,7 @@ TEST_F(Ws2NetworkTest, DISABLED_HTTPSDownloadWithNativeTLS) {
     
     EXPECT_GT(data.size(), 100u) << "Response too small";
     
-    // The Steam manifest starts with "win32"
+    // The manifest requested above starts with "win32"
     if (data.size() > 5) {
         std::string prefix(reinterpret_cast<char*>(data.data()), 5);
         EXPECT_EQ(prefix, "win32") << "Response doesn't look like Steam manifest";

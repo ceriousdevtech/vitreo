@@ -1,6 +1,6 @@
 /// @file test_message_wait.cpp
 /// @brief Blocking message waits, queue order, timers, hooks and the
-///        asynchronous-message rules (Steam audit S2).
+///        asynchronous-message rules.
 ///
 /// Expected values come from Microsoft Learn or from Windows 11 as measured
 /// by tools/oracle_probe/s2msg_queue_probe (.expected / .x86.expected); each
@@ -671,6 +671,8 @@ TEST_F(MessageWaitTest, InSendMessageExReportsTheSendKind) {
         return 61;
     });
     EXPECT_EQ(r, 42u);
+    // The reply lets the sender go on while the receiver is still inside.
+    for (int i = 0; after_reply == 0xFFFF && i < 5000; ++i) std::this_thread::sleep_for(1ms);
     EXPECT_EQ(after_reply.load(), 9u);
     std::atomic<bool> notified{false};
     ASSERT_TRUE(queue_.notify_thread_send(3, 7, [&]() -> u64 {

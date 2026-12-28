@@ -18,6 +18,7 @@
 #import <QuartzCore/CAShapeLayer.h>
 #import <objc/runtime.h>
 #include "windowing/cocoa/objc_helpers.h"
+#include "windowing/cocoa/cocoa_frame_generation.h"
 #include "windowing/cocoa/cocoa_frame_limit.h"
 #include "windowing/cocoa/cocoa_perf_overlay.h"
 #include "windowing/cocoa/cocoa_bridge.hpp"
@@ -55,6 +56,7 @@ void vtr_ensure_enter_full_screen_menu(NSMenu* mainMenu) {
         [mainMenu addItem:viewItem];
     }
     vtr_frame_limit_add_menu_item(viewMenu);
+    vtr_frame_generation_add_menu_item(viewMenu);
     vtr_perf_overlay_add_menu_item(viewMenu);
     for (NSMenuItem* item in [viewMenu itemArray]) {
         if ([item action] == @selector(toggleFullScreen:)) return;

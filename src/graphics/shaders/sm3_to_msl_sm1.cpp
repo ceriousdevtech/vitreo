@@ -20,12 +20,11 @@
 namespace vitreo::graphics::sm3_msl_detail {
 
 std::string Translator::sm1_sample(u32 stage, const std::string& coord3) const {
-    const std::string index = std::to_string(stage);
     const u8 dim = stage < m_stage_dim.size() ? m_stage_dim[stage] : 0u;
     // A 2D texture takes (u, v); a cube or volume texture the whole vector.
     const std::string coord =
         (dim == 3 || dim == 4) ? "(" + coord3 + ")" : "(" + coord3 + ").xy";
-    return "tex" + index + ".sample(samp" + index + ", " + coord + ")";
+    return sample_call(stage, coord, "(" + coord3 + ").z");
 }
 
 bool Translator::translate_sm1_texture_op(u32 opcode) {
@@ -182,7 +181,9 @@ bool Translator::translate_sm1_texture_op(u32 opcode) {
         const std::string t = "(" + t_rgba + ")";
         const std::string coord = "float3(" + uv + " + float2(" + be + ".x * " + t +
                                   ".x + " + be + ".z * " + t + ".y, " + be + ".y * " +
-                                  t + ".x + " + be + ".w * " + t + ".y), 0.0)";
+                                  t + ".x + " + be + ".w * " + t + ".y), " +
+                                  (compares_depth(m) ? sm1_sample_reference(m, texcoord)
+                                                     : std::string("0.0")) + ")";
         m_result.samplers_used[m] = true;
         std::string sampled = sm1_sample(m, coord);
         if (opcode == OP_TEXBEML) {

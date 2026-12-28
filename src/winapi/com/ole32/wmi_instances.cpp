@@ -510,6 +510,68 @@ std::u16string os_caption(const WmiHostFacts& f) {
     return u"Microsoft " + name;
 }
 
+std::u16string os_name(const WmiHostFacts& f) {
+    return os_caption(f) + u"|" + f.windows_directory + u"|";
+}
+
+std::u16string os_version(const WmiHostFacts& f) {
+    return dec(f.major) + u"." + dec(f.minor) + u"." + dec(f.build);
+}
+
+/// Win32_Process, one per process: the Win32 API each property repeats and
+/// its unit are measured (tools/oracle_probe/wmi_process_probe.c). The byte
+/// counts Learn gives in kilobytes are rounded up.
+void processes(std::vector<WmiInstance>& out, const WmiHostFacts& f) {
+    const auto kb = [](u64 bytes) { return (bytes + 1023) / 1024; };
+    for (const WmiProcessFacts& p : f.processes) {
+        add(out, u"Win32_Process", [&](Setter& s) {
+            // The Idle process has no image; Windows names it here.
+            const std::u16string name = p.process_id == 0 ? u"System Idle Process" : p.name;
+            s.s(u"Caption", name);
+            s.s(u"Description", name);
+            s.s(u"Name", name);
+            s.so(u"CommandLine", p.command_line);
+            s.so(u"ExecutablePath", p.executable_path);
+            s.s(u"CreationClassName", u"Win32_Process");
+            s.s(u"CSCreationClassName", u"Win32_ComputerSystem");
+            s.s(u"CSName", f.computer_name);
+            s.s(u"OSCreationClassName", u"Win32_OperatingSystem");
+            s.s(u"OSName", os_name(f));
+            s.s(u"WindowsVersion", os_version(f));
+            s.s(u"Handle", dec(p.process_id));
+            s.u(u"ProcessId", p.process_id);
+            s.u(u"ParentProcessId", p.parent_process_id);
+            s.u(u"SessionId", p.session_id);
+            if (p.creation_local_100ns) {
+                s.s(u"CreationDate", cim_datetime(p.creation_local_100ns, p.creation_offset_minutes));
+            }
+            s.u(u"KernelModeTime", p.kernel_time);
+            s.u(u"UserModeTime", p.user_time);
+            s.u(u"ThreadCount", p.thread_count);
+            if (p.handle_count) s.u(u"HandleCount", *p.handle_count);
+            s.i(u"Priority", p.base_priority);
+            s.u(u"PageFaults", p.page_faults);
+            s.u(u"WorkingSetSize", p.working_set);
+            s.u(u"PeakWorkingSetSize", kb(p.working_set));
+            s.u(u"PageFileUsage", kb(p.page_file_usage));
+            s.u(u"PeakPageFileUsage", kb(p.peak_page_file_usage));
+            s.u(u"PrivatePageCount", p.page_file_usage);
+            if (p.minimum_working_set) s.u(u"MinimumWorkingSetSize", kb(*p.minimum_working_set));
+            if (p.maximum_working_set) s.u(u"MaximumWorkingSetSize", kb(*p.maximum_working_set));
+            if (p.io) {
+                s.u(u"ReadOperationCount", p.io->read_operations);
+                s.u(u"ReadTransferCount", p.io->read_bytes);
+                s.u(u"WriteOperationCount", p.io->write_operations);
+                s.u(u"WriteTransferCount", p.io->write_bytes);
+                s.u(u"OtherOperationCount", p.io->other_operations);
+                s.u(u"OtherTransferCount", p.io->other_bytes);
+            }
+            // ExecutionState, InstallDate, Status, TerminationDate: NULL on
+            // Windows too.
+        });
+    }
+}
+
 void operating_system(std::vector<WmiInstance>& out, const WmiHostFacts& f) {
     add(out, u"Win32_OperatingSystem", [&](Setter& s) {
         const std::u16string caption = os_caption(f);
@@ -545,7 +607,7 @@ void operating_system(std::vector<WmiInstance>& out, const WmiHostFacts& f) {
         s.s(u"Manufacturer", u"Microsoft Corporation");
         s.i(u"MaxNumberOfProcesses", -1);
         if (!f.mui_languages.empty()) s.sa(u"MUILanguages", f.mui_languages);
-        s.s(u"Name", caption + u"|" + f.windows_directory + u"|");
+        s.s(u"Name", os_name(f));
         s.i(u"NumberOfLicensedUsers", 0);
         if (f.number_of_processes) s.i(u"NumberOfProcesses", f.number_of_processes);
         s.i(u"OperatingSystemSKU", f.sku);
@@ -565,7 +627,7 @@ void operating_system(std::vector<WmiInstance>& out, const WmiHostFacts& f) {
         s.i(u"SuiteMask", f.suite_mask);
         s.s(u"SystemDirectory", f.system_directory);
         s.s(u"SystemDrive", f.system_drive);
-        s.s(u"Version", dec(f.major) + u"." + dec(f.minor) + u"." + dec(f.build));
+        s.s(u"Version", os_version(f));
         s.s(u"WindowsDirectory", f.windows_directory);
     });
 }
@@ -985,6 +1047,14 @@ bool wmi_class_unmodeled(std::u16string_view cls) {
     return false;
 }
 
+std::string_view wmi_class_null_properties(std::u16string_view cls) {
+    if (ascii_iequals(cls, u"Win32_Process")) {
+        return "VirtualSize, PeakVirtualSize, Quota*PoolUsage; HandleCount and I/O counts of "
+               "other processes";
+    }
+    return {};
+}
+
 std::u16string cim_datetime(u64 filetime_100ns, i32 utc_offset_minutes) {
     // FILETIME (local) -> calendar fields.
     constexpr u64 kEpochDiff = kFiletimeUnixEpochTicks;  // 1601 -> 1970 in 100 ns
@@ -1021,6 +1091,7 @@ std::vector<WmiInstance> build_wmi_instances(const WmiHostFacts& f, std::u16stri
     network_adapters(out, f);
     pnp_entities(out, f);
     sound_devices(out, f);
+    processes(out, f);
     return out;
 }
 

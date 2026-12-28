@@ -14,9 +14,31 @@
     /// Finalize code buffer into executable memory
     CompiledBlock* finalize_code(const BasicBlock& block,
                                  const JitCompileMemo::CompiledKey* compiled_key);
+    /// What a block's precise-RIP map is made from: the emitted words of each
+    /// instruction and how to get back to it from one of them.
+    struct RipSiteSource {
+        GuestAddr start_addr{0};
+        bool is_64bit{false};
+        std::span<const u32> arm_pos;     ///< first word of each instruction
+        std::span<const u32> arm_end;
+        std::span<const u64> rips;
+        std::span<JitFlagRecovery> flags; ///< the plans are merged into these
+        std::span<const i8> rsp_undo;
+        std::span<const StencilFlagRecovery> plans;
+        std::span<const LeanVariantRange> lean;
+        JitPinMap pins{kNoJitPins};
+    };
+    /// The source for the block at @p start_addr emitted as @p em; @p lean
+    /// holds what it points to.
+    static RipSiteSource rip_sites_of(StoredEmission& em, GuestAddr start_addr, bool is_64bit,
+                                      std::vector<LeanVariantRange>& lean);
+    /// Those sites in code order, with a split block's cold part where it was
+    /// placed. Returns their number; @p sites may be longer.
+    static u32 collect_rip_sites(const RipSiteSource& from, bool split, u32 split_bytes,
+                                 u32 cold_delta_bytes, std::vector<JitRipSite>& sites);
     /// finalize_code's precise-RIP publication for code placed at @p mem:
-    /// stencil plans into per-instruction descriptors, the site list (in
-    /// m_rip_sites_scratch), publish_jit_rip_block. Returns whether a map
+    /// collect_rip_sites (in m_rip_sites_scratch), then
+    /// publish_jit_rip_block. Returns whether a map
     /// was published; @p needs_metadata says whether one was needed.
     bool publish_block_rip_map(const BasicBlock& block, void* mem, usize code_size,
                                bool split, u32 split_bytes, u32 cold_delta_bytes,
@@ -268,20 +290,16 @@ private:
     };
     static_assert(sizeof(DirectPatchTarget) == 32,
                   "one DirectPatchTarget is held per link target per thread");
-    /// Delegate stencils embed pointers into decoded IR. Cache eviction must
-    /// not free an array still reachable through a patched edge: by target,
-    /// for the few that have one.
-    std::unordered_map<GuestAddr, std::shared_ptr<const DecodedInsns::Storage>>
-        m_retained_target_insns;
     PartedMap<GuestAddr, DirectPatchTarget> m_direct_patch_targets;
 
     /// Source code (address + chunk generation) whose edges this thread has
     /// recorded in m_direct_patch_targets. A source's sites leave the table
     /// only when its chunk dies (synchronize_arena_generation prunes both) or
     /// with the whole table, so a re-adopted source -- the same code, hence
-    /// the same edges -- is already recorded. Checking here is O(1); the
-    /// per-target duplicate walk it replaces was quadratic in the callers of
-    /// a popular target (every V8 baseline function calls the same builtins).
+    /// the same edges -- is already recorded. Checking here is O(1); a walk of
+    /// each target's list for duplicates would be quadratic in the callers of
+    /// a popular target (all functions a JavaScript engine compiles call the
+    /// same builtins).
     struct RecordedSource {
         const void* code{nullptr};
         u64 arena_generation{0};

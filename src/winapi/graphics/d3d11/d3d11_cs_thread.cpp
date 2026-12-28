@@ -16,6 +16,10 @@
 ///    that could observe them: every other call drains the worker first and
 ///    then runs on the calling thread exactly as before (context_entry), and
 ///    so does every DXGI method of the device's objects (EntryLocks).
+///  - The render targets read back (OMGetRenderTargets and the form with
+///    UAVs) are answered without draining, from the queue's own account of
+///    the views the recorded calls bind (follow_bound_outputs): Get returns
+///    what the last Set left bound, whether or not that Set has run yet.
 ///  - A recorded call holds an internal reference (ref_count, never
 ///    public_refs) on every object it names -- the deferred recorder's rules
 ///    -- so AddRef/Release answer what they did, and a queued object lives
@@ -47,6 +51,7 @@
 #include <deque>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <thread>
 #include <vector>
 
@@ -193,20 +198,39 @@ public:
         return it->second;
     }
 
+    /// The render targets, depth-stencil view and output-merger UAVs bound
+    /// after every recorded call, or null when they are not known. The first
+    /// question starts the account: a program that never asks pays nothing.
+    [[nodiscard]] const D3D11Manager::BoundOutputs* outputs() noexcept {
+        m_outputs_asked = true;
+        return m_outputs ? &*m_outputs : nullptr;
+    }
+    /// The call at @p slot, with its arguments in @p m, is being recorded.
+    void follow_outputs(Marshaler& m, usize slot) {
+        if (m_outputs_asked) {
+            m_manager.follow_bound_outputs(m, slot, m_context, m_outputs);
+        }
+    }
+
     /// DIAGNOSTIC (/tmp/vitreo-d3d11-cs-stats): why the calling thread
     /// waited, by slot, every 5 s.
     void note_drain(usize slot) {
         if (slot < m_drains.size()) ++m_drains[slot];
         ++m_drain_total;
+        ++m_waits;
         if ((m_drain_total & 1023u) == 0) report();
     }
     void note_recorded_call() { ++m_recorded_total; }
+    [[nodiscard]] u64 waits() const noexcept { return m_waits; }
 
     /// Everything recorded has run; its references are dropped here.
     /// Dropping them can run guest code (an object's last reference
     /// releases its SetPrivateDataInterface interfaces), which can call the
     /// context again: that is drained too.
     void drain() {
+        // What drains can change the bindings itself (a swap chain's buffers,
+        // a context state swapped in).
+        m_outputs.reset();
         do {
             hand_off();
             {
@@ -321,8 +345,11 @@ private:
     /// Calls handed to the worker so far.
     u64 m_handed{0};
     std::unordered_map<GuestAddr, u64> m_query_at;
+    std::optional<D3D11Manager::BoundOutputs> m_outputs;
+    bool m_outputs_asked{false};
     std::array<u64, 160> m_drains{};
     u64 m_drain_total{0};
+    u64 m_waits{0};
     u64 m_recorded_total{0};
     std::chrono::steady_clock::time_point m_report_at{};
     // Shared, under m_mu.
@@ -376,6 +403,7 @@ void D3D11Manager::context_entry(Marshaler& m, usize slot) {
             // A Map / Unmap set its own return (S_OK, or void).
             if (!map_slot) m.set_return(0);
             if (slot == 27 || slot == 28) queue->note_query(m.arg_ptr(1));
+            if (!map_slot) queue->follow_outputs(m, slot);
             queue->note_recorded_call();
             queue->recorded();
             return;
@@ -391,6 +419,12 @@ void D3D11Manager::context_entry(Marshaler& m, usize slot) {
         }
         impl_ContextMethod(m, slot);
         return;
+    }
+    if (queue != nullptr && eligible && (slot == 89 || slot == 90)) {
+        if (const BoundOutputs* const outputs = queue->outputs()) {
+            get_bound_outputs(m, slot, *outputs);
+            return;
+        }
     }
     if (queue != nullptr && !cs_slot_stateless(slot)) {
         queue->note_drain(slot);
@@ -430,6 +464,14 @@ bool D3D11Manager::cs_active_for_test(GuestAddr context) {
     Device* device = find_device(context);
     return device != nullptr && device->locks != nullptr &&
            device->locks->cs_queue.load(std::memory_order_acquire) != nullptr;
+}
+
+u64 D3D11Manager::cs_waits_for_test(GuestAddr context) {
+    Device* device = find_device(context);
+    if (device == nullptr || device->locks == nullptr) return 0;
+    const D3D11CsQueue* const queue =
+        device->locks->cs_queue.load(std::memory_order_acquire);
+    return queue != nullptr ? queue->waits() : 0;
 }
 
 void D3D11Manager::cs_shutdown(d3d11::DeviceLocks* locks) {

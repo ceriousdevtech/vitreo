@@ -124,6 +124,58 @@ TEST_F(D3D9ManagerTest, SetRenderTargetResetsViewportToTheTargetDimensions) {
     EXPECT_EQ(get_scissor(), (std::array<i32, 4>{0, 0, 640, 480}));
 }
 
+// tools/oracle_probe/d3d9_viewport_reset_probe.expected: only target 0 resets
+// the viewport and the scissor rectangle; a refused call resets nothing.
+TEST_F(D3D9ManagerTest, OnlyRenderTargetZeroResetsTheViewportAndScissor) {
+    const auto [factory, device] = create_device(false);
+    const auto surface = [&](u32 slot, u32 width, u32 height) {
+        // CreateRenderTarget (28), CreateDepthStencilSurface (29)
+        EXPECT_EQ(invoke(D3D9InterfaceId::Device, slot,
+                         {device, width, height, slot == 29 ? 75u : 21u, 0, 0, 0,
+                          static_cast<u32>(SCRATCH_ADDR), 0}),
+                  D3D_OK);
+        return memory_.read_u32(SCRATCH_ADDR).value();
+    };
+    const u32 a = surface(28, 64, 48);
+    const u32 b = surface(28, 64, 48);
+    const u32 larger = surface(28, 100, 80);
+    const u32 depth = surface(29, 128, 96);
+    using Area = std::array<u32, 10>;
+    const Area own{3, 4, 40, 20, test_f32_bits(0.25f), test_f32_bits(0.75f), 5, 6, 30, 28};
+    const Area full{0, 0, 64, 48, 0, test_f32_bits(1.0f), 0, 0, 64, 48};
+    const auto after = [&](u32 slot, std::initializer_list<u32> args, u32 expected) {
+        EXPECT_TRUE(memory_.write_bytes(SCRATCH_ADDR + 0x100,
+                                        reinterpret_cast<const Byte*>(own.data()),
+                                        sizeof(own)).is_ok());
+        EXPECT_EQ(invoke(D3D9InterfaceId::Device, 47,
+                         {device, static_cast<u32>(SCRATCH_ADDR + 0x100)}), D3D_OK);
+        EXPECT_EQ(invoke(D3D9InterfaceId::Device, 75,
+                         {device, static_cast<u32>(SCRATCH_ADDR + 0x118)}), D3D_OK);
+        EXPECT_EQ(invoke(D3D9InterfaceId::Device, slot, args), expected);
+        EXPECT_EQ(invoke(D3D9InterfaceId::Device, 48,
+                         {device, static_cast<u32>(SCRATCH_ADDR + 0x180)}), D3D_OK);
+        EXPECT_EQ(invoke(D3D9InterfaceId::Device, 76,
+                         {device, static_cast<u32>(SCRATCH_ADDR + 0x198)}), D3D_OK);
+        Area now{};
+        EXPECT_TRUE(memory_.read_bytes(SCRATCH_ADDR + 0x180,
+                                       reinterpret_cast<Byte*>(now.data()),
+                                       sizeof(now)).is_ok());
+        return now;
+    };
+    EXPECT_EQ(after(37, {device, 0, a}, D3D_OK), full);
+    EXPECT_EQ(after(37, {device, 0, a}, D3D_OK), full);
+    EXPECT_EQ(after(37, {device, 1, b}, D3D_OK), own);
+    EXPECT_EQ(after(37, {device, 1, b}, D3D_OK), own);
+    EXPECT_EQ(after(37, {device, 1, larger}, D3D_OK), own);
+    EXPECT_EQ(after(37, {device, 3, b}, D3D_OK), own);
+    EXPECT_EQ(after(37, {device, 3, 0}, D3D_OK), own);
+    EXPECT_EQ(after(37, {device, 1, 0}, D3D_OK), own);
+    EXPECT_EQ(after(37, {device, 0, 0}, D3DERR_INVALIDCALL), own);
+    EXPECT_EQ(after(37, {device, 4, b}, D3DERR_INVALIDCALL), own);
+    EXPECT_EQ(after(39, {device, depth}, D3D_OK), own);
+    EXPECT_EQ(after(39, {device, 0}, D3D_OK), own);
+}
+
 TEST_F(D3D9ManagerTest, AdditionalRenderTargetSlotsRetainRoundTripAndDisable) {
     const auto [factory, device] = create_device(false);
     constexpr GuestAddr surface_out = SCRATCH_ADDR + 0x300;

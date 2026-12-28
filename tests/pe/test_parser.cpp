@@ -477,7 +477,7 @@ TEST_F(PeParserTest, ParsePe_InvalidPeOffsetPastEof) {
 }
 
 TEST_F(PeParserTest, ParsePe_LargeDosStubOffset) {
-    // RCT3.exe uses e_lfanew = 0x930; ensure we accept large-but-in-bounds stubs.
+    // A DOS stub may be large (e_lfanew = 0x930); it is accepted while it is in bounds.
     constexpr u32 kPeOffset = 0x930;
     auto data = create_minimal_pe32();
     data.insert(data.begin() + static_cast<std::ptrdiff_t>(sizeof(DosHeader)),

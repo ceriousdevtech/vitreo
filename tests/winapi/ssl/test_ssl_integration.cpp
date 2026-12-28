@@ -1,8 +1,8 @@
 /// @file test_ssl_integration.cpp
 /// @brief SSL/TLS integration tests for Vitreo Win32 API layer
 ///
-/// Exercises the exact Win32 crypto API sequence that Steam's embedded OpenSSL
-/// calls during SSL initialisation and certificate verification:
+/// Exercises the Win32 crypto API sequence that a program with its own copy of
+/// OpenSSL runs during SSL initialisation and certificate verification:
 ///
 ///   1. BCryptGenRandom(NULL, buf, 32, BCRYPT_USE_SYSTEM_PREFERRED_RNG)
 ///      → entropy for ClientHello nonce / PRNG seeding
@@ -47,7 +47,7 @@ using namespace vitreo;
 using namespace vitreo::winapi;
 
 // =============================================================================
-// Windows constants used by Steam / OpenSSL
+// Windows constants an OpenSSL-based TLS client uses
 // =============================================================================
 
 static constexpr u32 STATUS_SUCCESS              = 0x00000000;
@@ -121,7 +121,7 @@ protected:
 // 1. BCryptGenRandom -- entropy smoke tests
 // =============================================================================
 
-// Steam calls: BCryptGenRandom(NULL, buf, 32, BCRYPT_USE_SYSTEM_PREFERRED_RNG)
+// The call under test: BCryptGenRandom(NULL, buf, 32, BCRYPT_USE_SYSTEM_PREFERRED_RNG).
 // The NULL hAlgorithm + BCRYPT_USE_SYSTEM_PREFERRED_RNG flag is the modern path
 // used by OpenSSL 1.1+ on Windows to seed its RAND subsystem.
 
@@ -197,17 +197,18 @@ TEST_F(SslIntegrationTest, BCryptGenRandom_SmallBuffer_Works) {
 }
 
 // =============================================================================
-// 2. Steam cert-chain sequence -- verifies what happens during SSL_CTX_new
+// 2. Certificate-chain sequence -- what a TLS client runs around SSL_CTX_new
 // =============================================================================
 //
-// When Steam's embedded OpenSSL builds its certificate store it calls:
+// A program that checks its OpenSSL connections against the Windows certificate
+// store calls:
 //   CertOpenStore → CertCreateCertificateContext → CertAddCertificateContextToStore
 //   → CertGetCertificateChain → CertFreeCertificateChain → CertFree... → CertCloseStore
 //
-// The critical assertion is that CertGetCertificateChain returns TRUE and the
-// resulting CERT_CHAIN_CONTEXT has dwErrorStatus == 0 (meaning "trusted").
-// Any non-zero error status causes OpenSSL's verify callback to fail with a
-// fatal internal_error alert before the ClientHello is even sent.
+// CertGetCertificateChain returns TRUE when it built a chain, and reports trust
+// in the CERT_CHAIN_CONTEXT's dwErrorStatus, where 0 means "trusted". A verify
+// callback fails the connection on any non-zero status, so the status must be
+// the one Windows reports.
 
 TEST_F(SslIntegrationTest, SteamCertChain_OpenStoreReturnsNonZeroHandle) {
     u32 handle = m_crypt32.cert_open_store();
@@ -340,11 +341,11 @@ TEST_F(SslIntegrationTest, SteamCertChain_MultipleContexts_IndependentChains) {
 
 // =============================================================================
 // 3. Combined: BCryptGenRandom + CertGetCertificateChain round-trip
-//    Simulates the full Steam SSL_CTX_new → SSL_connect pre-ClientHello path
+//    Simulates the full SSL_CTX_new → SSL_connect pre-ClientHello path
 // =============================================================================
 
 TEST_F(SslIntegrationTest, FullSteamSslPreClientHelloSequence) {
-    // --- Entropy seeding (Steam calls this once at startup) ---
+    // --- Entropy seeding (once at startup) ---
     {
         Marshaler m(m_memory); m.attach_cpu(m_cpu);
         u32 rc = m_bcrypt.bcrypt_gen_random(m, 0, CERT_ADDR + 0x200, 32,
@@ -352,7 +353,7 @@ TEST_F(SslIntegrationTest, FullSteamSslPreClientHelloSequence) {
         ASSERT_EQ(rc, STATUS_SUCCESS) << "BCryptGenRandom must succeed before SSL init";
     }
 
-    // --- Certificate context + chain (Steam does this per TLS connection) ---
+    // --- Certificate context + chain (once per TLS connection) ---
     u32 cert_len = 0;
     write_minimal_cert(CERT_ADDR, &cert_len);
 
@@ -462,7 +463,8 @@ TEST(SslLiveTest, DISABLED_TlsHandshakeToExampleComSucceeds) {
     //   - TLS 1.2/1.3 handshake succeeds (macOS SecureTransport)
     //
     // This test checks that the raw networking layer works for TLS; it does NOT
-    // go through Vitreo's Win32 thunks because Steam's TLS runs inside the guest.
+    // go through Vitreo's Win32 thunks, because a program with its own TLS
+    // library runs that library inside the guest.
 
     int fd = connect_tcp("example.com", 443);
     if (fd < 0) GTEST_SKIP() << "Cannot connect to example.com:443 — network unavailable";
@@ -474,8 +476,8 @@ TEST(SslLiveTest, DISABLED_TlsHandshakeToExampleComSucceeds) {
 }
 
 TEST(SslLiveTest, DISABLED_TlsHandshakeToCdnSteamstaticSucceeds) {
-    // Same test targeting the actual Steam CDN host.
-    // This is the domain Steam's updater connects to when downloading manifests.
+    // The same test against a content delivery network, the kind of host a
+    // launcher's updater downloads its manifests from.
 
     int fd = connect_tcp("cdn.steamstatic.com", 443);
     if (fd < 0) GTEST_SKIP() << "Cannot connect to cdn.steamstatic.com:443 — network unavailable";

@@ -1148,7 +1148,7 @@ DllExports create_bcrypt_thunks(BcryptManager& mgr) {
     // The rest of bcrypt.dll's Windows 11 exports (System32 bcrypt.dll export
     // table; x86 stack bytes from each function's RET in SysWOW64
     // bcrypt.dll, matching bcrypt.h). Without them a guest that resolves its
-    // imports itself (VMProtect) stops at the first missing name.
+    // imports itself (a packed executable) stops at the first missing name.
     add_bcrypt_ecc_exports(exports, mgr);
     append_rows(exports, kBcryptFipsAndBufferExports);
     static constexpr std::pair<const char*, u16> kNotImplemented[] = {

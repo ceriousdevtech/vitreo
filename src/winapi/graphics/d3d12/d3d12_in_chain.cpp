@@ -68,6 +68,9 @@ constexpr std::string_view kDescriptor =
     "and returns; runs no guest code";
 constexpr std::string_view kDeviceValue =
     "returns a value of the device's fixed layout rules; runs no guest code";
+constexpr std::string_view kDeviceLayout =
+    "writes a resource's layout, from the device's fixed rules, to the "
+    "caller's arrays; runs no guest code";
 constexpr std::string_view kHeapValue =
     "returns the heap's description or base handle, fixed at creation; runs "
     "no guest code";
@@ -176,8 +179,8 @@ constexpr std::array<D3D12InChainRule, 13> kDeviceRules{{
     {"CopyDescriptors", A, kDescriptor},
     {"CopyDescriptorsSimple", A, kDescriptor},
     {"GetDescriptorHandleIncrementSize", A, kDeviceValue},
-    {"GetCopyableFootprints", A, kDeviceValue},
-    {"GetCopyableFootprints1", A, kDeviceValue},
+    {"GetCopyableFootprints", A, kDeviceLayout},
+    {"GetCopyableFootprints1", A, kDeviceLayout},
 }};
 
 constexpr std::array<D3D12InChainRule, 3> kDescriptorHeapRules{{
@@ -209,21 +212,32 @@ const D3D12InChainRule* descriptor_heap_in_chain_rule(std::string_view method) n
     return find_rule(kDescriptorHeapRules, method);
 }
 
-InChainClass d3d12_method_contract_class(usize table, usize slot) noexcept {
-    if (table >= INTERFACE_TABLE_COUNT) return N;
+namespace {
+
+const D3D12InChainRule* rule_of(usize table, usize slot) noexcept {
+    if (table >= INTERFACE_TABLE_COUNT) return nullptr;
     const InterfaceTable& row = INTERFACE_TABLES[table];
-    if (slot >= row.method_count) return N;
+    if (slot >= row.method_count) return nullptr;
     const std::string_view interface_name = row.export_name;
     const std::string_view method = row.method_names[slot];
-    const D3D12InChainRule* rule = nullptr;
-    if (interface_name == "GraphicsCommandList") {
-        rule = command_list_in_chain_rule(method);
-    } else if (interface_name == "Device") {
-        rule = device_in_chain_rule(method);
-    } else if (interface_name == "DescriptorHeap") {
-        rule = descriptor_heap_in_chain_rule(method);
-    }
+    if (interface_name == "GraphicsCommandList") return command_list_in_chain_rule(method);
+    if (interface_name == "Device") return device_in_chain_rule(method);
+    if (interface_name == "DescriptorHeap") return descriptor_heap_in_chain_rule(method);
+    return nullptr;
+}
+
+}  // namespace
+
+InChainClass d3d12_method_contract_class(usize table, usize slot) noexcept {
+    const D3D12InChainRule* const rule = rule_of(table, slot);
     return rule != nullptr ? rule->cls : N;
+}
+
+bool d3d12_method_is_brief(usize table, usize slot) noexcept {
+    const D3D12InChainRule* const rule = rule_of(table, slot);
+    return rule != nullptr && in_chain_eligible(rule->cls) &&
+           (rule->reason == kRecord || rule->reason == kUnsupported ||
+            rule->reason == kDescriptor || rule->reason == kDeviceValue);
 }
 
 InChainClass d3d12_method_in_chain_class(usize table, usize slot) noexcept {

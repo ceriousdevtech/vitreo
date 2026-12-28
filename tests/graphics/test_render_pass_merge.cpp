@@ -2604,4 +2604,162 @@ TEST_F(RenderPassMergeTest, SharedResourceStreamDrawsCarryTheirOwnPushBlocks) {
         << "the shared resource is gone; later tests take the in-place path";
 }
 
+// BackendCommandList::join_passes changes when a list's passes are joined and
+// nothing else. Programs of clears, draws, draws that read an attachment of
+// their own pass and barriers are cut into work the stream records itself and
+// two lists, and run with the lists joined when they are closed and when they
+// are submitted: the stream must hold the same operations, the list's first
+// and last passes taken in by the ones around them alike, and the targets the
+// same pixels.
+TEST_F(RenderPassMergeTest, PassesJoinedAtCloseGiveTheSameStream) {
+    if (!device().supports_command_lists()) GTEST_SKIP() << "no command lists";
+    if (!MetalSharedRegistry::instance().empty()) GTEST_SKIP() << "a list's operations are not joined";
+    auto solid = pipeline(vertex_at(0.5f), kSolidColour, 0xC0DE5F01u, false);
+    auto copy = pipeline(vertex_at(0.5f), kColourOfTexture, 0xC0DE5F02u, false);
+    auto solid_depth = pipeline(vertex_at(0.25f), kSolidColour, 0xC0DE5F03u, true);
+    auto read_depth = pipeline(vertex_at(0.25f), kDepthToRed, 0xC0DE5F04u, true);
+    ASSERT_TRUE(solid && copy && solid_depth && read_depth);
+    std::array<std::unique_ptr<BackendTexture2D>, 3> colours;
+    for (auto& colour : colours) {
+        colour = device().create_texture_2d(target->desc(), nullptr, 0);
+        ASSERT_TRUE(colour && colour->valid());
+    }
+    BackendTexture2DDesc dd{};
+    dd.width = dd.height = kSide;
+    dd.mip_levels = dd.array_size = 1;
+    dd.pixel_format = PixelFormat::D32Float;
+    dd.depth_stencil = dd.shader_resource = true;
+    auto depth = device().create_texture_2d(dd, nullptr, 0);
+    ASSERT_TRUE(depth && depth->valid());
+
+    enum class Kind : u32 { Fill, Copy, FillDepth, ReadDepth, Clear, ClearDepth, Barrier };
+    struct Step {
+        Kind kind;
+        u32 into, from, cell;
+        std::array<float, 4> colour;
+    };
+    const auto clear_depth = [&] {
+        BackendRenderPassDesc desc{};
+        desc.depth_stencil_target = depth.get();
+        desc.clear_depth = true;
+        desc.depth_clear_value = 1.0f;
+        auto open = device().create_render_pass_standalone(desc);
+        ASSERT_TRUE(open && open->valid());
+        ASSERT_TRUE(open->end());
+    };
+    const auto emit = [&](const Step& step) {
+        BackendTexture2D* const into = colours[step.into].get();
+        BackendDrawCall call{};
+        call.fragment_constants = step.colour.data();
+        call.fragment_constants_size = sizeof(step.colour);
+        call.scissor_enabled = step.cell < kSide * kSide;
+        call.scissor = {int(step.cell % kSide), int(step.cell / kSide), int(step.cell % kSide) + 1,
+                        int(step.cell / kSide) + 1};
+        switch (step.kind) {
+        case Kind::Fill:
+            call.pipeline = solid.get();
+            pass_on(into, call, nullptr, false, nullptr, nullptr);
+            break;
+        case Kind::Copy:
+            call.pipeline = copy.get();
+            call.textures[0] = colours[step.from].get();
+            pass_on(into, call, nullptr, false, nullptr, nullptr);
+            break;
+        case Kind::FillDepth:
+            call.pipeline = solid_depth.get();
+            call.depth_test_enabled = call.depth_write_enabled = true;
+            call.depth_compare = BackendCompare::Always;
+            pass_on(into, call, depth.get(), step.from == 0, nullptr, nullptr);
+            break;
+        case Kind::ReadDepth:
+            call.pipeline = read_depth.get();
+            call.textures[0] = depth.get();
+            pass_on(into, call, depth.get(), false, nullptr, nullptr);
+            break;
+        case Kind::Clear:
+            ASSERT_TRUE(into->clear_render_target_view(step.colour, PixelFormat::BGRA8Unorm, 0, 0, 1));
+            break;
+        case Kind::ClearDepth: clear_depth(); break;
+        case Kind::Barrier: device().stage_barrier(7, 7); break;
+        }
+    };
+    u32 state = 0x2545F491u;
+    const auto random = [&state](u32 below) {
+        state = state * 1664525u + 1013904223u;
+        return (state >> 8) % below;
+    };
+    u32 shorter = 0;
+    u32 joined_the_stream = 0;
+    for (u32 round = 0; round < 160; ++round) {
+        // Work on the stream, the lists, work on the stream.
+        std::array<std::vector<Step>, 4> parts;
+        u32 into = random(3);
+        for (u32 part = 0; part < parts.size(); ++part) {
+            const u32 count = part == 1 || part == 2 ? random(8) : random(4);
+            for (u32 i = 0; i < count; ++i) {
+                if (random(4) == 0) into = random(3);
+                const u32 pick = random(16);
+                const Kind kind = pick < 6 ? Kind::Fill : pick < 8 ? Kind::Copy : pick < 10 ? Kind::FillDepth
+                    : pick < 12 ? Kind::ReadDepth : pick < 14 ? Kind::Clear : pick < 15 ? Kind::ClearDepth
+                    : Kind::Barrier;
+                parts[part].push_back({kind, into, random(3), random(20),
+                                       {float(random(2)), float(random(2)), float(random(2)), 1.0f}});
+            }
+        }
+        const bool once = random(2) == 0;
+        std::array<std::string, 2> streams;
+        std::array<std::vector<u32>, 2> images;
+        for (const bool joined : {false, true}) {
+            for (auto& colour : colours) {
+                ASSERT_TRUE(colour->clear_render_target_view({0, 0, 0, 1}, PixelFormat::BGRA8Unorm, 0, 0, 1));
+            }
+            clear_depth();
+            MetalSubmitQueue::instance().drain();
+            std::array<std::unique_ptr<BackendCommandList>, 2> lists;
+            for (u32 i = 0; i < lists.size(); ++i) {
+                lists[i] = device().create_command_list();
+                ASSERT_TRUE(lists[i]);
+                {
+                    BackendCommandListCapture capture(lists[i].get());
+                    ASSERT_TRUE(capture.active());
+                    for (const Step& step : parts[i + 1]) emit(step);
+                }
+                EXPECT_FALSE(lists[i]->join_passes()) << "an open list";
+                ASSERT_TRUE(lists[i]->close());
+                if (!joined) continue;
+                const usize captured = lists[i]->operation_count();
+                ASSERT_TRUE(lists[i]->join_passes());
+                shorter += lists[i]->operation_count() < captured ? 1u : 0u;
+            }
+            for (const Step& step : parts[0]) emit(step);
+            const auto submit = [&](BackendCommandList& list) {
+                const usize before = MetalSubmitQueue::instance().recording_for_test().size();
+                ASSERT_TRUE(once ? device().submit_command_list_once(&list) : device().submit_command_list(&list));
+                if (joined && !once && list.operation_count() != 0 &&
+                    MetalSubmitQueue::instance().recording_for_test().size() - before < list.operation_count()) {
+                    ++joined_the_stream;
+                }
+            };
+            submit(*lists[0]);
+            submit(*lists[1]);
+            // A list that stays may run again, right behind itself too.
+            if (!once) submit(*lists[1]);
+            if (!once) submit(*lists[0]);
+            for (const Step& step : parts[3]) emit(step);
+            for (const std::string& line : MetalSubmitQueue::instance().recording_for_test()) {
+                streams[joined] += line + '\n';
+            }
+            for (auto& colour : colours) {
+                std::vector<u32> image(kSide * kSide, 0xDEADBEEFu);
+                ASSERT_TRUE(colour->readback(0, image.data(), kSide * 4));
+                images[joined].insert(images[joined].end(), image.begin(), image.end());
+            }
+        }
+        ASSERT_EQ(streams[0], streams[1]) << "round " << round << " once " << once;
+        ASSERT_EQ(images[0], images[1]) << "round " << round << " once " << once;
+    }
+    EXPECT_GT(shorter, 50u);
+    EXPECT_GT(joined_the_stream, 20u);
+}
+
 }  // namespace

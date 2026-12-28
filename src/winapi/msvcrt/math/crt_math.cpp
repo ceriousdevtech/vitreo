@@ -773,7 +773,7 @@ void write_xmm0_double(Marshaler& m, double value) {
 // in the low 32 bits of XMM0 and returns the same way. Without them the
 // missing-export stub answers 0xFFFFFFFF in EAX and leaves XMM0 untouched,
 // so the caller reads whatever the register happened to hold -- a silent
-// wrong number rather than a failure. UE5 calls logf/truncf constantly.
+// wrong number rather than a failure.
 //
 // On x86 the same functions are cdecl: the argument arrives on the stack
 // and the result comes back on the x87 stack, so both paths are needed.

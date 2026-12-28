@@ -52,6 +52,10 @@ namespace vitreo::winapi::inline crypt32 {
 //  compare NotBefore with the certificate of the same issuer and serial and
 //  fail with CRYPT_E_EXISTS unless the new one is newer; any other value is
 //  E_INVALIDARG. A memory store lists the newest element first.
+// A NULL store (crypt_cert_functions_probe "null_*"): every valid disposition
+// makes a new context that is in no store, with the source context's
+// properties, and leaves last error 0; without an output pointer the call
+// only validates its arguments.
 
 namespace {
 constexpr u32 kAddNew = 1;
@@ -78,6 +82,24 @@ u32 Crypt32Manager::store_add_certificate(Marshaler& m, u32 store_handle,
     if (!parsed) {
         set_last_error(x509::certificate_decode_error(der));
         return 0;
+    }
+
+    const bool in_no_store = store_handle == 0 || [&] {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        return store_handle == m_null_store;
+    }();
+    if (in_no_store) {
+        if (out_ptr != 0) {
+            const GuestAddr context = create_owned_cert_context(m, der, *parsed, 0x00000001u);
+            if (context == 0) return 0;  // the last error is set
+            if (source_props) {
+                std::lock_guard<std::mutex> lock(m_mutex);
+                m_cert_contexts[context].props = std::make_shared<CertProperties>(*source_props);
+            }
+            (void)m.write_ptr(out_ptr, context);
+        }
+        set_last_error(0);
+        return 1;
     }
 
     enum class Action : u8 { Add, UseExisting, Replace, ReplaceInherit };

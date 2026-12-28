@@ -1,0 +1,1337 @@
+event: full granted=001f0003
+event: source granted=00100000
+event/same: ok gle=dead granted=00100000
+event/same+ask: ok gle=dead granted=00100000
+event/zero: ok gle=dead granted=00000000
+event/low: ok gle=dead granted=00100000
+event/other: ok gle=dead granted=00000002
+event/low+other: ok gle=dead granted=00100002
+event/all: ok gle=dead granted=001f0003
+event/all+bogus: ok gle=dead granted=001f0003
+event/upper-bogus: FAIL gle=5 out=null
+event/read_control: ok gle=dead granted=00020000
+event/write_dac: ok gle=dead granted=00040000
+event/write_owner: ok gle=dead granted=00080000
+event/delete: ok gle=dead granted=00010000
+event/synchronize: ok gle=dead granted=00100000
+event/system_security: ok gle=dead granted=01000000
+event/maximum: ok gle=dead granted=00000000
+event/generic_all: ok gle=dead granted=001f0003
+event/generic_read: ok gle=dead granted=00020001
+event/generic_write: ok gle=dead granted=00020002
+event/generic_execute: ok gle=dead granted=00120000
+event: none granted=00000000
+event/none->low: ok gle=dead granted=00100000
+event/none->all: ok gle=dead granted=001f0003
+mutex: full granted=001f0001
+mutex: source granted=00100000
+mutex/same: ok gle=dead granted=00100000
+mutex/same+ask: ok gle=dead granted=00100000
+mutex/zero: ok gle=dead granted=00000000
+mutex/low: ok gle=dead granted=00100000
+mutex/other: ok gle=dead granted=00000001
+mutex/low+other: ok gle=dead granted=00100001
+mutex/all: ok gle=dead granted=001f0001
+mutex/all+bogus: ok gle=dead granted=001f0001
+mutex/upper-bogus: FAIL gle=5 out=null
+mutex/read_control: ok gle=dead granted=00020000
+mutex/write_dac: ok gle=dead granted=00040000
+mutex/write_owner: ok gle=dead granted=00080000
+mutex/delete: ok gle=dead granted=00010000
+mutex/synchronize: ok gle=dead granted=00100000
+mutex/system_security: ok gle=dead granted=01000000
+mutex/maximum: ok gle=dead granted=00000000
+mutex/generic_all: ok gle=dead granted=001f0001
+mutex/generic_read: ok gle=dead granted=00020001
+mutex/generic_write: ok gle=dead granted=00020000
+mutex/generic_execute: ok gle=dead granted=00120000
+mutex: none granted=00000000
+mutex/none->low: ok gle=dead granted=00100000
+mutex/none->all: ok gle=dead granted=001f0001
+semaphore: full granted=001f0003
+semaphore: source granted=00100000
+semaphore/same: ok gle=dead granted=00100000
+semaphore/same+ask: ok gle=dead granted=00100000
+semaphore/zero: ok gle=dead granted=00000000
+semaphore/low: ok gle=dead granted=00100000
+semaphore/other: ok gle=dead granted=00000002
+semaphore/low+other: ok gle=dead granted=00100002
+semaphore/all: ok gle=dead granted=001f0003
+semaphore/all+bogus: ok gle=dead granted=001f0003
+semaphore/upper-bogus: FAIL gle=5 out=null
+semaphore/read_control: ok gle=dead granted=00020000
+semaphore/write_dac: ok gle=dead granted=00040000
+semaphore/write_owner: ok gle=dead granted=00080000
+semaphore/delete: ok gle=dead granted=00010000
+semaphore/synchronize: ok gle=dead granted=00100000
+semaphore/system_security: ok gle=dead granted=01000000
+semaphore/maximum: ok gle=dead granted=00000000
+semaphore/generic_all: ok gle=dead granted=001f0003
+semaphore/generic_read: ok gle=dead granted=00020001
+semaphore/generic_write: ok gle=dead granted=00020002
+semaphore/generic_execute: ok gle=dead granted=00120000
+semaphore: none granted=00000000
+semaphore/none->low: ok gle=dead granted=00100000
+semaphore/none->all: ok gle=dead granted=001f0003
+timer: full granted=001f0003
+timer: source granted=00100000
+timer/same: ok gle=dead granted=00100000
+timer/same+ask: ok gle=dead granted=00100000
+timer/zero: ok gle=dead granted=00000000
+timer/low: ok gle=dead granted=00100000
+timer/other: ok gle=dead granted=00000002
+timer/low+other: ok gle=dead granted=00100002
+timer/all: ok gle=dead granted=001f0003
+timer/all+bogus: ok gle=dead granted=001f0003
+timer/upper-bogus: FAIL gle=5 out=null
+timer/read_control: ok gle=dead granted=00020000
+timer/write_dac: ok gle=dead granted=00040000
+timer/write_owner: ok gle=dead granted=00080000
+timer/delete: ok gle=dead granted=00010000
+timer/synchronize: ok gle=dead granted=00100000
+timer/system_security: ok gle=dead granted=01000000
+timer/maximum: ok gle=dead granted=00000000
+timer/generic_all: ok gle=dead granted=001f0003
+timer/generic_read: ok gle=dead granted=00020001
+timer/generic_write: ok gle=dead granted=00020002
+timer/generic_execute: ok gle=dead granted=00120000
+timer: none granted=00000000
+timer/none->low: ok gle=dead granted=00100000
+timer/none->all: ok gle=dead granted=001f0003
+job: full granted=001f003f
+job: source granted=00000004
+job/same: ok gle=dead granted=00000004
+job/same+ask: ok gle=dead granted=00000004
+job/zero: ok gle=dead granted=00000000
+job/low: ok gle=dead granted=00000004
+job/other: ok gle=dead granted=00000001
+job/low+other: ok gle=dead granted=00000005
+job/all: ok gle=dead granted=001f003f
+job/all+bogus: ok gle=dead granted=001f003f
+job/upper-bogus: FAIL gle=5 out=null
+job/read_control: ok gle=dead granted=00020000
+job/write_dac: ok gle=dead granted=00040000
+job/write_owner: ok gle=dead granted=00080000
+job/delete: ok gle=dead granted=00010000
+job/synchronize: ok gle=dead granted=00100000
+job/system_security: ok gle=dead granted=01000000
+job/maximum: ok gle=dead granted=00000000
+job/generic_all: ok gle=dead granted=001f003f
+job/generic_read: ok gle=dead granted=00020004
+job/generic_write: ok gle=dead granted=0002000b
+job/generic_execute: ok gle=dead granted=00120000
+job: none granted=00000000
+job/none->low: ok gle=dead granted=00000004
+job/none->all: ok gle=dead granted=001f003f
+iocp: full granted=001f0003
+iocp: source granted=00000001
+iocp/same: ok gle=dead granted=00000001
+iocp/same+ask: ok gle=dead granted=00000001
+iocp/zero: ok gle=dead granted=00000000
+iocp/low: ok gle=dead granted=00000001
+iocp/other: ok gle=dead granted=00000002
+iocp/low+other: ok gle=dead granted=00000003
+iocp/all: ok gle=dead granted=001f0003
+iocp/all+bogus: ok gle=dead granted=001f0003
+iocp/upper-bogus: FAIL gle=5 out=null
+iocp/read_control: ok gle=dead granted=00020000
+iocp/write_dac: ok gle=dead granted=00040000
+iocp/write_owner: ok gle=dead granted=00080000
+iocp/delete: ok gle=dead granted=00010000
+iocp/synchronize: ok gle=dead granted=00100000
+iocp/system_security: ok gle=dead granted=01000000
+iocp/maximum: ok gle=dead granted=00000000
+iocp/generic_all: ok gle=dead granted=001f0003
+iocp/generic_read: ok gle=dead granted=00020001
+iocp/generic_write: ok gle=dead granted=00020002
+iocp/generic_execute: ok gle=dead granted=00120000
+iocp: none granted=00000000
+iocp/none->low: ok gle=dead granted=00000001
+iocp/none->all: ok gle=dead granted=001f0003
+section: full granted=000f0007
+section: source granted=00000004
+section/same: ok gle=dead granted=00000004
+section/same+ask: ok gle=dead granted=00000004
+section/zero: ok gle=dead granted=00000000
+section/low: ok gle=dead granted=00000004
+section/other: ok gle=dead granted=00000002
+section/low+other: ok gle=dead granted=00000006
+section/all: ok gle=dead granted=000f001f
+section/all+bogus: ok gle=dead granted=000f001f
+section/upper-bogus: FAIL gle=5 out=null
+section/read_control: ok gle=dead granted=00020000
+section/write_dac: ok gle=dead granted=00040000
+section/write_owner: ok gle=dead granted=00080000
+section/delete: ok gle=dead granted=00010000
+section/synchronize: ok gle=dead granted=00100000
+section/system_security: ok gle=dead granted=01000000
+section/maximum: ok gle=dead granted=00000000
+section/generic_all: ok gle=dead granted=000f001f
+section/generic_read: ok gle=dead granted=00020005
+section/generic_write: ok gle=dead granted=00020002
+section/generic_execute: ok gle=dead granted=00020008
+section: none granted=00000000
+section/none->low: ok gle=dead granted=00000004
+section/none->all: ok gle=dead granted=000f001f
+section-ro: full granted=000f0005
+section-ro: source granted=00000004
+section-ro/same: ok gle=dead granted=00000004
+section-ro/same+ask: ok gle=dead granted=00000004
+section-ro/zero: ok gle=dead granted=00000000
+section-ro/low: ok gle=dead granted=00000004
+section-ro/other: ok gle=dead granted=00000002
+section-ro/low+other: ok gle=dead granted=00000006
+section-ro/all: ok gle=dead granted=000f001f
+section-ro/all+bogus: ok gle=dead granted=000f001f
+section-ro/upper-bogus: FAIL gle=5 out=null
+section-ro/read_control: ok gle=dead granted=00020000
+section-ro/write_dac: ok gle=dead granted=00040000
+section-ro/write_owner: ok gle=dead granted=00080000
+section-ro/delete: ok gle=dead granted=00010000
+section-ro/synchronize: ok gle=dead granted=00100000
+section-ro/system_security: ok gle=dead granted=01000000
+section-ro/maximum: ok gle=dead granted=00000000
+section-ro/generic_all: ok gle=dead granted=000f001f
+section-ro/generic_read: ok gle=dead granted=00020005
+section-ro/generic_write: ok gle=dead granted=00020002
+section-ro/generic_execute: ok gle=dead granted=00020008
+section-ro: none granted=00000000
+section-ro/none->low: ok gle=dead granted=00000004
+section-ro/none->all: ok gle=dead granted=000f001f
+thread: full granted=001fffff
+thread: source granted=00000800
+thread/same: ok gle=dead granted=00000800
+thread/same+ask: ok gle=dead granted=00000800
+thread/zero: ok gle=dead granted=00000000
+thread/low: ok gle=dead granted=00000800
+thread/other: ok gle=dead granted=00001002
+thread/low+other: ok gle=dead granted=00001802
+thread/all: ok gle=dead granted=001fffff
+thread/all+bogus: ok gle=dead granted=001fffff
+thread/upper-bogus: FAIL gle=5 out=null
+thread/read_control: ok gle=dead granted=00020000
+thread/write_dac: ok gle=dead granted=00040000
+thread/write_owner: ok gle=dead granted=00080000
+thread/delete: ok gle=dead granted=00010000
+thread/synchronize: ok gle=dead granted=00100000
+thread/system_security: ok gle=dead granted=01000000
+thread/maximum: ok gle=dead granted=00000000
+thread/generic_all: ok gle=dead granted=001fffff
+thread/generic_read: ok gle=dead granted=00020848
+thread/generic_write: ok gle=dead granted=00021437
+thread/generic_execute: ok gle=dead granted=00121800
+thread: none granted=00000000
+thread/none->low: ok gle=dead granted=00000800
+thread/none->all: ok gle=dead granted=001fffff
+process: full granted=001fffff
+process: source granted=00001000
+process/same: ok gle=dead granted=00001000
+process/same+ask: ok gle=dead granted=00001000
+process/zero: ok gle=dead granted=00000000
+process/low: ok gle=dead granted=00001000
+process/other: ok gle=dead granted=00000010
+process/low+other: ok gle=dead granted=00001010
+process/all: ok gle=dead granted=001fffff
+process/all+bogus: ok gle=dead granted=001fffff
+process/upper-bogus: FAIL gle=5 out=null
+process/read_control: ok gle=dead granted=00020000
+process/write_dac: ok gle=dead granted=00040000
+process/write_owner: ok gle=dead granted=00080000
+process/delete: ok gle=dead granted=00010000
+process/synchronize: ok gle=dead granted=00100000
+process/system_security: ok gle=dead granted=01000000
+process/maximum: ok gle=dead granted=00000000
+process/generic_all: ok gle=dead granted=001fffff
+process/generic_read: ok gle=dead granted=00021410
+process/generic_write: ok gle=dead granted=00023bea
+process/generic_execute: ok gle=dead granted=00121001
+process: none granted=00000000
+process/none->low: ok gle=dead granted=00001000
+process/none->all: ok gle=dead granted=001fffff
+file: full granted=0012019f
+file: source granted=00000001
+file/same: ok gle=dead granted=00000001
+file/same+ask: ok gle=dead granted=00000001
+file/zero: ok gle=dead granted=00000000
+file/low: ok gle=dead granted=00000001
+file/other: FAIL gle=5 out=null
+file/low+other: FAIL gle=5 out=null
+file/all: FAIL gle=5 out=null
+file/all+bogus: FAIL gle=5 out=null
+file/upper-bogus: FAIL gle=5 out=null
+file/read_control: FAIL gle=5 out=null
+file/write_dac: FAIL gle=5 out=null
+file/write_owner: FAIL gle=5 out=null
+file/delete: FAIL gle=5 out=null
+file/synchronize: FAIL gle=5 out=null
+file/system_security: FAIL gle=5 out=null
+file/maximum: ok gle=dead granted=00000000
+file/generic_all: FAIL gle=5 out=null
+file/generic_read: FAIL gle=5 out=null
+file/generic_write: FAIL gle=5 out=null
+file/generic_execute: FAIL gle=5 out=null
+file: none granted=00000000
+file/none->low: FAIL gle=5 out=null
+file/none->all: FAIL gle=5 out=null
+file-ro: full granted=00120089
+file-ro: source granted=00000001
+file-ro/same: ok gle=dead granted=00000001
+file-ro/same+ask: ok gle=dead granted=00000001
+file-ro/zero: ok gle=dead granted=00000000
+file-ro/low: ok gle=dead granted=00000001
+file-ro/other: FAIL gle=5 out=null
+file-ro/low+other: FAIL gle=5 out=null
+file-ro/all: FAIL gle=5 out=null
+file-ro/all+bogus: FAIL gle=5 out=null
+file-ro/upper-bogus: FAIL gle=5 out=null
+file-ro/read_control: FAIL gle=5 out=null
+file-ro/write_dac: FAIL gle=5 out=null
+file-ro/write_owner: FAIL gle=5 out=null
+file-ro/delete: FAIL gle=5 out=null
+file-ro/synchronize: FAIL gle=5 out=null
+file-ro/system_security: FAIL gle=5 out=null
+file-ro/maximum: ok gle=dead granted=00000000
+file-ro/generic_all: FAIL gle=5 out=null
+file-ro/generic_read: FAIL gle=5 out=null
+file-ro/generic_write: FAIL gle=5 out=null
+file-ro/generic_execute: FAIL gle=5 out=null
+file-ro: none granted=00000000
+file-ro/none->low: FAIL gle=5 out=null
+file-ro/none->all: FAIL gle=5 out=null
+directory: full granted=00120089
+directory: source granted=00000001
+directory/same: ok gle=dead granted=00000001
+directory/same+ask: ok gle=dead granted=00000001
+directory/zero: ok gle=dead granted=00000000
+directory/low: ok gle=dead granted=00000001
+directory/other: FAIL gle=5 out=null
+directory/low+other: FAIL gle=5 out=null
+directory/all: FAIL gle=5 out=null
+directory/all+bogus: FAIL gle=5 out=null
+directory/upper-bogus: FAIL gle=5 out=null
+directory/read_control: FAIL gle=5 out=null
+directory/write_dac: FAIL gle=5 out=null
+directory/write_owner: FAIL gle=5 out=null
+directory/delete: FAIL gle=5 out=null
+directory/synchronize: FAIL gle=5 out=null
+directory/system_security: FAIL gle=5 out=null
+directory/maximum: ok gle=dead granted=00000000
+directory/generic_all: FAIL gle=5 out=null
+directory/generic_read: FAIL gle=5 out=null
+directory/generic_write: FAIL gle=5 out=null
+directory/generic_execute: FAIL gle=5 out=null
+directory: none granted=00000000
+directory/none->low: FAIL gle=5 out=null
+directory/none->all: FAIL gle=5 out=null
+pipe-read: full granted=00120189
+pipe-read: source granted=00000001
+pipe-read/same: ok gle=dead granted=00000001
+pipe-read/same+ask: ok gle=dead granted=00000001
+pipe-read/zero: ok gle=dead granted=00000000
+pipe-read/low: ok gle=dead granted=00000001
+pipe-read/other: FAIL gle=5 out=null
+pipe-read/low+other: FAIL gle=5 out=null
+pipe-read/all: FAIL gle=5 out=null
+pipe-read/all+bogus: FAIL gle=5 out=null
+pipe-read/upper-bogus: FAIL gle=5 out=null
+pipe-read/read_control: FAIL gle=5 out=null
+pipe-read/write_dac: FAIL gle=5 out=null
+pipe-read/write_owner: FAIL gle=5 out=null
+pipe-read/delete: FAIL gle=5 out=null
+pipe-read/synchronize: FAIL gle=5 out=null
+pipe-read/system_security: FAIL gle=5 out=null
+pipe-read/maximum: ok gle=dead granted=00000000
+pipe-read/generic_all: FAIL gle=5 out=null
+pipe-read/generic_read: FAIL gle=5 out=null
+pipe-read/generic_write: FAIL gle=5 out=null
+pipe-read/generic_execute: FAIL gle=5 out=null
+pipe-read: none granted=00000000
+pipe-read/none->low: FAIL gle=5 out=null
+pipe-read/none->all: FAIL gle=5 out=null
+pipe-write: full granted=00120196
+pipe-write: source granted=00000002
+pipe-write/same: ok gle=dead granted=00000002
+pipe-write/same+ask: ok gle=dead granted=00000002
+pipe-write/zero: ok gle=dead granted=00000000
+pipe-write/low: ok gle=dead granted=00000002
+pipe-write/other: FAIL gle=5 out=null
+pipe-write/low+other: FAIL gle=5 out=null
+pipe-write/all: FAIL gle=5 out=null
+pipe-write/all+bogus: FAIL gle=5 out=null
+pipe-write/upper-bogus: FAIL gle=5 out=null
+pipe-write/read_control: FAIL gle=5 out=null
+pipe-write/write_dac: FAIL gle=5 out=null
+pipe-write/write_owner: FAIL gle=5 out=null
+pipe-write/delete: FAIL gle=5 out=null
+pipe-write/synchronize: FAIL gle=5 out=null
+pipe-write/system_security: FAIL gle=5 out=null
+pipe-write/maximum: ok gle=dead granted=00000000
+pipe-write/generic_all: FAIL gle=5 out=null
+pipe-write/generic_read: FAIL gle=5 out=null
+pipe-write/generic_write: FAIL gle=5 out=null
+pipe-write/generic_execute: FAIL gle=5 out=null
+pipe-write: none granted=00000000
+pipe-write/none->low: FAIL gle=5 out=null
+pipe-write/none->all: FAIL gle=5 out=null
+key: full granted=0002001f
+key: source granted=00000001
+key/same: ok gle=dead granted=00000001
+key/same+ask: ok gle=dead granted=00000001
+key/zero: ok gle=dead granted=00000000
+key/low: ok gle=dead granted=00000001
+key/other: FAIL gle=5 out=null
+key/low+other: FAIL gle=5 out=null
+key/all: FAIL gle=5 out=null
+key/all+bogus: FAIL gle=5 out=null
+key/upper-bogus: FAIL gle=5 out=null
+key/read_control: FAIL gle=5 out=null
+key/write_dac: FAIL gle=5 out=null
+key/write_owner: FAIL gle=5 out=null
+key/delete: FAIL gle=5 out=null
+key/synchronize: FAIL gle=5 out=null
+key/system_security: FAIL gle=5 out=null
+key/maximum: ok gle=dead granted=00000000
+key/generic_all: FAIL gle=5 out=null
+key/generic_read: FAIL gle=5 out=null
+key/generic_write: FAIL gle=5 out=null
+key/generic_execute: FAIL gle=5 out=null
+key: none granted=00000000
+key/none->low: FAIL gle=5 out=null
+key/none->all: FAIL gle=5 out=null
+event[null-dacl]: full granted=001f0003
+event[null-dacl]/low: ok gle=dead granted=00100000
+event[null-dacl]/modify: ok gle=dead granted=00000002
+event[null-dacl]/read_control: ok gle=dead granted=00020000
+event[null-dacl]/write_dac: ok gle=dead granted=00040000
+event[null-dacl]/delete: ok gle=dead granted=00010000
+event[null-dacl]/all: ok gle=dead granted=001f0003
+event[null-dacl]/maximum: ok gle=dead granted=00000000
+event[null-dacl]/full->all: ok gle=dead granted=001f0003
+event[null-dacl]/full->generic_all: ok gle=dead granted=001f0003
+event[empty-dacl]: full granted=001f0003
+event[empty-dacl]/low: ok gle=dead granted=00100000
+event[empty-dacl]/modify: FAIL gle=5 out=null
+event[empty-dacl]/read_control: ok gle=dead granted=00020000
+event[empty-dacl]/write_dac: ok gle=dead granted=00040000
+event[empty-dacl]/delete: FAIL gle=5 out=null
+event[empty-dacl]/all: FAIL gle=5 out=null
+event[empty-dacl]/maximum: ok gle=dead granted=00000000
+event[empty-dacl]/full->all: ok gle=dead granted=001f0003
+event[empty-dacl]/full->generic_all: ok gle=dead granted=001f0003
+event[everyone-sync]: full granted=001f0003
+event[everyone-sync]/low: ok gle=dead granted=00100000
+event[everyone-sync]/modify: FAIL gle=5 out=null
+event[everyone-sync]/read_control: ok gle=dead granted=00020000
+event[everyone-sync]/write_dac: ok gle=dead granted=00040000
+event[everyone-sync]/delete: FAIL gle=5 out=null
+event[everyone-sync]/all: FAIL gle=5 out=null
+event[everyone-sync]/maximum: ok gle=dead granted=00000000
+event[everyone-sync]/full->all: ok gle=dead granted=001f0003
+event[everyone-sync]/full->generic_all: ok gle=dead granted=001f0003
+event[everyone-all]: full granted=001f0003
+event[everyone-all]/low: ok gle=dead granted=00100000
+event[everyone-all]/modify: ok gle=dead granted=00000002
+event[everyone-all]/read_control: ok gle=dead granted=00020000
+event[everyone-all]/write_dac: ok gle=dead granted=00040000
+event[everyone-all]/delete: ok gle=dead granted=00010000
+event[everyone-all]/all: ok gle=dead granted=001f0003
+event[everyone-all]/maximum: ok gle=dead granted=00000000
+event[everyone-all]/full->all: ok gle=dead granted=001f0003
+event[everyone-all]/full->generic_all: ok gle=dead granted=001f0003
+event[everyone-modify]: full granted=001f0003
+event[everyone-modify]/low: ok gle=dead granted=00100000
+event[everyone-modify]/modify: ok gle=dead granted=00000002
+event[everyone-modify]/read_control: ok gle=dead granted=00020000
+event[everyone-modify]/write_dac: ok gle=dead granted=00040000
+event[everyone-modify]/delete: FAIL gle=5 out=null
+event[everyone-modify]/all: FAIL gle=5 out=null
+event[everyone-modify]/maximum: ok gle=dead granted=00000000
+event[everyone-modify]/full->all: ok gle=dead granted=001f0003
+event[everyone-modify]/full->generic_all: ok gle=dead granted=001f0003
+event[owner-rights-none]: full granted=001b0003
+event[owner-rights-none]/low: ok gle=dead granted=00100000
+event[owner-rights-none]/modify: FAIL gle=5 out=null
+event[owner-rights-none]/read_control: FAIL gle=5 out=null
+event[owner-rights-none]/write_dac: FAIL gle=5 out=null
+event[owner-rights-none]/delete: FAIL gle=5 out=null
+event[owner-rights-none]/all: FAIL gle=5 out=null
+event[owner-rights-none]/maximum: ok gle=dead granted=00000000
+event[owner-rights-none]/full->all: FAIL gle=5 out=null
+event[owner-rights-none]/full->generic_all: FAIL gle=5 out=null
+event[deny-modify]: full granted=001f0003
+event[deny-modify]/low: ok gle=dead granted=00100000
+event[deny-modify]/modify: FAIL gle=5 out=null
+event[deny-modify]/read_control: ok gle=dead granted=00020000
+event[deny-modify]/write_dac: ok gle=dead granted=00040000
+event[deny-modify]/delete: ok gle=dead granted=00010000
+event[deny-modify]/all: FAIL gle=5 out=null
+event[deny-modify]/maximum: ok gle=dead granted=00000000
+event[deny-modify]/full->all: ok gle=dead granted=001f0003
+event[deny-modify]/full->generic_all: ok gle=dead granted=001f0003
+event[system-only]: full granted=001f0003
+event[system-only]/low: ok gle=dead granted=00100000
+event[system-only]/modify: FAIL gle=5 out=null
+event[system-only]/read_control: ok gle=dead granted=00020000
+event[system-only]/write_dac: ok gle=dead granted=00040000
+event[system-only]/delete: FAIL gle=5 out=null
+event[system-only]/all: FAIL gle=5 out=null
+event[system-only]/maximum: ok gle=dead granted=00000000
+event[system-only]/full->all: ok gle=dead granted=001f0003
+event[system-only]/full->generic_all: ok gle=dead granted=001f0003
+token-process: full granted=000f01ff
+token-process: source granted=00000008
+token-process/same: ok gle=dead granted=00000008
+token-process/same+ask: ok gle=dead granted=00000008
+token-process/zero: ok gle=dead granted=00000000
+token-process/low: ok gle=dead granted=00000008
+token-process/other: ok gle=dead granted=00000002
+token-process/low+other: ok gle=dead granted=0000000a
+token-process/all: ok gle=dead granted=000f01ff
+token-process/all+bogus: ok gle=dead granted=000f01ff
+token-process/upper-bogus: FAIL gle=5 out=null
+token-process/read_control: ok gle=dead granted=00020000
+token-process/write_dac: ok gle=dead granted=00040000
+token-process/write_owner: ok gle=dead granted=00080000
+token-process/delete: ok gle=dead granted=00010000
+token-process/synchronize: FAIL gle=5 out=null
+token-process/system_security: ok gle=dead granted=01000000
+token-process/maximum: ok gle=dead granted=00000000
+token-process/generic_all: ok gle=dead granted=000f01ff
+token-process/generic_read: ok gle=dead granted=0002001a
+token-process/generic_write: ok gle=dead granted=000201e0
+token-process/generic_execute: ok gle=dead granted=00020005
+token-process: none granted=00000000
+token-process/none->low: ok gle=dead granted=00000008
+token-process/none->all: ok gle=dead granted=000f01ff
+token-imp: granted=0000000c
+token-imp: full granted=0000000c
+token-imp: source granted=00000008
+token-imp/same: ok gle=dead granted=00000008
+token-imp/same+ask: ok gle=dead granted=00000008
+token-imp/zero: ok gle=dead granted=00000000
+token-imp/low: ok gle=dead granted=00000008
+token-imp/other: ok gle=dead granted=00000004
+token-imp/low+other: ok gle=dead granted=0000000c
+token-imp/all: ok gle=dead granted=000f01ff
+token-imp/all+bogus: ok gle=dead granted=000f01ff
+token-imp/upper-bogus: FAIL gle=5 out=null
+token-imp/read_control: ok gle=dead granted=00020000
+token-imp/write_dac: ok gle=dead granted=00040000
+token-imp/write_owner: ok gle=dead granted=00080000
+token-imp/delete: ok gle=dead granted=00010000
+token-imp/synchronize: FAIL gle=5 out=null
+token-imp/system_security: ok gle=dead granted=01000000
+token-imp/maximum: ok gle=dead granted=00000000
+token-imp/generic_all: ok gle=dead granted=000f01ff
+token-imp/generic_read: ok gle=dead granted=0002001a
+token-imp/generic_write: ok gle=dead granted=000201e0
+token-imp/generic_execute: ok gle=dead granted=00020005
+token-imp: none granted=00000000
+token-imp/none->low: ok gle=dead granted=00000008
+token-imp/none->all: ok gle=dead granted=000f01ff
+token-imp/direct-all: ok gle=dead granted=000f01ff
+token-imp/direct-all-old: ok gle=dead granted=000f01ff
+restricted[max-priv]: granted=000f01ff
+restricted[max-priv]: dacl present=1 aces=3
+restricted[max-priv]/all: ok gle=dead granted=000f01ff
+restricted[max-priv]: imp granted=0000000c
+restricted[max-priv]/imp->all: ok gle=dead granted=000f01ff
+restricted[max-priv]/imp->all-old: ok gle=dead granted=000f01ff
+restricted[max-priv]/imp->adjust-default: ok gle=dead granted=00000080
+restricted[restricting-rc]: granted=000f01ff
+restricted[restricting-rc]: dacl present=1 aces=3
+restricted[restricting-rc]/all: ok gle=dead granted=000f01ff
+restricted[restricting-rc]: imp granted=0000000c
+restricted[restricting-rc]/imp->all: ok gle=dead granted=000f01ff
+restricted[restricting-rc]/imp->all-old: ok gle=dead granted=000f01ff
+restricted[restricting-rc]/imp->adjust-default: ok gle=dead granted=00000080
+restricted[deny-user]: granted=000f01ff
+restricted[deny-user]: dacl present=1 aces=3
+restricted[deny-user]/all: ok gle=dead granted=000f01ff
+restricted[deny-user]: imp granted=0000000c
+restricted[deny-user]/imp->all: ok gle=dead granted=000f01ff
+restricted[deny-user]/imp->all-old: ok gle=dead granted=000f01ff
+restricted[deny-user]/imp->adjust-default: ok gle=dead granted=00000080
+restricted[restricting-null]: granted=000f01ff
+restricted[restricting-null]: dacl present=1 aces=3
+restricted[restricting-null]/all: ok gle=dead granted=000f01ff
+restricted[restricting-null]: imp granted=0000000c
+restricted[restricting-null]/imp->all: ok gle=dead granted=000f01ff
+restricted[restricting-null]/imp->all-old: ok gle=dead granted=000f01ff
+restricted[restricting-null]/imp->adjust-default: ok gle=dead granted=00000080
+restricted[deny-user+null]: granted=000f01ff
+restricted[deny-user+null]: dacl present=1 aces=3
+restricted[deny-user+null]/all: ok gle=dead granted=000f01ff
+restricted[deny-user+null]: imp granted=0000000c
+restricted[deny-user+null]/imp->all: ok gle=dead granted=000f01ff
+restricted[deny-user+null]/imp->all-old: ok gle=dead granted=000f01ff
+restricted[deny-user+null]/imp->adjust-default: ok gle=dead granted=00000080
+token-default-system: set=1
+token-default-system/imp->all: ok gle=dead granted=000f01ff
+token-own-dacl: set=1
+token-own-dacl/query: ok gle=dead granted=00000008
+token-own-dacl/impersonate: FAIL gle=5 out=null
+token-own-dacl/all: FAIL gle=5 out=null
+token-own-dacl/read_control: ok gle=dead granted=00020000
+thread/full->suspend: ok gle=dead granted=00001002
+thread/full->set-info: ok gle=dead granted=00000420
+thread/full->query-info: ok gle=dead granted=00000840
+process/full->set-info: ok gle=dead granted=00002200
+process/full->query-info: ok gle=dead granted=00001400
+file/bit 00000002: FAIL gle=5
+file/bit 00000004: FAIL gle=5
+file/bit 00000008: FAIL gle=5
+file/bit 00000010: FAIL gle=5
+file/bit 00000020: FAIL gle=5
+file/bit 00000040: FAIL gle=5
+file/bit 00000080: FAIL gle=5
+file/bit 00000100: FAIL gle=5
+file/bit 00000200: granted=00000000
+file/bit 00000400: granted=00000000
+file/bit 00000800: granted=00000000
+file/bit 00001000: granted=00000000
+file/bit 00002000: granted=00000000
+file/bit 00004000: granted=00000000
+file/bit 00008000: granted=00000000
+file/bit 00010000: FAIL gle=5
+file/bit 00020000: FAIL gle=5
+file/bit 00040000: FAIL gle=5
+file/bit 00080000: FAIL gle=5
+file/bit 00100000: FAIL gle=5
+file/bit 00200000: FAIL gle=5
+file/bit 00400000: FAIL gle=5
+file/bit 00800000: FAIL gle=5
+file/bit 01000000: FAIL gle=5
+file/bit 02000000: granted=00000000
+file/bit 04000000: FAIL gle=5
+file/bit 08000000: FAIL gle=5
+file/bit 10000000: FAIL gle=5
+file/bit 20000000: FAIL gle=5
+file/bit 40000000: FAIL gle=5
+file/bit 80000000: FAIL gle=5
+file/bit 00000003: FAIL gle=5
+file/bit 00000005: FAIL gle=5
+file/bit 00000009: FAIL gle=5
+file/bit 00000011: FAIL gle=5
+file/bit 00000021: FAIL gle=5
+file/bit 00000041: FAIL gle=5
+file/bit 00000081: FAIL gle=5
+file/bit 00000101: FAIL gle=5
+file/bit 00000201: granted=00000001
+file/bit 00000401: granted=00000001
+file/bit 00000801: granted=00000001
+file/bit 00001001: granted=00000001
+file/bit 00002001: granted=00000001
+file/bit 00004001: granted=00000001
+file/bit 00008001: granted=00000001
+file/bit 00010001: FAIL gle=5
+file/bit 00020001: FAIL gle=5
+file/bit 00040001: FAIL gle=5
+file/bit 00080001: FAIL gle=5
+file/bit 00100001: FAIL gle=5
+file/bit 00200001: FAIL gle=5
+file/bit 00400001: FAIL gle=5
+file/bit 00800001: FAIL gle=5
+file/bit 01000001: FAIL gle=5
+file/bit 02000001: granted=00000001
+file/bit 04000001: FAIL gle=5
+file/bit 08000001: FAIL gle=5
+file/bit 10000001: FAIL gle=5
+file/bit 20000001: FAIL gle=5
+file/bit 40000001: FAIL gle=5
+file/bit 80000001: FAIL gle=5
+file/full->generic_read: ok gle=dead granted=00120089
+file/full->generic_write: ok gle=dead granted=00120116
+file/full->bogus-specific: ok gle=dead granted=00000000
+pseudo-process/same: ok gle=dead granted=001fffff
+pseudo-process/query: ok gle=dead granted=00001400
+pseudo-process/all: ok gle=dead granted=001fffff
+pseudo-process/generic_all: ok gle=dead granted=001fffff
+pseudo-process/zero: ok gle=dead granted=00000000
+pseudo-process/bogus: FAIL gle=5 out=null
+pseudo-process/system_security: ok gle=dead granted=01000000
+pseudo-thread/same: ok gle=dead granted=001fffff
+pseudo-thread/query: ok gle=dead granted=00000840
+pseudo-thread/all: ok gle=dead granted=001fffff
+pseudo-thread/zero: ok gle=dead granted=00000000
+pseudo-thread/bogus: FAIL gle=5 out=null
+invalid/null: FAIL gle=6 out=null
+invalid/closed: FAIL gle=6 out=null
+invalid/options: ok gle=dead granted=00000000
+invalid/options+same: ok gle=dead granted=001f0003
+invalid/same-attributes: ok gle=dead granted=001f0003
+event-empty-dacl/modify+close-source: FAIL gle=5 out=null
+source after refusal: closed
+null output: ok=1 gle=0
+event-named/all: ok gle=dead granted=001f0003
+event-named/write_dac: ok gle=dead granted=00040000
+event-named/system_security: ok gle=dead granted=01000000
+section[readonly]: granted=000f0005
+section[readwrite]: granted=000f0007
+section[writecopy]: granted=000f0005
+section[execute_read]: granted=000f000d
+section[execute_readwrite]: granted=000f000f
+section[execute_writecopy]: granted=000f000d
+denied[event]: full granted=001f0003 aces=0
+denied[event]/low: ok gle=dead granted=00100000
+denied[event]/other: FAIL gle=5 out=null
+denied[event]/read_control: ok gle=dead granted=00020000
+denied[event]/full->other: ok gle=dead granted=00000002
+denied[mutex]: full granted=001f0001 aces=0
+denied[mutex]/low: ok gle=dead granted=00100000
+denied[mutex]/other: FAIL gle=5 out=null
+denied[mutex]/read_control: ok gle=dead granted=00020000
+denied[mutex]/full->other: ok gle=dead granted=00000001
+denied[semaphore]: full granted=001f0003 aces=0
+denied[semaphore]/low: ok gle=dead granted=00100000
+denied[semaphore]/other: FAIL gle=5 out=null
+denied[semaphore]/read_control: ok gle=dead granted=00020000
+denied[semaphore]/full->other: ok gle=dead granted=00000002
+denied[timer]: full granted=001f0003 aces=0
+denied[timer]/low: ok gle=dead granted=00100000
+denied[timer]/other: FAIL gle=5 out=null
+denied[timer]/read_control: ok gle=dead granted=00020000
+denied[timer]/full->other: ok gle=dead granted=00000002
+denied[section]: full granted=000f0007 aces=0
+denied[section]/low: ok gle=dead granted=00000005
+denied[section]/other: FAIL gle=5 out=null
+denied[section]/read_control: ok gle=dead granted=00020000
+denied[section]/full->other: ok gle=dead granted=00000002
+denied[job]: full granted=001f003f aces=0
+denied[job]/low: ok gle=dead granted=00000004
+denied[job]/other: FAIL gle=5 out=null
+denied[job]/read_control: ok gle=dead granted=00020000
+denied[job]/full->other: ok gle=dead granted=00000001
+denied[event-named]: full granted=001f0003 aces=0
+denied[event-named]/low: ok gle=dead granted=00100000
+denied[event-named]/other: FAIL gle=5 out=null
+denied[event-named]/read_control: ok gle=dead granted=00020000
+denied[event-named]/full->other: ok gle=dead granted=00000002
+denied[mutex-named]: full granted=001f0001 aces=0
+denied[mutex-named]/low: ok gle=dead granted=00100000
+denied[mutex-named]/other: FAIL gle=5 out=null
+denied[mutex-named]/read_control: ok gle=dead granted=00020000
+denied[mutex-named]/full->other: ok gle=dead granted=00000001
+denied[semaphore-named]: full granted=001f0003 aces=0
+denied[semaphore-named]/low: ok gle=dead granted=00100000
+denied[semaphore-named]/other: FAIL gle=5 out=null
+denied[semaphore-named]/read_control: ok gle=dead granted=00020000
+denied[semaphore-named]/full->other: ok gle=dead granted=00000002
+denied[timer-named]: full granted=001f0003 aces=0
+denied[timer-named]/low: ok gle=dead granted=00100000
+denied[timer-named]/other: FAIL gle=5 out=null
+denied[timer-named]/read_control: ok gle=dead granted=00020000
+denied[timer-named]/full->other: ok gle=dead granted=00000002
+denied[section-named]: full granted=000f0007 aces=0
+denied[section-named]/low: ok gle=dead granted=00000005
+denied[section-named]/other: FAIL gle=5 out=null
+denied[section-named]/read_control: ok gle=dead granted=00020000
+denied[section-named]/full->other: ok gle=dead granted=00000002
+denied[job-named]: full granted=001f003f aces=0
+denied[job-named]/low: ok gle=dead granted=00000004
+denied[job-named]/other: FAIL gle=5 out=null
+denied[job-named]/read_control: ok gle=dead granted=00020000
+denied[job-named]/full->other: ok gle=dead granted=00000001
+event/bit 00000004: granted=00000000
+event/bit 00000008: granted=00000000
+event/bit 00000010: granted=00000000
+event/bit 00000020: granted=00000000
+event/bit 00000040: granted=00000000
+event/bit 00000080: granted=00000000
+event/bit 00000100: granted=00000000
+event/bit 00000200: granted=00000000
+event/bit 00000400: granted=00000000
+event/bit 00000800: granted=00000000
+event/bit 00001000: granted=00000000
+event/bit 00002000: granted=00000000
+event/bit 00004000: granted=00000000
+event/bit 00008000: granted=00000000
+event/bit 00200000: FAIL gle=5
+event/bit 00400000: FAIL gle=5
+event/bit 00800000: FAIL gle=5
+event/bit 02000000: granted=00000000
+event/bit 04000000: FAIL gle=5
+event/bit 08000000: FAIL gle=5
+event/bit 10000000: granted=001f0003
+event/bit 20000000: granted=00120000
+event/bit 40000000: granted=00020002
+event/bit 80000000: granted=00020001
+event/bit 00100004: granted=00100000
+event/bit 00100008: granted=00100000
+event/bit 00100010: granted=00100000
+event/bit 00100020: granted=00100000
+event/bit 00100040: granted=00100000
+event/bit 00100080: granted=00100000
+event/bit 00100100: granted=00100000
+event/bit 00100200: granted=00100000
+event/bit 00100400: granted=00100000
+event/bit 00100800: granted=00100000
+event/bit 00101000: granted=00100000
+event/bit 00102000: granted=00100000
+event/bit 00104000: granted=00100000
+event/bit 00108000: granted=00100000
+event/bit 00300000: FAIL gle=5
+event/bit 00500000: FAIL gle=5
+event/bit 00900000: FAIL gle=5
+event/bit 02100000: granted=00100000
+event/bit 04100000: FAIL gle=5
+event/bit 08100000: FAIL gle=5
+event/bit 10100000: granted=001f0003
+event/bit 20100000: granted=00120000
+event/bit 40100000: granted=00120002
+event/bit 80100000: granted=00120001
+event-null-dacl/bit 00000004: granted=00000000
+event-null-dacl/bit 00000008: granted=00000000
+event-null-dacl/bit 00000010: granted=00000000
+event-null-dacl/bit 00000020: granted=00000000
+event-null-dacl/bit 00000040: granted=00000000
+event-null-dacl/bit 00000080: granted=00000000
+event-null-dacl/bit 00000100: granted=00000000
+event-null-dacl/bit 00000200: granted=00000000
+event-null-dacl/bit 00000400: granted=00000000
+event-null-dacl/bit 00000800: granted=00000000
+event-null-dacl/bit 00001000: granted=00000000
+event-null-dacl/bit 00002000: granted=00000000
+event-null-dacl/bit 00004000: granted=00000000
+event-null-dacl/bit 00008000: granted=00000000
+event-null-dacl/bit 00200000: FAIL gle=5
+event-null-dacl/bit 00400000: FAIL gle=5
+event-null-dacl/bit 00800000: FAIL gle=5
+event-null-dacl/bit 02000000: granted=00000000
+event-null-dacl/bit 04000000: FAIL gle=5
+event-null-dacl/bit 08000000: FAIL gle=5
+event-null-dacl/bit 10000000: granted=001f0003
+event-null-dacl/bit 20000000: granted=00120000
+event-null-dacl/bit 40000000: granted=00020002
+event-null-dacl/bit 80000000: granted=00020001
+event-null-dacl/bit 00100004: granted=00100000
+event-null-dacl/bit 00100008: granted=00100000
+event-null-dacl/bit 00100010: granted=00100000
+event-null-dacl/bit 00100020: granted=00100000
+event-null-dacl/bit 00100040: granted=00100000
+event-null-dacl/bit 00100080: granted=00100000
+event-null-dacl/bit 00100100: granted=00100000
+event-null-dacl/bit 00100200: granted=00100000
+event-null-dacl/bit 00100400: granted=00100000
+event-null-dacl/bit 00100800: granted=00100000
+event-null-dacl/bit 00101000: granted=00100000
+event-null-dacl/bit 00102000: granted=00100000
+event-null-dacl/bit 00104000: granted=00100000
+event-null-dacl/bit 00108000: granted=00100000
+event-null-dacl/bit 00300000: FAIL gle=5
+event-null-dacl/bit 00500000: FAIL gle=5
+event-null-dacl/bit 00900000: FAIL gle=5
+event-null-dacl/bit 02100000: granted=00100000
+event-null-dacl/bit 04100000: FAIL gle=5
+event-null-dacl/bit 08100000: FAIL gle=5
+event-null-dacl/bit 10100000: granted=001f0003
+event-null-dacl/bit 20100000: granted=00120000
+event-null-dacl/bit 40100000: granted=00120002
+event-null-dacl/bit 80100000: granted=00120001
+event-wide-dacl/bit 00000004: granted=00000000
+event-wide-dacl/bit 00000008: granted=00000000
+event-wide-dacl/bit 00000010: granted=00000000
+event-wide-dacl/bit 00000020: granted=00000000
+event-wide-dacl/bit 00000040: granted=00000000
+event-wide-dacl/bit 00000080: granted=00000000
+event-wide-dacl/bit 00000100: granted=00000000
+event-wide-dacl/bit 00000200: granted=00000000
+event-wide-dacl/bit 00000400: granted=00000000
+event-wide-dacl/bit 00000800: granted=00000000
+event-wide-dacl/bit 00001000: granted=00000000
+event-wide-dacl/bit 00002000: granted=00000000
+event-wide-dacl/bit 00004000: granted=00000000
+event-wide-dacl/bit 00008000: granted=00000000
+event-wide-dacl/bit 00200000: FAIL gle=5
+event-wide-dacl/bit 00400000: FAIL gle=5
+event-wide-dacl/bit 00800000: FAIL gle=5
+event-wide-dacl/bit 02000000: granted=00000000
+event-wide-dacl/bit 04000000: FAIL gle=5
+event-wide-dacl/bit 08000000: FAIL gle=5
+event-wide-dacl/bit 10000000: granted=001f0003
+event-wide-dacl/bit 20000000: granted=00120000
+event-wide-dacl/bit 40000000: granted=00020002
+event-wide-dacl/bit 80000000: granted=00020001
+event-wide-dacl/bit 00100004: granted=00100000
+event-wide-dacl/bit 00100008: granted=00100000
+event-wide-dacl/bit 00100010: granted=00100000
+event-wide-dacl/bit 00100020: granted=00100000
+event-wide-dacl/bit 00100040: granted=00100000
+event-wide-dacl/bit 00100080: granted=00100000
+event-wide-dacl/bit 00100100: granted=00100000
+event-wide-dacl/bit 00100200: granted=00100000
+event-wide-dacl/bit 00100400: granted=00100000
+event-wide-dacl/bit 00100800: granted=00100000
+event-wide-dacl/bit 00101000: granted=00100000
+event-wide-dacl/bit 00102000: granted=00100000
+event-wide-dacl/bit 00104000: granted=00100000
+event-wide-dacl/bit 00108000: granted=00100000
+event-wide-dacl/bit 00300000: FAIL gle=5
+event-wide-dacl/bit 00500000: FAIL gle=5
+event-wide-dacl/bit 00900000: FAIL gle=5
+event-wide-dacl/bit 02100000: granted=00100000
+event-wide-dacl/bit 04100000: FAIL gle=5
+event-wide-dacl/bit 08100000: FAIL gle=5
+event-wide-dacl/bit 10100000: granted=001f0003
+event-wide-dacl/bit 20100000: granted=00120000
+event-wide-dacl/bit 40100000: granted=00120002
+event-wide-dacl/bit 80100000: granted=00120001
+event-empty-dacl/bit 00000001: FAIL gle=5
+event-empty-dacl/bit 00000002: FAIL gle=5
+event-empty-dacl/bit 00000004: granted=00000000
+event-empty-dacl/bit 00000008: granted=00000000
+event-empty-dacl/bit 00000010: granted=00000000
+event-empty-dacl/bit 00000020: granted=00000000
+event-empty-dacl/bit 00000040: granted=00000000
+event-empty-dacl/bit 00000080: granted=00000000
+event-empty-dacl/bit 00000100: granted=00000000
+event-empty-dacl/bit 00000200: granted=00000000
+event-empty-dacl/bit 00000400: granted=00000000
+event-empty-dacl/bit 00000800: granted=00000000
+event-empty-dacl/bit 00001000: granted=00000000
+event-empty-dacl/bit 00002000: granted=00000000
+event-empty-dacl/bit 00004000: granted=00000000
+event-empty-dacl/bit 00008000: granted=00000000
+event-empty-dacl/bit 00010000: FAIL gle=5
+event-empty-dacl/bit 00200000: FAIL gle=5
+event-empty-dacl/bit 00400000: FAIL gle=5
+event-empty-dacl/bit 00800000: FAIL gle=5
+event-empty-dacl/bit 02000000: granted=00000000
+event-empty-dacl/bit 04000000: FAIL gle=5
+event-empty-dacl/bit 08000000: FAIL gle=5
+event-empty-dacl/bit 10000000: FAIL gle=5
+event-empty-dacl/bit 20000000: FAIL gle=5
+event-empty-dacl/bit 40000000: FAIL gle=5
+event-empty-dacl/bit 80000000: FAIL gle=5
+event-empty-dacl/bit 00100001: FAIL gle=5
+event-empty-dacl/bit 00100002: FAIL gle=5
+event-empty-dacl/bit 00100004: granted=00100000
+event-empty-dacl/bit 00100008: granted=00100000
+event-empty-dacl/bit 00100010: granted=00100000
+event-empty-dacl/bit 00100020: granted=00100000
+event-empty-dacl/bit 00100040: granted=00100000
+event-empty-dacl/bit 00100080: granted=00100000
+event-empty-dacl/bit 00100100: granted=00100000
+event-empty-dacl/bit 00100200: granted=00100000
+event-empty-dacl/bit 00100400: granted=00100000
+event-empty-dacl/bit 00100800: granted=00100000
+event-empty-dacl/bit 00101000: granted=00100000
+event-empty-dacl/bit 00102000: granted=00100000
+event-empty-dacl/bit 00104000: granted=00100000
+event-empty-dacl/bit 00108000: granted=00100000
+event-empty-dacl/bit 00110000: FAIL gle=5
+event-empty-dacl/bit 00120000: FAIL gle=5
+event-empty-dacl/bit 00140000: FAIL gle=5
+event-empty-dacl/bit 00180000: FAIL gle=5
+event-empty-dacl/bit 00300000: FAIL gle=5
+event-empty-dacl/bit 00500000: FAIL gle=5
+event-empty-dacl/bit 00900000: FAIL gle=5
+event-empty-dacl/bit 01100000: FAIL gle=5
+event-empty-dacl/bit 02100000: granted=00100000
+event-empty-dacl/bit 04100000: FAIL gle=5
+event-empty-dacl/bit 08100000: FAIL gle=5
+event-empty-dacl/bit 10100000: FAIL gle=5
+event-empty-dacl/bit 20100000: FAIL gle=5
+event-empty-dacl/bit 40100000: FAIL gle=5
+event-empty-dacl/bit 80100000: FAIL gle=5
+mutex/bit 00000002: granted=00000000
+mutex/bit 00000004: granted=00000000
+mutex/bit 00000008: granted=00000000
+mutex/bit 00000010: granted=00000000
+mutex/bit 00000020: granted=00000000
+mutex/bit 00000040: granted=00000000
+mutex/bit 00000080: granted=00000000
+mutex/bit 00000100: granted=00000000
+mutex/bit 00000200: granted=00000000
+mutex/bit 00000400: granted=00000000
+mutex/bit 00000800: granted=00000000
+mutex/bit 00001000: granted=00000000
+mutex/bit 00002000: granted=00000000
+mutex/bit 00004000: granted=00000000
+mutex/bit 00008000: granted=00000000
+mutex/bit 00200000: FAIL gle=5
+mutex/bit 00400000: FAIL gle=5
+mutex/bit 00800000: FAIL gle=5
+mutex/bit 02000000: granted=00000000
+mutex/bit 04000000: FAIL gle=5
+mutex/bit 08000000: FAIL gle=5
+mutex/bit 10000000: granted=001f0001
+mutex/bit 20000000: granted=00120000
+mutex/bit 40000000: granted=00020000
+mutex/bit 80000000: granted=00020001
+mutex/bit 00100002: granted=00100000
+mutex/bit 00100004: granted=00100000
+mutex/bit 00100008: granted=00100000
+mutex/bit 00100010: granted=00100000
+mutex/bit 00100020: granted=00100000
+mutex/bit 00100040: granted=00100000
+mutex/bit 00100080: granted=00100000
+mutex/bit 00100100: granted=00100000
+mutex/bit 00100200: granted=00100000
+mutex/bit 00100400: granted=00100000
+mutex/bit 00100800: granted=00100000
+mutex/bit 00101000: granted=00100000
+mutex/bit 00102000: granted=00100000
+mutex/bit 00104000: granted=00100000
+mutex/bit 00108000: granted=00100000
+mutex/bit 00300000: FAIL gle=5
+mutex/bit 00500000: FAIL gle=5
+mutex/bit 00900000: FAIL gle=5
+mutex/bit 02100000: granted=00100000
+mutex/bit 04100000: FAIL gle=5
+mutex/bit 08100000: FAIL gle=5
+mutex/bit 10100000: granted=001f0001
+mutex/bit 20100000: granted=00120000
+mutex/bit 40100000: granted=00120000
+mutex/bit 80100000: granted=00120001
+semaphore/bit 00000004: granted=00000000
+semaphore/bit 00000008: granted=00000000
+semaphore/bit 00000010: granted=00000000
+semaphore/bit 00000020: granted=00000000
+semaphore/bit 00000040: granted=00000000
+semaphore/bit 00000080: granted=00000000
+semaphore/bit 00000100: granted=00000000
+semaphore/bit 00000200: granted=00000000
+semaphore/bit 00000400: granted=00000000
+semaphore/bit 00000800: granted=00000000
+semaphore/bit 00001000: granted=00000000
+semaphore/bit 00002000: granted=00000000
+semaphore/bit 00004000: granted=00000000
+semaphore/bit 00008000: granted=00000000
+semaphore/bit 00200000: FAIL gle=5
+semaphore/bit 00400000: FAIL gle=5
+semaphore/bit 00800000: FAIL gle=5
+semaphore/bit 02000000: granted=00000000
+semaphore/bit 04000000: FAIL gle=5
+semaphore/bit 08000000: FAIL gle=5
+semaphore/bit 10000000: granted=001f0003
+semaphore/bit 20000000: granted=00120000
+semaphore/bit 40000000: granted=00020002
+semaphore/bit 80000000: granted=00020001
+semaphore/bit 00100004: granted=00100000
+semaphore/bit 00100008: granted=00100000
+semaphore/bit 00100010: granted=00100000
+semaphore/bit 00100020: granted=00100000
+semaphore/bit 00100040: granted=00100000
+semaphore/bit 00100080: granted=00100000
+semaphore/bit 00100100: granted=00100000
+semaphore/bit 00100200: granted=00100000
+semaphore/bit 00100400: granted=00100000
+semaphore/bit 00100800: granted=00100000
+semaphore/bit 00101000: granted=00100000
+semaphore/bit 00102000: granted=00100000
+semaphore/bit 00104000: granted=00100000
+semaphore/bit 00108000: granted=00100000
+semaphore/bit 00300000: FAIL gle=5
+semaphore/bit 00500000: FAIL gle=5
+semaphore/bit 00900000: FAIL gle=5
+semaphore/bit 02100000: granted=00100000
+semaphore/bit 04100000: FAIL gle=5
+semaphore/bit 08100000: FAIL gle=5
+semaphore/bit 10100000: granted=001f0003
+semaphore/bit 20100000: granted=00120000
+semaphore/bit 40100000: granted=00120002
+semaphore/bit 80100000: granted=00120001
+timer/bit 00000004: granted=00000000
+timer/bit 00000008: granted=00000000
+timer/bit 00000010: granted=00000000
+timer/bit 00000020: granted=00000000
+timer/bit 00000040: granted=00000000
+timer/bit 00000080: granted=00000000
+timer/bit 00000100: granted=00000000
+timer/bit 00000200: granted=00000000
+timer/bit 00000400: granted=00000000
+timer/bit 00000800: granted=00000000
+timer/bit 00001000: granted=00000000
+timer/bit 00002000: granted=00000000
+timer/bit 00004000: granted=00000000
+timer/bit 00008000: granted=00000000
+timer/bit 00200000: FAIL gle=5
+timer/bit 00400000: FAIL gle=5
+timer/bit 00800000: FAIL gle=5
+timer/bit 02000000: granted=00000000
+timer/bit 04000000: FAIL gle=5
+timer/bit 08000000: FAIL gle=5
+timer/bit 10000000: granted=001f0003
+timer/bit 20000000: granted=00120000
+timer/bit 40000000: granted=00020002
+timer/bit 80000000: granted=00020001
+timer/bit 00100004: granted=00100000
+timer/bit 00100008: granted=00100000
+timer/bit 00100010: granted=00100000
+timer/bit 00100020: granted=00100000
+timer/bit 00100040: granted=00100000
+timer/bit 00100080: granted=00100000
+timer/bit 00100100: granted=00100000
+timer/bit 00100200: granted=00100000
+timer/bit 00100400: granted=00100000
+timer/bit 00100800: granted=00100000
+timer/bit 00101000: granted=00100000
+timer/bit 00102000: granted=00100000
+timer/bit 00104000: granted=00100000
+timer/bit 00108000: granted=00100000
+timer/bit 00300000: FAIL gle=5
+timer/bit 00500000: FAIL gle=5
+timer/bit 00900000: FAIL gle=5
+timer/bit 02100000: granted=00100000
+timer/bit 04100000: FAIL gle=5
+timer/bit 08100000: FAIL gle=5
+timer/bit 10100000: granted=001f0003
+timer/bit 20100000: granted=00120000
+timer/bit 40100000: granted=00120002
+timer/bit 80100000: granted=00120001
+job/bit 00000040: granted=00000000
+job/bit 00000080: granted=00000000
+job/bit 00000100: granted=00000000
+job/bit 00000200: granted=00000000
+job/bit 00000400: granted=00000000
+job/bit 00000800: granted=00000000
+job/bit 00001000: granted=00000000
+job/bit 00002000: granted=00000000
+job/bit 00004000: granted=00000000
+job/bit 00008000: granted=00000000
+job/bit 00200000: FAIL gle=5
+job/bit 00400000: FAIL gle=5
+job/bit 00800000: FAIL gle=5
+job/bit 02000000: granted=00000000
+job/bit 04000000: FAIL gle=5
+job/bit 08000000: FAIL gle=5
+job/bit 10000000: granted=001f003f
+job/bit 20000000: granted=00120000
+job/bit 40000000: granted=0002000b
+job/bit 80000000: granted=00020004
+job/bit 00000044: granted=00000004
+job/bit 00000084: granted=00000004
+job/bit 00000104: granted=00000004
+job/bit 00000204: granted=00000004
+job/bit 00000404: granted=00000004
+job/bit 00000804: granted=00000004
+job/bit 00001004: granted=00000004
+job/bit 00002004: granted=00000004
+job/bit 00004004: granted=00000004
+job/bit 00008004: granted=00000004
+job/bit 00200004: FAIL gle=5
+job/bit 00400004: FAIL gle=5
+job/bit 00800004: FAIL gle=5
+job/bit 02000004: granted=00000004
+job/bit 04000004: FAIL gle=5
+job/bit 08000004: FAIL gle=5
+job/bit 10000004: granted=001f003f
+job/bit 20000004: granted=00120004
+job/bit 40000004: granted=0002000f
+job/bit 80000004: granted=00020004
+iocp/bit 00000004: granted=00000000
+iocp/bit 00000008: granted=00000000
+iocp/bit 00000010: granted=00000000
+iocp/bit 00000020: granted=00000000
+iocp/bit 00000040: granted=00000000
+iocp/bit 00000080: granted=00000000
+iocp/bit 00000100: granted=00000000
+iocp/bit 00000200: granted=00000000
+iocp/bit 00000400: granted=00000000
+iocp/bit 00000800: granted=00000000
+iocp/bit 00001000: granted=00000000
+iocp/bit 00002000: granted=00000000
+iocp/bit 00004000: granted=00000000
+iocp/bit 00008000: granted=00000000
+iocp/bit 00200000: FAIL gle=5
+iocp/bit 00400000: FAIL gle=5
+iocp/bit 00800000: FAIL gle=5
+iocp/bit 02000000: granted=00000000
+iocp/bit 04000000: FAIL gle=5
+iocp/bit 08000000: FAIL gle=5
+iocp/bit 10000000: granted=001f0003
+iocp/bit 20000000: granted=00120000
+iocp/bit 40000000: granted=00020002
+iocp/bit 80000000: granted=00020001
+iocp/bit 00000005: granted=00000001
+iocp/bit 00000009: granted=00000001
+iocp/bit 00000011: granted=00000001
+iocp/bit 00000021: granted=00000001
+iocp/bit 00000041: granted=00000001
+iocp/bit 00000081: granted=00000001
+iocp/bit 00000101: granted=00000001
+iocp/bit 00000201: granted=00000001
+iocp/bit 00000401: granted=00000001
+iocp/bit 00000801: granted=00000001
+iocp/bit 00001001: granted=00000001
+iocp/bit 00002001: granted=00000001
+iocp/bit 00004001: granted=00000001
+iocp/bit 00008001: granted=00000001
+iocp/bit 00200001: FAIL gle=5
+iocp/bit 00400001: FAIL gle=5
+iocp/bit 00800001: FAIL gle=5
+iocp/bit 02000001: granted=00000001
+iocp/bit 04000001: FAIL gle=5
+iocp/bit 08000001: FAIL gle=5
+iocp/bit 10000001: granted=001f0003
+iocp/bit 20000001: granted=00120001
+iocp/bit 40000001: granted=00020003
+iocp/bit 80000001: granted=00020001
+section/bit 00000020: granted=00000000
+section/bit 00000040: granted=00000000
+section/bit 00000080: granted=00000000
+section/bit 00000100: granted=00000000
+section/bit 00000200: granted=00000000
+section/bit 00000400: granted=00000000
+section/bit 00000800: granted=00000000
+section/bit 00001000: granted=00000000
+section/bit 00002000: granted=00000000
+section/bit 00004000: granted=00000000
+section/bit 00008000: granted=00000000
+section/bit 00200000: FAIL gle=5
+section/bit 00400000: FAIL gle=5
+section/bit 00800000: FAIL gle=5
+section/bit 02000000: granted=00000000
+section/bit 04000000: FAIL gle=5
+section/bit 08000000: FAIL gle=5
+section/bit 10000000: granted=000f001f
+section/bit 20000000: granted=00020008
+section/bit 40000000: granted=00020002
+section/bit 80000000: granted=00020005
+section/bit 00000024: granted=00000004
+section/bit 00000044: granted=00000004
+section/bit 00000084: granted=00000004
+section/bit 00000104: granted=00000004
+section/bit 00000204: granted=00000004
+section/bit 00000404: granted=00000004
+section/bit 00000804: granted=00000004
+section/bit 00001004: granted=00000004
+section/bit 00002004: granted=00000004
+section/bit 00004004: granted=00000004
+section/bit 00008004: granted=00000004
+section/bit 00200004: FAIL gle=5
+section/bit 00400004: FAIL gle=5
+section/bit 00800004: FAIL gle=5
+section/bit 02000004: granted=00000004
+section/bit 04000004: FAIL gle=5
+section/bit 08000004: FAIL gle=5
+section/bit 10000004: granted=000f001f
+section/bit 20000004: granted=0002000c
+section/bit 40000004: granted=00020006
+section/bit 80000004: granted=00020005
+thread/bit 00000002: granted=00001002
+thread/bit 00000020: granted=00000420
+thread/bit 00000040: granted=00000840
+thread/bit 00200000: FAIL gle=5
+thread/bit 00400000: FAIL gle=5
+thread/bit 00800000: FAIL gle=5
+thread/bit 02000000: granted=00000000
+thread/bit 04000000: FAIL gle=5
+thread/bit 08000000: FAIL gle=5
+thread/bit 10000000: granted=001fffff
+thread/bit 20000000: granted=00121800
+thread/bit 40000000: granted=00021437
+thread/bit 80000000: granted=00020848
+thread/bit 00000802: granted=00001802
+thread/bit 00000820: granted=00000c20
+thread/bit 00200800: FAIL gle=5
+thread/bit 00400800: FAIL gle=5
+thread/bit 00800800: FAIL gle=5
+thread/bit 02000800: granted=00000800
+thread/bit 04000800: FAIL gle=5
+thread/bit 08000800: FAIL gle=5
+thread/bit 10000800: granted=001fffff
+thread/bit 20000800: granted=00121800
+thread/bit 40000800: granted=00021c37
+thread/bit 80000800: granted=00020848
+process/bit 00000200: granted=00002200
+process/bit 00000400: granted=00001400
+process/bit 00200000: FAIL gle=5
+process/bit 00400000: FAIL gle=5
+process/bit 00800000: FAIL gle=5
+process/bit 02000000: granted=00000000
+process/bit 04000000: FAIL gle=5
+process/bit 08000000: FAIL gle=5
+process/bit 10000000: granted=001fffff
+process/bit 20000000: granted=00121001
+process/bit 40000000: granted=00023bea
+process/bit 80000000: granted=00021410
+process/bit 00001200: granted=00003200
+process/bit 00201000: FAIL gle=5
+process/bit 00401000: FAIL gle=5
+process/bit 00801000: FAIL gle=5
+process/bit 02001000: granted=00001000
+process/bit 04001000: FAIL gle=5
+process/bit 08001000: FAIL gle=5
+process/bit 10001000: granted=001fffff
+process/bit 20001000: granted=00121001
+process/bit 40001000: granted=00023bea
+process/bit 80001000: granted=00021410
+token/bit 00000200: granted=00000000
+token/bit 00000400: granted=00000000
+token/bit 00000800: granted=00000000
+token/bit 00001000: granted=00000000
+token/bit 00002000: granted=00000000
+token/bit 00004000: granted=00000000
+token/bit 00008000: granted=00000000
+token/bit 00100000: FAIL gle=5
+token/bit 00200000: FAIL gle=5
+token/bit 00400000: FAIL gle=5
+token/bit 00800000: FAIL gle=5
+token/bit 02000000: granted=00000000
+token/bit 04000000: FAIL gle=5
+token/bit 08000000: FAIL gle=5
+token/bit 10000000: granted=000f01ff
+token/bit 20000000: granted=00020005
+token/bit 40000000: granted=000201e0
+token/bit 80000000: granted=0002001a
+token/bit 00000208: granted=00000008
+token/bit 00000408: granted=00000008
+token/bit 00000808: granted=00000008
+token/bit 00001008: granted=00000008
+token/bit 00002008: granted=00000008
+token/bit 00004008: granted=00000008
+token/bit 00008008: granted=00000008
+token/bit 00100008: FAIL gle=5
+token/bit 00200008: FAIL gle=5
+token/bit 00400008: FAIL gle=5
+token/bit 00800008: FAIL gle=5
+token/bit 02000008: granted=00000008
+token/bit 04000008: FAIL gle=5
+token/bit 08000008: FAIL gle=5
+token/bit 10000008: granted=000f01ff
+token/bit 20000008: granted=0002000d
+token/bit 40000008: granted=000201e8
+token/bit 80000008: granted=0002001a
+token-null-dacl/bit 00000200: granted=00000000
+token-null-dacl/bit 00000400: granted=00000000
+token-null-dacl/bit 00000800: granted=00000000
+token-null-dacl/bit 00001000: granted=00000000
+token-null-dacl/bit 00002000: granted=00000000
+token-null-dacl/bit 00004000: granted=00000000
+token-null-dacl/bit 00008000: granted=00000000
+token-null-dacl/bit 00200000: FAIL gle=5
+token-null-dacl/bit 00400000: FAIL gle=5
+token-null-dacl/bit 00800000: FAIL gle=5
+token-null-dacl/bit 02000000: granted=00000000
+token-null-dacl/bit 04000000: FAIL gle=5
+token-null-dacl/bit 08000000: FAIL gle=5
+token-null-dacl/bit 10000000: granted=000f01ff
+token-null-dacl/bit 20000000: granted=00020005
+token-null-dacl/bit 40000000: granted=000201e0
+token-null-dacl/bit 80000000: granted=0002001a
+token-null-dacl/bit 00000208: granted=00000008
+token-null-dacl/bit 00000408: granted=00000008
+token-null-dacl/bit 00000808: granted=00000008
+token-null-dacl/bit 00001008: granted=00000008
+token-null-dacl/bit 00002008: granted=00000008
+token-null-dacl/bit 00004008: granted=00000008
+token-null-dacl/bit 00008008: granted=00000008
+token-null-dacl/bit 00200008: FAIL gle=5
+token-null-dacl/bit 00400008: FAIL gle=5
+token-null-dacl/bit 00800008: FAIL gle=5
+token-null-dacl/bit 02000008: granted=00000008
+token-null-dacl/bit 04000008: FAIL gle=5
+token-null-dacl/bit 08000008: FAIL gle=5
+token-null-dacl/bit 10000008: granted=000f01ff
+token-null-dacl/bit 20000008: granted=0002000d
+token-null-dacl/bit 40000008: granted=000201e8
+token-null-dacl/bit 80000008: granted=0002001a
+disable SeSecurityPrivilege=1
+event/system_security-disabled: ok gle=dead granted=01000000
+token/system_security-disabled: FAIL gle=1314 out=null
+disable SeTakeOwnershipPrivilege=1
+event-empty-dacl/write_owner-disabled: FAIL gle=5 out=null
+enable SeTakeOwnershipPrivilege=1
+event-empty-dacl/write_owner-enabled: ok gle=dead granted=00080000

@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // JitParity64Test, the fixture shared by test_jit_parity_64.cpp and the
-// test_jit_parity_64_NN_*.cpp parts (64-bit long-mode parity, CPU-048).
+// test_jit_parity_64_NN_*.cpp parts (64-bit long-mode parity).
 // The parts are numbered because gtest runs a suite's tests in (file, line)
 // order and some of these tests depend on process-global JIT and
 // perf-window state: the numbers keep the original single-file run order.

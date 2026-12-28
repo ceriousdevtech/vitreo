@@ -11,6 +11,8 @@
 #include <unistd.h>
 #include <signal.h>
 #include <cstdlib>
+#include <optional>
+#include <string>
 
 namespace {
 void run_for(double seconds) {
@@ -24,6 +26,48 @@ void run_for(double seconds) {
         CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.001, false);
     }
 }
+class ScopedEnv {
+public:
+    ScopedEnv(const char* name, const std::string& value) : m_name(name) {
+        if (const char* previous = getenv(name)) m_previous = previous;
+        setenv(name, value.c_str(), 1);
+    }
+    ~ScopedEnv() {
+        if (m_previous) setenv(m_name, m_previous->c_str(), 1);
+        else unsetenv(m_name);
+    }
+    ScopedEnv(const ScopedEnv&) = delete;
+    ScopedEnv& operator=(const ScopedEnv&) = delete;
+private:
+    const char* m_name;
+    std::optional<std::string> m_previous;
+};
+// Counts -[NSApplication yieldActivationToApplication:] while it lives.
+class YieldCounter {
+public:
+    YieldCounter() {
+        s_count = 0;
+        m_method = class_getInstanceMethod([NSApplication class],
+                                           @selector(yieldActivationToApplication:));
+        if (!m_method) return;
+        s_original = method_getImplementation(m_method);
+        method_setImplementation(m_method, reinterpret_cast<IMP>(&YieldCounter::yield));
+    }
+    ~YieldCounter() {
+        if (m_method) method_setImplementation(m_method, s_original);
+    }
+    YieldCounter(const YieldCounter&) = delete;
+    YieldCounter& operator=(const YieldCounter&) = delete;
+    [[nodiscard]] int count() const { return s_count; }
+private:
+    static void yield(id self, SEL command, NSRunningApplication* app) {
+        ++s_count;
+        reinterpret_cast<void (*)(id, SEL, NSRunningApplication*)>(s_original)(self, command, app);
+    }
+    static inline int s_count = 0;
+    static inline IMP s_original = nullptr;
+    Method m_method = nullptr;
+};
 WindowData session_window(HWND hwnd, const wchar_t* title) {
     WindowData data;
     data.handle = hwnd;
@@ -181,6 +225,8 @@ TEST_F(CocoaBridgeTest, DockSessionNativeChildRestoreAndOwnerHandoff) {
             const std::string item(*e);
             if (!item.starts_with("VITREO_MACOS_PROCESS_ROLE=") &&
                 !item.starts_with("VITREO_MACOS_APP_SESSION=") &&
+                !item.starts_with("GTEST_TOTAL_SHARDS=") &&  // the child runs one named test
+                !item.starts_with("GTEST_SHARD_") &&
                 !item.starts_with("VITREO_DOCK_TEST_FD=")) environment.push_back(item);
         }
         uuid_t uuid; uuid_generate_random(uuid);
@@ -260,6 +306,192 @@ TEST_F(CocoaBridgeTest, DockSessionNativeChildRestoreAndOwnerHandoff) {
     finish(unrelated);
 }
 
+pid_t start_test(const char* name, int fd, const std::string& grant_entry) {
+    char executable[4096];
+    uint32_t length = sizeof(executable);
+    if (_NSGetExecutablePath(executable, &length) != 0) return 0;
+    ScopedEnv role("VITREO_MACOS_PROCESS_ROLE", "child");
+    ScopedEnv grant(CocoaBridge::kForegroundGrantEnv, grant_entry.substr(grant_entry.find('=') + 1));
+    ScopedEnv endpoint("VITREO_DOCK_TEST_FD", std::to_string(fd));
+    ScopedEnv shards("GTEST_TOTAL_SHARDS", "1");
+    ScopedEnv shard("GTEST_SHARD_INDEX", "0");
+    std::string filter = std::string("--gtest_filter=CocoaBridgeTest.") + name;
+    char* argv[] = {executable, filter.data(), nullptr};
+    extern char** environ;
+    pid_t child = 0;
+    return posix_spawn(&child, executable, nullptr, nullptr, argv, environ) == 0 ? child : 0;
+}
+
+// A process with the start grant that creates a hidden window first and shows
+// a window when it is told to.
+TEST_F(CocoaBridgeTest, ForegroundGrantWorker) {
+    const char* endpoint = getenv("VITREO_DOCK_TEST_FD");
+    if (!endpoint) GTEST_SKIP() << "subprocess helper";
+    MessageQueue queue;
+    bridge.set_message_queue(queue);
+    const int fd = atoi(endpoint);
+    fcntl(fd, F_SETFL, O_NONBLOCK);
+    // AppKit lists the process from here on; the launch itself follows later,
+    // as it does in a program that takes a moment to create its window. The
+    // main thread waits in its run loop meanwhile, as a guest's does.
+    [NSApplication sharedApplication];
+    CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.3, false);
+    auto data = session_window(0x830, L"Vitreo foreground grant child");
+    data.visible = false;
+    ASSERT_TRUE(bridge.create_window(data.handle, data).is_ok());
+    auto quiet = session_window(0x832, L"Vitreo shown without activation");
+    quiet.visible = false;
+    ASSERT_TRUE(bridge.create_window(quiet.handle, quiet).is_ok());
+    run_for(0.6);
+    const pid_t self = getpid();
+    ASSERT_EQ(write(fd, &self, sizeof(self)), static_cast<ssize_t>(sizeof(self)));
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(20);
+    while (std::chrono::steady_clock::now() < deadline) {
+        char command = 0;
+        if (read(fd, &command, 1) == 1) {
+            if (command == 'q') break;
+            if (command == 's') bridge.set_visible(data.handle, true);
+            if (command == 'n') bridge.show_without_activation(quiet.handle);
+        }
+        bridge.pump_events(queue);
+        run_for(0.02);
+    }
+}
+
+// Starts that process and is gone long before it shows a window.
+TEST_F(CocoaBridgeTest, ForegroundGrantRelay) {
+    const char* endpoint = getenv("VITREO_DOCK_TEST_FD");
+    if (!endpoint) GTEST_SKIP() << "subprocess helper";
+    EXPECT_GT(start_test("ForegroundGrantWorker", atoi(endpoint),
+                         bridge.foreground_grant_env_entry()), 0);
+}
+
+// The same, but it has the foreground with a window of its own until then.
+TEST_F(CocoaBridgeTest, ForegroundGrantClosingLauncher) {
+    const char* endpoint = getenv("VITREO_DOCK_TEST_FD");
+    if (!endpoint) GTEST_SKIP() << "subprocess helper";
+    MessageQueue queue;
+    bridge.set_message_queue(queue);
+    auto data = session_window(0x833, L"Vitreo launcher that closes");
+    ASSERT_TRUE(bridge.create_window(data.handle, data).is_ok());
+    bridge.set_visible(data.handle, true);
+    for (int i = 0; i < 250 && ![NSApp isActive]; ++i) {
+        bridge.pump_events(queue);
+        run_for(0.02);
+    }
+    EXPECT_TRUE([NSApp isActive]) << "a launched program takes the foreground with its window";
+    EXPECT_GT(start_test("ForegroundGrantWorker", atoi(endpoint),
+                         bridge.foreground_grant_env_entry()), 0);
+}
+
+// Learn SetForegroundWindow: a process "started by the foreground process" may
+// set the foreground. Creating a hidden window does not set it, so the launcher
+// keeps the foreground until the child shows a window that activates.
+// @p has_window: @p start shows a window itself before it is gone. The
+// foreground then comes back to the launcher first.
+void expect_foreground_only_with_a_shown_window(CocoaBridge& bridge, const char* start,
+                                                bool has_window = false) {
+    ScopedEnv role("VITREO_MACOS_PROCESS_ROLE", "root");
+    auto root_window = session_window(0x831, L"Vitreo foreground grant launcher");
+    ASSERT_TRUE(bridge.create_window(root_window.handle, root_window).is_ok());
+    bridge.set_visible(root_window.handle, true);
+    [NSApp activateIgnoringOtherApps:YES];
+    run_for(0.5);
+    if (![NSApp isActive]) GTEST_SKIP() << "the session does not activate this test";
+
+    int sockets[2];
+    ASSERT_EQ(socketpair(AF_UNIX, SOCK_STREAM, 0, sockets), 0);
+    fcntl(sockets[0], F_SETFL, O_NONBLOCK);
+    // AppKit makes every process ask for activation when it launches. macOS
+    // grants that to a process this one yielded to.
+    const YieldCounter yields;
+    const pid_t started = start_test(start, sockets[1], bridge.foreground_grant_env_entry());
+    close(sockets[1]);
+    ASSERT_GT(started, 0);
+    pid_t child = 0;
+    bool kept = true;
+    for (int i = 0; i < 400 && child == 0; ++i) {
+        run_for(0.02);
+        kept = kept && [NSApp isActive] == YES;
+        (void)read(sockets[0], &child, sizeof(child));
+    }
+    ASSERT_GT(child, 0);
+    if (has_window) {
+        // macOS brings back the application that started it when that one has
+        // a bundle, as a running guest does. A test program has none.
+        run_for(0.3);
+        [NSApp activateIgnoringOtherApps:YES];
+        for (int i = 0; i < 100 && ![NSApp isActive]; ++i) run_for(0.02);
+        ASSERT_TRUE([NSApp isActive]) << "the foreground came back";
+    } else {
+        EXPECT_TRUE(kept) << "a hidden window took the foreground";
+        EXPECT_EQ(yields.count(), 0) << "a hidden window was offered the foreground";
+    }
+    const auto offered = yields.count();
+    ASSERT_EQ(write(sockets[0], "n", 1), 1);
+    run_for(0.6);
+    EXPECT_EQ(yields.count(), offered) << "SW_SHOWNOACTIVATE asked for the foreground";
+    EXPECT_TRUE([NSApp isActive]);
+
+    ASSERT_EQ(write(sockets[0], "s", 1), 1);
+    pid_t front = 0;
+    for (int i = 0; i < 150 && front != child; ++i) {
+        run_for(0.02);
+        front = [[[NSWorkspace sharedWorkspace] frontmostApplication] processIdentifier];
+    }
+    EXPECT_EQ(front, child) << "the window the child shows takes the foreground";
+    write(sockets[0], "q", 1);
+    char end = 0;
+    for (int i = 0; i < 300 && read(sockets[0], &end, 1) != 0; ++i) run_for(0.02);
+    close(sockets[0]);
+    int status = 0;
+    EXPECT_EQ(waitpid(started, &status, 0), started);
+    EXPECT_TRUE(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+}
+
+TEST_F(CocoaBridgeTest, AChildTakesTheForegroundOnlyWithAWindowItShows) {
+    expect_foreground_only_with_a_shown_window(bridge, "ForegroundGrantWorker");
+}
+
+TEST_F(CocoaBridgeTest, AChildOfALauncherThatIsGoneTakesTheForegroundAsWell) {
+    expect_foreground_only_with_a_shown_window(bridge, "ForegroundGrantRelay");
+}
+
+TEST_F(CocoaBridgeTest, AChildOfALauncherThatClosedItsWindowTakesTheForegroundAsWell) {
+    expect_foreground_only_with_a_shown_window(bridge, "ForegroundGrantClosingLauncher",
+                                               /*has_window=*/true);
+}
+
+// The start grant travels down CreateProcess. A process puts its own behind the
+// one it came with, and one without any gives none. It answers only to its own
+// part: the launcher's other children show the launcher's.
+TEST_F(CocoaBridgeTest, AStartGrantIsPassedOnWithOnesOwn) {
+    const std::string name = std::string(CocoaBridge::kForegroundGrantEnv) + "=";
+    const std::string own = std::to_string(getpid()) + ".0";
+    {
+        ScopedEnv given(CocoaBridge::kForegroundGrantEnv, "4711.2");
+        CocoaBridge process;
+        EXPECT_TRUE(process.process_may_set_foreground());
+        EXPECT_EQ(process.foreground_grant_env_entry(), name + "4711.2/" + own);
+        EXPECT_FALSE(process.yield_foreground(getpid(), "4711.2")) << "a sibling";
+        EXPECT_FALSE(process.yield_foreground(getpid(), "4711.2/4712.0")) << "its child";
+        EXPECT_FALSE(process.yield_foreground(getpid(), "1" + own)) << "not a whole part";
+    }
+    {
+        std::string longest = "1.0";
+        for (int i = 2; i < 200; ++i) longest += "/" + std::to_string(i) + ".0";
+        ScopedEnv given(CocoaBridge::kForegroundGrantEnv, longest.c_str());
+        CocoaBridge process;
+        const std::string entry = process.foreground_grant_env_entry();
+        EXPECT_LT(entry.size(), 600u) << "the oldest parts go";
+        EXPECT_TRUE(entry.ends_with("/199.0/" + own));
+    }
+    ScopedEnv none(CocoaBridge::kForegroundGrantEnv, "0");
+    CocoaBridge process;
+    EXPECT_EQ(process.foreground_grant_env_entry(), name + ([NSApp isActive] ? own : "0"));
+    EXPECT_FALSE(process.yield_foreground(getpid(), "4711.2")) << "somebody else's grant";
+}
+
 // The taskbar groups by AppUserModelID, not by process tree (Learn
 // "Application User Model IDs"): a child with the root's ID stays under the
 // root's Dock tile, a child with another ID -- a game a launcher started --
@@ -292,6 +524,8 @@ TEST_F(CocoaBridgeTest, DockSessionChildWithAnotherAppUserModelIdOwnsItsTile) {
             if (!item.starts_with("VITREO_MACOS_PROCESS_ROLE=") &&
                 !item.starts_with("VITREO_MACOS_APP_SESSION=") &&
                 !item.starts_with("VITREO_DOCK_TEST_GROUP=") &&
+                !item.starts_with("GTEST_TOTAL_SHARDS=") &&  // the child runs one named test
+                !item.starts_with("GTEST_SHARD_") &&
                 !item.starts_with("VITREO_DOCK_TEST_FD=")) environment.push_back(item);
         }
         environment.push_back("VITREO_MACOS_PROCESS_ROLE=child");
@@ -496,6 +730,204 @@ TEST_F(CocoaBridgeTest, WindowDestroyedDuringSpaceTransitionClosesAtItsEnd) {
 }
 
 namespace {
+NSWindow* window_titled(const wchar_t* title) {
+    NSString* wanted = [[[NSString alloc] initWithBytes:title length:wcslen(title) * sizeof(wchar_t)
+                                               encoding:NSUTF32LittleEndianStringEncoding] autorelease];
+    for (NSWindow* window in [NSApp windows])
+        if ([window.title isEqualToString:wanted]) return window;
+    return nil;
+}
+// The client area of @p window in Windows screen coordinates.
+windowing::Rect native_client(NSWindow* window) {
+    const NSRect content = [window contentRectForFrameRect:window.frame];
+    const i32 left = static_cast<i32>(content.origin.x);
+    const i32 top = static_cast<i32>(NSMaxY([NSScreen screens][0].frame) - NSMaxY(content));
+    return {left, top, left + static_cast<i32>(content.size.width),
+            top + static_cast<i32>(content.size.height)};
+}
+bool same(const windowing::Rect& a, const windowing::Rect& b) {
+    return a.left == b.left && a.top == b.top && a.right == b.right && a.bottom == b.bottom;
+}
+}
+
+// AppKit keeps windows below the menu bar. A captionless one at the corner of
+// the screen, or across its whole width, is laid out against the screen: it
+// stays there, and the guest is not told that it moved.
+TEST_F(CocoaBridgeTest, CaptionlessWindowStaysAtTheCornerOfTheScreen) {
+    auto data = session_window(0x8f6, L"Vitreo captionless window");
+    data.style = WS::POPUP;
+    data.rect = {0, 0, 640, 480};
+    data.client_rect = {0, 0, 640, 480};
+    int moves = 0;
+    bridge.set_native_move_callback([&](HWND, i32, i32) { ++moves; });
+    ASSERT_TRUE(bridge.create_window(data.handle, data).is_ok());
+    bridge.set_visible(data.handle, true);
+    run_for(0.05);
+    NSWindow* window = window_titled(L"Vitreo captionless window");
+    ASSERT_NE(window, nil);
+    EXPECT_TRUE(same(native_client(window), {0, 0, 640, 480}))
+        << NSStringFromRect(window.frame).UTF8String;
+    const auto monitor = bridge.get_primary_monitor_info();
+    const windowing::Rect wide{monitor.left - 60, -15, monitor.right + 60, 500};
+    bridge.set_frame(data.handle, wide);
+    run_for(0.05);
+    EXPECT_TRUE(same(native_client(window), wide)) << NSStringFromRect(window.frame).UTF8String;
+    EXPECT_EQ(moves, 0);
+}
+
+// Learn SetWindowLong: a changed frame style shows after SetWindowPos with
+// SWP_FRAMECHANGED. The host window gains and loses its title bar with it.
+TEST_F(CocoaBridgeTest, FrameStyleChangedLaterReachesTheHostWindow) {
+    auto data = session_window(0x8f7, L"Vitreo style window");
+    data.style = WS::POPUP;
+    ASSERT_TRUE(bridge.create_window(data.handle, data).is_ok());
+    bridge.set_visible(data.handle, true);
+    NSWindow* window = window_titled(L"Vitreo style window");
+    ASSERT_NE(window, nil);
+    ASSERT_EQ(window.styleMask & NSWindowStyleMaskTitled, 0u);
+
+    const windowing::Rect client{200, 160, 640, 440};
+    bridge.set_frame_style(data.handle, WS::OVERLAPPEDWINDOW | WS::VISIBLE);
+    bridge.set_frame(data.handle, client);
+    EXPECT_NE(window.styleMask & NSWindowStyleMaskTitled, 0u);
+    EXPECT_NE(window.styleMask & NSWindowStyleMaskResizable, 0u);
+    EXPECT_TRUE(same(native_client(window), client)) << NSStringFromRect(window.frame).UTF8String;
+
+    bridge.set_frame_style(data.handle, WS::POPUP | WS::VISIBLE);
+    bridge.set_frame(data.handle, client);
+    EXPECT_EQ(window.styleMask & NSWindowStyleMaskTitled, 0u);
+    EXPECT_TRUE(same(native_client(window), client)) << NSStringFromRect(window.frame).UTF8String;
+}
+
+namespace {
+// A window whose Space is only asked for: a test does not take the screen.
+struct NoSpace {
+    NSWindow* window;
+    Class original;
+    explicit NoSpace(NSWindow* w) : window(w), original(object_getClass(w)) {
+        Class quiet = objc_getClass("VtrNoSpaceToggle");
+        if (quiet == Nil) {
+            quiet = objc_allocateClassPair(original, "VtrNoSpaceToggle", 0);
+            class_addMethod(quiet, @selector(toggleFullScreen:),
+                            reinterpret_cast<IMP>(+[](id, SEL, id) {}), "v@:@");
+            objc_registerClassPair(quiet);
+        }
+        object_setClass(window, quiet);
+    }
+    ~NoSpace() { object_setClass(window, original); }
+};
+}
+
+// While a window is in its Space AppKit animates, sizes and places it. The
+// guest did none of it and neither did the user: it hears of nothing, and gets
+// its own rectangle and the style it has by then back at the end.
+TEST_F(CocoaBridgeTest, SpaceGivesTheGuestsRectangleAndStyleBack) {
+    auto data = session_window(0x8f8, L"Vitreo mode window");
+    data.style = WS::POPUP;
+    ASSERT_TRUE(bridge.create_window(data.handle, data).is_ok());
+    bridge.set_visible(data.handle, true);
+    NSWindow* window = window_titled(L"Vitreo mode window");
+    ASSERT_NE(window, nil);
+    std::vector<std::string> told;
+    bridge.set_native_move_callback([&](HWND, i32, i32) { told.push_back("move"); });
+    bridge.set_native_move_size_callback([&](HWND, bool) { told.push_back("movesize"); });
+    bridge.set_native_resize_callback([&](HWND, i32, i32) {
+        told.push_back("size");
+        return true;
+    });
+    NSNotificationCenter* center = [NSNotificationCenter defaultCenter];
+
+    const NoSpace no_space(window);
+    bridge.set_window_fullscreen(data.handle, true);
+    [center postNotificationName:NSWindowWillStartLiveResizeNotification object:window];
+    EXPECT_TRUE(bridge.on_native_resize(data.handle, 1800, 1130));
+    [center postNotificationName:NSWindowDidEndLiveResizeNotification object:window];
+    EXPECT_TRUE(told.empty()) << told.front();
+
+    // The guest leaves the mode as a window with a title bar.
+    const windowing::Rect client{220, 180, 860, 660};
+    bridge.on_native_space_transition_began(data.handle);
+    bridge.set_window_fullscreen(data.handle, false);
+    bridge.set_frame_style(data.handle, WS::OVERLAPPEDWINDOW | WS::VISIBLE);
+    bridge.set_frame(data.handle, client);
+    EXPECT_EQ(window.styleMask & NSWindowStyleMaskTitled, 0u) << "the mask is AppKit's for now";
+    [center postNotificationName:NSWindowWillStartLiveResizeNotification object:window];
+    [center postNotificationName:NSWindowDidEndLiveResizeNotification object:window];
+    [center postNotificationName:NSWindowDidExitFullScreenNotification object:window];
+    run_for(0.05);
+    EXPECT_TRUE(told.empty()) << told.front();
+    EXPECT_NE(window.styleMask & NSWindowStyleMaskTitled, 0u);
+    EXPECT_TRUE(same(native_client(window), client)) << NSStringFromRect(window.frame).UTF8String;
+}
+
+// The origin that turns client points into screen points: the guest's own
+// rectangle, except for a window that is the guest's screen (exclusive).
+TEST_F(CocoaBridgeTest, ClientOriginFollowsTheGuestRectangleInASpace) {
+    auto data = session_window(0x8f9, L"Vitreo origin window");
+    data.style = WS::POPUP;
+    data.rect = {60, 44, 700, 524};
+    data.client_rect = {0, 0, 640, 480};
+    ASSERT_TRUE(bridge.create_window(data.handle, data).is_ok());
+    const auto origin = [&] {
+        const windowing::Point point = bridge.guest_client_origin(data.handle);
+        return std::pair<i32, i32>{point.x, point.y};
+    };
+    using Origin = std::pair<i32, i32>;
+    EXPECT_EQ(origin(), (Origin{60, 44}));
+    const NoSpace no_space(window_titled(L"Vitreo origin window"));
+    bridge.set_window_fullscreen(data.handle, true);
+    EXPECT_EQ(origin(), (Origin{0, 0})) << "an exclusive owner's window is the screen";
+    bridge.set_guest_screen(data.handle, false);
+    EXPECT_EQ(origin(), (Origin{60, 44})) << "still in its Space, its mode given back";
+    bridge.set_window_fullscreen(data.handle, true);
+    EXPECT_EQ(origin(), (Origin{0, 0})) << "taken again";
+    bridge.set_window_fullscreen(data.handle, false);
+    EXPECT_EQ(origin(), (Origin{60, 44}));
+}
+
+// A game that builds its full-screen window again when it loses the foreground
+// builds it behind the application the user went to, which stays active.
+TEST_F(CocoaBridgeTest, CoveringWindowShownWithoutTheForegroundStaysBehind) {
+    NSWindow* front = [[[NSWindow alloc] initWithContentRect:NSMakeRect(200, 200, 200, 150)
+        styleMask:NSWindowStyleMaskBorderless backing:NSBackingStoreBuffered defer:NO] autorelease];
+    front.releasedWhenClosed = NO;
+    [front orderFrontRegardless];
+    run_for(0.2);  // What earlier tests asked of the application has happened.
+    const auto place = [](NSWindow* window) {
+        return [[NSWindow windowNumbersWithOptions:0] indexOfObject:@(window.windowNumber)];
+    };
+    bridge.on_app_did_resign_active();
+
+    const auto monitor = bridge.get_primary_monitor_info();
+    auto data = session_window(0x8fa, L"Vitreo game left behind");
+    data.style = WS::POPUP;
+    data.rect = {monitor.left - 60, monitor.top + 40, monitor.right + 60, monitor.bottom - 40};
+    data.client_rect = {0, 0, data.rect.width(), data.rect.height()};
+    ASSERT_TRUE(bridge.create_window(data.handle, data).is_ok());
+    NSWindow* game = window_titled(L"Vitreo game left behind");
+    ASSERT_NE(game, nil);
+    const NoSpace no_space(game);
+    bridge.set_visible(data.handle, true);
+    run_for(0.05);
+    EXPECT_TRUE([game isVisible]);
+    ASSERT_NE(place(front), static_cast<NSUInteger>(NSNotFound));
+    ASSERT_NE(place(game), static_cast<NSUInteger>(NSNotFound));
+    EXPECT_GT(place(game), place(front));
+    EXPECT_FALSE([game isKeyWindow]);
+    EXPECT_EQ(bridge.active_hwnd(), NULL_HWND);
+
+    // An ordinary window of such a process is shown as before.
+    auto tool = session_window(0x8fb, L"Vitreo window of its own");
+    ASSERT_TRUE(bridge.create_window(tool.handle, tool).is_ok());
+    bridge.set_visible(tool.handle, true);
+    run_for(0.05);
+    NSWindow* window = window_titled(L"Vitreo window of its own");
+    ASSERT_NE(window, nil);
+    EXPECT_LT(place(window), place(game));
+    [front orderOut:nil];
+}
+
+namespace {
 NSMenuItem* top_menu(NSString* title) { return [[NSApp mainMenu] itemWithTitle:title]; }
 Win32MenuBar one_menu(const wchar_t* title, u16 id) {
     Win32MenuItem item; item.id = id; item.text = L"Item";
@@ -600,6 +1032,8 @@ TEST_F(CocoaBridgeTest, DockSessionOwnerShowsAnAccessoryPeersMenuBar) {
         const std::string item(*e);
         if (!item.starts_with("VITREO_MACOS_PROCESS_ROLE=") &&
             !item.starts_with("VITREO_MACOS_APP_SESSION=") &&
+            !item.starts_with("GTEST_TOTAL_SHARDS=") &&  // the child runs one named test
+            !item.starts_with("GTEST_SHARD_") &&
             !item.starts_with("VITREO_DOCK_TEST_FD=")) environment.push_back(item);
     }
     environment.push_back("VITREO_MACOS_PROCESS_ROLE=child");
@@ -629,7 +1063,7 @@ TEST_F(CocoaBridgeTest, DockSessionOwnerShowsAnAccessoryPeersMenuBar) {
     int interruptions = 0;
     for (int round = 0; round < 3; ++round) {
         // The user was in another application, and clicks the child's window.
-        [NSApp yieldActivationToApplication:finder];
+        if (@available(macOS 14.0, *)) [NSApp yieldActivationToApplication:finder];
         [finder activateWithOptions:0];
         run_for(0.4);
         guest_activations.clear();
@@ -665,7 +1099,7 @@ TEST_F(CocoaBridgeTest, DockSessionOwnerShowsAnAccessoryPeersMenuBar) {
     bridge.set_native_application_activation_callback({});
     [[NSStatusBar systemStatusBar] removeStatusItem:tray];
     // Later tests in this process start from an inactive application.
-    [NSApp yieldActivationToApplication:finder];
+    if (@available(macOS 14.0, *)) [NSApp yieldActivationToApplication:finder];
     [finder activateWithOptions:0];
     for (int i = 0; i < 100 && [NSApp isActive]; ++i) run_for(0.02);
 }

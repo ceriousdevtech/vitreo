@@ -144,6 +144,11 @@ public:
     [[nodiscard]] GuestAddr cert_get_subject_certificate_from_store(Marshaler& m);
     [[nodiscard]] u32 pfx_import_cert_store();
     [[nodiscard]] u32 crypt_hash_certificate2(Marshaler& m);
+    /// BOOL CryptHashCertificate(HCRYPTPROV_LEGACY, ALG_ID, DWORD, const BYTE*, DWORD, BYTE*, DWORD*)
+    [[nodiscard]] u32 crypt_hash_certificate(Marshaler& m);
+    /// CertSerializeCertificateStoreElement / CertAddSerializedElementToStore (cert_serialize.cpp).
+    [[nodiscard]] u32 cert_serialize_certificate_store_element(Marshaler& m);
+    [[nodiscard]] u32 cert_add_serialized_element_to_store(Marshaler& m);
     [[nodiscard]] u32 cert_control_store(Marshaler& m);
     [[nodiscard]] u32 crypt_acquire_certificate_private_key(Marshaler& m);
     /// CertFindExtension -- returns guest address of matching CERT_EXTENSION.
@@ -198,6 +203,8 @@ public:
     /// whose Subject matches the subject certificate's Issuer. A self-signed
     /// subject yields NULL with CRYPT_E_SELF_SIGNED.
     [[nodiscard]] GuestAddr cert_get_issuer_certificate_from_store(Marshaler& m);
+    /// CertVerifySubjectCertificateContext -- the same checks for a given pair.
+    [[nodiscard]] u32 cert_verify_subject_certificate_context(Marshaler& m);
     [[nodiscard]] u32 cert_delete_certificate_from_store(Marshaler& m);
     [[nodiscard]] u32 cert_find_certificate_in_store();
     [[nodiscard]] GuestAddr cert_find_certificate_in_query_store(Marshaler& m);
@@ -422,6 +429,11 @@ private:
     /// The property set of (store, der), created on first use. Caller holds m_mutex.
     [[nodiscard]] std::shared_ptr<CertProperties> element_properties_locked(
         u32 store, const std::vector<u8>& der);
+
+    /// The hCertStore of every context that is in no store: one process-wide
+    /// store that is always empty and never closes. Caller holds m_mutex.
+    [[nodiscard]] u32 null_store_locked();
+    u32 m_null_store{0};
 
     // Host-side tracking of cert data keyed by guest CERT_CONTEXT pointer.
     struct CertEntry {

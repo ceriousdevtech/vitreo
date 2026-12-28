@@ -43,7 +43,6 @@ extern const bool g_env_enable_idioms;
 
 // Compile-memo counters (defined in jit_compile_stats.cpp).
 extern std::atomic<u64> g_memo_delegate_reuses;
-extern std::atomic<u64> g_memo_native_publishes;
 extern std::atomic<u64> g_memo_native_reuses;
 extern std::atomic<u64> g_memo_compile_probes;
 extern std::atomic<u64> g_memo_compile_hits;
@@ -54,6 +53,8 @@ extern std::atomic<u64> g_cold_hash_mismatches;
 extern std::atomic<u64> g_cold_demoted;
 bool memo_stats_enabled() noexcept;
 void memo_stats_arm_atexit() noexcept;
+/// Count one record published into the compile memo.
+void note_memo_publish(bool has_delegate) noexcept;
 
 // Stack-proof outcome counters (defined in jit_compile_stats.cpp).
 enum class StackProofOutcome : u8 {

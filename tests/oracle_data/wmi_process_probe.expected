@@ -1,0 +1,116 @@
+S Win32_Process getobject hr=00000000
+S Win32_Process count=55
+S Win32_Process  __GENUS cim=3 flavor=40 hr=00000000 vt=3 1
+S Win32_Process  __CLASS cim=8 flavor=40 hr=00000000 vt=8 "Win32_Process"
+S Win32_Process  __SUPERCLASS cim=8 flavor=40 hr=00000000 vt=8 "CIM_Process"
+S Win32_Process  __DYNASTY cim=8 flavor=40 hr=00000000 vt=8 "CIM_ManagedSystemElement"
+S Win32_Process  __RELPATH cim=8 flavor=40 hr=00000000 vt=8
+S Win32_Process  __PROPERTY_COUNT cim=3 flavor=40 hr=00000000 vt=3 45
+S Win32_Process  __DERIVATION cim=8200 flavor=40 hr=00000000 vt=8200 ["CIM_Process","CIM_LogicalElement","CIM_ManagedSystemElement"]
+S Win32_Process  __SERVER cim=8 flavor=40 hr=00000000 vt=8
+S Win32_Process  __NAMESPACE cim=8 flavor=40 hr=00000000 vt=8 "ROOT\cimv2"
+S Win32_Process  __PATH cim=8 flavor=40 hr=00000000 vt=8
+S Win32_Process  Caption cim=8 flavor=20 hr=00000000 vt=1
+S Win32_Process  CommandLine cim=8 flavor=0 hr=00000000 vt=1
+S Win32_Process  CreationClassName cim=8 flavor=20 hr=00000000 vt=1
+S Win32_Process  CreationDate cim=101 flavor=20 hr=00000000 vt=1
+S Win32_Process  CSCreationClassName cim=8 flavor=20 hr=00000000 vt=1
+S Win32_Process  CSName cim=8 flavor=20 hr=00000000 vt=1
+S Win32_Process  Description cim=8 flavor=20 hr=00000000 vt=1
+S Win32_Process  ExecutablePath cim=8 flavor=0 hr=00000000 vt=1
+S Win32_Process  ExecutionState cim=18 flavor=20 hr=00000000 vt=1
+S Win32_Process  Handle cim=8 flavor=20 hr=00000000 vt=1 key
+S Win32_Process  HandleCount cim=19 flavor=0 hr=00000000 vt=1
+S Win32_Process  InstallDate cim=101 flavor=20 hr=00000000 vt=1
+S Win32_Process  KernelModeTime cim=21 flavor=20 hr=00000000 vt=1
+S Win32_Process  MaximumWorkingSetSize cim=19 flavor=0 hr=00000000 vt=1
+S Win32_Process  MinimumWorkingSetSize cim=19 flavor=0 hr=00000000 vt=1
+S Win32_Process  Name cim=8 flavor=20 hr=00000000 vt=1
+S Win32_Process  OSCreationClassName cim=8 flavor=20 hr=00000000 vt=1
+S Win32_Process  OSName cim=8 flavor=20 hr=00000000 vt=1
+S Win32_Process  OtherOperationCount cim=21 flavor=0 hr=00000000 vt=1
+S Win32_Process  OtherTransferCount cim=21 flavor=0 hr=00000000 vt=1
+S Win32_Process  PageFaults cim=19 flavor=0 hr=00000000 vt=1
+S Win32_Process  PageFileUsage cim=19 flavor=0 hr=00000000 vt=1
+S Win32_Process  ParentProcessId cim=19 flavor=0 hr=00000000 vt=1
+S Win32_Process  PeakPageFileUsage cim=19 flavor=0 hr=00000000 vt=1
+S Win32_Process  PeakVirtualSize cim=21 flavor=0 hr=00000000 vt=1
+S Win32_Process  PeakWorkingSetSize cim=19 flavor=0 hr=00000000 vt=1
+S Win32_Process  Priority cim=19 flavor=20 hr=00000000 vt=1
+S Win32_Process  PrivatePageCount cim=21 flavor=0 hr=00000000 vt=1
+S Win32_Process  ProcessId cim=19 flavor=0 hr=00000000 vt=1
+S Win32_Process  QuotaNonPagedPoolUsage cim=19 flavor=0 hr=00000000 vt=1
+S Win32_Process  QuotaPagedPoolUsage cim=19 flavor=0 hr=00000000 vt=1
+S Win32_Process  QuotaPeakNonPagedPoolUsage cim=19 flavor=0 hr=00000000 vt=1
+S Win32_Process  QuotaPeakPagedPoolUsage cim=19 flavor=0 hr=00000000 vt=1
+S Win32_Process  ReadOperationCount cim=21 flavor=0 hr=00000000 vt=1
+S Win32_Process  ReadTransferCount cim=21 flavor=0 hr=00000000 vt=1
+S Win32_Process  SessionId cim=19 flavor=0 hr=00000000 vt=1
+S Win32_Process  Status cim=8 flavor=20 hr=00000000 vt=1
+S Win32_Process  TerminationDate cim=101 flavor=20 hr=00000000 vt=1
+S Win32_Process  ThreadCount cim=19 flavor=0 hr=00000000 vt=1
+S Win32_Process  UserModeTime cim=21 flavor=20 hr=00000000 vt=1
+S Win32_Process  VirtualSize cim=21 flavor=0 hr=00000000 vt=1
+S Win32_Process  WindowsVersion cim=8 flavor=0 hr=00000000 vt=1
+S Win32_Process  WorkingSetSize cim=21 flavor=20 hr=00000000 vt=1
+S Win32_Process  WriteOperationCount cim=21 flavor=0 hr=00000000 vt=1
+S Win32_Process  WriteTransferCount cim=21 flavor=0 hr=00000000 vt=1
+one process by ProcessId: rows 1
+  Caption: the image's file name
+  Description: the image's file name
+  Name: the image's file name
+  CommandLine: the command line, as given
+  ExecutablePath: the image's path
+  CreationClassName: the class's name
+  CSCreationClassName: Win32_ComputerSystem
+  OSCreationClassName: Win32_OperatingSystem
+  CSName: the computer's name
+  OSName: Win32_OperatingSystem.Name
+  WindowsVersion: Win32_OperatingSystem.Version
+  Handle: the process ID in decimal
+  ProcessId: the process ID
+  ParentProcessId: the creator's ID
+  CreationDate: GetProcessTimes' creation time, local, microseconds
+  KernelModeTime: GetProcessTimes' kernel time
+  UserModeTime: GetProcessTimes' user time
+  HandleCount: GetProcessHandleCount
+  ThreadCount: its threads
+  SessionId: ProcessIdToSessionId
+  Priority: the base priority
+  base priority 8
+  MinimumWorkingSetSize: GetProcessWorkingSetSize's minimum, KB
+  MaximumWorkingSetSize: GetProcessWorkingSetSize's maximum, KB
+  PageFaults: PageFaultCount
+  WorkingSetSize: WorkingSetSize, as is
+  PeakWorkingSetSize: PeakWorkingSetSize, KB
+  PageFileUsage: PagefileUsage, KB
+  PeakPageFileUsage: PeakPagefileUsage, KB
+  PrivatePageCount: PrivateUsage, as is
+  QuotaPagedPoolUsage: QuotaPagedPoolUsage, KB, rounded up
+  QuotaPeakPagedPoolUsage: QuotaPeakPagedPoolUsage, KB, rounded up
+  QuotaNonPagedPoolUsage: QuotaNonPagedPoolUsage, KB, rounded up
+  QuotaPeakNonPagedPoolUsage: QuotaPeakNonPagedPoolUsage, KB, rounded up
+  VirtualSize >= private: 1, PeakVirtualSize >= VirtualSize: 1
+  ReadOperationCount: ReadOperationCount
+  ReadTransferCount: ReadTransferCount
+  WriteOperationCount: WriteOperationCount
+  WriteTransferCount: WriteTransferCount
+  OtherOperationCount: OtherOperationCount
+  OtherTransferCount: OtherTransferCount
+  ExecutionState: NULL
+  InstallDate: NULL
+  Status: NULL
+  TerminationDate: NULL
+  __RELPATH is Win32_Process.Handle="<id>": 1
+by path
+  the process: 00000000 set
+  no such process: 80041002 null
+query forms
+  Handle = number: 1
+  Handle = 'text': 1
+  ProcessId = 'text': 1
+  Name and ParentProcessId: 1
+  no such process: 0
+instances 00000000
+  this process listed 1, its child after it 1
+  after it ended (handle still open): 0

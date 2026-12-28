@@ -708,8 +708,8 @@ TEST_F(CrtStringTest, UltoaWritesUnsignedDecimal) {
 
 // wcstombs_s reports the byte count *including* the terminator, and refuses a
 // buffer that is too small (ERANGE) instead of truncating -- unless the caller
-// asked for truncation with _TRUNCATE. btowc and __strncnt round out the
-// conversion set battle.net.dll imports.
+// asked for truncation with _TRUNCATE. btowc and __strncnt complete the set
+// of conversion helpers tested here.
 TEST_F(CrtStringTest, ConversionContractsMatchTheCrt) {
     constexpr GuestAddr base = 0x10000;
     GuestMemory memory;

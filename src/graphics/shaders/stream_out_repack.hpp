@@ -25,7 +25,7 @@
 
 #pragma once
 
-#include "../contracts/backend_device.hpp"
+#include "../contracts/backend_bindings.hpp"
 #include "gs_passthrough.hpp"
 
 #include <algorithm>

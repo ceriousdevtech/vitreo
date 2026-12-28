@@ -543,7 +543,7 @@ bool parse_sd(std::span<const u8> sd, Parts& out) {
     return true;
 }
 
-std::vector<u8> build_sd(const Parts& parts, u32 info) {
+std::vector<u8> build_sd(const Parts& parts, u32 info, bool kernel_object) {
     info = expand_info(info);
     std::vector<u8> sd(20, 0);
     sd[0] = 1;
@@ -563,11 +563,14 @@ std::vector<u8> build_sd(const Parts& parts, u32 info) {
         // Only report a SACL when a selected class has ACEs, or the audit
         // SACL itself was asked for (advapi_acl_probe get_sacl: a file with
         // no SACL reports none).
-        if (!selected.empty() || (info & kSacl)) {
+        if (!selected.empty() || (info & kSacl) || kernel_object) {
             control |= kSeSaclPresent;
             control |= parts.control & (kSeSaclAutoInherited | kSeSaclProtected);
             if (!parts.sacl_null) append(build_acl(parts.sacl_revision, selected), 12);
         }
+    }
+    if ((info & kSaclClasses) && !parts.sacl_present && kernel_object) {
+        control |= parts.control & kSeSaclAutoInherited;
     }
     if ((info & kDacl) && parts.dacl_present) {
         control |= kSeDaclPresent;

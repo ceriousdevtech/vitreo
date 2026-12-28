@@ -19,6 +19,7 @@
 #include "core/cpu/jit/jit_host_helpers.hpp"
 #include <core/cpu/jit/jit_block.hpp>
 #include <core/cpu/jit/ir/ir_spill_frame.hpp>
+#include <core/math/host_fenv.hpp>
 #include <core/memory/guest_memory.hpp>
 
 #include <atomic>
@@ -42,6 +43,12 @@ enum class InChainThunkResult : u8 {
     /// The export ran and its RET was emulated (rip = return address); the
     /// chain may resume in translated code if nothing else forbids it.
     Returned,
+    /// As Returned, and the export did nothing that translated code depends on
+    /// (winapi::DirectHandler::leaf): what a linked hop may rely on holds.
+    ReturnedLeaf,
+    /// No export ran: the entry holds a hook's (or an accelerator's) jump,
+    /// and rip is its target. As a linked hop for what may be relied on.
+    Jumped,
     /// The export ran and returned, but the thread must pass the dispatcher
     /// before running more translated code (a SuspendThread is pending):
     /// leave execute() with Continue.
@@ -133,9 +140,8 @@ struct JitContext {
 
     // FPU dispatch helper
     // addr is u64, not u32: x87 memory operands in a 64-bit block carry a
-    // full canonical address. It was u32 while compile_fpu was only reachable
-    // from 32-bit blocks; wiring it into compile_64bit made the truncation
-    // reachable, and it would have silently corrupted any x87 access above 4GB.
+    // full canonical address. A u32 would silently truncate the address of
+    // every x87 access above 4 GB.
     void (*fpu_op)(CpuState*, GuestMemory*, u32, u64);  // fpu_op(cpu, mem, opcode_id, addr)
 
     // SSE dispatch helper
@@ -143,8 +149,8 @@ struct JitContext {
 
     // CMPXCHG32 helper
     // addr is u64: a 32-bit CMPXCHG still takes a full 64-bit effective
-    // address in long mode. It was u32, and the emitter matched with a MOV
-    // W2,W2, so the address silently lost bits 63:32 above 4 GB.
+    // address in long mode. A u32 here, or a MOV W2,W2 in the emitter, would
+    // silently drop bits 63:32 of an address above 4 GB.
     void (*cmpxchg32)(CpuState*, GuestMemory*, u64, u32);  // cmpxchg32(cpu, mem, addr, reg_val)
 
     // SHLD32 helper (returns result, sets flags on CpuState)
@@ -177,7 +183,7 @@ struct JitContext {
     void (*repe_cmpsb)(CpuState*, GuestMemory*);  // 272 (REP/REPE CMPSB → memcmp)
     void (*repne_scasb)(CpuState*, GuestMemory*); // 280 (REPNE SCASB → strlen)
 
-    // Stage B1: pointer to BlockCache::m_l1[0] -- used by the JIT-emitted
+    // Pointer to BlockCache::m_l1[0] -- used by the JIT-emitted
     // inline block-link tail to re-enter compiled code without returning
     // to the C++ dispatcher.  nullptr disables the inline lookup at
     // runtime (so a per-thread BlockCache that hasn't been wired in is
@@ -261,14 +267,14 @@ struct JitContext {
     // fetch+decode that interpret_step repeats every execution. The JIT bakes a
     // stable pointer to the block's own DecodedInstruction (owned by the block
     // cache, freed together with the compiled code) plus the instruction rip.
-    // Re-decode dominated the x64 extraction sample profile; this halves the
-    // interpreter-delegate cost. nullptr falls back to interpret_step.
+    // Decoding is about half of the cost of an interpreter delegate, and this
+    // saves it. nullptr falls back to interpret_step.
     void (*interpret_decoded)(CpuState*, GuestMemory*,
                               const DecodedInstruction*, u64){nullptr}; // 512
 
-    // Retired: a two-slot read cache for PE32+ mappings, superseded by the
-    // address-indexed table below. Kept as padding because every JIT_CTX_OFF_
-    // constant after this point is a fixed number that emitted code depends on.
+    // Unused: the address-indexed table below serves the reads of PE32+
+    // mappings. Kept as padding because every JIT_CTX_OFF_ constant after this
+    // point is a fixed number that emitted code depends on.
     u64 x64_region_base{0};             // 520
     u64 x64_region_end{0};              // 528
     u8* x64_region_host_base{nullptr};   // 536
@@ -309,10 +315,10 @@ struct JitContext {
     JitFpuStoreResult (*fpu_peek_m32)(CpuState*){nullptr}; // 680
     void (*fpu_pop)(CpuState*){nullptr};     // 688
 
-    // Retired with the read pair above, and kept for the same reason. The
-    // publish-time invariant it carried -- writable, non-executable and free of
+    // Unused like the read pair above, and kept for the same reason. The
+    // publish-time invariant for writes -- writable, non-executable and free of
     // compiled code, so emitted stores need neither a permission test nor an
-    // SMC notification -- now belongs to x64_wslots.
+    // SMC notification -- belongs to x64_wslots.
     u64 x64_wregion_base{0};             // 696
     u64 x64_wregion_end{0};              // 704
     u8* x64_wregion_host_base{nullptr};  // 712
@@ -543,10 +549,8 @@ struct JitContext {
     /// persist / loop-counter / dispatcher return. Layout-agnostic.
     void* raise_exit{nullptr};
 
-    /// Unused: held the scalar linear64 hot guards of the opt-in
-    /// VITREO_JIT_LINEAR64_HOT_HELPER mode, removed. Kept, never written, so
-    /// every later field keeps the JitContext offset that emitted code bakes
-    /// in.
+    /// Unused and never written. Kept so that every later field keeps the
+    /// JitContext offset that emitted code bakes in.
     void* linear64_hot_mem[8]{};
 
     /// Shared Continue epilogue tail (pop dispatcher LR, MOVZ W0, RET).
@@ -582,6 +586,10 @@ struct JitContext {
     /// check needing a null test (VITREO_JIT_SSE_KEY_SHORT).
     const u64* installed_sse_environment{&kNoInstalledSseKey};
 
+    /// math::installed_x87_rounding of the same thread: the x87 counterpart,
+    /// compared with FCW.RC in front of a run of x87 arithmetic.
+    const u32* installed_x87_rounding{&math::kNoInstalledX87Rounding};
+
     /// Nonzero when the installed host SSE environment may not match
     /// CpuState MXCSR's control bits (kSseEnvControlBits). execute() computes
     /// it before entering the chain and binds it in core/math
@@ -609,6 +617,13 @@ struct JitContext {
     /// this 0. execute() consumes and clears it.
     u64 raise_block_pc{0};
 
+    /// The hop counter (W22) with which the running block entered its own
+    /// loop, stored by a block that carries a flag record over the back edge
+    /// without writing it (JitFlagRecovery::kLoopCarried). Every iteration
+    /// counts a hop, so the counter differs from this from the second one on.
+    /// A chain that starts inside a helper gives the outer one's back.
+    u64 loop_entry_hops{0};
+
     /// Process-wide carry capture (JitCompiler::materialize_capture_cf_stub):
     /// W21 = x86 CF read out of CpuState's lazy record, for a carry consumer
     /// compiled while that record's kind was unknown. Sites LDR+BLR here
@@ -616,7 +631,11 @@ struct JitContext {
     /// NZCV; preserves the pins and X14/X15.
     void* capture_cf_stub{nullptr};
 
-    /// Under JitConfig::linear64_jit_view: where a direct access goes that has
+    /// Under JitConfig::linear32_jit_view: X14 in this guest's code, the host
+    /// address of guest address 0 in the view (GuestMemory::linear_jit_view_base).
+    u64 linear32_view_base{0};
+
+    /// Under either JIT view: where a direct access goes that has
     /// to be made by a call (vitreo_jit_direct_slow, linear_fault_direct.cpp).
     /// Entered by BLR X30 with every other register live.
     void* direct_slow_entry{nullptr};
@@ -705,7 +724,7 @@ struct JitContext {
     /// prologue sets it; a link or host call clears it; execute() drops the
     /// lease if a fault or an epilogue left it set. A word, so emitted code
     /// reaches it with one LDR/STR W (unsigned offset); its low byte is the
-    /// flag, as it was when this was a u8.
+    /// flag.
     u32 linear_proof_lease_held{0};
     /// The x87 D0 write-through mirror's runtime-valid bit in an x64 block
     /// (JitCompiler::x87_d0_valid_reg): written by the producing instruction,
@@ -740,7 +759,7 @@ struct JitContext {
     /// sticky ring, every entry is validated by an exact guest-RIP compare and
     /// dropped by invalidate_return_predictors(). nullptr when off.
     void* ind_ic{nullptr};
-    /// Unused since the dirty-set bitmap (ic_fill_bits) replaced it; kept so
+    /// Unused: the dirty-set bitmap (ic_fill_bits) holds this state. Kept so
     /// the fields after it keep their offsets.
     u64 ind_ic_dirty{0};
     /// VITREO_JIT_SHADOW_RET: the top entry (last push) of this thread's
@@ -809,12 +828,17 @@ constexpr usize kShadowTabEntries = usize{1} << kShadowTabBits;
 constexpr usize kShadowTabBytes = kShadowTabEntries * 16;
 /// The RSP bits that pick an entry.
 constexpr u32 kShadowTabRspMask = static_cast<u32>(kShadowTabEntries - 1) << 3;
+/// The ESP bits that pick an entry in 32-bit code, whose slots are 4 bytes.
+constexpr u32 kShadowTabEspMask = static_cast<u32>(kShadowTabEntries - 1) << 2;
 /// The entry of the return-address slot at guest address @p slot, in the table
 /// that starts at @p tab: the 16 bytes that end
-/// `(slot & kShadowTabRspMask) * 2` below the table's end.
+/// `(slot & kShadowTabRspMask) * 2` below the table's end, and in 32-bit code
+/// (@p slot_bytes 4) `(slot & kShadowTabEspMask) * 4` below it.
 template <typename Word>
-[[nodiscard]] constexpr Word* shadow_tab_entry(Word* tab, u64 slot) noexcept {
-    return tab + 2 * (kShadowTabEntries - 1 - ((slot & kShadowTabRspMask) >> 3));
+[[nodiscard]] constexpr Word* shadow_tab_entry(Word* tab, u64 slot,
+                                               u32 slot_bytes = 8) noexcept {
+    return tab + 2 * (kShadowTabEntries - 1 -
+                      ((slot / slot_bytes) & (kShadowTabEntries - 1)));
 }
 constexpr u32 JIT_CTX_OFF_SHADOW_RET_TOP =
     static_cast<u32>(offsetof(JitContext, shadow_ret_top));
@@ -901,6 +925,11 @@ constexpr u32 JIT_CTX_OFF_COLD_MEM_LR =
     static_cast<u32>(offsetof(JitContext, cold_mem_lr));
 constexpr u32 JIT_CTX_OFF_RAISE_BLOCK_PC =
     static_cast<u32>(offsetof(JitContext, raise_block_pc));
+constexpr u32 JIT_CTX_OFF_LOOP_ENTRY_HOPS =
+    static_cast<u32>(offsetof(JitContext, loop_entry_hops));
+static_assert(JIT_CTX_OFF_LOOP_ENTRY_HOPS % 4 == 0 &&
+              JIT_CTX_OFF_LOOP_ENTRY_HOPS / 4 <= 4095,
+              "emitted STR (unsigned offset) cannot reach loop_entry_hops");
 constexpr u32 JIT_CTX_OFF_CAPTURE_CF_STUB =
     static_cast<u32>(offsetof(JitContext, capture_cf_stub));
 static_assert(JIT_CTX_OFF_CAPTURE_CF_STUB % 8 == 0);
@@ -1104,6 +1133,10 @@ constexpr u32 JIT_CTX_OFF_COND_FNS =
 static_assert(JIT_CTX_OFF_COND_FNS % 8 == 0 &&
               JIT_CTX_OFF_COND_FNS / 8 + 15 <= 4095,
               "emitted LDR (unsigned offset) cannot reach every cond_fns slot");
+constexpr u32 JIT_CTX_OFF_LINEAR32_VIEW_BASE =
+    static_cast<u32>(offsetof(JitContext, linear32_view_base));
+static_assert(JIT_CTX_OFF_LINEAR32_VIEW_BASE % 8 == 0);
+static_assert(JIT_CTX_OFF_LINEAR32_VIEW_BASE / 8 <= 4095);
 constexpr u32 JIT_CTX_OFF_DIRECT_SLOW_ENTRY =
     static_cast<u32>(offsetof(JitContext, direct_slow_entry));
 constexpr u32 JIT_CTX_OFF_WRITE_SPAN =

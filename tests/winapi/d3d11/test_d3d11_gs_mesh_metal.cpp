@@ -469,8 +469,9 @@ TEST_F(D3D11GsMeshMetalTest, OverlappingBlendedQuadsKeepD3DOrderOnEitherPath) {
     }
 }
 
-// UE4's volumetric-fog voxelization: the geometry shader picks the slice
-// (SV_RenderTargetArrayIndex) and the PIXEL shader reads it back as an input.
+// Rendering into the slices of a volume, as a volumetric-fog voxelization does:
+// the geometry shader picks the slice (SV_RenderTargetArrayIndex) and the PIXEL
+// shader reads it back as an input.
 // The mesh writes the layer per primitive ([[render_target_array_index]]),
 // and the fragment stage reads the same builtin on either path.
 TEST_F(D3D11GsMeshMetalTest, PixelShaderReadsTheLayerTheGeometryShaderChose) {

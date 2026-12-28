@@ -5,11 +5,17 @@
 #include "ipc/ipc_gate.hpp"
 #include "ipc/process_registry.hpp"
 #include "ipc/shared_memory.hpp"
+#include "platform/host_address_wait.hpp"
+#include "vitreo/filetime.hpp"
 
 #include <algorithm>
+#include <atomic>
 #include <cstdlib>
 #include <cstring>
+#include <map>
+#include <utility>
 
+#include <dispatch/dispatch.h>
 #include <libproc.h>
 #include <sys/proc.h>
 #include <sys/resource.h>
@@ -18,7 +24,7 @@
 namespace vitreo::ipc {
 namespace {
 
-constexpr u32 kControlVersion = 4;
+constexpr u32 kControlVersion = 5;
 constexpr u32 kLocatorVersion = 3; // A stable u64 generation ID, independent of Control.
 constexpr u32 kKillOnClose = 0x00002000; // winnt.h JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
 constexpr u32 kJobTime = 0x00000004;    // JOB_OBJECT_LIMIT_JOB_TIME
@@ -46,6 +52,7 @@ struct SharedJob::Control {
     u32 security_size{};
     u32 name_size{};
     u32 member_count{};
+    std::atomic<u32> changes{};
     bool closing{};
     std::array<JobHolder, 256> holders{};
     std::array<JobMemberSnapshot, 4096> members{};
@@ -145,8 +152,8 @@ JobUsage sample_job_usage(const JobProcess& process) {
     const bool have_usage = ::proc_pid_rusage(pid, RUSAGE_INFO_V2,
         reinterpret_cast<rusage_info_t*>(&usage)) == 0;
     if (host_process_start_filetime(process.host_pid) != process.start_time) return {};
-    return {have_usage ? usage.ri_user_time / 100 : 0,
-            have_usage ? usage.ri_system_time / 100 : 0,
+    return {have_usage ? filetime_from_host_ticks(usage.ri_user_time) : 0,
+            have_usage ? filetime_from_host_ticks(usage.ri_system_time) : 0,
             have_task ? static_cast<u32>(task.pti_faults) : 0};
 }
 
@@ -268,6 +275,7 @@ std::shared_ptr<SharedJob> SharedJob::acquire(
             })) return {};
         if (retry) continue;
         if (status == SharedJobStatus::Success) {
+            old_job->announce_change();
             old_job->m_name = name;
             old_job->m_locator = locator;
             return old_job;
@@ -331,10 +339,12 @@ bool SharedJob::visit(const std::function<void(Control&)>& operation) const {
 bool SharedJob::add_handle() {
     const auto caller = current_job_process();
     bool added = false;
-    return visit([&](Control& c) {
+    (void)visit([&](Control& c) {
         c.prune();
         added = !c.closing && c.has_handles() && c.add_handle(caller);
-    }) && added;
+    });
+    if (added) announce_change();
+    return added;
 }
 
 std::vector<JobProcess> SharedJob::release_handle(bool sweep_only) {
@@ -354,6 +364,7 @@ std::vector<JobProcess> SharedJob::release_handle(bool sweep_only) {
         c.request_termination(0, kill);
         c.closing = true;
     });
+    if (!kill.empty()) announce_change();
     return kill;
 }
 
@@ -363,6 +374,7 @@ std::vector<JobProcess> SharedJob::request_termination(u32 exit_code) {
         control.prune();
         control.request_termination(exit_code, targets);
     });
+    if (!targets.empty()) announce_change();
     return targets;
 }
 
@@ -472,6 +484,112 @@ std::vector<JobMemberSnapshot> SharedJob::members() const {
         members.assign(c.members.begin(), c.members.begin() + c.member_count);
     });
     return members;
+}
+
+std::vector<JobProcess> SharedJob::holders() const {
+    std::vector<JobProcess> holders;
+    (void)visit([&](Control& c) {
+        for (const auto& holder : c.holders) {
+            if (holder.handles != 0) holders.push_back(holder.process);
+        }
+    });
+    return holders;
+}
+
+void SharedJob::holder_ended(const JobProcess& process) {
+    (void)visit([&](Control& c) {
+        for (auto& holder : c.holders) {
+            if (holder.process == process) holder = {};
+        }
+    });
+    announce_change();
+}
+
+u32 SharedJob::changes() const noexcept {
+    return m_control->changes.load(std::memory_order_acquire);
+}
+
+void SharedJob::wait_for_change(u32 seen, std::chrono::nanoseconds longest) const noexcept {
+    if (longest.count() <= 0) return;
+    (void)platform::address_wait_with_timeout(
+        &m_control->changes, seen, sizeof(u32), platform::kAddressWaitShared,
+        OS_CLOCK_MACH_ABSOLUTE_TIME, static_cast<uint64_t>(longest.count()));
+}
+
+void SharedJob::announce_change() const noexcept {
+    m_control->changes.fetch_add(1, std::memory_order_acq_rel);
+    (void)platform::address_wake_all(&m_control->changes, sizeof(u32),
+                                     platform::kAddressWakeShared);
+}
+
+// The sources and what they report run on `queue`.
+struct JobHolderWatch::State {
+    /// A host PID and the process's start time, which tell a reused PID apart.
+    using Key = std::pair<u32, u64>;
+
+    std::shared_ptr<SharedJob> job;
+    dispatch_queue_t queue = dispatch_queue_create("dev.vitreo.job-holders",
+                                                   DISPATCH_QUEUE_SERIAL);
+    std::map<Key, dispatch_source_t> sources;
+
+    static void drop(dispatch_source_t source) {
+        dispatch_source_cancel(source);
+        dispatch_release(source);
+    }
+
+    void ended(const JobProcess& process) {
+        const auto found = sources.find({process.host_pid, process.start_time});
+        if (found == sources.end()) return;  // no longer followed
+        drop(found->second);
+        sources.erase(found);
+        job->holder_ended(process);
+    }
+
+    void add(const JobProcess& process) {
+        const dispatch_source_t source = dispatch_source_create(
+            DISPATCH_SOURCE_TYPE_PROC, process.host_pid, DISPATCH_PROC_EXIT, queue);
+        if (source == nullptr) return;
+        sources[{process.host_pid, process.start_time}] = source;
+        const JobProcess holder = process;
+        dispatch_source_set_event_handler(source, ^{ ended(holder); });
+        dispatch_resume(source);
+        // It may have ended before it was watched, and its PID be in use again.
+        if (!job_process_alive(process)) ended(process);
+    }
+};
+
+JobHolderWatch::JobHolderWatch(std::shared_ptr<SharedJob> job)
+    : m_state(std::make_unique<State>()) {
+    m_state->job = std::move(job);
+}
+
+JobHolderWatch::~JobHolderWatch() {
+    State* const state = m_state.get();
+    dispatch_sync(state->queue, ^{
+      for (const auto& [key, source] : state->sources) State::drop(source);
+      state->sources.clear();
+    });
+    // A handler the cancel came too late for finds no source.
+    dispatch_sync(state->queue, ^{});
+    dispatch_release(state->queue);
+}
+
+void JobHolderWatch::follow(const std::vector<JobProcess>& holders) {
+    State* const state = m_state.get();
+    const std::vector<JobProcess>* const wanted = &holders;
+    dispatch_sync(state->queue, ^{
+      std::erase_if(state->sources, [&](const auto& entry) {
+          const bool gone = std::none_of(
+              wanted->begin(), wanted->end(), [&](const JobProcess& holder) {
+                  return State::Key{holder.host_pid, holder.start_time} == entry.first;
+              });
+          if (gone) State::drop(entry.second);
+          return gone;
+      });
+      for (const JobProcess& holder : *wanted) {
+          if (!state->sources.contains({holder.host_pid, holder.start_time})) state->add(holder);
+      }
+    });
 }
 
 } // namespace vitreo::ipc

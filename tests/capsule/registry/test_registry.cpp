@@ -1,5 +1,5 @@
 /// @file test_registry.cpp
-/// @brief Tests for REG-001 capsule registry core
+/// @brief Tests for the capsule registry core
 
 #include <gtest/gtest.h>
 #include <cwchar>
@@ -388,7 +388,8 @@ TEST_F(RegistryTest, HkcrCommandScriptAssociationsPrePopulated) {
 }
 
 TEST_F(RegistryTest, HklmTcpipParametersPrePopulated) {
-    // CEF DnsConfigServiceWin requires this key for KEY_NOTIFY watches.
+    // Programs open this key with KEY_NOTIFY to watch the DNS
+    // configuration, so it must exist.
     auto h = reg.open_key(
         HKEY_LOCAL_MACHINE,
         L"SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters", false);
@@ -629,10 +630,9 @@ TEST_F(RegistryTest, InvalidHandleErrors) {
     EXPECT_EQ(ev.error(), Error::InvalidHandle);
 }
 
-// Storm SMemAlloc page-pad flags load from
-// HKCU\Software\Blizzard Entertainment\Internal\"Debug Memory" as REG_DWORD.
-// Hive round-trip must preserve the spaced path and DWORD so guest SRegLoad
-// can enable the large-alloc guard page offset.
+// Key paths and value names may contain spaces, and a program that reads a
+// setting checks its type. A hive file must therefore load with the spaced
+// path, the spaced value name and the REG_DWORD type intact.
 TEST_F(RegistryTest, HiveRoundTripPreservesSpacedPathDword) {
     const auto directory = std::filesystem::temp_directory_path() /
         ("vitreo-registry-storm-flags-" + std::to_string(::getpid()));
@@ -1079,8 +1079,8 @@ TEST(RegistryLiveJournalTest, DISABLED_SnapshotPrefixLoadBenchmark) {
 }
 
 // A version subkey whose name is numeric with a dot ("1.0") is an ordinary key
-// name, but it is also the shape SimCity 4 reads its install language from
-// (HKLM\Software\Maxis\SimCity 4\1.0\Language). Loading it back has to survive
+// name, and programs keep settings under such a key
+// (HKLM\Software\<company>\<product>\1.0). Loading it back has to survive
 // both the dotted component and the mixed case of the query.
 TEST_F(RegistryTest, HiveRoundTripPreservesDottedVersionSubkey) {
     const auto directory = std::filesystem::temp_directory_path() /
@@ -1111,10 +1111,9 @@ TEST_F(RegistryTest, HiveRoundTripPreservesDottedVersionSubkey) {
     std::filesystem::remove_all(directory, error);
 }
 
-// Load-then-save must not lose subkeys. The installer writes SimCity 4's
-// language under a version subkey and Vitreo persists the hive on exit; a save
-// that drops untouched keys silently un-installs whatever the guest wrote in
-// an earlier session.
+// Load-then-save must not lose subkeys. An installer writes settings under a
+// version subkey and Vitreo persists the hive on exit; a save that drops
+// untouched keys would lose whatever the guest wrote in an earlier session.
 TEST_F(RegistryTest, SaveAfterLoadPreservesUntouchedSubkeys) {
     const auto directory = std::filesystem::temp_directory_path() /
         ("vitreo-registry-resave-" + std::to_string(::getpid()));

@@ -448,7 +448,7 @@ constexpr OpcodeDisplayName kReadableOpcodeNames[] = {
     {Opcode::RSQRTSS_XMM_XMMM32, "RSQRTSS xmm, xmm/m32"},
     {Opcode::RSQRTPS_XMM_XMMM128, "RSQRTPS xmm, xmm/m128"},
 
-    // SSE2 Integer Arithmetic (CPU-037)
+    // SSE2 Integer Arithmetic
     {Opcode::PADDB_XMM_XMMM128, "PADDB xmm, xmm/m128"},
     {Opcode::PADDW_XMM_XMMM128, "PADDW xmm, xmm/m128"},
     {Opcode::PADDD_XMM_XMMM128, "PADDD xmm, xmm/m128"},
@@ -520,7 +520,7 @@ constexpr OpcodeDisplayName kReadableOpcodeNames[] = {
     {Opcode::FIDIVR_M16, "FIDIVR m16int"},
     {Opcode::FIDIVR_M32, "FIDIVR m32int"},
 
-    // MMX instructions (CPU-045)
+    // MMX instructions
     {Opcode::MOVQ_MM_MMM64, "MOVQ mm, mm/m64"},
     {Opcode::MOVQ_MMM64_MM, "MOVQ mm/m64, mm"},
     {Opcode::MOVD_MM_RM32, "MOVD mm, r/m32"},
@@ -1006,6 +1006,111 @@ bool lock_prefix_is_legal(Opcode op) noexcept {
         return true;
     default:
         return false;
+    }
+}
+
+bool opcode_rewrites_destination(Opcode op) noexcept {
+    switch (op) {
+    case Opcode::SHL_RM8_1:
+    case Opcode::SHL_RM16_1:
+    case Opcode::SHL_RM32_1:
+    case Opcode::SHL_RM64_1:
+    case Opcode::SHL_RM8_CL:
+    case Opcode::SHL_RM16_CL:
+    case Opcode::SHL_RM32_CL:
+    case Opcode::SHL_RM64_CL:
+    case Opcode::SHL_RM8_IMM8:
+    case Opcode::SHL_RM16_IMM8:
+    case Opcode::SHL_RM32_IMM8:
+    case Opcode::SHL_RM64_IMM8:
+    case Opcode::SHR_RM8_1:
+    case Opcode::SHR_RM16_1:
+    case Opcode::SHR_RM32_1:
+    case Opcode::SHR_RM64_1:
+    case Opcode::SHR_RM8_CL:
+    case Opcode::SHR_RM16_CL:
+    case Opcode::SHR_RM32_CL:
+    case Opcode::SHR_RM64_CL:
+    case Opcode::SHR_RM8_IMM8:
+    case Opcode::SHR_RM16_IMM8:
+    case Opcode::SHR_RM32_IMM8:
+    case Opcode::SHR_RM64_IMM8:
+    case Opcode::SAR_RM8_1:
+    case Opcode::SAR_RM16_1:
+    case Opcode::SAR_RM32_1:
+    case Opcode::SAR_RM64_1:
+    case Opcode::SAR_RM8_CL:
+    case Opcode::SAR_RM16_CL:
+    case Opcode::SAR_RM32_CL:
+    case Opcode::SAR_RM64_CL:
+    case Opcode::SAR_RM8_IMM8:
+    case Opcode::SAR_RM16_IMM8:
+    case Opcode::SAR_RM32_IMM8:
+    case Opcode::SAR_RM64_IMM8:
+    case Opcode::SHLD_RM16_R16_IMM8:
+    case Opcode::SHLD_RM32_R32_IMM8:
+    case Opcode::SHLD_RM64_R64_IMM8:
+    case Opcode::SHLD_RM16_R16_CL:
+    case Opcode::SHLD_RM32_R32_CL:
+    case Opcode::SHLD_RM64_R64_CL:
+    case Opcode::SHRD_RM16_R16_IMM8:
+    case Opcode::SHRD_RM32_R32_IMM8:
+    case Opcode::SHRD_RM64_R64_IMM8:
+    case Opcode::SHRD_RM16_R16_CL:
+    case Opcode::SHRD_RM32_R32_CL:
+    case Opcode::SHRD_RM64_R64_CL:
+    case Opcode::ROL_RM8_1:
+    case Opcode::ROL_RM16_1:
+    case Opcode::ROL_RM32_1:
+    case Opcode::ROL_RM64_1:
+    case Opcode::ROL_RM8_CL:
+    case Opcode::ROL_RM16_CL:
+    case Opcode::ROL_RM32_CL:
+    case Opcode::ROL_RM64_CL:
+    case Opcode::ROL_RM8_IMM8:
+    case Opcode::ROL_RM16_IMM8:
+    case Opcode::ROL_RM32_IMM8:
+    case Opcode::ROL_RM64_IMM8:
+    case Opcode::ROR_RM8_1:
+    case Opcode::ROR_RM16_1:
+    case Opcode::ROR_RM32_1:
+    case Opcode::ROR_RM64_1:
+    case Opcode::ROR_RM8_CL:
+    case Opcode::ROR_RM16_CL:
+    case Opcode::ROR_RM32_CL:
+    case Opcode::ROR_RM64_CL:
+    case Opcode::ROR_RM8_IMM8:
+    case Opcode::ROR_RM16_IMM8:
+    case Opcode::ROR_RM32_IMM8:
+    case Opcode::ROR_RM64_IMM8:
+    case Opcode::RCL_RM8_1:
+    case Opcode::RCL_RM16_1:
+    case Opcode::RCL_RM32_1:
+    case Opcode::RCL_RM64_1:
+    case Opcode::RCL_RM8_CL:
+    case Opcode::RCL_RM16_CL:
+    case Opcode::RCL_RM32_CL:
+    case Opcode::RCL_RM64_CL:
+    case Opcode::RCL_RM8_IMM8:
+    case Opcode::RCL_RM16_IMM8:
+    case Opcode::RCL_RM32_IMM8:
+    case Opcode::RCL_RM64_IMM8:
+    case Opcode::RCR_RM8_1:
+    case Opcode::RCR_RM16_1:
+    case Opcode::RCR_RM32_1:
+    case Opcode::RCR_RM64_1:
+    case Opcode::RCR_RM8_CL:
+    case Opcode::RCR_RM16_CL:
+    case Opcode::RCR_RM32_CL:
+    case Opcode::RCR_RM64_CL:
+    case Opcode::RCR_RM8_IMM8:
+    case Opcode::RCR_RM16_IMM8:
+    case Opcode::RCR_RM32_IMM8:
+    case Opcode::RCR_RM64_IMM8:
+        return true;
+    default:
+        // The rest are the instructions that take LOCK.
+        return lock_prefix_is_legal(op);
     }
 }
 

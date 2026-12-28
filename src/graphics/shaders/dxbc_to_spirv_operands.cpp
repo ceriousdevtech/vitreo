@@ -29,7 +29,8 @@ bool DxbcTranslator::load_vec4(const Sm4Operand& src, u32& out_id) {
 
     u32 loaded = 0;
     if (src.type == Sm4OperandType::Temp) {
-        loaded = m_builder.emit_load(m_type_vec4, get_temp_variable(src.index0));
+        out_id = load_temp(src.index0, src.swizzle);
+        return true;
     } else if (src.type == Sm4OperandType::IndexableTemp) {
         if (!load_indexable_temp_operand(src, loaded)) return false;
     } else if (src.type == Sm4OperandType::OutputControlPoint) {
@@ -125,8 +126,7 @@ bool DxbcTranslator::load_output_control_point_operand(const Sm4Operand& src,
         }
         const u32 bits = m_builder.emit_bitcast(
             m_type_uvec4,
-            m_builder.emit_load(m_type_vec4,
-                                get_temp_variable(src.relative_index0)));
+            load_temp(src.relative_index0));
         cp = m_builder.emit_iadd(
             m_type_uint, cp,
             m_builder.emit_composite_extract(m_type_uint, bits,
@@ -285,9 +285,7 @@ bool DxbcTranslator::load_arrayed_input(const Sm4Operand& src, const u32& input_
         }
         const u32 relative_bits = m_builder.emit_bitcast(
             m_type_uvec4,
-            m_builder.emit_load(
-                m_type_vec4,
-                get_temp_variable(vertex_relative_register)));
+            load_temp(vertex_relative_register));
         const u32 relative = m_builder.emit_composite_extract(
             m_type_uint, relative_bits, {vertex_relative_component});
         vertex = m_builder.emit_iadd(m_type_uint, vertex, relative);
@@ -316,8 +314,7 @@ bool DxbcTranslator::load_arrayed_input(const Sm4Operand& src, const u32& input_
         }
         const u32 register_bits = m_builder.emit_bitcast(
             m_type_uvec4,
-            m_builder.emit_load(m_type_vec4,
-                                get_temp_variable(src.relative_index0)));
+            load_temp(src.relative_index0));
         const u32 selected = m_builder.emit_iadd(
             m_type_uint,
             m_builder.emit_composite_extract(m_type_uint, register_bits,
@@ -502,8 +499,7 @@ bool DxbcTranslator::load_constant_buffer_operand(const Sm4Operand& src, u32& lo
         if (src.relative_type != Sm4OperandType::Temp) {
             return fail("load: unsupported relative cbuffer index source");
         }
-        const u32 relative_vec = m_builder.emit_load(
-            m_type_vec4, get_temp_variable(src.relative_index0));
+        const u32 relative_vec = load_temp(src.relative_index0);
         const u32 relative_bits = m_builder.emit_bitcast(
             m_type_uvec4, relative_vec);
         const u32 relative_index = m_builder.emit_composite_extract(
@@ -931,8 +927,7 @@ bool DxbcTranslator::indexable_temp_pointer(const Sm4Operand& operand,
         if (operand.relative_type != Sm4OperandType::Temp) {
             return fail("indexable temporary uses unsupported relative index");
         }
-        const u32 relative = m_builder.emit_load(
-            m_type_vec4, get_temp_variable(operand.relative_index0));
+        const u32 relative = load_temp(operand.relative_index0);
         const u32 relative_bits =
             m_builder.emit_bitcast(m_type_uvec4, relative);
         index = m_builder.emit_composite_extract(
@@ -1021,6 +1016,21 @@ bool DxbcTranslator::store_vec4(const Sm4Operand& dst, u32 value_id) {
     if (dst.type == Sm4OperandType::Temp) {
         forget_descriptor_index_residues(dst);
         if (!m_descriptor_bounds.empty()) forget_descriptor_bounds(dst);
+        if (m_lane_temps.contains(dst.index0)) {
+            const u32 mask = dst.write_mask == 0 ? 0xFu : dst.write_mask;
+            for (u32 lane = 0; lane < 4u; ++lane) {
+                if ((mask & (1u << lane)) == 0u) continue;
+                const u32 variable = temp_lane_variable(dst.index0, lane);
+                if (variable == 0u) {
+                    return fail("store: a register component without a variable");
+                }
+                m_builder.emit_store(
+                    variable,
+                    m_builder.emit_composite_extract(m_type_float, value_id,
+                                                     {lane}));
+            }
+            return true;
+        }
         temp_storage = get_temp_variable(dst.index0);
         var_id = &temp_storage;
     } else if (dst.type == Sm4OperandType::IndexableTemp) {

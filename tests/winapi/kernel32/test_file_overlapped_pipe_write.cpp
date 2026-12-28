@@ -198,8 +198,9 @@ TEST(ReapedWorkersTest, FinishedWorkersAreHandedBackForJoin) {
 
 // A pended overlapped pipe write finishes on a host worker. Once the I/O has
 // completed nothing of it may stay behind: an unjoined finished worker keeps
-// its pthread record (a 32 KiB VM region on macOS), and a Chromium renderer
-// pends writes continuously, so retaining one per write grew without bound.
+// its pthread record (a 32 KiB VM region on macOS), and a browser engine's
+// renderer pends writes continuously, so retaining one per write would grow
+// without bound.
 TEST_F(FileConsoleBridgeTest,
        OverlappedNamedPipePendedWriteWorkersAreReclaimed) {
     if (!ipc::ipc_enabled()) GTEST_SKIP() << "requires VITREO_IPC=1";

@@ -753,9 +753,10 @@ void Replayer::draw(ReplayState& st, bool indexed, const cmd::DrawIndexed& d,
         f.m_stage_draws.emplace_back(line);
         if (f.m_stage_msl.size() < 2000 && !f.m_stage_msl.contains(pso->cache_digest)) {
             f.m_stage_msl[pso->cache_digest] =
-                std::array<std::string, 3>{pso->vs.msl.str(), pso->ps.msl.str(), std::string()};
+                std::array<std::string, 3>{pso->vs->msl.str(), pso->ps->msl.str(), std::string()};
         }
-        if (b.blend_enable && st.targets.count != 0 && st.targets.rtvs[0].resource != 0) {
+        if ((b.blend_enable || f.m_stage_filter.width != 0) && st.targets.count != 0 &&
+            st.targets.rtvs[0].resource != 0) {
             char label[48];
             std::snprintf(label, sizeof(label), "draw-%llx",
                           static_cast<unsigned long long>(pso->cache_digest & 0xFFFFFFFF));
@@ -771,9 +772,9 @@ void Replayer::draw(ReplayState& st, bool indexed, const cmd::DrawIndexed& d,
     // domain shader that writes it (push member 14 either way).
     const bool shader_layer =
         pso != nullptr && !pso->compute &&
-        (pso->geometry.active ? pso->geometry.kernel.writes_layer
-         : pso->tessellation.active ? pso->tessellation.domain_stage.writes_layer
-                                    : pso->vs.writes_layer);
+        (pso->geometry.active ? pso->geometry.kernel->writes_layer
+         : pso->tessellation.active ? pso->tessellation.domain_stage->writes_layer
+                                    : pso->vs->writes_layer);
     u32 slices = ~0u;
     const auto view_slices = [](const Descriptor& v) {
         return v.array_size == 0xFFFFFFFFu ? 1u : std::max(1u, v.array_size);
@@ -983,9 +984,7 @@ bool Replayer::view_draw_gpu_assembled(ReplayState& st, bool indexed, PipelineSt
     }
     // A draw that prepares and records its passes now: nothing prepared is
     // waiting on the scratch, so it starts again from the beginning.
-    // A parallel-replay worker never rewinds the shared scratch: another
-    // worker's draws of this generation may still be reading it.
-    if (!parallel_ && hoist_prepare_ == nullptr && hoisted_.empty()) f.lowered_scratch_rewind();
+    if (hoist_prepare_ == nullptr) lowered_scratch_rewind();
     const bool gpu_assembly =
         switches::d3d12::d3d12_gs_gpu_assembly.enabled();
     if (gpu_assembly && indirect == nullptr &&
@@ -1034,6 +1033,9 @@ bool Replayer::view_draw_gpu_assembled(ReplayState& st, bool indexed, PipelineSt
         bool eligible = false;
         // The keys (vertex records) one instance can need.
         u64 instance_records = 0;
+        // A list translated at Close never reads the indexes on the CPU: the
+        // application may write them until it executes the list.
+        const bool cpu_indexes = translation_ == nullptr;
         if (!indexed) {
             // One prepared ahead of its pass (hoist_window) with others.
             eligible = counts.instance_count > 1 ||
@@ -1042,7 +1044,7 @@ bool Replayer::view_draw_gpu_assembled(ReplayState& st, bool indexed, PipelineSt
         } else if (st.ib.va != 0 && !index32) {
             //  - indexed, 16-bit: index values are at most 0xFFFF.
             u8 probe = 0;
-            const bool cpu_readable = f.read_buffer_va(
+            const bool cpu_readable = cpu_indexes && f.read_buffer_va(
                 st.ib.va + static_cast<u64>(counts.start_index) * 2u, &probe, 1);
             eligible = !cpu_readable || counts.instance_count > 1;
             instance_records = 0x10000;
@@ -1050,7 +1052,7 @@ bool Replayer::view_draw_gpu_assembled(ReplayState& st, bool indexed, PipelineSt
             //  - indexed, 32-bit: bounded by the bound per-vertex views; a
             //    layout with no per-vertex stream has no bound: CPU path.
             u8 probe = 0;
-            const bool cpu_readable = f.read_buffer_va(
+            const bool cpu_readable = cpu_indexes && f.read_buffer_va(
                 st.ib.va + static_cast<u64>(counts.start_index) * 4u, &probe, 1);
             instance_records = view_keys();
             if (instance_records != 0) {
@@ -1066,7 +1068,7 @@ bool Replayer::view_draw_gpu_assembled(ReplayState& st, bool indexed, PipelineSt
                                     std::max(pso->tessellation.input_control_points, 1u), 1u)
                 : counts.index_count;
         const bool cull_only = !pso->geometry.active && !pso->tessellation.active;
-        const u64 record_bytes = u64{std::max<usize>(pso->capture_registers.size(), 1)} * 16u;
+        const u64 record_bytes = u64{std::max<usize>(pso->capture->capture_registers.size(), 1)} * 16u;
         if (cull_only && indexed && !index32) {
             // A cull-distance draw's 16-bit keys are also bounded by the
             // per-vertex views, as 32-bit ones are: sized for the mesh,
@@ -1180,8 +1182,7 @@ u32 Replayer::cull_in_draw_vertices(const ReplayState& st) const {
         pso->vertex_cull.corner_refused || pso->raster.active ||
         !pso->per_vertex_msl.empty() || pso->geometry.active ||
         pso->tessellation.active || pso->stream_output.active ||
-        pso->view_instance_count > 1 || pipeline_statistics_open(st) ||
-        !switches::d3d12::d3d12_cull_in_draw.enabled()) {
+        pso->view_instance_count > 1 || pipeline_statistics_open(st) || !cull_in_draw_) {
         return 0;
     }
     switch (st.topology) {
@@ -1197,10 +1198,7 @@ namespace {
 /// The geometry kernel writes through a view the draw binds (a UAV, or the
 /// counter of one). Its own output buffers are not declared in the shader.
 bool geometry_writes_memory(const PipelineState& pso) {
-    return std::ranges::any_of(pso.geometry.kernel.declarations, [](const auto& declaration) {
-        return declaration.register_class ==
-               ::vitreo::graphics::DxbcRegisterClass::UnorderedAccess;
-    });
+    return pso.geometry.kernel->declared.any_uav;
 }
 
 }  // namespace
@@ -1242,15 +1240,19 @@ bool draw_writes_memory(const PipelineState* pso) {
     if (pso == nullptr) return true;
     if (pso->stream_output.active) return true;
     for (const CompiledShader* shader :
-         {&pso->vs, &pso->ps, &pso->tessellation.hull, &pso->tessellation.domain_stage}) {
-        for (const auto& declaration : shader->declarations) {
-            if (declaration.register_class ==
-                ::vitreo::graphics::DxbcRegisterClass::UnorderedAccess) {
-                return true;
-            }
-        }
+         {&*pso->vs, &*pso->ps, &*pso->tessellation.hull, &*pso->tessellation.domain_stage}) {
+        if (shader->declared.any_uav) return true;
     }
     return pso->geometry.active && geometry_writes_memory(*pso);
+}
+
+/// A new BackendDispatchCall::independent_group. Unlike the last one of any
+/// list recorded before.
+u32 next_independent_group() {
+    static std::atomic<u32> last{0};
+    u32 group = 0;
+    while (group == 0) group = last.fetch_add(1, std::memory_order_relaxed) + 1u;
+    return group;
 }
 
 /// Scratch the prepared draws of one window may hold at once.
@@ -1387,12 +1389,12 @@ void Replayer::hoist_window(const CommandStore& commands, usize first,
     // not inputs: a vertex shader reading a target needs a barrier first.
     // Every earlier prepared draw has recorded its pass C: the scratch they
     // used is free for this window (Frontend::lowered_scratch_rewind).
-    // A parallel-replay worker never rewinds the shared scratch: another
-    // worker's draws of this generation may still be reading it.
-    if (!parallel_ && hoisted_.empty()) f.lowered_scratch_rewind();
+    lowered_scratch_rewind();
     ReplayState sim = st;
     u64 bytes = 0;
     std::vector<std::pair<const Command*, ReplayState>> expanded;
+    hoist_replications_.clear();
+    const u32 resolves = next_independent_group();
     for (usize index = first; index < commands.size(); ++index) {
         const Command& command = commands[index];
         if (apply_state(command, sim)) continue;
@@ -1413,9 +1415,13 @@ void Replayer::hoist_window(const CommandStore& commands, usize first,
             if (bytes != 0 && bytes + expansion > kHoistWindowBytes) break;
             HoistedDraw prepared;
             hoist_prepare_ = &prepared;
+            independent_group_ = resolves;
+            const usize replications = hoist_replications_.size();
             current_command_ = &command;
             const bool taken = view_draw_gpu_assembled(sim, indexed, sim.pso, counts, nullptr);
             hoist_prepare_ = nullptr;
+            independent_group_ = 0;
+            if (!taken || !prepared.complete) hoist_replications_.resize(replications);
             if (taken && prepared.complete) {
                 bytes += prepared.bytes + expansion;
                 hoisted_.emplace(&command, std::move(prepared));
@@ -1594,6 +1600,7 @@ bool Replayer::view_stream_vertex_output(ReplayState& st, bool indexed, Pipeline
     const auto entries = so_entries(so, 0);
     for (u32 instance = 0; instance < draw.instance_count; ++instance) {
         ::vitreo::graphics::BackendDrawCall capture_draw{};
+        capture_draw.binds_samplers = capture_draw.binds_textures = false;  // they are in the tables
         capture_draw.pipeline = capture;
         capture_draw.topology = ::vitreo::graphics::BackendPrimitiveTopology::PointList;
         capture_draw.vertex_capture_buffer = records;
@@ -1840,6 +1847,22 @@ void Replayer::draw_view(ReplayState& st, bool indexed, const cmd::DrawIndexed& 
     const bool native_index16 = st.ib.format == DXGI_FORMAT_R16_UINT && counts.base_vertex >= 0;
     const bool native_index32 = st.ib.format == DXGI_FORMAT_R32_UINT &&
         counts.base_vertex >= 0 && counts.index_count % 3u == 0;
+    // What the vertex program of `pipeline` reads through a record.
+    const VertexRecord* record = nullptr;
+    // The pipeline that pipeline_variant forms with the vertex program this
+    // draw can run. @p reads becomes what that program reads through a record.
+    const auto plain_pipeline = [&](const VertexRecord*& reads) {
+        ::vitreo::graphics::BackendPipeline* const made =
+            pipeline_variant_memo(f, st, *pso, strides, statistics != nullptr);
+        if (made == nullptr) return made;
+        PipelineState* const program = vertex_program(
+            st, *pso,
+            pso->converted_vs_msl.empty() ? pso->vs->vertex_record : pso->converted_vs_record, reads);
+        if (program == pso) return made;
+        return program == nullptr
+                   ? nullptr
+                   : pipeline_variant_memo(f, st, *program, strides, statistics != nullptr);
+    };
     const auto resolve_native_indices = [&] {
         const u32 width = native_index32 ? 4u : 2u;
         const u64 bytes = (static_cast<u64>(counts.start_index) + counts.index_count) * width;
@@ -1886,7 +1909,7 @@ void Replayer::draw_view(ReplayState& st, bool indexed, const cmd::DrawIndexed& 
     // Triangle lists have no native restart. The native base addition and
     // the robust corner pull both produce a 32-bit vertex ID.
     if (pipeline == nullptr && corner == 3 && indexed && indirect == nullptr && counts.instance_count != 0 &&
-        switches::d3d12::use_native_instance_cull(counts.index_count, native_index32) &&
+        switches::d3d12::use_native_instance_cull() &&
         (native_index16 || (native_index32 && switches::d3d12::d3d12_native_instance_cull_r32.enabled())) &&
         pso->vertex_cull.instance_invariant.load(std::memory_order_relaxed) &&
         !strip_cut_of(gs).active && !switches::d3d12::use_cull_index(true) &&
@@ -1895,6 +1918,13 @@ void Replayer::draw_view(ReplayState& st, bool indexed, const cmd::DrawIndexed& 
         // are still pulled so each uses the original view's own bounds.
         if (resolve_native_indices()) {
             pipeline = f.native_instance_cull_variant(*pso);
+            if (pipeline != nullptr) {
+                PipelineState* const program = vertex_program(
+                    st, *pso, pso->vertex_cull.native_instance_record, record);
+                if (program != pso) {
+                    pipeline = program != nullptr ? f.native_instance_cull_variant(*program) : nullptr;
+                }
+            }
             if (pipeline != nullptr) {
                 native_instance_cull = true;
                 corner = 0;
@@ -1919,8 +1949,7 @@ void Replayer::draw_view(ReplayState& st, bool indexed, const cmd::DrawIndexed& 
             !pso->vertex_cull.instance_invariant.load(std::memory_order_relaxed));
     }
     if (pipeline == nullptr) {
-        pipeline = corner != 0 ? f.corner_variant(*pso, corner, false)
-                               : pipeline_variant_memo(f, st, *pso, strides, statistics != nullptr);
+        pipeline = corner != 0 ? f.corner_variant(*pso, corner, false) : plain_pipeline(record);
     }
     // A one-instance triangle list: an index pass culls its triangles and
     // the pipeline's ordinary indexed draw shades each vertex once
@@ -1928,6 +1957,7 @@ void Replayer::draw_view(ReplayState& st, bool indexed, const cmd::DrawIndexed& 
     // corner shading its vertex.
     ::vitreo::graphics::BackendPipeline* index_pipeline = nullptr;
     ::vitreo::graphics::BackendPipeline* indexed_pipeline = nullptr;
+    const VertexRecord* indexed_record = nullptr;
     // An instanced list: the index pass culls each instance's triangles and
     // writes instance * M + index; the decode draw, one instance drawn over
     // those indexes, takes the instance and the index apart again
@@ -1989,7 +2019,7 @@ void Replayer::draw_view(ReplayState& st, bool indexed, const cmd::DrawIndexed& 
          switches::d3d12::d3d12_cull_index.c_str() != nullptr)) {
         index_pipeline = f.cull_index_variant(*pso);
         if (index_pipeline != nullptr) {
-            indexed_pipeline = pipeline_variant_memo(f, st, *pso, strides, false);
+            indexed_pipeline = plain_pipeline(indexed_record);
         }
         if (indexed_pipeline == nullptr) index_pipeline = nullptr;
     }
@@ -2019,11 +2049,16 @@ void Replayer::draw_view(ReplayState& st, bool indexed, const cmd::DrawIndexed& 
         }
     }
     ::vitreo::graphics::BackendDrawCall call{};
+    call.binds_samplers = call.binds_textures = false;  // they are in the tables
     if (pipeline != nullptr) {
         call.pipeline = pipeline;
         call.topology = topology;
         call.vertex_buffer_strides = strides;  // a dynamic-stride pipeline's
-        if (!bind_vertex_streams(st, call, consume_indirect, counts.start_instance, 0,
+        // The capture of a statistics query pulls through the table.
+        const bool pulls_by_record =
+            record != nullptr && !record->streams.empty() && statistics == nullptr;
+        if (!pulls_by_record &&
+            !bind_vertex_streams(st, call, consume_indirect, counts.start_instance, 0,
                                  corner != 0 ? &corner_fetch : nullptr,
                                  native_instance_cull)) {
             if (preparing_instance_cull_) return;
@@ -2104,8 +2139,15 @@ void Replayer::draw_view(ReplayState& st, bool indexed, const cmd::DrawIndexed& 
         return;
     }
 
-    std::vector<u32> vs_push;
-    std::vector<u32> ps_push;
+    struct PushBlocks {
+        std::array<std::vector<u32>, 2>& kept;
+        std::array<std::vector<u32>, 2> blocks{std::move(kept)};
+        ~PushBlocks() { kept = std::move(blocks); }
+    } push_blocks{m_draw_push};
+    std::vector<u32>& vs_push = push_blocks.blocks[0];
+    std::vector<u32>& ps_push = push_blocks.blocks[1];
+    vs_push.clear();
+    ps_push.clear();
     const bool reuse_draw_payloads = switches::d3d12::d3d12_reuse_graphics_cbv_payloads.enabled() &&
         indirect == nullptr && !statistics && pso->view_instance_count <= 1 &&
         !parallel_ && !f.m_stage_capturing && current_command_ != nullptr &&
@@ -2115,6 +2157,16 @@ void Replayer::draw_view(ReplayState& st, bool indexed, const cmd::DrawIndexed& 
         note_stage_path(pso->vs);
         if (!preparing_instance_cull_) note_stage_path(pso->ps);
     }
+    // The bindings say all that the draw reaches, unless its vertex shader
+    // writes or another draw prepares what it reads. A cull index pass does,
+    // but the draw comes right after it, behind a barrier between the two.
+    const bool reach_known = !f.m_stage_capturing && !statistics && !preparing_instance_cull_ &&
+        instance_flags == nullptr &&
+        !pso->vs->declared.any_uav && !pso->vs->heap_window.writes;
+    const std::shared_ptr<::vitreo::graphics::GpuAccess> access =
+        reach_known ? pass_access(st) : nullptr;
+    const NoteReach reach(*this, access, reach_known ? st.pass_memo.unread_targets : nullptr);
+    if (reach_known) reach_input(st, indexed, indirect != nullptr);
     const bool vs_bound =
         uses_lowered_tables(pso->vs)
             ? bind_stage(st, STAGE_VERTEX, pso->vs, call.vertex_descriptor_tables,
@@ -2123,14 +2175,15 @@ void Replayer::draw_view(ReplayState& st, bool indexed, const cmd::DrawIndexed& 
                                   call.vertex_constant_buffers,
                                   call.vertex_constant_buffer_offsets, vs_push);
     const bool ps_bound =
-        preparing_instance_cull_ || !pso->ps.present ||
+        preparing_instance_cull_ || !pso->ps->present ||
         (uses_lowered_tables(pso->ps)
              ? bind_stage(st, STAGE_PIXEL, pso->ps, call.fragment_descriptor_tables,
                           ps_push, nullptr, reuse_draw_payloads)
              : bind_flat_constants(st, D3D12_SHADER_VISIBILITY_PIXEL, pso->ps,
                                    call.fragment_constant_buffers,
                                    call.fragment_constant_buffer_offsets, ps_push));
-    if (!vs_bound || !ps_bound) {
+    if (!vs_bound || !ps_bound ||
+        (record != nullptr && !bind_vertex_record(st, call, *record))) {
         d3d12_dropped("draw: bindings could not be resolved: skipped");
         return;
     }
@@ -2147,7 +2200,7 @@ void Replayer::draw_view(ReplayState& st, bool indexed, const cmd::DrawIndexed& 
         d3d12_dropped("draw: the vertex constant-buffer table was not bound");
         return;
     }
-    if (pso->ps.present && !uses_lowered_tables(pso->ps) &&
+    if (pso->ps->present && !uses_lowered_tables(pso->ps) &&
         !view_publish_flat_cbv(STAGE_PIXEL, pso->ps, call.fragment_constant_buffers,
                                call.fragment_constant_buffer_offsets,
                                call.fragment_descriptor_tables, ps_push)) {
@@ -2177,7 +2230,7 @@ void Replayer::draw_view(ReplayState& st, bool indexed, const cmd::DrawIndexed& 
             plan.capture ? plan.capture.get() : f.m_stats_null_capture.get();
         call.vertex_capture_buffer_offset = 0;
         call.fragment_statistics_buffer = statistics.get();
-        if (pso->ps.present && rasterized && !pso->statistics_pixels) {
+        if (pso->ps->present && rasterized && !pso->statistics_pixels) {
             statistics_unmeasured(st, 1u << ::vitreo::graphics::STAT_PS_INVOCATIONS,
                                   "PSInvocations of a pixel shader the "
                                   "counting translation cannot express");
@@ -2272,7 +2325,7 @@ void Replayer::draw_view(ReplayState& st, bool indexed, const cmd::DrawIndexed& 
             pass.first_vertex = 0;
             pass.vertex_capture_buffer = scratch;
             pass.vertex_capture_buffer_offset = scratch_offset;
-            if (!submit_draw(st, pass)) return;
+            if (!submit_draw(st, pass, access)) return;
             // The draw: one instance, the encoded indexes, the same table.
             ::vitreo::graphics::BackendDrawCall decoded = pass;
             decoded.pipeline = decode_pipeline;
@@ -2288,7 +2341,7 @@ void Replayer::draw_view(ReplayState& st, bool indexed, const cmd::DrawIndexed& 
             decoded.first_vertex = 0;
             decoded.instance_count = 1;
             decoded.barrier_before_vertex = true;
-            if (submit_draw(st, decoded)) {
+            if (submit_draw(st, decoded, access)) {
                 f.m_cull_index_draws.fetch_add(1, std::memory_order_relaxed);
                 if (::vitreo::graphics::frame_profile::enabled()) [[unlikely]] {
                     ::vitreo::graphics::frame_profile::note_internal("cull-index-instanced");
@@ -2312,7 +2365,7 @@ void Replayer::draw_view(ReplayState& st, bool indexed, const cmd::DrawIndexed& 
             pass.first_vertex = 0;
             pass.vertex_capture_buffer = scratch;
             pass.vertex_capture_buffer_offset = scratch_offset;
-            if (!submit_draw(st, pass)) return;
+            if (!submit_draw(st, pass, access)) return;
             // The draw: the list's own vertex streams, the indexes written.
             ::vitreo::graphics::BackendDrawCall indexed_call = call;
             indexed_call.pipeline = indexed_pipeline;
@@ -2322,7 +2375,9 @@ void Replayer::draw_view(ReplayState& st, bool indexed, const cmd::DrawIndexed& 
             indexed_call.vertex_buffer_offsets = {};
             indexed_call.vertex_buffer = nullptr;
             indexed_call.vertex_buffer_offset = 0;
-            if (!bind_vertex_streams(st, indexed_call, false, 0, 0, nullptr)) {
+            if (!bind_vertex_streams(st, indexed_call, false, 0, 0, nullptr) ||
+                (indexed_record != nullptr &&
+                 !bind_vertex_record(st, indexed_call, *indexed_record))) {
                 d3d12_dropped("draw: the vertex streams could not be bound: skipped");
                 return;
             }
@@ -2334,7 +2389,7 @@ void Replayer::draw_view(ReplayState& st, bool indexed, const cmd::DrawIndexed& 
             indexed_call.vertex_count = 0;
             indexed_call.first_vertex = 0;
             indexed_call.barrier_before_vertex = true;
-            if (submit_draw(st, indexed_call)) {
+            if (submit_draw(st, indexed_call, access)) {
                 f.m_cull_index_draws.fetch_add(1, std::memory_order_relaxed);
                 if (::vitreo::graphics::frame_profile::enabled()) [[unlikely]] {
                     ::vitreo::graphics::frame_profile::note_internal("cull-index");
@@ -2343,12 +2398,13 @@ void Replayer::draw_view(ReplayState& st, bool indexed, const cmd::DrawIndexed& 
             return;
         }
     }
-    if (submit_draw(st, call)) finish_statistics_draw(plan);
+    if (submit_draw(st, call, access)) finish_statistics_draw(plan);
 }
 
 bool Replayer::cull_index_scratch(u64 bytes, ::vitreo::graphics::BackendBuffer*& buffer,
                                   u64& offset) {
     constexpr u64 kChunkBytes = u64{8} << 20;
+    constexpr u64 kFirstCloseChunkBytes = u64{256} << 10;
     constexpr u64 kAlign = 256;
     const u64 generation = this->generation();
     if (generation == 0 || bytes == 0) return false;
@@ -2370,9 +2426,18 @@ bool Replayer::cull_index_scratch(u64 bytes, ::vitreo::graphics::BackendBuffer*&
                 break;
             }
         }
+        u64 size = std::max(kChunkBytes, (bytes + 0xFFFFFu) & ~u64{0xFFFFF});
+        if (!current.heap && translation_ != nullptr) {
+            // Closed lists hold theirs from Close until the GPU has run them,
+            // and a program closes hundreds ahead: each has what it needs.
+            size = std::max(std::clamp(current_size * 2u, kFirstCloseChunkBytes, kChunkBytes),
+                            std::bit_ceil(bytes));
+            auto& pool = *translation_->pool;
+            current = pool.take_chunk(f.m_backend, pool.scratch, size);
+        }
         if (!current.heap) {
             ::vitreo::graphics::BackendHeapDesc desc{};
-            desc.size = std::max(kChunkBytes, (bytes + 0xFFFFFu) & ~u64{0xFFFFF});
+            desc.size = size;
             desc.cpu_visible = false;
             desc.buffers_only = true;
             current.heap = f.m_backend.create_heap(desc);
@@ -2402,10 +2467,10 @@ void Replayer::dispatch_mesh(ReplayState& st, const cmd::DispatchMesh& d,
     st.layer_addend = 0;
     const PipelineState* pso = st.pso;
     if (pso != nullptr && !pso->compute && pso->mesh.active && pso->view_instance_count > 1 &&
-        (pso->vi_first == kViMeshRaster || (pso->vi_first == kViMesh && pso->mesh.as.present))) {
+        (pso->vi_first == kViMeshRaster || (pso->vi_first == kViMesh && pso->mesh.as->present))) {
         // ViewInstancingTier 3: the amplification shader (and a mesh shader
         // not reading SV_ViewID) runs once.
-        if (pso->mesh.ms_layout.device_staging || pso->mesh.ms_layout.raster_capture) {
+        if (pso->mesh.ms_layout->device_staging || pso->mesh.ms_layout->raster_capture) {
             // The view-instancing records hold threadgroup-staged outputs;
             // a device-staged or raster-captured mesh stage has neither.
             unimplemented("ExecuteCommandLists",
@@ -2434,9 +2499,9 @@ void Replayer::dispatch_mesh_view(ReplayState& st, const cmd::DispatchMesh& d,
         d3d12_dropped("DispatchMesh without a graphics root signature: skipped");
         return;
     }
-    const bool capture = pso->mesh.ms_layout.raster_capture;
-    const bool staged = pso->mesh.ms_layout.device_staging;
-    if (indirect != nullptr && (capture || (staged && pso->mesh.as.present))) {
+    const bool capture = pso->mesh.ms_layout->raster_capture;
+    const bool staged = pso->mesh.ms_layout->device_staging;
+    if (indirect != nullptr && (capture || (staged && pso->mesh.as->present))) {
         // Sized by the grid on the CPU (a raster capture's records, an
         // amplified staging scratch of kMeshSlotsPerObjectGroup slots per
         // object group): the counts are read with the ordered copy and wait
@@ -2461,6 +2526,7 @@ void Replayer::dispatch_mesh_view(ReplayState& st, const cmd::DispatchMesh& d,
     // A zero ThreadGroupCount launches nothing.
     if (indirect == nullptr && (d.x == 0 || d.y == 0 || d.z == 0)) return;
     ::vitreo::graphics::BackendDrawCall call{};
+    call.binds_samplers = call.binds_textures = false;  // they are in the tables
     ::vitreo::graphics::BackendMeshDraw mesh{};
     call.mesh = &mesh;
     call.pipeline = pso->mesh.pipeline.get();
@@ -2469,15 +2535,15 @@ void Replayer::dispatch_mesh_view(ReplayState& st, const cmd::DispatchMesh& d,
     mesh.statistics = mesh_record.get();
     std::shared_ptr<::vitreo::graphics::BackendBuffer> pixel_record;
     // A raster capture draws no pixel: pass C counts PSInvocations.
-    if (mesh_record && pso->ps.present && !capture) {
+    if (mesh_record && pso->ps->present && !capture) {
         pixel_record = statistics_record(st);
         call.fragment_statistics_buffer = pixel_record.get();
     }
-    const ::vitreo::graphics::DxbcMeshState& ms = pso->mesh.ms_layout.state;
-    const ::vitreo::graphics::DxbcMeshState& as = pso->mesh.as_layout.state;
+    const ::vitreo::graphics::DxbcMeshState& ms = pso->mesh.ms_layout->state;
+    const ::vitreo::graphics::DxbcMeshState& as = pso->mesh.as_layout->state;
     for (u32 k = 0; k < 3; ++k) {
         mesh.mesh_threads[k] = ms.threads[k];
-        if (pso->mesh.as.present) mesh.object_threads[k] = as.threads[k];
+        if (pso->mesh.as->present) mesh.object_threads[k] = as.threads[k];
     }
     if (indirect != nullptr) {
         mesh.indirect = indirect->buffer;
@@ -2494,8 +2560,8 @@ void Replayer::dispatch_mesh_view(ReplayState& st, const cmd::DispatchMesh& d,
     std::vector<std::pair<std::array<u32, 3>, std::array<u32, 3>>> chunks;  // origin, size
     if (staged && indirect == nullptr) {
         constexpr u64 kScratchBytes = 64ull << 20;
-        const u64 slot_bytes = u64{pso->mesh.ms_layout.device_staging_words()} * 4u;
-        const u64 unit = slot_bytes * (pso->mesh.as.present ? ::vitreo::graphics::kMeshSlotsPerObjectGroup : 1u);
+        const u64 slot_bytes = u64{pso->mesh.ms_layout->device_staging_words()} * 4u;
+        const u64 unit = slot_bytes * (pso->mesh.as->present ? ::vitreo::graphics::kMeshSlotsPerObjectGroup : 1u);
         const u64 per_chunk = std::max<u64>(1, kScratchBytes / unit);
         const u32 g[3] = {d.x, d.y, d.z};
         std::array<u32, 3> box{d.x, d.y, d.z};
@@ -2526,7 +2592,7 @@ void Replayer::dispatch_mesh_view(ReplayState& st, const cmd::DispatchMesh& d,
         // draws; group_origin.w carries 2 + the first one's word.
         const u64 slots_bytes = unit * box[0] * box[1] * box[2];
         const u64 counter_bytes =
-            pso->mesh.as.present ? (u64{chunks.size()} * 4u + 15u) / 16u * 16u : 0u;
+            pso->mesh.as->present ? (u64{chunks.size()} * 4u + 15u) / 16u * 16u : 0u;
         desc.byte_width = static_cast<usize>(slots_bytes + counter_bytes);
         desc.shader_resource = true;
         desc.unordered_access = true;
@@ -2547,10 +2613,10 @@ void Replayer::dispatch_mesh_view(ReplayState& st, const cmd::DispatchMesh& d,
     const bool bound =
         bind_stage(st, STAGE_MESH, pso->mesh.ms, call.vertex_descriptor_tables,
                    ms_push) &&
-        (!pso->mesh.as.present ||
+        (!pso->mesh.as->present ||
          bind_stage(st, STAGE_AMPLIFICATION, pso->mesh.as,
                     mesh.object_descriptor_tables, as_push)) &&
-        (!pso->ps.present ||
+        (!pso->ps->present ||
          bind_stage(st, STAGE_PIXEL, pso->ps, call.fragment_descriptor_tables,
                     ps_push));
     if (!bound) {
@@ -2741,7 +2807,76 @@ bool Replayer::apply_strip_cut(
     return true;
 }
 
-bool Replayer::submit_draw(ReplayState& st, ::vitreo::graphics::BackendDrawCall& call) {
+/// The render targets the list bound, rebuilt only when a view field it reads
+/// changed since the last draw.
+void Replayer::update_pass_memo(ReplayState& st) {
+    ReplayState::PassMemo& memo = st.pass_memo;
+    const u32 count = std::min<u32>(st.targets.count, 8u);
+    const auto key_of = [](const Descriptor& view) {
+        return ReplayState::PassTargetKey{view.resource, view.resource_serial, view.format,
+                                          view.most_detailed_mip, view.first_slice,
+                                          view.array_size, view.flags};
+    };
+    bool same = memo.valid && memo.count == count && memo.has_dsv == st.targets.has_dsv;
+    for (u32 index = 0; same && index < count; ++index) {
+        same = memo.keys[index] == key_of(st.targets.rtvs[index]);
+    }
+    if (same && st.targets.has_dsv) same = memo.keys[8] == key_of(st.targets.dsv);
+    if (!same) {
+        memo = ReplayState::PassMemo{};
+        memo.count = count;
+        memo.has_dsv = st.targets.has_dsv;
+        for (u32 index = 0; index < count; ++index) {
+            memo.keys[index] = key_of(st.targets.rtvs[index]);
+        }
+        if (st.targets.has_dsv) memo.keys[8] = key_of(st.targets.dsv);
+        ::vitreo::graphics::BackendRenderPassDesc& built = memo.pass;
+        built.preserve_color_contents = true;
+        for (u32 index = 0; index < count; ++index) {
+            const Descriptor& rtv = st.targets.rtvs[index];
+            Resource* r = resource(rtv.resource, rtv.resource_serial);
+            if (r == nullptr) continue;
+            if (r->texture3d) {
+                built.color_targets_3d[index] = r->texture3d.get();
+                built.color_levels[index] = rtv.most_detailed_mip;
+                built.color_depth_planes[index] = rtv.first_slice;
+                built.color_array_sizes[index] =
+                    rtv.array_size == 0xFFFFFFFFu ? 1u : rtv.array_size;
+            } else if (r->texture) {
+                built.color_targets[index] = r->texture.get();
+                const auto format = ::vitreo::graphics::pixel_format_from_dxgi(rtv.format);
+                built.color_formats[index] =
+                    format != r->texture->desc().pixel_format
+                        ? format
+                        : ::vitreo::graphics::PixelFormat::Unknown;
+                built.color_levels[index] = rtv.most_detailed_mip;
+                built.color_slices[index] = rtv.first_slice;
+                built.color_array_sizes[index] = std::max(1u, rtv.array_size);
+            } else {
+                continue;
+            }
+            memo.any_target = true;
+        }
+        if (st.targets.has_dsv) {
+            const Descriptor& dsv = st.targets.dsv;
+            Resource* r = resource(dsv.resource, dsv.resource_serial);
+            if (r != nullptr && r->texture) {
+                built.depth_stencil_target = r->texture.get();
+                built.depth_level = dsv.most_detailed_mip;
+                built.depth_slice = dsv.first_slice;
+                built.depth_array_size = std::max(1u, dsv.array_size);
+                memo.depth_read_only = (dsv.flags & D3D12_DSV_FLAG_READ_ONLY_DEPTH) != 0;
+                memo.stencil_read_only =
+                    (dsv.flags & D3D12_DSV_FLAG_READ_ONLY_STENCIL) != 0;
+                memo.any_target = true;
+            }
+        }
+        memo.valid = true;
+    }
+}
+
+bool Replayer::submit_draw(ReplayState& st, ::vitreo::graphics::BackendDrawCall& call,
+                           std::shared_ptr<const ::vitreo::graphics::GpuAccess> access) {
 
     const GraphicsState& gs = st.pso->graphics;
     // Rasterizer.
@@ -2803,75 +2938,14 @@ bool Replayer::submit_draw(ReplayState& st, ::vitreo::graphics::BackendDrawCall&
     call.depth_bias_slope_scale = gs.slope_scaled_depth_bias;
     call.depth_bias_clamp = gs.depth_bias_clamp;
     call.blend_color = st.blend_factor;
-    // Output merger: the render targets the list bound, rebuilt only when a
-    // view field it reads changed since the last draw (ReplayState::PassMemo).
-    ReplayState::PassMemo& memo = st.pass_memo;
-    {
-        const u32 count = std::min<u32>(st.targets.count, 8u);
-        const auto key_of = [](const Descriptor& view) {
-            return ReplayState::PassTargetKey{view.resource, view.resource_serial, view.format,
-                                              view.most_detailed_mip, view.first_slice,
-                                              view.array_size, view.flags};
-        };
-        bool same = memo.valid && memo.count == count && memo.has_dsv == st.targets.has_dsv;
-        for (u32 index = 0; same && index < count; ++index) {
-            same = memo.keys[index] == key_of(st.targets.rtvs[index]);
-        }
-        if (same && st.targets.has_dsv) same = memo.keys[8] == key_of(st.targets.dsv);
-        if (!same) {
-            memo = ReplayState::PassMemo{};
-            memo.count = count;
-            memo.has_dsv = st.targets.has_dsv;
-            for (u32 index = 0; index < count; ++index) {
-                memo.keys[index] = key_of(st.targets.rtvs[index]);
-            }
-            if (st.targets.has_dsv) memo.keys[8] = key_of(st.targets.dsv);
-            ::vitreo::graphics::BackendRenderPassDesc& built = memo.pass;
-            built.preserve_color_contents = true;
-            for (u32 index = 0; index < count; ++index) {
-                const Descriptor& rtv = st.targets.rtvs[index];
-                Resource* r = resource(rtv.resource, rtv.resource_serial);
-                if (r == nullptr) continue;
-                if (r->texture3d) {
-                    built.color_targets_3d[index] = r->texture3d.get();
-                    built.color_levels[index] = rtv.most_detailed_mip;
-                    built.color_depth_planes[index] = rtv.first_slice;
-                    built.color_array_sizes[index] =
-                        rtv.array_size == 0xFFFFFFFFu ? 1u : rtv.array_size;
-                } else if (r->texture) {
-                    built.color_targets[index] = r->texture.get();
-                    const auto format = ::vitreo::graphics::pixel_format_from_dxgi(rtv.format);
-                    built.color_formats[index] =
-                        format != r->texture->desc().pixel_format
-                            ? format
-                            : ::vitreo::graphics::PixelFormat::Unknown;
-                    built.color_levels[index] = rtv.most_detailed_mip;
-                    built.color_slices[index] = rtv.first_slice;
-                    built.color_array_sizes[index] = std::max(1u, rtv.array_size);
-                } else {
-                    continue;
-                }
-                memo.any_target = true;
-            }
-            if (st.targets.has_dsv) {
-                const Descriptor& dsv = st.targets.dsv;
-                Resource* r = resource(dsv.resource, dsv.resource_serial);
-                if (r != nullptr && r->texture) {
-                    built.depth_stencil_target = r->texture.get();
-                    built.depth_level = dsv.most_detailed_mip;
-                    built.depth_slice = dsv.first_slice;
-                    built.depth_array_size = std::max(1u, dsv.array_size);
-                    memo.depth_read_only = (dsv.flags & D3D12_DSV_FLAG_READ_ONLY_DEPTH) != 0;
-                    memo.stencil_read_only =
-                        (dsv.flags & D3D12_DSV_FLAG_READ_ONLY_STENCIL) != 0;
-                    memo.any_target = true;
-                }
-            }
-            memo.valid = true;
-        }
-    }
+    update_pass_memo(st);
+    const ReplayState::PassMemo& memo = st.pass_memo;
     ::vitreo::graphics::BackendRenderPassDesc pass = memo.pass;
     pass.occlusion_counter = st.occlusion.get();
+    if (access == nullptr && ::vitreo::graphics::frame_profile::enabled()) [[unlikely]] {
+        ::vitreo::graphics::frame_profile::note_internal("gpu-reach:undeclared-draw");
+    }
+    pass.access = std::move(access);
     const bool any_target = memo.any_target;
     const bool depth_read_only = memo.depth_read_only;
     const bool stencil_read_only = memo.stencil_read_only;
@@ -2954,6 +3028,8 @@ bool Replayer::bind_flat_constants(
     const auto visible = [&](u32 vis) {
         return vis == D3D12_SHADER_VISIBILITY_ALL || vis == visibility;
     };
+    // Constants are all that this stage reads, and it writes nothing.
+    const bool noted = reach_ != nullptr && visibility == D3D12_SHADER_VISIBILITY_VERTEX;
     const auto note = [&](u32 slot, ::vitreo::graphics::BackendBuffer* buffer,
                           u64 offset, u32 vectors) {
         if (slot >= slots || buffer == nullptr) return;
@@ -3004,6 +3080,7 @@ bool Replayer::bind_flat_constants(
             if (!f.resolve_va(arg->va, 0, buffer, offset)) {
                 break;
             }
+            if (noted) reach_va(arg->va, false);
             note(parameter.shader_register, buffer, offset,
                  f.buffer_words_from_va(arg->va) / 4u);
             break;
@@ -3037,6 +3114,7 @@ bool Replayer::bind_flat_constants(
                                       descriptor.num_elements, buffer, offset)) {
                         continue;
                     }
+                    if (noted) reach_view(descriptor, {.type = DescriptorType::Cbv});
                     note(reg, buffer, offset, descriptor.num_elements / 16u);
                 }
             }
@@ -3060,6 +3138,11 @@ bool Replayer::bind_flat_constants(
     }
     return true;
 }
+
+namespace {
+/// Threads of a vitreo_ia_replicate threadgroup.
+constexpr u32 kReplicateThreads = 256;
+}  // namespace
 
 bool Replayer::assemble_on_gpu(
     ReplayState& st, bool indexed, const ::vitreo::graphics::BackendIndirectArgs& indirect,
@@ -3149,8 +3232,8 @@ bool Replayer::assemble_on_gpu(
     u64 id_offset = 0;
     u64 record_offset = 0;
     const bool pooled = (tess ? tessellation_pooled(st) : !pso->geometry.active) &&
-                        f.lowered_scratch(id_bytes, id_target, id_offset) &&
-                        f.lowered_scratch(record_bytes_total, record_target, record_offset);
+                        lowered_scratch(id_bytes, id_target, id_offset) &&
+                        lowered_scratch(record_bytes_total, record_target, record_offset);
     if (!pooled) {
         id_offset = 0;
         record_offset = 0;
@@ -3220,34 +3303,29 @@ bool Replayer::assemble_on_gpu(
     resolve.buffers[::vitreo::graphics::IA_RESOLVE_OUT_INDEX] = resolved.get();
     resolve.buffers[::vitreo::graphics::IA_RESOLVE_CAPTURE_INDEX] = record_target;
     resolve.buffer_offsets[::vitreo::graphics::IA_RESOLVE_CAPTURE_INDEX] = record_offset;
+    resolve.independent_group = independent_group_;
     if (!f.m_backend.dispatch(resolve)) {
         d3d12_dropped("indirect geometry / tessellation draw: the resolve was "
                    "refused");
         return false;
     }
     if (replicate != nullptr) {
-        const u32 vpp = group;
-        constexpr u32 kThreads = 256;
-        ::vitreo::graphics::BackendDispatchCall rest{};
-        rest.pipeline = replicate;
-        rest.threads_per_group_x = kThreads;
-        rest.threads_per_group_y = rest.threads_per_group_z = 1;
-        rest.group_count_x = static_cast<u32>(
-            std::clamp<u64>((u64{primitive_capacity} + kThreads - 1) / kThreads, 1, 1024));
-        rest.group_count_y = rest.group_count_z = 1;
-        rest.constants = &vpp;
-        rest.constants_size = sizeof(vpp);
-        rest.buffers[::vitreo::graphics::IA_REPLICATE_IDS_INDEX] = id_target;
-        rest.buffer_offsets[::vitreo::graphics::IA_REPLICATE_IDS_INDEX] = id_offset;
-        rest.buffers[::vitreo::graphics::IA_REPLICATE_OUT_INDEX] = resolved.get();
-        if (!f.m_backend.dispatch(rest)) {
-            d3d12_dropped("indirect geometry / tessellation draw: the instance "
-                       "replication was refused");
+        const IdReplication rest{
+            replicate, id_target, id_offset, resolved.get(), group,
+            static_cast<u32>(std::clamp<u64>(
+                (u64{primitive_capacity} + kReplicateThreads - 1) / kReplicateThreads, 1, 1024))};
+        if (hoist_prepare_ != nullptr && tess) {
+            // After the resolves of the whole run (hoist_expansions).
+            hoist_replications_.push_back(rest);
+        } else if (!replicate_ids(rest, 0)) {
             return false;
         }
     }
-    f.m_lowered_feedback.push_back(
-        {resolved, generation()});
+    if (translation_ != nullptr) {
+        translation_->lowered_feedback.push_back(resolved);
+    } else {
+        f.add_lowered_feedback(resolved, generation());
+    }
 
     // PIPELINE_STATISTICS: the input assembly of the same argument block,
     // counted on the GPU (vitreo_ia_resolve + vitreo_stats_vertices).
@@ -3273,6 +3351,26 @@ bool Replayer::assemble_on_gpu(
     return true;
 }
 
+/// assemble_on_gpu: the primitive ids of every instance past the first.
+bool Replayer::replicate_ids(const IdReplication& r, u32 independent_group) {
+    ::vitreo::graphics::BackendDispatchCall call{};
+    call.pipeline = r.kernel;
+    call.threads_per_group_x = kReplicateThreads;
+    call.threads_per_group_y = call.threads_per_group_z = 1;
+    call.group_count_x = r.groups;
+    call.group_count_y = call.group_count_z = 1;
+    call.constants = &r.vertices_per_primitive;
+    call.constants_size = sizeof(r.vertices_per_primitive);
+    call.buffers[::vitreo::graphics::IA_REPLICATE_IDS_INDEX] = r.ids;
+    call.buffer_offsets[::vitreo::graphics::IA_REPLICATE_IDS_INDEX] = r.ids_offset;
+    call.buffers[::vitreo::graphics::IA_REPLICATE_OUT_INDEX] = r.resolved;
+    call.independent_group = independent_group;
+    if (f.m_backend.dispatch(call)) return true;
+    d3d12_dropped("indirect geometry / tessellation draw: the instance "
+               "replication was refused");
+    return false;
+}
+
 bool Replayer::tessellation_pooled(const ReplayState& st) const {
     const PipelineState* pso = st.pso;
     return pso->tessellation.active && !pso->geometry.active && !pso->stream_output.active &&
@@ -3293,6 +3391,7 @@ bool Replayer::capture_on_gpu(
     // the argument block the resolve copied (instances 0 when dropped), or
     // the counts of `known` (assemble_known: never indexed).
     ::vitreo::graphics::BackendDrawCall call{};
+    call.binds_samplers = call.binds_textures = false;  // they are in the tables
     call.pipeline = capture;
     call.topology = ::vitreo::graphics::BackendPrimitiveTopology::PointList;
     call.vertex_capture_buffer = records;
@@ -3493,7 +3592,7 @@ bool Replayer::lowered_input_topology(LoweredDraw& s) {
 void Replayer::lowered_note_uncounted_pixels(LoweredDraw& s) {
     ReplayState& st = s.st;
     PipelineState*& pso = s.pso;
-    if (pso->ps.present && !pso->statistics_pixels) {
+    if (pso->ps->present && !pso->statistics_pixels) {
         statistics_unmeasured(st, 1u << ::vitreo::graphics::STAT_PS_INVOCATIONS,
                               "PSInvocations of a pixel shader the "
                               "counting translation cannot express");
@@ -3517,7 +3616,32 @@ void Replayer::lowered_note_uncounted_pixels(LoweredDraw& s) {
 ::vitreo::graphics::BackendBuffer* Replayer::lowered_make_small(LoweredDraw& s,
                                                               const void* data, usize bytes) {
     auto block = f.take_lowered_small(data, bytes);
-    return block ? s.small.keep(f, std::move(block)) : nullptr;
+    if (!block) return nullptr;
+    if (translation_ != nullptr) {
+        // They serve another list once this one has run.
+        translation_->once = true;
+        return translation_->lowered_small.emplace_back(std::move(block)).get();
+    }
+    return s.small.keep(f, std::move(block));
+}
+
+bool Replayer::lowered_scratch(u64 bytes, ::vitreo::graphics::BackendBuffer*& buffer,
+                               u64& offset) {
+    if (translation_ == nullptr) return f.lowered_scratch(bytes, buffer, offset);
+    if (!f.translated_scratch(scratch_, bytes, buffer, offset)) return false;
+    translation_->shared_scratch = true;
+    return true;
+}
+
+void Replayer::lowered_scratch_rewind() {
+    if (!hoisted_.empty()) return;
+    if (translation_ != nullptr) {
+        scratch_ = {};
+    } else if (!parallel_) {
+        // A parallel-replay worker never rewinds the shared scratch: another
+        // worker's draws of this generation may still be reading it.
+        f.lowered_scratch_rewind();
+    }
 }
 
 /// assemble_on_gpu for a draw without an index buffer whose counts the CPU
@@ -3594,6 +3718,13 @@ bool Replayer::lowered_assemble_cpu(LoweredDraw& s) {
     } else {
         if (st.ib.va == 0) {
             d3d12_dropped("indexed draw with no index buffer: skipped");
+            return false;
+        }
+        if (translation_ != nullptr) {
+            // The application may write the indexes until it executes the
+            // list (view_draw_gpu_assembled): replayed then.
+            translation_->refusal = "close-fallback:index-read";
+            if (t_parallel_replay_abort != nullptr) *t_parallel_replay_abort = true;
             return false;
         }
         const bool index32 = st.ib.format == DXGI_FORMAT_R32_UINT;
@@ -3822,7 +3953,10 @@ bool Replayer::lowered_attach_counters(ReplayState& st,
 }
 
 ::vitreo::graphics::BackendComputePipeline* Replayer::lowered_ensure(
-    std::shared_ptr<::vitreo::graphics::BackendComputePipeline>& slot, const CompiledShader& shader) {
+    PipelineState& pso, std::shared_ptr<::vitreo::graphics::BackendComputePipeline>& slot,
+    const CompiledShader& shader) {
+    // Translate workers draw with one pipeline at once.
+    std::lock_guard<std::recursive_mutex> hold(f.variant_mutex(pso));
     if (!slot) {
         ::vitreo::graphics::BackendComputePipelineDesc desc{};
         desc.compute_shader_msl = shader.msl;
@@ -3881,6 +4015,7 @@ bool Replayer::lowered_per_vertex_pass(LoweredDraw& s, ::vitreo::graphics::Backe
                                            topology);
     if (pipeline == nullptr) return false;
     ::vitreo::graphics::BackendDrawCall draw{};
+    draw.binds_samplers = draw.binds_textures = false;  // they are in the tables
     draw.pipeline = pipeline;
     draw.topology = topology;
     draw.vertex_count = static_cast<u32>(primitives * n);
@@ -3930,7 +4065,7 @@ bool Replayer::lowered_draw_produced(LoweredDraw& s, ::vitreo::graphics::Backend
     if (!pso->geometry.active) return true;
     const PipelineState::GeometryProgram& program = pso->geometry;
     ::vitreo::graphics::BackendComputePipeline* kernel =
-        lowered_ensure(pso->geometry.pipeline, program.kernel);
+        lowered_ensure(*pso, pso->geometry.pipeline, program.kernel);
     if (kernel == nullptr) return false;
     u32 streams = 0;
     for (u32 stream = 0; stream < 4; ++stream) {
@@ -3972,6 +4107,8 @@ bool Replayer::lowered_draw_produced(LoweredDraw& s, ::vitreo::graphics::Backend
     ::vitreo::graphics::BackendBuffer* counter =
         lowered_make(s, counter_bytes, control.data(), false);
     if (expanded == nullptr || counter == nullptr) return false;
+    // The kernel counts on from the control words written here.
+    if (translation_ != nullptr) translation_->once = true;
     if (gpu_count != nullptr &&
         !f.m_backend.copy_buffer_region(
             counter, ::vitreo::graphics::kGsControlInvocationLimit * sizeof(u32),
@@ -3991,9 +4128,9 @@ bool Replayer::lowered_draw_produced(LoweredDraw& s, ::vitreo::graphics::Backend
     dispatch.pipeline = kernel;
     dispatch.group_count_x = static_cast<u32>(invocations);
     dispatch.group_count_y = dispatch.group_count_z = 1;
-    dispatch.threads_per_group_x = program.kernel.threads_x;
-    dispatch.threads_per_group_y = program.kernel.threads_y;
-    dispatch.threads_per_group_z = program.kernel.threads_z;
+    dispatch.threads_per_group_x = program.kernel->threads_x;
+    dispatch.threads_per_group_y = program.kernel->threads_y;
+    dispatch.threads_per_group_z = program.kernel->threads_z;
     std::vector<u32> push;
     if (!lowered_bind_cbs(st, dispatch, D3D12_SHADER_VISIBILITY_GEOMETRY, program.kernel,
                   push)) {
@@ -4082,6 +4219,7 @@ bool Replayer::lowered_geometry_raster(LoweredDraw& s, const GeometryExpansion& 
                                            pso->geometry.passthrough, topology);
     if (pipeline == nullptr) return false;
     ::vitreo::graphics::BackendDrawCall draw{};
+    draw.binds_samplers = draw.binds_textures = false;  // they are in the tables
     draw.pipeline = pipeline;
     draw.topology = topology;
     draw.vertex_count = static_cast<u32>(invocations *
@@ -4130,6 +4268,7 @@ bool Replayer::lowered_capture_instance(LoweredDraw& s, u32 instance) {
         return bind_vertex_streams(st, call, true, d.start_instance, instance);
     };
     ::vitreo::graphics::BackendDrawCall capture_draw{};
+    capture_draw.binds_samplers = capture_draw.binds_textures = false;  // they are in the tables
     capture_draw.pipeline = capture;
     // A capture runs every vertex once. Metal drops the tail of an
     // incomplete primitive, and adjacency has no topology here; the
@@ -4215,6 +4354,7 @@ bool Replayer::lowered_vertex_cull_pass(LoweredDraw& s, u32 record_offset) {
         topology);
     if (pipeline == nullptr) return false;
     ::vitreo::graphics::BackendDrawCall draw{};
+    draw.binds_samplers = draw.binds_textures = false;  // they are in the tables
     draw.pipeline = pipeline;
     draw.topology = topology;
     draw.vertex_count = primitives * group;
@@ -4237,7 +4377,7 @@ bool Replayer::lowered_vertex_cull_pass(LoweredDraw& s, u32 record_offset) {
     draw.vertex_constants = passthrough_push.data();
     draw.vertex_constants_size = passthrough_push.size() * sizeof(u32);
     std::vector<u32> pixel_push;
-    if (pso->ps.present &&
+    if (pso->ps->present &&
         !bind_stage(st, STAGE_PIXEL, pso->ps,
                     draw.fragment_descriptor_tables, pixel_push)) {
         return false;
@@ -4248,32 +4388,25 @@ bool Replayer::lowered_vertex_cull_pass(LoweredDraw& s, u32 record_offset) {
     return true;
 }
 
-/// draw_lowered: the hull kernel and the software tessellator over one
-/// instance's patches, then lowered_domain (per view at kViDomain).
-bool Replayer::lowered_tessellate(LoweredDraw& s, u32 record_offset, u32& hull_runs) {
+/// lowered_tessellate: the memory of one instance's patches and the control
+/// words of their hull kernel.
+bool Replayer::lowered_tess_begin(LoweredDraw& s, LoweredTess& t, u32& hull_runs) {
     constexpr u64 kMaxBytes = 256ull << 20;
     ReplayState& st = s.st;
     PipelineState*& pso = s.pso;
-    const u32 group = s.group;
     const u32 primitives = s.primitives;
-    ::vitreo::graphics::BackendBuffer* const records = s.records;
-    ::vitreo::graphics::BackendBuffer* const id_buffer = s.id_buffer;
-    std::shared_ptr<::vitreo::graphics::BackendBuffer>& resolved = s.resolved;
     // A hull kernel run for a view after the first: "For the stages X
     // and later, view instances increase those stages' pipeline
     // statistics" (count_lowered_input counted the first).
-    if (hull_runs++ > 0 && !resolved) {
+    if (hull_runs++ > 0 && !s.resolved) {
         add_statistic(st, ::vitreo::graphics::STAT_HS_INVOCATIONS, primitives);
     }
     const PipelineState::TessellationProgram& program = pso->tessellation;
-    ::vitreo::graphics::BackendComputePipeline* hull =
-        lowered_ensure(pso->tessellation.hull_pipeline, program.hull);
+    t.hull = lowered_ensure(*pso, pso->tessellation.hull_pipeline, program.hull);
     ::vitreo::graphics::BackendComputePipeline* domain_kernel =
-        lowered_ensure(pso->tessellation.domain_pipeline, program.domain_stage);
-    ::vitreo::graphics::BackendComputePipeline* patch = nullptr;
-    ::vitreo::graphics::BackendComputePipeline* scan = nullptr;
-    if (hull == nullptr || domain_kernel == nullptr ||
-        !f.tessellator_kernels(patch, scan)) {
+        lowered_ensure(*pso, pso->tessellation.domain_pipeline, program.domain_stage);
+    if (t.hull == nullptr || domain_kernel == nullptr ||
+        !f.tessellator_kernels(t.patch, t.scan)) {
         d3d12_dropped("tessellated draw: a kernel is unavailable");
         return false;
     }
@@ -4288,12 +4421,34 @@ bool Replayer::lowered_tessellate(LoweredDraw& s, u32 record_offset, u32& hull_r
         d3d12_dropped("tessellated draw: a pass would exceed the size limit");
         return false;
     }
+    const ::vitreo::graphics::tess::TessPatchBound bound{program.patch_points,
+                                                         program.patch_indices};
+    t.out_vertices = program.output_primitive == 1u   ? 1u
+                             : program.output_primitive == 2u ? 2u
+                                                              : 3u;
+    t.ds_vec4s =
+        static_cast<u32>(std::max<usize>(program.domain_records.size(), 1));
+    t.point_capacity =
+        primitives * std::max(bound.points, 1u);
+    t.index_capacity =
+        primitives * std::max(bound.indices, 1u);
+    const u64 point_bytes = static_cast<u64>(t.point_capacity) * 16u;
+    const u64 index_bytes =
+        (static_cast<u64>(t.index_capacity) + t.index_capacity / t.out_vertices + 1u) *
+        4u;
+    const u64 domain_bytes =
+        static_cast<u64>(t.point_capacity) * t.ds_vec4s * 16u;
+    if (point_bytes > kMaxBytes || index_bytes > kMaxBytes ||
+        domain_bytes > kMaxBytes) {
+        d3d12_dropped("tessellated draw: a pass would exceed the size limit");
+        return false;
+    }
     std::array<u32, ::vitreo::graphics::kHullControlWords> hull_control{};
     hull_control[1] = 2u;
-    hull_control[4] = group;
+    hull_control[4] = s.group;
     hull_control[5] = program.cp_record_vec4s;
     hull_control[6] = program.pc_record_vec4s;
-    if (resolved) {
+    if (s.resolved) {
         // GPU-counted patches: those past [9] return, SV_PrimitiveID is
         // the patch modulo [10] (both copied from the resolve below).
         hull_control[::vitreo::graphics::kHullControlFlags] = 3u;
@@ -4305,179 +4460,155 @@ bool Replayer::lowered_tessellate(LoweredDraw& s, u32 record_offset, u32& hull_r
     const auto storage = [&](u64 bytes, u64& offset) -> ::vitreo::graphics::BackendBuffer* {
         ::vitreo::graphics::BackendBuffer* buffer = nullptr;
         bytes = std::max<u64>(bytes, 16u);
-        if (pooled && f.lowered_scratch(bytes, buffer, offset)) return buffer;
+        if (pooled && lowered_scratch(bytes, buffer, offset)) return buffer;
         offset = 0;
         return lowered_make(s, bytes, nullptr, false);
     };
-    LoweredTess t{};
-    ::vitreo::graphics::BackendBuffer* cp_out = storage(cp_bytes, t.cp_offset);
-    ::vitreo::graphics::BackendBuffer* pc_out = storage(pc_bytes, t.pc_offset);
-    u64 factors_offset = 0;
-    ::vitreo::graphics::BackendBuffer* factors = storage(factor_bytes, factors_offset);
-    ::vitreo::graphics::BackendBuffer* hull_words =
-        lowered_make_small(s, hull_control.data(), sizeof(hull_control));
-    if (cp_out == nullptr || pc_out == nullptr || factors == nullptr ||
-        hull_words == nullptr) {
+    t.cp_out = storage(cp_bytes, t.cp_offset);
+    t.pc_out = storage(pc_bytes, t.pc_offset);
+    t.factors = storage(factor_bytes, t.factors_offset);
+    t.hull_words = lowered_make_small(s, hull_control.data(), sizeof(hull_control));
+    t.counts = storage(static_cast<u64>(primitives) * 8u, t.counts_offset);
+    t.points = storage(point_bytes, t.points_offset);
+    t.connectivity = storage(index_bytes, t.connectivity_offset);
+    t.domain_records = storage(domain_bytes, t.domain_offset);
+    std::array<u32, ::vitreo::graphics::tess::TESS_BLOCK_WORDS> block_init{};
+    block_init[::vitreo::graphics::kDomainControlCpStride] = program.cp_record_vec4s;
+    block_init[::vitreo::graphics::kDomainControlPcStride] = program.pc_record_vec4s;
+    t.block = lowered_make_small(s, block_init.data(), sizeof(block_init));
+    t.args = lowered_make_small(s, nullptr, 0);
+    static_assert(sizeof(hull_control) <= Frontend::kLoweredSmallBytes &&
+                  sizeof(block_init) <= Frontend::kLoweredSmallBytes &&
+                  ::vitreo::graphics::tess::TESS_ARGS_WORDS * sizeof(u32) <=
+                      Frontend::kLoweredSmallBytes);
+    if (t.cp_out == nullptr || t.pc_out == nullptr || t.factors == nullptr ||
+        t.hull_words == nullptr || t.counts == nullptr || t.points == nullptr ||
+        t.connectivity == nullptr || t.domain_records == nullptr || t.block == nullptr ||
+        t.args == nullptr) {
         return false;
     }
-    if (resolved &&
-        (!f.m_backend.copy_buffer_region(
-             hull_words, ::vitreo::graphics::kHullControlPatchLimit * 4u,
-             resolved.get(), ::vitreo::graphics::IA_RESOLVED_PRIMITIVES * 4u, 4u) ||
-         !f.m_backend.copy_buffer_region(
-             hull_words, ::vitreo::graphics::kHullControlPatchesPerInstance * 4u,
-             resolved.get(),
-             ::vitreo::graphics::IA_RESOLVED_PRIMITIVES_PER_INSTANCE * 4u, 4u))) {
-        return false;
-    }
+    // {all patches, patches of an instance}: neighbours in both blocks.
+    static_assert(::vitreo::graphics::IA_RESOLVED_PRIMITIVES_PER_INSTANCE ==
+                      ::vitreo::graphics::IA_RESOLVED_PRIMITIVES + 1 &&
+                  ::vitreo::graphics::kHullControlPatchesPerInstance ==
+                      ::vitreo::graphics::kHullControlPatchLimit + 1);
+    return !s.resolved ||
+           f.m_backend.copy_buffer_region(
+               t.hull_words, ::vitreo::graphics::kHullControlPatchLimit * 4u,
+               s.resolved.get(), ::vitreo::graphics::IA_RESOLVED_PRIMITIVES * 4u, 8u);
+}
+
+/// lowered_tessellate: the control points, patch constants and factors.
+bool Replayer::lowered_tess_hull(LoweredDraw& s, const LoweredTess& t, u32 record_offset) {
+    ReplayState& st = s.st;
+    const PipelineState::TessellationProgram& program = s.pso->tessellation;
     ::vitreo::graphics::BackendDispatchCall hull_call{};
-    hull_call.pipeline = hull;
-    hull_call.group_count_x = primitives;
+    hull_call.pipeline = t.hull;
+    hull_call.group_count_x = s.primitives;
     hull_call.group_count_y = hull_call.group_count_z = 1;
-    hull_call.threads_per_group_x = program.hull.threads_x;
-    hull_call.threads_per_group_y = program.hull.threads_y;
-    hull_call.threads_per_group_z = program.hull.threads_z;
+    hull_call.threads_per_group_x = program.hull->threads_x;
+    hull_call.threads_per_group_y = program.hull->threads_y;
+    hull_call.threads_per_group_z = program.hull->threads_z;
     std::vector<u32> hull_push;
     if (!lowered_bind_cbs(st, hull_call, D3D12_SHADER_VISIBILITY_HULL, program.hull,
                   hull_push)) {
         return false;
     }
     constexpr unsigned base = ::vitreo::graphics::BACKEND_GS_EXPANSION_BUFFER_BASE;
-    hull_call.buffers[base + 0] = records;
+    hull_call.buffers[base + 0] = s.records;
     hull_call.buffer_offsets[base + 0] = record_offset;
-    hull_call.buffers[base + 1] = cp_out;
+    hull_call.buffers[base + 1] = t.cp_out;
     hull_call.buffer_offsets[base + 1] = t.cp_offset;
-    hull_call.buffers[base + 2] = hull_words;
-    hull_call.buffers[base + 3] = id_buffer;
+    hull_call.buffers[base + 2] = t.hull_words;
+    hull_call.buffers[base + 3] = s.id_buffer;
     hull_call.buffer_offsets[base + 3] = s.id_offset;
-    hull_call.buffers[base + 4] = pc_out;
+    hull_call.buffers[base + 4] = t.pc_out;
     hull_call.buffer_offsets[base + 4] = t.pc_offset;
-    hull_call.buffers[base + 5] = factors;
-    hull_call.buffer_offsets[base + 5] = factors_offset;
+    hull_call.buffers[base + 5] = t.factors;
+    hull_call.buffer_offsets[base + 5] = t.factors_offset;
     if (!lowered_attach_counters(st, hull_call, D3D12_SHADER_VISIBILITY_HULL,
                          program.hull)) {
         return false;
     }
-    if (!f.m_backend.dispatch(hull_call)) return false;
+    hull_call.independent_group = independent_group_;
+    return f.m_backend.dispatch(hull_call);
+}
 
-    const ::vitreo::graphics::tess::TessPatchBound bound{program.patch_points,
-                                                         program.patch_indices};
-    const u32 out_vertices = program.output_primitive == 1u   ? 1u
-                             : program.output_primitive == 2u ? 2u
-                                                              : 3u;
-    const u32 ds_vec4s =
-        static_cast<u32>(std::max<usize>(program.domain_records.size(), 1));
-    const u32 point_capacity =
-        primitives * std::max(bound.points, 1u);
-    const u32 index_capacity =
-        primitives * std::max(bound.indices, 1u);
-    const u64 point_bytes = static_cast<u64>(point_capacity) * 16u;
-    const u64 index_bytes =
-        (static_cast<u64>(index_capacity) + index_capacity / out_vertices + 1u) *
-        4u;
-    const u64 domain_bytes =
-        static_cast<u64>(point_capacity) * ds_vec4s * 16u;
-    if (point_bytes > kMaxBytes || index_bytes > kMaxBytes ||
-        domain_bytes > kMaxBytes) {
-        d3d12_dropped("tessellated draw: a pass would exceed the size limit");
-        return false;
-    }
-    u64 counts_offset = 0;
-    ::vitreo::graphics::BackendBuffer* counts =
-        storage(static_cast<u64>(primitives) * 8u, counts_offset);
-    ::vitreo::graphics::BackendBuffer* points = storage(point_bytes, t.points_offset);
-    ::vitreo::graphics::BackendBuffer* connectivity =
-        storage(index_bytes, t.connectivity_offset);
-    ::vitreo::graphics::BackendBuffer* domain_records = storage(domain_bytes, t.domain_offset);
-    std::array<u32, ::vitreo::graphics::tess::TESS_BLOCK_WORDS> block_init{};
-    block_init[::vitreo::graphics::kDomainControlCpStride] = program.cp_record_vec4s;
-    block_init[::vitreo::graphics::kDomainControlPcStride] = program.pc_record_vec4s;
-    ::vitreo::graphics::BackendBuffer* block =
-        lowered_make_small(s, block_init.data(), sizeof(block_init));
-    ::vitreo::graphics::BackendBuffer* args =
-        lowered_make_small(s, nullptr, 0);
-    static_assert(sizeof(hull_control) <= Frontend::kLoweredSmallBytes &&
-                  sizeof(block_init) <= Frontend::kLoweredSmallBytes &&
-                  ::vitreo::graphics::tess::TESS_ARGS_WORDS * sizeof(u32) <=
-                      Frontend::kLoweredSmallBytes);
-    if (counts == nullptr || points == nullptr || connectivity == nullptr ||
-        domain_records == nullptr || block == nullptr || args == nullptr) {
-        return false;
-    }
+/// lowered_tessellate: the tessellator over every patch: its counts (mode 0),
+/// or its points and indices where the scan put them (mode 1).
+bool Replayer::lowered_tess_patches(LoweredDraw& s, const LoweredTess& t, u32 mode) {
+    const PipelineState::TessellationProgram& program = s.pso->tessellation;
+    ::vitreo::graphics::BackendBuffer* const resolved = s.resolved.get();
     ::vitreo::graphics::tess::TessPatchParams params{};
+    params.mode = mode;
     params.domain = program.tess_domain;
     params.partitioning = program.partitioning;
     params.output_primitive = program.output_primitive;
-    params.patches = primitives;
-    params.patches_per_instance = primitives;
+    params.patches = s.primitives;
+    params.patches_per_instance = s.primitives;
     // GPU-counted: patches past the resolved count are empty, and the
     // per-instance count comes from the same block ({all, per instance}
     // are its first two words).
-    params.count_mode = resolved ? 1u : 0u;
-    params.write_primitive_ids = pso->geometry.active ? 1u : 0u;
+    params.count_mode = resolved != nullptr ? 1u : 0u;
+    params.write_primitive_ids = s.pso->geometry.active ? 1u : 0u;
     params.factor_words = ::vitreo::graphics::kTessFactorWords;
-    params.point_capacity = point_capacity;
-    params.index_capacity = index_capacity;
-    ::vitreo::graphics::BackendDispatchCall tess_call{};
-    tess_call.pipeline = patch;
-    tess_call.threads_per_group_x = 32;
-    tess_call.group_count_x = (primitives + 31u) / 32u;
-    tess_call.group_count_y = tess_call.group_count_z = 1;
-    tess_call.constants = &params;
-    tess_call.constants_size = sizeof(params);
-    tess_call.buffers[::vitreo::graphics::tess::TESS_FACTORS_INDEX] = factors;
-    tess_call.buffer_offsets[::vitreo::graphics::tess::TESS_FACTORS_INDEX] = factors_offset;
-    tess_call.buffers[::vitreo::graphics::tess::TESS_COUNTS_INDEX] = counts;
-    tess_call.buffer_offsets[::vitreo::graphics::tess::TESS_COUNTS_INDEX] = counts_offset;
-    tess_call.buffers[::vitreo::graphics::tess::TESS_POINTS_INDEX] = points;
-    tess_call.buffer_offsets[::vitreo::graphics::tess::TESS_POINTS_INDEX] = t.points_offset;
-    tess_call.buffers[::vitreo::graphics::tess::TESS_INDICES_INDEX] = connectivity;
-    tess_call.buffer_offsets[::vitreo::graphics::tess::TESS_INDICES_INDEX] =
-        t.connectivity_offset;
-    tess_call.buffers[::vitreo::graphics::tess::TESS_PRIMITIVE_IDS_INDEX] = connectivity;
-    tess_call.buffer_offsets[::vitreo::graphics::tess::TESS_PRIMITIVE_IDS_INDEX] =
-        t.connectivity_offset + u64{index_capacity} * 4u;
-    tess_call.buffers[::vitreo::graphics::tess::TESS_PATCH_COUNT_INDEX] =
-        resolved ? resolved.get() : counts;
-    tess_call.buffer_offsets[::vitreo::graphics::tess::TESS_PATCH_COUNT_INDEX] =
-        resolved ? 0u : counts_offset;
+    params.point_capacity = t.point_capacity;
+    params.index_capacity = t.index_capacity;
+    ::vitreo::graphics::BackendDispatchCall call{};
+    call.pipeline = t.patch;
+    call.threads_per_group_x = 32;
+    call.group_count_x = (s.primitives + 31u) / 32u;
+    call.group_count_y = call.group_count_z = 1;
+    call.constants = &params;
+    call.constants_size = sizeof(params);
+    const auto bind = [&](unsigned index, ::vitreo::graphics::BackendBuffer* buffer, u64 offset) {
+        call.buffers[index] = buffer;
+        call.buffer_offsets[index] = offset;
+    };
+    bind(::vitreo::graphics::tess::TESS_FACTORS_INDEX, t.factors, t.factors_offset);
+    bind(::vitreo::graphics::tess::TESS_COUNTS_INDEX, t.counts, t.counts_offset);
+    bind(::vitreo::graphics::tess::TESS_POINTS_INDEX, t.points, t.points_offset);
+    bind(::vitreo::graphics::tess::TESS_INDICES_INDEX, t.connectivity, t.connectivity_offset);
+    bind(::vitreo::graphics::tess::TESS_PRIMITIVE_IDS_INDEX, t.connectivity,
+         t.connectivity_offset + u64{t.index_capacity} * 4u);
     static_assert(::vitreo::graphics::IA_RESOLVED_PRIMITIVES == 0 &&
                   ::vitreo::graphics::IA_RESOLVED_PRIMITIVES_PER_INSTANCE == 1);
-    if (!f.m_backend.dispatch(tess_call)) return false;
+    bind(::vitreo::graphics::tess::TESS_PATCH_COUNT_INDEX, resolved != nullptr ? resolved : t.counts,
+         resolved != nullptr ? 0u : t.counts_offset);
+    call.independent_group = independent_group_;
+    return f.m_backend.dispatch(call);
+}
 
-    ::vitreo::graphics::tess::TessScanParams scan_params{};
-    scan_params.patches = primitives;
-    scan_params.vertices_per_primitive = out_vertices;
-    scan_params.point_capacity = point_capacity;
-    scan_params.index_capacity = index_capacity;
-    ::vitreo::graphics::BackendDispatchCall scan_call{};
-    scan_call.pipeline = scan;
-    scan_call.threads_per_group_x = ::vitreo::graphics::tess::TESS_SCAN_THREADS;
-    scan_call.group_count_x = scan_call.group_count_y = scan_call.group_count_z = 1;
-    scan_call.constants = &scan_params;
-    scan_call.constants_size = sizeof(scan_params);
-    scan_call.buffers[::vitreo::graphics::tess::TESS_SCAN_COUNTS_INDEX] = counts;
-    scan_call.buffer_offsets[::vitreo::graphics::tess::TESS_SCAN_COUNTS_INDEX] = counts_offset;
-    scan_call.buffers[::vitreo::graphics::tess::TESS_SCAN_BLOCK_INDEX] = block;
-    scan_call.buffers[::vitreo::graphics::tess::TESS_SCAN_ARGS_INDEX] = args;
-    if (!f.m_backend.dispatch(scan_call)) return false;
-    params.mode = 1;
-    tess_call.constants = &params;
-    if (!f.m_backend.dispatch(tess_call)) return false;
+/// lowered_tessellate: where each patch's points and indices start, and the
+/// arguments of the draw.
+bool Replayer::lowered_tess_scan(LoweredDraw& s, const LoweredTess& t) {
+    ::vitreo::graphics::tess::TessScanParams params{};
+    params.patches = s.primitives;
+    params.vertices_per_primitive = t.out_vertices;
+    params.point_capacity = t.point_capacity;
+    params.index_capacity = t.index_capacity;
+    ::vitreo::graphics::BackendDispatchCall call{};
+    call.pipeline = t.scan;
+    call.threads_per_group_x = ::vitreo::graphics::tess::TESS_SCAN_THREADS;
+    call.group_count_x = call.group_count_y = call.group_count_z = 1;
+    call.constants = &params;
+    call.constants_size = sizeof(params);
+    call.buffers[::vitreo::graphics::tess::TESS_SCAN_COUNTS_INDEX] = t.counts;
+    call.buffer_offsets[::vitreo::graphics::tess::TESS_SCAN_COUNTS_INDEX] = t.counts_offset;
+    call.buffers[::vitreo::graphics::tess::TESS_SCAN_BLOCK_INDEX] = t.block;
+    call.buffers[::vitreo::graphics::tess::TESS_SCAN_ARGS_INDEX] = t.args;
+    call.independent_group = independent_group_;
+    return f.m_backend.dispatch(call);
+}
 
-    t.point_capacity = point_capacity;
-    t.index_capacity = index_capacity;
-    t.out_vertices = out_vertices;
-    t.ds_vec4s = ds_vec4s;
-    t.cp_out = cp_out;
-    t.pc_out = pc_out;
-    t.points = points;
-    t.connectivity = connectivity;
-    t.domain_records = domain_records;
-    t.block = block;
-    t.args = args;
-    const auto domain_on = [&]() -> bool { return lowered_domain(s, t); };
-    return lowered_at_stage(s, kViDomain, domain_on);
+/// draw_lowered: the hull kernel and the software tessellator over one
+/// instance's patches, then lowered_domain (per view at kViDomain).
+bool Replayer::lowered_tessellate(LoweredDraw& s, u32 record_offset, u32& hull_runs) {
+    LoweredTess t{};
+    return lowered_tess_begin(s, t, hull_runs) && lowered_tess_hull(s, t, record_offset) &&
+           lowered_tess_patches(s, t, 0) && lowered_tess_scan(s, t) &&
+           lowered_tess_patches(s, t, 1) &&
+           lowered_at_stage(s, kViDomain, [&]() -> bool { return lowered_domain(s, t); });
 }
 
 /// lowered_tessellate: the domain kernel of a view and what follows it.
@@ -4500,7 +4631,7 @@ bool Replayer::lowered_domain(LoweredDraw& s, const LoweredTess& t) {
     // The view's domain kernel (translated with its SV_ViewID).
     const PipelineState::TessellationProgram& vprogram = pso->tessellation;
     ::vitreo::graphics::BackendComputePipeline* vdomain =
-        lowered_ensure(pso->tessellation.domain_pipeline, vprogram.domain_stage);
+        lowered_ensure(*pso, pso->tessellation.domain_pipeline, vprogram.domain_stage);
     if (vdomain == nullptr) return false;
             ::vitreo::graphics::BackendDispatchCall domain_call{};
             domain_call.pipeline = vdomain;
@@ -4528,12 +4659,10 @@ bool Replayer::lowered_domain(LoweredDraw& s, const LoweredTess& t) {
                                  vprogram.domain_stage)) {
                 return false;
             }
+            domain_call.independent_group = independent_group_;
             if (!f.m_backend.dispatch(domain_call)) return false;
-            if (hoist_tess_ != nullptr) {
-                // hoist_expansions: the draw itself records the rest.
-                *hoist_tess_ = t;
-                return true;
-            }
+            // hoist_expansions: the draw itself records the rest.
+            if (hoist_tess_) return true;
             // DSInvocations, and the clipper counts when the domain shader's
             // vertices are what the rasterizer gets.
             count_tessellation(
@@ -4616,6 +4745,7 @@ bool Replayer::lowered_tess_raster(LoweredDraw& s, const LoweredTess& t) {
                                                    topology);
             if (pipeline == nullptr) return false;
             ::vitreo::graphics::BackendDrawCall raster{};
+            raster.binds_samplers = raster.binds_textures = false;  // they are in the tables
             raster.pipeline = pipeline;
             raster.topology = topology;
             raster.vertex_srv_buffers[0] = domain_records;
@@ -4668,8 +4798,9 @@ void Replayer::hoist_expansions(
     std::vector<std::pair<const Command*, ReplayState>>& drawn) {
     // Resolves first (hoist_window, which captures a geometry-shader draw
     // too), then every capture, then every expansion: the draws of a run
-    // read nothing of one another, so their steps may trade places, and
-    // each step shares its encoder.
+    // read nothing of one another, so their steps may trade places. Each
+    // step of the tessellated ones runs for all of them at once and shares
+    // its encoder, with one barrier before the next step.
     const auto prepared = [&](const Command* command) -> HoistedDraw* {
         const auto found = hoisted_.find(command);
         return found != hoisted_.end() ? &found->second : nullptr;
@@ -4683,10 +4814,17 @@ void Replayer::hoist_expansions(
         }
         return s;
     };
+    const u32 replications = next_independent_group();
+    bool replicated = true;
+    for (const IdReplication& ids : hoist_replications_) {
+        replicated = replicate_ids(ids, replications) && replicated;
+    }
+    hoist_replications_.clear();
     for (auto& [command, st] : drawn) {
         if (st.pso->geometry.active) continue;
         HoistedDraw* const draw = prepared(command);
         current_command_ = command;
+        draw->complete = replicated;
         for (HoistedSlice& slice : draw->slices) {
             const LoweredDraw s = lowered(st, command, slice);
             if (!capture_on_gpu(st, s.indexed, s.strides, slice.records,
@@ -4697,6 +4835,30 @@ void Replayer::hoist_expansions(
         }
         if (!draw->complete) hoisted_.erase(command);
     }
+    const auto take = [](LoweredDraw& s, HoistedSlice& slice) {
+        s.primitives = slice.primitives;
+        s.records = slice.records;
+        s.id_buffer = slice.id_buffer;
+        s.id_offset = slice.id_offset;
+        s.resolved = slice.resolved;
+        s.kept = std::move(slice.kept);
+        s.small = std::move(slice.small);
+        s.known_per_instance = slice.known_per_instance;
+    };
+    const auto give = [](LoweredDraw& s, HoistedSlice& slice) {
+        slice.kept = std::move(s.kept);
+        slice.small = std::move(s.small);
+    };
+    // The slices of the tessellated draws, in the order of the draws.
+    struct Expansion {
+        const Command* command;
+        HoistedDraw* draw;
+        HoistedSlice* slice;
+        LoweredDraw s;
+        LoweredTess t{};
+        u32 hull_runs{0};
+    };
+    std::vector<Expansion> run;
     for (auto& [command, st] : drawn) {
         HoistedDraw* const draw = prepared(command);
         if (draw == nullptr) continue;
@@ -4708,38 +4870,48 @@ void Replayer::hoist_expansions(
                 draw->complete = false;
                 break;
             }
-            s.primitives = slice.primitives;
-            s.records = slice.records;
-            s.id_buffer = slice.id_buffer;
-            s.id_offset = slice.id_offset;
-            s.resolved = slice.resolved;
-            s.kept = std::move(slice.kept);
-            s.small = std::move(slice.small);
-            s.known_per_instance = slice.known_per_instance;
-            bool recorded = false;
+            take(s, slice);
             if (s.tess) {
-                LoweredTess expanded{};
-                hoist_tess_ = &expanded;
-                u32 hull_runs = 0;
-                recorded = lowered_tessellate(s, slice.records_base, hull_runs);
-                hoist_tess_ = nullptr;
-                if (recorded) slice.tess = expanded;
-            } else {
-                GeometryExpansion expanded{};
-                hoist_geometry_ = &expanded;
-                recorded = lowered_draw_produced(
-                    s, s.records, slice.records_base, s.id_buffer, s.group, s.primitives,
-                    s.resolved.get(), ::vitreo::graphics::IA_RESOLVED_PRIMITIVES * 4u, false, 0);
-                hoist_geometry_ = nullptr;
-                if (recorded) slice.geometry = expanded;
+                run.push_back({command, draw, &slice, std::move(s)});
+                continue;
             }
-            slice.kept = std::move(s.kept);
-            slice.small = std::move(s.small);
-            if (!recorded) {
-                draw->complete = false;
-            }
+            GeometryExpansion expanded{};
+            hoist_geometry_ = &expanded;
+            const bool recorded = lowered_draw_produced(
+                s, s.records, slice.records_base, s.id_buffer, s.group, s.primitives,
+                s.resolved.get(), ::vitreo::graphics::IA_RESOLVED_PRIMITIVES * 4u, false, 0);
+            hoist_geometry_ = nullptr;
+            if (recorded) slice.geometry = expanded;
+            give(s, slice);
+            if (!recorded) draw->complete = false;
         }
-        if (!draw->complete) hoisted_.erase(command);
+    }
+    const auto step = [&](const auto& body) {
+        independent_group_ = next_independent_group();
+        for (Expansion& e : run) {
+            if (!e.draw->complete) continue;
+            current_command_ = e.command;
+            if (!body(e)) e.draw->complete = false;
+        }
+        independent_group_ = 0;
+    };
+    if (!run.empty()) {
+        step([&](Expansion& e) { return lowered_tess_begin(e.s, e.t, e.hull_runs); });
+        step([&](Expansion& e) { return lowered_tess_hull(e.s, e.t, e.slice->records_base); });
+        step([&](Expansion& e) { return lowered_tess_patches(e.s, e.t, 0); });
+        step([&](Expansion& e) { return lowered_tess_scan(e.s, e.t); });
+        step([&](Expansion& e) { return lowered_tess_patches(e.s, e.t, 1); });
+        hoist_tess_ = true;
+        step([&](Expansion& e) { return lowered_domain(e.s, e.t); });
+        hoist_tess_ = false;
+    }
+    for (Expansion& e : run) {
+        e.slice->tess = e.t;
+        give(e.s, *e.slice);
+    }
+    for (auto& [command, st] : drawn) {
+        const HoistedDraw* const draw = prepared(command);
+        if (draw != nullptr && !draw->complete) hoisted_.erase(command);
     }
 }
 
@@ -4773,7 +4945,7 @@ void Replayer::draw_lowered(ReplayState& st, bool indexed,
     if (!lowered_input_topology(s)) return;
 
     s.record_vec4s =
-        static_cast<u32>(std::max<usize>(pso->capture_registers.size(), 1));
+        static_cast<u32>(std::max<usize>(pso->capture->capture_registers.size(), 1));
     // What the passes below read: the captured records (from
     // `records_offset` for instance 0, `record_bytes` apart), the primitive
     // keys, and how many primitives the passes are sized for. A GPU-
@@ -4926,13 +5098,13 @@ bool Replayer::dispatch(ReplayState& st, const cmd::Dispatch& d,
         char line[200];
         std::snprintf(line, sizeof(line), "exec %u DISPATCH digest %llx groups %ux%ux%u threads %ux%ux%u%s%s",
                       f.m_stage_executes + 1, static_cast<unsigned long long>(pso->cache_digest),
-                      d.x, d.y, d.z, pso->cs.threads_x, pso->cs.threads_y, pso->cs.threads_z,
+                      d.x, d.y, d.z, pso->cs->threads_x, pso->cs->threads_y, pso->cs->threads_z,
                       indirect != nullptr ? " indirect" : "",
                       st.predicated_off ? " PREDICATED-OFF" : "");
         f.m_stage_draws.emplace_back(line);
         if (f.m_stage_msl.size() < 2000 && !f.m_stage_msl.contains(pso->cache_digest)) {
             f.m_stage_msl[pso->cache_digest] =
-                std::array<std::string, 3>{std::string(), std::string(), pso->cs.msl.str()};
+                std::array<std::string, 3>{std::string(), std::string(), pso->cs->msl.str()};
         }
         char label[48];
         std::snprintf(label, sizeof(label), "disp-%llx",
@@ -4955,9 +5127,9 @@ bool Replayer::dispatch(ReplayState& st, const cmd::Dispatch& d,
     call.group_count_x = d.x;
     call.group_count_y = d.y;
     call.group_count_z = d.z;
-    call.threads_per_group_x = pso->cs.threads_x;
-    call.threads_per_group_y = pso->cs.threads_y;
-    call.threads_per_group_z = pso->cs.threads_z;
+    call.threads_per_group_x = pso->cs->threads_x;
+    call.threads_per_group_y = pso->cs->threads_y;
+    call.threads_per_group_z = pso->cs->threads_z;
     // The backend copies the constants into its queued dispatch before
     // returning, so the next direct dispatch can reuse this storage.
     std::vector<u32> local_push;
@@ -4967,8 +5139,13 @@ bool Replayer::dispatch(ReplayState& st, const cmd::Dispatch& d,
     m_time_dispatch_uploads =
         profiling && current_command_ != nullptr &&
         std::holds_alternative<cmd::Dispatch>(*current_command_);
-    const bool bound =
-        bind_stage(st, STAGE_COMPUTE, pso->cs, call.descriptor_tables, push, compute_bindings);
+    const auto access = new_access();
+    call.access = access;
+    const bool bound = [&] {
+        const NoteReach reach(*this, access);
+        return bind_stage(st, STAGE_COMPUTE, pso->cs, call.descriptor_tables, push,
+                          compute_bindings);
+    }();
     m_time_dispatch_uploads = false;
     if (!bound) {
         d3d12_dropped("dispatch without a compute root signature: skipped");
@@ -5005,6 +5182,11 @@ bool Replayer::dispatch(ReplayState& st, const cmd::Dispatch& d,
         st.dispatched = true;
     }
     call.explicit_ordering = true;
+    // Learn (ExecuteIndirect): the argument buffer is in the state
+    // INDIRECT_ARGUMENT, so a barrier follows whatever wrote it. The copies
+    // vitreo_indirect_count makes come from a dispatch without
+    // explicit_ordering, which the next one waits for.
+    call.indirect_ordered_by_barriers = true;
     if (!f.m_backend.dispatch(call)) {
         d3d12_dropped("dispatch: the backend refused it");
         return false;

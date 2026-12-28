@@ -48,13 +48,15 @@ TEST_F(D3D9ManagerTest, DepthOnlyClearEndsTheCurrentPassBeforeLaterDraws) {
 
     ASSERT_EQ(invoke(D3D9InterfaceId::Device, 81, {device, 4, 0, 1}), D3D_OK);
     EXPECT_EQ(backend_.record.render_passes_begun, 2u);
-    EXPECT_EQ(backend_.record.depth_clearing_passes, 1u);
-    EXPECT_FLOAT_EQ(backend_.record.last_depth_clear, clear_value);
+    ASSERT_EQ(backend_.record.depth_clears.size(), 1u);
+    EXPECT_EQ(backend_.record.depth_clears[0].texture,
+              backend_.record.swap_chain_depth_target);
+    EXPECT_FLOAT_EQ(backend_.record.depth_clears[0].depth_value, clear_value);
 }
 
 TEST_F(D3D9ManagerTest, BackBufferDepthClearIsNotConsumedByTextureRtPass) {
-    // RCT3 Clears Z on the back buffer, then binds 256²/128² RTs. Those
-    // offscreen passes must not steal the pending swap-chain depth clear.
+    // A program can clear Z on the back buffer, then bind small texture RTs.
+    // Those offscreen passes must not steal the pending swap-chain depth clear.
     const auto [factory, device] = create_device(true);
     const u32 vertex_buffer = bind_triangle_stream(device);
     (void)vertex_buffer;
@@ -81,13 +83,14 @@ TEST_F(D3D9ManagerTest, BackBufferDepthClearIsNotConsumedByTextureRtPass) {
     ASSERT_EQ(invoke(D3D9InterfaceId::Device, 81, {device, 4, 0, 1}), D3D_OK);
     EXPECT_EQ(backend_.record.standalone_passes, 1u);
     EXPECT_FALSE(backend_.record.last_standalone_cleared_depth);
-    EXPECT_EQ(backend_.record.depth_clearing_passes, 0u);
 
     ASSERT_EQ(invoke(D3D9InterfaceId::Device, 37, {device, 0, back_buffer}),
               D3D_OK);
     ASSERT_EQ(invoke(D3D9InterfaceId::Device, 81, {device, 4, 0, 1}), D3D_OK);
-    EXPECT_EQ(backend_.record.depth_clearing_passes, 1u);
-    EXPECT_FLOAT_EQ(backend_.record.last_depth_clear, clear_value);
+    // Cleared once, where Clear was called, and by no pass afterwards.
+    EXPECT_EQ(backend_.record.depth_clearing_passes, 0u);
+    ASSERT_EQ(backend_.record.depth_clears.size(), 1u);
+    EXPECT_FLOAT_EQ(backend_.record.depth_clears[0].depth_value, clear_value);
     (void)invoke(D3D9InterfaceId::Surface, 2, {back_buffer});
 }
 

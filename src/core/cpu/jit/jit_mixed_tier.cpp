@@ -173,7 +173,8 @@ void JitCompiler::cont_plan_tiers() {
             ir_measure_cross_block_flags();
             m_ir_template_hit = nullptr;
             m_ir_template_fill = nullptr;
-            if (ir_emit_feasible(m_ir_block) && m_ir_plan.snapshot_path) {
+            if (ir_emit_feasible(m_ir_block) &&
+                (m_ir_plan.snapshot_path || !seg.is_64bit)) {
                 MixedSegment whole;
                 whole.tier1 = true;
                 whole.view = seg;
@@ -375,7 +376,7 @@ void JitCompiler::trace_flush_side_exits() {
         }
         // The segment starts with every register and flag in its architectural
         // place, so what the edge still holds elsewhere is stored on the way.
-        const bool publish = e.has_record && !to->flags_dead;
+        const bool publish = (e.has_record || e.has_recipe) && !to->flags_dead;
         const bool stub = publish || e.xmm_dirty != 0;
         const usize dest = stub ? m_code_buf.size() : to->code_pos;
         const i32 disp = cold_branch_disp(e.branch_pos, dest, 19,

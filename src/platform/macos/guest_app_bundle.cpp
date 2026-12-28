@@ -74,9 +74,10 @@ std::string guest_bundle_info_plist(const GuestBundlePlist& plist) {
         << "</string>\n"
         << "<key>CFBundleIdentifier</key><string>"
         << plist_xml_escape(plist.identifier) << "</string>\n"
-        << (plist.has_icon
-                ? "<key>CFBundleIconFile</key><string>AppIcon.ico</string>\n"
-                : "")
+        << (plist.icon_file.empty()
+                ? std::string()
+                : "<key>CFBundleIconFile</key><string>" +
+                      plist_xml_escape(plist.icon_file) + "</string>\n")
         << "<key>CFBundleName</key><string>" << name << "</string>\n"
         // Windows.Devices.Bluetooth reports the host radio, and macOS
         // TCC terminates a process that reaches CoreBluetooth with no

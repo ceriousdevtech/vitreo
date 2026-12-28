@@ -1,15 +1,17 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// x87 FPU instruction execution (CPU-030)
+// x87 FPU instruction execution
 
 #include "exec_ops.hpp"
 #include "core/math/host_fenv.hpp"
 #include "core/math/x87_transcendental.hpp"
+#include "core/cpu/x87_moves.hpp"
 #include "helpers.hpp"
 #include <cfenv>
 #include <cmath>
 #include <limits>
 #include <cstring>
+#include <optional>
 
 namespace vitreo::cpu::ops {
 
@@ -1690,7 +1692,14 @@ ExecResult exec_fpu(ExecContext& ctx, const DecodedInstruction& instr) noexcept 
     // when the guest writes FCW: an intervening SSE op installs MXCSR.RC, and
     // without this every x87 result after it would round the SSE way.
     // Memoised (core/math/host_fenv.hpp), so the steady state is a compare.
-    math::apply_x87_rounding(ctx.cpu.fpu.control_word);
+    // After a move the SSE class gets its environment back: translated code that
+    // delegates one here does not re-install it (core/cpu/x87_moves.hpp).
+    std::optional<X87MoveEnvironment> move_environment;
+    if (is_x87_move(instr.opcode)) {
+        move_environment.emplace(ctx.cpu);
+    } else {
+        math::apply_x87_rounding(ctx.cpu.fpu.control_word);
+    }
     auto& fpu = ctx.cpu.fpu;
 
     switch (instr.opcode) {

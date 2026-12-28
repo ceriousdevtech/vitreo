@@ -15,10 +15,10 @@ using namespace vitreo::cpu::jit::test;
 namespace {
 
 // Intel SDM Vol. 2 VMOVDQU/VMOVDQA (VEX.128): the same 16-byte move as the
-// legacy form plus a zeroed YMM high lane. Chromium's memmove is sixteen of
-// these per iteration, and on Steam's renderer each one was lowered as two
-// guarded 64-bit scalar accesses (67 ARM words a load, 102 a store) although
-// the single guarded 16-byte path exists for the legacy encoding.
+// legacy form plus a zeroed YMM high lane. A vectorized memmove can be sixteen
+// of these per iteration, so each one must take the single guarded 16-byte path
+// of the legacy encoding: two guarded 64-bit scalar accesses instead cost 67 ARM
+// words a load and 102 a store.
 TEST_F(JitLinear64Test, LegacyMovdquWithoutRangeProofTakesTheSingle16BytePath) {
     const std::vector<u8> code = {
         0xF3, 0x0F, 0x6F, 0x0A,  // movdqu xmm1,[rdx]
@@ -255,8 +255,8 @@ TEST_F(JitLinear64Test, DirectLoadCarriesPermissionAndLiveProtectGuards) {
 TEST_F(JitLinear64Test, WidenedLoadsUseLongRangeCrossingBranches) {
     // A maximal widened block appends thousands of words of cold memory
     // stubs. UBFX+CBNZ preserves the crossing predicate and gives every load
-    // imm19 reach; a TBNZ here regresses the production failure where a Steam
-    // child placed its stub 9,099 words away (beyond imm14's 8,191 maximum).
+    // imm19 reach; a TBNZ here could not reach a stub 9,099 words away, a
+    // distance real programs produce (imm14's maximum is 8,191).
 
     std::vector<u8> code;
     code.reserve(192 * 3);
@@ -284,8 +284,8 @@ TEST_F(JitLinear64Test, WidenedLoadsUseLongRangeCrossingBranches) {
 
 // The vector form of the test above: a block of enough unaligned 128-bit
 // loads and stores that its cold stubs sit far beyond imm14 (+/-32 KiB) from
-// the first access. Every hot-to-stub branch must reach -- a TBNZ crossing
-// test aborted a Steam child in emit_flush_cold_mem_stubs -- and the block
+// the first access. Every hot-to-stub branch must reach -- with a TBNZ crossing
+// test emit_flush_cold_mem_stubs could not place such a stub -- and the block
 // must still compute the right values.
 TEST_F(JitLinear64Test, WidenedVectorAccessesReachTheirStubs) {
     std::vector<u8> code;
@@ -307,9 +307,10 @@ TEST_F(JitLinear64Test, WidenedVectorAccessesReachTheirStubs) {
 }
 
 // VITREO_JIT_TSO_VECTOR_NT / VITREO_JIT_TSO_VECTOR_STACK: STACK=1 keeps every
-// 128-bit vector access's TSO fence; STACK=0 (the default since 549eb81a6,
-// thread stack treated as private) drops only the RSP-based ones; NT=1 only
-// the fence before a MOVNT* store.
+// 128-bit vector access's TSO fence; STACK=0 (the default: a thread's stack is
+// treated as private) drops only the RSP-based ones; NT=1 (the default: x86
+// orders no non-temporal store with other stores) only the fence before a
+// MOVNT* store, of 16 bytes or 32.
 TEST_F(JitLinear64Test, VectorTsoStackAndNonTemporalSwitchesDropOnlyTheirFences) {
     const std::vector<u8> code = {
         0xF3, 0x0F, 0x6F, 0x4C, 0x24, 0x10,  // movdqu xmm1,[rsp+0x10]
@@ -322,24 +323,37 @@ TEST_F(JitLinear64Test, VectorTsoStackAndNonTemporalSwitchesDropOnlyTheirFences)
         bool was = JitCompileMemo::s_compiled_memo_enabled.exchange(false);
         ~MemoOff() { JitCompileMemo::s_compiled_memo_enabled.store(was); }
     } memo_off;
-    auto fences = [&](const char* nt, const char* stack) {
+    auto fences_of = [&](const std::vector<u8>& bytes, const char* nt, const char* stack) {
         ScopedEnvironmentFlag nt_flag("VITREO_JIT_TSO_VECTOR_NT", nt);
         ScopedEnvironmentFlag stack_flag("VITREO_JIT_TSO_VECTOR_STACK", stack);
         JitCompiler jit(*m_memory);
-        CompiledBlock* compiled = jit.compile(build64(code));
+        CompiledBlock* compiled = jit.compile(build64(bytes));
         EXPECT_NE(compiled, nullptr);
         if (compiled == nullptr) return std::ptrdiff_t{-1};
         const auto* words = static_cast<const u32*>(compiled->code);
         const usize n = compiled->code_size / sizeof(u32);
         return std::count(words, words + n, kDmbIsh);
     };
-    const auto ordered = fences(nullptr, "1");
-    EXPECT_GE(ordered, 4) << "STACK=1: every vector access is TSO-ordered";
-    EXPECT_EQ(fences(nullptr, nullptr), ordered - 2) << "default STACK=0 drops the two RSP fences";
-    EXPECT_EQ(fences("0", "1"), ordered);
+    auto fences = [&](const char* nt, const char* stack) { return fences_of(code, nt, stack); };
+    const auto ordered = fences("0", "1");
+    EXPECT_GE(ordered, 4) << "STACK=1, NT=0: every vector access is TSO-ordered";
     EXPECT_EQ(fences("1", "1"), ordered - 1) << "NT=1 drops the MOVNTPS fence";
+    EXPECT_EQ(fences(nullptr, "1"), ordered - 1) << "which is the default";
     EXPECT_EQ(fences("0", "0"), ordered - 2) << "STACK=0 drops the two RSP fences";
+    EXPECT_EQ(fences("0", nullptr), ordered - 2) << "which is the default";
     EXPECT_EQ(fences("1", "0"), ordered - 3);
+    EXPECT_EQ(fences(nullptr, nullptr), ordered - 3);
+
+    const std::vector<u8> wide = {
+        0xC5, 0xFE, 0x6F, 0x0A,        // vmovdqu  ymm1,[rdx]
+        0xC5, 0xFD, 0xE7, 0x09,        // vmovntdq [rcx],ymm1
+        0xC5, 0xFD, 0x7F, 0x49, 0x20,  // vmovdqa  [rcx+0x20],ymm1
+    };
+    ASSERT_TRUE(m_memory->write_bytes(kCode64, wide.data(), wide.size()));
+    const auto wide_ordered = fences_of(wide, "0", nullptr);
+    EXPECT_GE(wide_ordered, 3) << "NT=0: every 32-byte access is TSO-ordered";
+    EXPECT_EQ(fences_of(wide, "1", nullptr), wide_ordered - 1);
+    EXPECT_EQ(fences_of(wide, nullptr, nullptr), wide_ordered - 1);
 }
 
 // VITREO_JIT_TSO_SCALAR_STACK=0 explicitly opts into the relaxed policy. An

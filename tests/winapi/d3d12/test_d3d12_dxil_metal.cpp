@@ -1089,13 +1089,26 @@ TEST_P(D3D12DxilMetalTest, Native16BitOpsMatchTheGpu) {
     // payloads; the RTX 4080 passes the input's through, Metal
     // canonicalises), and words 0 (sqrt), 12 (a sum of products, which the
     // fast-math flags dxc writes let an implementation fuse) and 13
-    // (division) may differ by one half ulp.
+    // (division) may differ by one half ulp. Word 1 is a difference with a
+    // product, where fusing shows in more than the last bit: it is the RTX
+    // 4080's, which fuses, or the one with the product rounded first.
     u32 hr = 0;
     const auto got = run_generic(*h, GetParam(), "cs_halfx", false, hr);
     ASSERT_EQ(hr, S_OK);
     const auto want = expected_section("cs_halfx", "d3d12_sm6x_probe.winoracle-gpu.expected", "GPU");
     ASSERT_EQ(got.size(), want.size());
     const auto nan16 = [](u32 x) { return (x & 0x7C00u) == 0x7C00u && (x & 0x3FFu) != 0; };
+    // max(ha, hb) - min(ha, hb) * 3 of @p thread, each step rounded.
+    const auto stepwise_word1 = [](u32 thread) {
+        const u32 a = gen_src_word(thread & 255u);
+        const double ha = static_cast<_Float16>(static_cast<float>(a & 0x3FFu) / 16.0f);
+        const double hb = static_cast<_Float16>(static_cast<float>((a >> 10) & 0x3FFu) / 64.0f + 0.125f);
+        const double product = static_cast<_Float16>(std::min(ha, hb) * 3.0);
+        const auto result = static_cast<_Float16>(std::max(ha, hb) - product);
+        u16 bits = 0;
+        std::memcpy(&bits, &result, sizeof(bits));
+        return u32{bits};
+    };
     for (usize i = 1; i < got.size(); ++i) {
         const u32 base = static_cast<u32>(std::stoul(got[i].substr(3, 4)));
         for (u32 k = 0; k < 8; ++k) {
@@ -1107,6 +1120,7 @@ TEST_P(D3D12DxilMetalTest, Native16BitOpsMatchTheGpu) {
             for (u32 shift = 0; shift < 32; shift += 16) {
                 const u32 gh = (g >> shift) & 0xFFFFu, wh = (w >> shift) & 0xFFFFu;
                 if (gh == wh || (nan16(gh) && nan16(wh))) continue;
+                if (word == 1 && shift == 0 && gh == stepwise_word1((base + k) / 16)) continue;
                 const u32 distance = gh > wh ? gh - wh : wh - gh;
                 if (!loose || distance > 1) ok = false;
             }

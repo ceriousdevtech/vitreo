@@ -204,9 +204,8 @@ void CocoaBridge::note_native_mouse_motion(i32& screen_x, i32& screen_y,
     native_mouse_device_delta(ns_event, device_dx, device_dy);
     if (m_guest_cursor_clip_enabled && m_cursor_clip_cocoa_active) {
         const auto window = m_windows.find(hwnd);
-        const bool screen = window == m_windows.end() || window->second.fullscreen;
-        const Point origin{screen ? 0 : window->second.frame.left,
-                           screen ? 0 : window->second.frame.top};
+        const bool covers_screen = window == m_windows.end() || window->second.fullscreen;
+        const Point origin = guest_client_origin(hwnd);
         // screen_x/screen_y are content-view points here; the presented
         // surface maps them to guest pixels only later (retarget). The clip
         // rectangle is in guest pixels, so confine in that space: clamping
@@ -221,7 +220,7 @@ void CocoaBridge::note_native_mouse_motion(i32& screen_x, i32& screen_y,
                 convertPoint:vtr_win32_point_in_view(content, NSMakePoint(screen_x, screen_y))
                       toView:nil];
             i32 gx = 0, gy = 0;
-            if (map_native_point_to_guest_surface(ns_window, window_point, screen, gx, gy))
+            if (map_native_point_to_guest_surface(ns_window, window_point, covers_screen, gx, gy))
                 guest = {gx, gy};
         }
         Point point = confine_cursor_coordinates(
@@ -408,13 +407,15 @@ void CocoaBridge::get_native_cursor_pos(i32& out_x, i32& out_y) const {
             if (map_native_point_to_guest_surface(window, window_point,
                                                   map_presentation, guest_x,
                                                   guest_y)) {
-                // A full-screen window covers the entire guest display, so its
-                // client space *is* screen space. Its bookkeeping rect can
-                // still carry the pre-full-screen origin (the guest positions
-                // its window inside the mode it selected), and adding that
-                // origin here would report a cursor that never moves.
-                out_x = (covers_screen ? 0 : active->second.frame.left) + guest_x;
-                out_y = (covers_screen ? 0 : active->second.frame.top) + guest_y;
+                // The window presenting a display mode is the guest's screen,
+                // so its client space *is* screen space. Its bookkeeping rect
+                // can still carry the pre-full-screen origin (the guest
+                // positions its window inside the mode it selected), and
+                // adding that origin here would report a cursor that never
+                // moves. A borderless window in a Space keeps its own place.
+                const Point origin = guest_client_origin(active->first);
+                out_x = origin.x + guest_x;
+                out_y = origin.y + guest_y;
                 if (diag::input_diag()) {
                     std::fprintf(stderr,
                                  "[input] cursor hwnd=0x%x screen=(%d,%d) client=(%d,%d) fs=%d\n",
@@ -493,13 +494,10 @@ bool CocoaBridge::map_guest_screen_to_cocoa(HWND hwnd, i32 guest_x, i32 guest_y,
 
     NSWindow* window =
         reinterpret_cast<NSWindow*>(active->second.ns_window);
-    // Mirror GetCursorPos: full-screen client space is screen space, so the
-    // window origin is not subtracted.
-    const bool covers_screen = active->second.fullscreen;
-    const i32 client_x =
-        guest_x - (covers_screen ? 0 : active->second.frame.left);
-    const i32 client_y =
-        guest_y - (covers_screen ? 0 : active->second.frame.top);
+    // Mirror GetCursorPos.
+    const Point origin = guest_client_origin(hwnd);
+    const i32 client_x = guest_x - origin.x;
+    const i32 client_y = guest_y - origin.y;
     NSPoint window_point{};
     if (!map_guest_surface_point_to_native(window, client_x, client_y,
                                            window_point, require_surface)) {

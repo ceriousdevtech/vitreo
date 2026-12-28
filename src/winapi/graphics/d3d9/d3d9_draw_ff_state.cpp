@@ -12,6 +12,7 @@
 #include "graphics/shaders/ff_uniforms.hpp"
 
 #include <algorithm>
+#include <cstdio>
 #include <cstring>
 #include <vector>
 
@@ -173,9 +174,10 @@ bool D3D9Manager::build_ff_state(const D3d9DrawSnapshot& snap,
         return false;
     }
     const auto render_state = [&](u32 which) {
-        const auto found = snap.tables->render_states.find(which);
-        if (found != snap.tables->render_states.end()) return found->second;
-        return d3d9_default_render_state(which, snap.auto_depth_stencil);
+        const u32* const found = snap.tables->render_states.find(which);
+        return found != nullptr
+                   ? *found
+                   : d3d9_default_render_state(which, snap.auto_depth_stencil);
     };
     const auto render_state_float = [&](u32 which) {
         const u32 bits = render_state(which);
@@ -184,10 +186,9 @@ bool D3D9Manager::build_ff_state(const D3d9DrawSnapshot& snap,
         return value;
     };
     const auto stage_state = [&](u32 stage, u32 which) {
-        const auto& map = snap.tables->stage_states[stage];
-        const auto found = map.find(which);
-        if (found != map.end()) return found->second;
-        return d3d9_default_texture_stage_state(stage, which);
+        const u32* const found = snap.tables->stage_states[stage].find(which);
+        return found != nullptr ? *found
+                                : d3d9_default_texture_stage_state(stage, which);
     };
 
     ff.fvf_flags = snap.fvf;
@@ -334,6 +335,27 @@ bool D3D9Manager::build_ff_state(const D3d9DrawSnapshot& snap,
         ++ff.active_texture_stages;
     }
 
+    // The fixed-function vertex stage hands a pixel shader the vertex's own
+    // coordinate sets; the stage's selection, generation and matrix are not
+    // applied there.
+    if (snap.vertex_shader == 0 && snap.pixel_shader != 0) {
+        static bool reported = false;
+        for (u32 stage = 0; !reported && stage < D3D9_MAX_TEXTURE_STAGES; ++stage) {
+            const auto matrix = snap.tables->transforms.find(D3DTS_TEXTURE0 + stage);
+            const bool transformed =
+                (stage_state(stage, D3DTSS_TEXTURETRANSFORMFLAGS) & 0xFFu) != 0 &&
+                matrix != snap.tables->transforms.end() && matrix->second != IDENTITY;
+            if (snap.texture_ids[stage] == 0 ||
+                (!transformed && stage_state(stage, D3DTSS_TEXCOORDINDEX) == stage)) {
+                continue;
+            }
+            reported = true;
+            std::fprintf(stderr, "[vitreo] UNIMPLEMENTED d3d9!Draw: D3DTSS_TEXCOORDINDEX or a "
+                                 "D3DTS_TEXTURE matrix with a pixel shader and fixed-function "
+                                 "vertices (stage %u)\n", stage);
+        }
+    }
+
     // Table fog wins over vertex fog when both are set, matching D3D9.
     ff.fog_mode = ::vitreo::graphics::FogMode::None;
     if (render_state(D3DRS_FOGENABLE) != 0) {
@@ -368,6 +390,10 @@ bool D3D9Manager::build_ff_state(const D3d9DrawSnapshot& snap,
     // states, not opcodes, so nothing else in the pipeline applies them.
     ff.srgb_texture_mask = d3d9_srgb_texture_mask(*snap.tables);
     ff.srgb_write_enable = render_state(D3DRS_SRGBWRITEENABLE) != 0;
+    ff.depth_compare_mask = d3d9_depth_compare_mask(
+        snap, snap.pixel_shader != 0
+                  ? 0u
+                  : (1u << std::min<u32>(ff.active_texture_stages, 16u)) - 1u);
     return true;
 }
 
@@ -406,9 +432,10 @@ namespace {
     inputs.viewport_height = static_cast<float>(snap.viewport[3]);
 
     const auto render_state = [&](u32 which) {
-        const auto found = snap.tables->render_states.find(which);
-        if (found != snap.tables->render_states.end()) return found->second;
-        return d3d9_default_render_state(which, snap.auto_depth_stencil);
+        const u32* const found = snap.tables->render_states.find(which);
+        return found != nullptr
+                   ? *found
+                   : d3d9_default_render_state(which, snap.auto_depth_stencil);
     };
     const auto render_state_float = [&](u32 which) {
         const u32 bits = render_state(which);
@@ -424,9 +451,9 @@ namespace {
     inputs.point_scale_c = render_state_float(D3DRS_POINTSCALE_C);
 
     {
-        const auto found = snap.tables->render_states.find(D3DRS_CLIPPLANEENABLE);
-        inputs.clip_plane_enable_mask =
-            found != snap.tables->render_states.end() ? found->second : 0;
+        const u32* const found =
+            snap.tables->render_states.find(D3DRS_CLIPPLANEENABLE);
+        inputs.clip_plane_enable_mask = found != nullptr ? *found : 0;
     }
     static_assert(D3D9_MAX_CLIP_PLANES == ::vitreo::graphics::FF_MAX_CLIP_PLANES,
                   "clip plane counts must agree with the shared packer");
@@ -438,20 +465,20 @@ namespace {
     static_assert(D3D9_MAX_TEXTURE_STAGES == ::vitreo::graphics::FF_MAX_TEXTURE_STAGES,
                   "texture stage counts must agree with the shared packer");
     for (u32 stage = 0; stage < ::vitreo::graphics::FF_MAX_TEXTURE_STAGES; ++stage) {
-        const auto& states = snap.tables->stage_states[stage];
-        const auto found = states.find(D3DTSS_CONSTANT);
-        const u32 packed = found != states.end()
-                               ? found->second
+        const u32* const found =
+            snap.tables->stage_states[stage].find(D3DTSS_CONSTANT);
+        const u32 packed = found != nullptr
+                               ? *found
                                : d3d9_default_texture_stage_state(
                                      stage, D3DTSS_CONSTANT);
         inputs.stage_constants[stage] = color_to_rgba(packed);
 
-        const auto& samplers = snap.tables->sampler_states[stage];
-        const auto sampler_found = samplers.find(D3DSAMP_MIPMAPLODBIAS);
-        const u32 bits = sampler_found != samplers.end()
-                             ? sampler_found->second
+        const u32* const lod_bias =
+            snap.tables->sampler_states[stage].find(D3DSAMP_MIPMAPLODBIAS);
+        const u32 bits = lod_bias != nullptr
+                             ? *lod_bias
                              : d3d9_default_sampler_state(D3DSAMP_MIPMAPLODBIAS);
-        std::memcpy(&inputs.mipmap_lod_bias[stage], &bits, sizeof(float));
+        inputs.mipmap_lod_bias[stage] = sampler_lod_bias_value(bits);
     }
 
     (void)ff;

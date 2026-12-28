@@ -182,6 +182,8 @@ bool snapshot_op_admitted(const ir::Inst& in) noexcept {
             break;
         }
         if (in.flags.repr == ir::FlagRepr::Dead && in.operand_count == 0) break;
+        // make_records_by_recipe: at most two plain stores.
+        if (in.flags.repr == ir::FlagRepr::ByRecipe) break;
         if ((in.operand_count != 2 && in.operand_count != 3) || in.flags.overlay_live ||
             in.flags.keep_overlay ||
             (in.flags.repr != ir::FlagRepr::Dead &&
@@ -533,6 +535,13 @@ bool JitCompiler::ir_feasible_scalar_op(const ir::IrBlock& block, const ir::Inst
         case ir::Op::Jcc:
         case ir::Op::Jmp:
         case ir::Op::JmpIndirect:
+            break;
+        case ir::Op::CondExit:
+            // Leaves with every register in its pin. Its condition may take
+            // the scratch registers (ir32_emit_cond_exit), which hold nothing
+            // from one instruction to the next in a block with one of these
+            // (scalar_block_allocatable).
+            if (in.branch.cond > 0xF || in.branch.internal) return false;
             break;
         case ir::Op::FlagsIn:
             // Emits nothing: the block's incoming flags live in CpuState,

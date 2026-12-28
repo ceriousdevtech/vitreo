@@ -835,8 +835,7 @@ bool DxbcTranslator::declare_uav_counters() {
             // A heap window element's counter is the descriptor's own
             // (Learn, CreateUnorderedAccessView: pCounterResource at
             // CounterOffsetInBytes), bound in the window's auxiliary region
-            // (kDescriptorHeapWindowAuxBinding): element limit + 1 + k is
-            // heap slot k's counter, null for a view without one.
+            // (heap_window_aux_index), null for a view without one.
             const u32 struct_ty = m_builder.emit_type_struct({m_type_uint});
             m_builder.emit_decorate(struct_ty, SpvDecoration::Block);
             m_builder.emit_member_decorate(struct_ty, 0, SpvDecoration::Offset, 0);

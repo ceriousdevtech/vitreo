@@ -4,10 +4,10 @@
 /// @brief ID3D12Heap and ID3D12Resource: memory, GPU virtual addresses,
 /// committed / placed / reserved creation, Map, GetDesc and friends.
 ///
-/// PLAN decisions 3 and 4. Every heap -- an ID3D12Heap, or the implicit heap a
-/// committed resource gets -- is a BackendHeap exposing one buffer; a buffer
-/// resource is a window (heap buffer, offset) of it and its GPU VA is the
-/// heap's VA plus the offset, so placed buffers alias exactly as D3D12 says.
+/// Every heap -- an ID3D12Heap, or the implicit heap a committed resource
+/// gets -- is a BackendHeap exposing one buffer; a buffer resource is a window
+/// (heap buffer, offset) of it and its GPU VA is the heap's VA plus the
+/// offset, so placed buffers alias exactly as D3D12 says.
 /// CPU-visible heaps (UPLOAD, READBACK, CUSTOM with CPU pages) are host memory
 /// mapped into the guest once, at creation: Map hands out that mapping, and
 /// the GPU reads and writes the same bytes.
@@ -28,6 +28,8 @@
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
+#include <functional>
+#include <queue>
 #include <vector>
 
 #include <unistd.h>
@@ -37,7 +39,7 @@ namespace {
 
 // Opt-in cache diagnostic, aggregated per replay thread once per second.
 // Measures rebuilding only; the lookup hot path gets no additional timer.
-void report_buffer_span_rebuild(u64 start, usize objects) {
+void report_buffer_span_rebuild(u64 start, usize buffers) {
     if (start == 0) return;
     struct Stats { u64 since{0}, count{0}, total{0}, maximum{0}; };
     static thread_local Stats stats;
@@ -49,13 +51,89 @@ void report_buffer_span_rebuild(u64 start, usize objects) {
     stats.maximum = std::max(stats.maximum, elapsed);
     if (now - stats.since >= 1000000000ull) {
         std::fprintf(stderr,
-            "[d3d12-span-index] interval=%.3fs rebuilds=%llu rebuild_ms=%.3f max_ms=%.3f objects=%zu\n",
+            "[d3d12-span-index] interval=%.3fs rebuilds=%llu rebuild_ms=%.3f max_ms=%.3f buffers=%zu\n",
             static_cast<double>(now - stats.since) / 1e9,
             static_cast<unsigned long long>(stats.count),
             static_cast<double>(stats.total) / 1e6,
-            static_cast<double>(stats.maximum) / 1e6, objects);
+            static_cast<double>(stats.maximum) / 1e6, buffers);
         stats = {now, 0, 0, 0};
     }
+}
+
+/// A resource with more marks counts as written without: one placed over many
+/// others.
+constexpr usize kMaxWriteMarks = 16;
+
+[[nodiscard]] std::unique_ptr<const BufferSpans> make_buffer_spans(const Memory& memory) {
+    struct Span {
+        u64 start;
+        u64 end;
+        const Resource* resource;
+    };
+    std::vector<Span> spans;
+    std::vector<u64> edges;
+    spans.reserve(memory.buffers.size());
+    edges.reserve(memory.buffers.size() * 2u);
+    for (const Resource* resource : memory.buffers) {
+        const u64 start = memory.va + resource->offset;
+        if (resource->desc.width == 0 || start > ~u64{0} - resource->desc.width) continue;
+        spans.push_back({start, start + resource->desc.width, resource});
+        edges.push_back(spans.back().start);
+        edges.push_back(spans.back().end);
+    }
+    std::sort(spans.begin(), spans.end(),
+              [](const Span& a, const Span& b) { return a.start < b.start; });
+    std::sort(edges.begin(), edges.end());
+    edges.erase(std::unique(edges.begin(), edges.end()), edges.end());
+    auto made = std::make_unique<BufferSpans>();
+    made->pieces.reserve(edges.size());
+    // The buffers that hold the edge, the smallest end on top, how many of
+    // them each mark belongs to, and how many are written without one.
+    const auto later = [](const Span* a, const Span* b) { return a->end > b->end; };
+    std::priority_queue<const Span*, std::vector<const Span*>, decltype(later)> holding(later);
+    std::vector<std::pair<::vitreo::graphics::GpuWriteMark*, u32>> live;
+    u32 unmarked = 0;
+    const auto enter = [&](const Resource& resource) {
+        if (!resource.writes_marked) ++unmarked;
+        for (auto* mark : resource.write_marks) {
+            const auto at = std::find_if(live.begin(), live.end(),
+                                         [&](const auto& held) { return held.first == mark; });
+            if (at != live.end()) ++at->second;
+            else live.emplace_back(mark, 1u);
+        }
+    };
+    const auto leave = [&](const Resource& resource) {
+        if (!resource.writes_marked) --unmarked;
+        for (auto* mark : resource.write_marks) {
+            const auto at = std::find_if(live.begin(), live.end(),
+                                         [&](const auto& held) { return held.first == mark; });
+            if (at != live.end() && --at->second == 0) live.erase(at);
+        }
+    };
+    auto next = spans.cbegin();
+    for (const u64 edge : edges) {
+        for (; next != spans.cend() && next->start == edge; ++next) {
+            holding.push(&*next);
+            enter(*next->resource);
+        }
+        while (!holding.empty() && holding.top()->end <= edge) {
+            leave(*holding.top()->resource);
+            holding.pop();
+        }
+        const bool marked = !holding.empty() && unmarked == 0 && live.size() <= kMaxWriteMarks;
+        made->pieces.push_back({edge, holding.empty() ? 0u : holding.top()->end,
+                                static_cast<u32>(made->marks.size()),
+                                static_cast<u16>(marked ? live.size() : 0u), marked});
+        if (!marked) continue;
+        for (const auto& [mark, buffers] : live) made->marks.push_back(mark);
+    }
+    return made;
+}
+
+/// The piece after the one that holds @p va.
+[[nodiscard]] auto piece_after(const BufferSpans& spans, u64 va) {
+    return std::upper_bound(spans.pieces.begin(), spans.pieces.end(), va,
+                            [](u64 at, const BufferSpans::Piece& piece) { return at < piece.start; });
 }
 
 constexpr u64 KB64 = 64u * 1024u;
@@ -131,6 +209,11 @@ constexpr u64 kBackendMaxTexture2D = 16384;
 bool texture_needs_format_views(const ResourceDescription& d) {
     if (d.cast_views) return true;
     if (!texture_is_typeless(d.format)) return false;
+    if (dxgi_typeless_unorm_srgb(d.format) &&
+        d.dimension == D3D12_RESOURCE_DIMENSION_TEXTURE2D &&
+        (d.flags & D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS) == 0) {
+        return false;
+    }
     return (d.flags & D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL) == 0 ||
            dxgi_plane_count(d.format) != 1;
 }
@@ -597,35 +680,127 @@ u32 Frontend::buffer_words_from_va(u64 va) const {
         return 0;
     }
     // The smallest end of a buffer resource of this memory whose span holds
-    // @p va, else the memory's own end (aliased placements may overlap).
-    // A shared deferred final Release erases from the set and moves the
-    // generation under this mutex too.
-    std::lock_guard<std::mutex> spans_hold(m_buffer_spans_mutex);
-    const u64 generation = m_buffer_generation;
-    if (m_buffer_spans_generation != generation) {
-        const bool profile = switches::d3d12::d3d12_span_profile.enabled();
-        const u64 rebuild_start = profile ? ::vitreo::graphics::frame_profile::now_ns() : 0;
-        m_buffer_spans.clear();
-        for (const Resource* live : m_buffer_resources) {
-            const auto& resource = *live;
-            if (!resource.is_buffer() || !resource.memory) continue;
-            const Memory* owner = resource.memory.get();
-            const u64 start = owner->va + resource.offset;
-            if (resource.desc.width == 0 || start > ~u64{0} - resource.desc.width) {
-                continue;
-            }
-            m_buffer_spans[owner].emplace_back(start, start + resource.desc.width);
-        }
-        m_buffer_spans_generation = generation;
-        report_buffer_span_rebuild(rebuild_start, m_objects.size());
-    }
+    // @p va, else the memory's own end.
+    const BufferSpans& spans = buffer_spans(*memory);
     u64 end = memory->va + memory->size;
-    if (const auto spans = m_buffer_spans.find(memory); spans != m_buffer_spans.end()) {
-        for (const auto& [start, resource_end] : spans->second) {
-            if (va >= start && va < resource_end && resource_end < end) end = resource_end;
-        }
+    const auto after = piece_after(spans, va);
+    if (after != spans.pieces.begin() && std::prev(after)->end != 0) {
+        end = std::min(end, std::prev(after)->end);
     }
     return static_cast<u32>(std::min<u64>((end - va) / 4u, 0xFFFFFFFFu));
+}
+
+const BufferSpans& Frontend::buffer_spans(const Memory& memory) const {
+    if (const auto* spans = memory.spans.load(std::memory_order_acquire)) [[likely]] return *spans;
+    std::lock_guard<std::mutex> hold(m_buffer_spans_mutex);
+    const BufferSpans* spans = memory.spans.load(std::memory_order_relaxed);
+    if (spans == nullptr) {
+        const bool profile = switches::d3d12::d3d12_span_profile.enabled();
+        const u64 start = profile ? ::vitreo::graphics::frame_profile::now_ns() : 0;
+        spans = make_buffer_spans(memory).release();
+        memory.spans.store(spans, std::memory_order_release);
+        report_buffer_span_rebuild(start, memory.buffers.size());
+    }
+    return *spans;
+}
+
+Frontend::VaWrites Frontend::writes_at(u64 va) const {
+    const Memory* const memory = memory_from_va(va);
+    if (memory == nullptr || va < memory->va || va - memory->va >= memory->size || memory->source ||
+        memory->external_guest) {
+        return {};
+    }
+    if (memory->upload) {
+        return {VaWrites::Kind::None, {}, memory->va, memory->va + memory->size};
+    }
+    const BufferSpans& spans = buffer_spans(*memory);
+    const auto after = piece_after(spans, va);
+    if (after == spans.pieces.begin()) return {};
+    const BufferSpans::Piece& piece = *std::prev(after);
+    if (!piece.writes_marked) return {};
+    return {piece.mark_count == 0 ? VaWrites::Kind::None : VaWrites::Kind::Marked,
+            std::span(spans.marks).subspan(piece.first_mark, piece.mark_count), piece.start,
+            after == spans.pieces.end() ? piece.end : std::min(piece.end, after->start)};
+}
+
+void Frontend::note_resource(Resource& resource) {
+    using ::vitreo::graphics::next_gpu_write_mark;
+    constexpr u32 kShared = D3D12_HEAP_FLAG_SHARED | D3D12_HEAP_FLAG_SHARED_CROSS_ADAPTER;
+    constexpr u32 kWritable =
+        D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET | D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL |
+        D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS |
+        D3D12_RESOURCE_FLAG_RAYTRACING_ACCELERATION_STRUCTURE;
+    const ResourceDescription& desc = resource.desc;
+    Memory* const memory = resource.memory.get();
+    const bool buffer = resource.is_buffer();
+    const bool written =
+        (desc.flags & kWritable) != 0 || resource.feedback_map || resource.swap_chain != 0;
+    // A texture whose layout the program knows may be read as the buffer (or
+    // the other texture) it is placed over.
+    const bool known_layout = !buffer && (desc.layout == D3D12_TEXTURE_LAYOUT_ROW_MAJOR ||
+                                          desc.layout == D3D12_TEXTURE_LAYOUT_64KB_STANDARD_SWIZZLE);
+    bool marked = !resource.reserved && (resource.heap_flags & kShared) == 0 &&
+                  (desc.flags & D3D12_RESOURCE_FLAG_ALLOW_CROSS_ADAPTER) == 0 &&
+                  !(resource.placed && known_layout) &&
+                  (memory == nullptr || (!memory->source && !memory->external_guest));
+    // The GPU never writes an UPLOAD heap, nor reads a READBACK one.
+    const bool cpu_side = resource.heap_properties.type == D3D12_HEAP_TYPE_UPLOAD ||
+                          resource.heap_properties.type == D3D12_HEAP_TYPE_READBACK;
+    // Any placed buffer: one the GPU writes may come to lie over it.
+    const bool placed = resource.placed && memory != nullptr && !cpu_side && (buffer || written);
+    if (marked && !cpu_side && written && !placed && resource.write_marks.empty()) {
+        resource.write_marks.push_back(next_gpu_write_mark());
+    }
+    if (memory == nullptr || (!buffer && !placed)) {
+        resource.writes_marked = marked;
+        return;
+    }
+    std::lock_guard<std::mutex> hold(m_buffer_spans_mutex);
+    if (placed && marked) {
+        auto& marks = resource.write_marks;
+        const u64 start = resource.offset;
+        const u64 end = start + std::max<u64>(resource.placed_bytes, buffer ? desc.width : 1u);
+        std::erase_if(memory->placements,
+                      [&](const Memory::Placement& other) { return other.resource == &resource; });
+        for (const Memory::Placement& other : memory->placements) {
+            if (other.start >= end || other.end <= start) continue;
+            for (auto* mark : other.resource->write_marks) {
+                if (std::find(marks.begin(), marks.end(), mark) == marks.end()) marks.push_back(mark);
+            }
+        }
+        if (marks.empty()) marks.push_back(next_gpu_write_mark());
+        marked = marks.size() <= kMaxWriteMarks;
+        if (marked) memory->placements.push_back({&resource, start, end});
+        else marks.clear();
+    }
+    resource.writes_marked = marked;
+    if (!buffer || std::find(memory->buffers.begin(), memory->buffers.end(), &resource) !=
+                       memory->buffers.end()) {
+        return;
+    }
+    memory->buffers.push_back(&resource);
+    drop_buffer_spans(*memory);
+}
+
+void Frontend::forget_resource(const Resource& resource) {
+    if (!resource.memory || (!resource.is_buffer() && !resource.placed)) return;
+    Memory& memory = *resource.memory;
+    std::lock_guard<std::mutex> hold(m_buffer_spans_mutex);
+    std::erase_if(memory.placements,
+                  [&](const Memory::Placement& other) { return other.resource == &resource; });
+    const auto found = std::find(memory.buffers.begin(), memory.buffers.end(), &resource);
+    if (found == memory.buffers.end()) return;
+    *found = memory.buffers.back();
+    memory.buffers.pop_back();
+    drop_buffer_spans(memory);
+}
+
+void Frontend::drop_buffer_spans(const Memory& memory) {
+    std::unique_ptr<const BufferSpans> old(
+        memory.spans.exchange(nullptr, std::memory_order_acq_rel));
+    if (!old) return;
+    m_retired_spans.push_back(std::move(old));
+    m_has_retired_spans.store(true, std::memory_order_release);
 }
 
 // =============================================================================
@@ -693,6 +868,7 @@ void Frontend::create_heap(Marshaler& m, Device& device, int variant) {
     // ordinary memory here; exporting it (CreateSharedHandle) is where
     // cross-process sharing fails loudly. HARDWARE_PROTECTED needs no
     // protected session to create (CreateHeap1 with one fails loudly).
+    if ((heap->flags & D3D12_HEAP_FLAG_CREATE_NOT_RESIDENT) != 0) heap->residency = 0;
     heap->flags &= ~kCreationOnlyHeapFlags;
     // Learn (D3D12_HEAP_DESC): the normalised properties read back from
     // GetDesc: node masks of 0 become 1 (measured, d12core_facts_probe
@@ -1361,6 +1537,7 @@ void Frontend::create_committed_resource(Marshaler& m, Device& device,
     resource->desc = desc;
     resource->committed = true;
     if (variant == 4) resource->compatibility_flags = m.arg32(7);
+    if ((heap_flags & D3D12_HEAP_FLAG_CREATE_NOT_RESIDENT) != 0) resource->residency = 0;
     resource->heap_properties = props;
     if (resource->heap_properties.creation_node_mask == 0) {
         resource->heap_properties.creation_node_mask = 1;
@@ -1611,6 +1788,7 @@ void Frontend::create_placed_resource(Marshaler& m, Device& device,
                                            : initial_state;
     resource->memory = heap->memory;
     resource->offset = heap_offset;
+    resource->placed_bytes = size;
     if (feedback) {
         if (u32 error = create_feedback_map(*resource, heap->memory, heap_offset);
             error != S_OK) {

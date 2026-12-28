@@ -4,7 +4,7 @@
 /// @brief ID3D12DescriptorHeap, the Create*View / CreateSampler family and
 /// CopyDescriptors.
 ///
-/// PLAN decision 5. A descriptor heap is a host array of records; its CPU
+/// A descriptor heap is a host array of records; its CPU
 /// handles are addresses in a reserved guest range nothing is mapped at (a
 /// guest that dereferences one faults at the mistake), and every heap has a
 /// parallel range of GPU handles (WARP answers a non-zero GPU start even for a
@@ -44,6 +44,8 @@ static_assert(D3D12_SRV_DIMENSION_TEXTURE1D == D3D12_RTV_DIMENSION_TEXTURE1D &&
               D3D12_SRV_DIMENSION_TEXTURE3D == D3D12_UAV_DIMENSION_TEXTURE3D);
 
 constexpr GuestAddr DESCRIPTOR_RANGE_HINT = 0x70000000ull;
+/// Heaps' ranges begin on, and reserve multiples of, 64 KB.
+constexpr u32 DESCRIPTOR_PART_SHIFT = 16u;
 
 [[nodiscard]] u32 heap_type_for(DescriptorType type) {
     switch (type) {
@@ -75,15 +77,21 @@ void spin_pause() {
 void DescriptorHeap::note_window_shape(const HeapWindowMirror* mirror) {
     const bool ready = mirror != nullptr && mirror->table && mirror->side;
     std::lock_guard hold(window_shape_mutex);
-    window_shape = ready ? WindowShape{mirror->table.get(), mirror->side->buffer(), mirror->aux,
-                                       mirror->uint_alias}
+    window_shape = ready ? WindowShape{mirror->table.get(), mirror->side->buffer(), mirror->regions}
                          : WindowShape{};
 }
 
+void DescriptorRecords::allocate(usize count) {
+    m_records.reset(static_cast<Descriptor*>(std::calloc(std::max<usize>(count, 1), sizeof(Descriptor))));
+    if (m_records == nullptr) std::abort();
+    m_count = count;
+}
+
 void DescriptorHeap::set_slot_count(usize count) {
-    records.resize(count);
+    records.allocate(count);
     slot_groups = std::vector<DescriptorSlotGroup>(count / DescriptorSlotGroup::kSlots + 1u);
     written_groups = std::vector<std::atomic<u64>>(slot_groups.size() / 64u + 1u);
+    gpu_written = std::vector<std::atomic<u64>>(slot_groups.size());
 }
 
 void DescriptorSlotGroup::hold_contended(u64 slots, u64 before) {
@@ -105,8 +113,11 @@ void DescriptorSlotGroup::hold_contended(u64 slots, u64 before) {
 }
 
 void DescriptorHeap::write(Descriptor* first, const Descriptor* values, usize count) {
-    const usize bytes = type == D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER ? sizeof(Descriptor)
-                                                                   : kDescriptorViewBytes;
+    write_each(first, count, [values](usize k) -> const Descriptor& { return values[k]; });
+}
+
+template <typename Value>
+void DescriptorHeap::write_each(Descriptor* first, usize count, const Value& value_of) {
     const usize at = static_cast<usize>(first - records.data());
     const u8 checks = m_repeat_checks.load(std::memory_order_relaxed);
     const auto identical_binding = [&](const Descriptor& value, const Descriptor& previous) {
@@ -124,16 +135,26 @@ void DescriptorHeap::write(Descriptor* first, const Descriptor* values, usize co
         DescriptorSlotGroup& group = slot_group(begin);
         u64 repeated = 0;
         u64 misplaced = 0;
+        std::array<u64, kTypedClasses> untextured{};
+        u64 reaching = 0;
         group.hold(slots);
         for (usize k = 0; k < run; ++k) {
-            const Descriptor& value = values[done + k];
+            const Descriptor& value = value_of(done + k);
             Descriptor& record = first[done + k];
             const u64 bit = u64{1} << ((begin + k) % kGroup);
             if (checks != 0 && identical_binding(value, record)) repeated |= bit;
             // Which slots a (0,0,0,1) border needs the blend for
             // (Replayer::stage_reads_misplaced_alpha).
             if (value.misplaces_border_alpha()) misplaced |= bit;
-            std::memcpy(static_cast<void*>(&record), &value, bytes);
+            // Which slots a vertex shader's record cannot name
+            // (Replayer::vertex_program).
+            if (value.untextured != 0) [[unlikely]] {
+                for (u32 c = 0; c < kTypedClasses; ++c) {
+                    if (((value.untextured >> c) & 1u) != 0) untextured[c] |= bit;
+                }
+            }
+            if (value.reaches_gpu_writes()) reaching |= bit;
+            record = value;
         }
         // The holder alone changes its slots' bits.
         const u64 before = group.misplaced_alpha.load(std::memory_order_relaxed) & slots;
@@ -143,7 +164,22 @@ void DescriptorHeap::write(Descriptor* first, const Descriptor* values, usize co
                 static_cast<u32>(std::popcount(misplaced)) - static_cast<u32>(std::popcount(before)),
                 std::memory_order_relaxed);
         }
-        group.writes.fetch_add(1, std::memory_order_relaxed);
+        for (u32 c = 0; c < kTypedClasses; ++c) {
+            const u64 had = group.untextured[c].load(std::memory_order_relaxed) & slots;
+            if (had != untextured[c]) [[unlikely]] {
+                group.untextured[c].fetch_xor(had ^ untextured[c], std::memory_order_relaxed);
+            }
+        }
+        // Whoever reads the new records as array views says so again.
+        if ((group.array_read.load(std::memory_order_relaxed) & slots) != 0) [[unlikely]] {
+            group.array_read.fetch_and(~slots, std::memory_order_relaxed);
+        }
+        auto& marked = gpu_written[begin / kGroup];
+        const u64 stale = (marked.load(std::memory_order_relaxed) & slots) ^ reaching;
+        if (stale != 0) marked.fetch_xor(stale, std::memory_order_relaxed);
+        if (group.writes.fetch_add(1, std::memory_order_relaxed) == ~0u) [[unlikely]] {
+            group.writes.fetch_add(1, std::memory_order_relaxed);
+        }
         group.release(slots);
         // After the record, for a sync that takes the bits before it reads
         // the record; `changed` before `written`, so that a slot taken as
@@ -151,24 +187,63 @@ void DescriptorHeap::write(Descriptor* first, const Descriptor* values, usize co
         if (repeated != slots) {
             group.changed.fetch_or(slots & ~repeated, std::memory_order_release);
         }
-        group.written.fetch_or(slots, std::memory_order_seq_cst);
-        const usize index = begin / kGroup;
-        auto& groups = written_groups[index / 64u];
-        const u64 group_bit = u64{1} << (index % 64u);
-        // Every writer checks, not only the one that found the group clean:
-        // that one may not have come this far when this call returns.
-        if ((groups.load(std::memory_order_seq_cst) & group_bit) == 0) {
-            groups.fetch_or(group_bit, std::memory_order_seq_cst);
-        }
+        note_written(begin / kGroup, slots);
         done += run;
     }
-    // End every watch() taken so far. One that comes later than this load is
-    // followed by a sync (or a read of the records) that finds the slots
-    // above, so there is nothing to tell it.
+    end_watches();
+}
+
+void DescriptorHeap::note_written(usize group, u64 slots) {
+    slot_groups[group].written.fetch_or(slots, std::memory_order_seq_cst);
+    auto& groups = written_groups[group / 64u];
+    const u64 group_bit = u64{1} << (group % 64u);
+    // Every writer checks, not only the one that found the group clean:
+    // that one may not have come this far when this call returns.
+    if ((groups.load(std::memory_order_seq_cst) & group_bit) == 0) {
+        groups.fetch_or(group_bit, std::memory_order_seq_cst);
+    }
+}
+
+void DescriptorHeap::end_watches() {
+    // One that comes later than this load is followed by a sync (or a read of
+    // the records) that finds the slots written, so there is nothing to tell it.
     u64 seen = m_generation.load(std::memory_order_seq_cst);
     while ((seen & 1u) != 0 &&
            !m_generation.compare_exchange_weak(seen, seen + 1u, std::memory_order_seq_cst)) {
     }
+}
+
+void DescriptorHeap::reach_array_views(u64 first, u64 end) {
+    constexpr usize kGroup = DescriptorSlotGroup::kSlots;
+    end = std::min<u64>(end, records.size());
+    bool again = false;
+    for (u64 at = first; at < end;) {
+        const usize run = static_cast<usize>(std::min<u64>(end - at, kGroup - at % kGroup));
+        DescriptorSlotGroup& group = slot_group(static_cast<usize>(at));
+        const u64 fresh = DescriptorSlotGroup::mask(static_cast<usize>(at), run) &
+                          ~group.array_read.load(std::memory_order_relaxed);
+        if (fresh != 0) {
+            u64 reshaped = 0;
+            group.hold(fresh);
+            group.array_read.fetch_or(fresh, std::memory_order_relaxed);
+            // Reading records that were never written would give them memory.
+            if (group.writes.load(std::memory_order_relaxed) != 0u) {
+                const usize base = static_cast<usize>(at - at % kGroup);
+                for (u64 left = fresh; left != 0; left &= left - 1u) {
+                    const u32 bit = static_cast<u32>(std::countr_zero(left));
+                    if (records[base + bit].has_flat_texture_view()) reshaped |= u64{1} << bit;
+                }
+            }
+            group.release(fresh);
+            if (reshaped != 0) {
+                group.changed.fetch_or(reshaped, std::memory_order_release);
+                note_written(static_cast<usize>(at / kGroup), reshaped);
+                again = true;
+            }
+        }
+        at += run;
+    }
+    if (again) end_watches();
 }
 
 void DescriptorHeap::take_writes(HeapWindowMirror& mirror) {
@@ -178,7 +253,10 @@ void DescriptorHeap::take_writes(HeapWindowMirror& mirror) {
         for (; groups != 0; groups &= groups - 1u) {
             const usize index = word * 64u + static_cast<usize>(std::countr_zero(groups));
             DescriptorSlotGroup& group = slot_groups[index];
-            u64 written = group.written.exchange(0, std::memory_order_seq_cst);
+            // A write that comes after this load sets the group's bit again.
+            u64 written = group.written.load(std::memory_order_seq_cst);
+            group.taken.fetch_or(written, std::memory_order_seq_cst);
+            group.written.fetch_and(~written, std::memory_order_seq_cst);
             const u64 changed =
                 group.changed.fetch_and(~written, std::memory_order_acq_rel) & written;
             const u64 repeated = written & ~changed;
@@ -193,6 +271,27 @@ void DescriptorHeap::take_writes(HeapWindowMirror& mirror) {
             }
         }
     }
+}
+
+bool DescriptorHeap::settled(std::span<const HeapWindowRange> ranges) const {
+    constexpr usize kGroup = DescriptorSlotGroup::kSlots;
+    usize budget = 1024;
+    for (const HeapWindowRange& range : ranges) {
+        const usize end = std::min<usize>(range.end, records.size());
+        for (usize at = range.begin; at < end;) {
+            if (budget-- == 0) return false;
+            const usize run = std::min(end - at, kGroup - at % kGroup);
+            const u64 slots = DescriptorSlotGroup::mask(at, run);
+            const DescriptorSlotGroup& group = slot_groups[at / kGroup];
+            // In this order: a slot leaves `written` after it is in `taken`.
+            if ((group.written.load(std::memory_order_seq_cst) & slots) != 0 ||
+                (group.taken.load(std::memory_order_seq_cst) & slots) != 0) {
+                return false;
+            }
+            at += run;
+        }
+    }
+    return true;
 }
 
 void HeapWindowMirror::mark_dirty_span(u32 begin, u32 count, u64 repeated) {
@@ -286,6 +385,7 @@ void Frontend::create_descriptor_heap(Marshaler& m, Device& device) {
     const u32 result = return_new_object(std::move(heap), m.arg_ptr(2), out);
     if (result == S_OK) {
         m_cpu_heaps.emplace(raw->cpu_base, raw);
+        index_cpu_heap(*raw, true);
         m_gpu_heaps.emplace(raw->gpu_base, raw);
     }
     m.set_return(result);
@@ -330,11 +430,27 @@ void Frontend::descriptor_heap_method(Marshaler& m, DescriptorHeap& heap,
     }
 }
 
+void Frontend::index_cpu_heap(DescriptorHeap& heap, bool live) {
+    if (heap.cpu_base < DESCRIPTOR_RANGE_HINT) return;
+    const u64 first = (heap.cpu_base - DESCRIPTOR_RANGE_HINT) >> DESCRIPTOR_PART_SHIFT;
+    const u64 count = heap.cpu_reserved >> DESCRIPTOR_PART_SHIFT;
+    if (first >= kIndexedHandleParts || count > kIndexedHandleParts - first) return;
+    if (live && m_cpu_heap_parts.size() < first + count) {
+        m_cpu_heap_parts.resize(static_cast<usize>(first + count));
+    }
+    std::fill_n(m_cpu_heap_parts.begin() + static_cast<std::ptrdiff_t>(first), count,
+                live ? &heap : nullptr);
+}
+
 Descriptor* Frontend::cpu_descriptor(GuestAddr handle, DescriptorHeap** out) {
-    auto entry = m_cpu_heaps.upper_bound(handle);
-    if (entry == m_cpu_heaps.begin()) return nullptr;
-    --entry;
-    DescriptorHeap* heap = entry->second;
+    const u64 part = (handle - DESCRIPTOR_RANGE_HINT) >> DESCRIPTOR_PART_SHIFT;
+    DescriptorHeap* heap =
+        part < m_cpu_heap_parts.size() ? m_cpu_heap_parts[static_cast<usize>(part)] : nullptr;
+    if (heap == nullptr) [[unlikely]] {
+        auto entry = m_cpu_heaps.upper_bound(handle);
+        if (entry == m_cpu_heaps.begin()) return nullptr;
+        heap = std::prev(entry)->second;
+    }
     const u64 delta = handle - heap->cpu_base;
     if (handle < heap->cpu_base || delta % descriptor_increment() != 0) {
         return nullptr;
@@ -366,6 +482,9 @@ DescriptorHeap* Frontend::gpu_descriptor(u64 handle, u32& index) {
 
 namespace {
 
+/// Room for any D3D12_*_VIEW_DESC.
+constexpr usize kViewDescBytes = 64;
+
 /// create_view's constant-buffer view: the description's location and size,
 /// written when both are 256-aligned.
 [[gnu::always_inline]] inline void write_cbv_view(Frontend& f, GuestAddr desc,
@@ -375,8 +494,9 @@ namespace {
                                                   const char* api) {
     if (desc == 0) return;
     const auto& l = layout::D3D12_CONSTANT_BUFFER_VIEW_DESC[f.m_is_64bit];
-    view.first_element = f.read_u64(desc + l.BufferLocation);
-    view.num_elements = f.read_u32(desc + l.SizeInBytes);
+    const GuestFields<kViewDescBytes> in(f, desc, l.size);
+    view.first_element = in.read_u64(desc + l.BufferLocation);
+    view.num_elements = in.read_u32(desc + l.SizeInBytes);
     // Learn (D3D12_CONSTANT_BUFFER_VIEW_DESC): SizeInBytes is a multiple
     // of 256; BufferLocation 256-aligned (0 = a null view).
     if (view.num_elements % D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT !=
@@ -464,45 +584,46 @@ namespace {
                                                  Descriptor* record,
                                                  const char* api) {
     const auto& l = layout::D3D12_SHADER_RESOURCE_VIEW_DESC[f.m_is_64bit];
-    view.format = f.read_u32(desc + l.Format);
-    view.dimension = f.read_u32(desc + l.ViewDimension);
-    view.component_mapping = f.read_u32(desc + l.Shader4ComponentMapping);
+    const GuestFields<kViewDescBytes> in(f, desc, l.size);
+    view.format = in.read_u32(desc + l.Format);
+    view.dimension = in.read_u32(desc + l.ViewDimension);
+    view.component_mapping = in.read_u32(desc + l.Shader4ComponentMapping);
     switch (view.dimension) {
     case D3D12_SRV_DIMENSION_BUFFER:
-        view.first_element = f.read_u64(desc + l.Buffer_FirstElement);
-        view.num_elements = f.read_u32(desc + l.Buffer_NumElements);
-        view.structure_stride = f.read_u32(desc + l.Buffer_StructureByteStride);
-        view.flags = f.read_u32(desc + l.Buffer_Flags);
+        view.first_element = in.read_u64(desc + l.Buffer_FirstElement);
+        view.num_elements = in.read_u32(desc + l.Buffer_NumElements);
+        view.structure_stride = in.read_u32(desc + l.Buffer_StructureByteStride);
+        view.flags = in.read_u32(desc + l.Buffer_Flags);
         break;
     case D3D12_SRV_DIMENSION_TEXTURE1D:
-        view.most_detailed_mip = f.read_u32(desc + l.Texture1D_MostDetailedMip);
-        view.mip_levels = f.read_u32(desc + l.Texture1D_MipLevels);
-        view.min_lod = f.read_f32(desc + l.Texture1D_ResourceMinLODClamp);
+        view.most_detailed_mip = in.read_u32(desc + l.Texture1D_MostDetailedMip);
+        view.mip_levels = in.read_u32(desc + l.Texture1D_MipLevels);
+        view.min_lod = in.read_f32(desc + l.Texture1D_ResourceMinLODClamp);
         view.array_size = 1;
         break;
     case D3D12_SRV_DIMENSION_TEXTURE1DARRAY:
         view.most_detailed_mip =
-            f.read_u32(desc + l.Texture1DArray_MostDetailedMip);
-        view.mip_levels = f.read_u32(desc + l.Texture1DArray_MipLevels);
-        view.first_slice = f.read_u32(desc + l.Texture1DArray_FirstArraySlice);
-        view.array_size = f.read_u32(desc + l.Texture1DArray_ArraySize);
-        view.min_lod = f.read_f32(desc + l.Texture1DArray_ResourceMinLODClamp);
+            in.read_u32(desc + l.Texture1DArray_MostDetailedMip);
+        view.mip_levels = in.read_u32(desc + l.Texture1DArray_MipLevels);
+        view.first_slice = in.read_u32(desc + l.Texture1DArray_FirstArraySlice);
+        view.array_size = in.read_u32(desc + l.Texture1DArray_ArraySize);
+        view.min_lod = in.read_f32(desc + l.Texture1DArray_ResourceMinLODClamp);
         break;
     case D3D12_SRV_DIMENSION_TEXTURE2D:
-        view.most_detailed_mip = f.read_u32(desc + l.Texture2D_MostDetailedMip);
-        view.mip_levels = f.read_u32(desc + l.Texture2D_MipLevels);
-        view.plane_slice = f.read_u32(desc + l.Texture2D_PlaneSlice);
-        view.min_lod = f.read_f32(desc + l.Texture2D_ResourceMinLODClamp);
+        view.most_detailed_mip = in.read_u32(desc + l.Texture2D_MostDetailedMip);
+        view.mip_levels = in.read_u32(desc + l.Texture2D_MipLevels);
+        view.plane_slice = in.read_u32(desc + l.Texture2D_PlaneSlice);
+        view.min_lod = in.read_f32(desc + l.Texture2D_ResourceMinLODClamp);
         view.array_size = 1;
         break;
     case D3D12_SRV_DIMENSION_TEXTURE2DARRAY:
         view.most_detailed_mip =
-            f.read_u32(desc + l.Texture2DArray_MostDetailedMip);
-        view.mip_levels = f.read_u32(desc + l.Texture2DArray_MipLevels);
-        view.first_slice = f.read_u32(desc + l.Texture2DArray_FirstArraySlice);
-        view.array_size = f.read_u32(desc + l.Texture2DArray_ArraySize);
-        view.plane_slice = f.read_u32(desc + l.Texture2DArray_PlaneSlice);
-        view.min_lod = f.read_f32(desc + l.Texture2DArray_ResourceMinLODClamp);
+            in.read_u32(desc + l.Texture2DArray_MostDetailedMip);
+        view.mip_levels = in.read_u32(desc + l.Texture2DArray_MipLevels);
+        view.first_slice = in.read_u32(desc + l.Texture2DArray_FirstArraySlice);
+        view.array_size = in.read_u32(desc + l.Texture2DArray_ArraySize);
+        view.plane_slice = in.read_u32(desc + l.Texture2DArray_PlaneSlice);
+        view.min_lod = in.read_f32(desc + l.Texture2DArray_ResourceMinLODClamp);
         break;
     case D3D12_SRV_DIMENSION_TEXTURE2DMS:
         view.mip_levels = 1;
@@ -510,32 +631,32 @@ namespace {
         break;
     case D3D12_SRV_DIMENSION_TEXTURE2DMSARRAY:
         view.mip_levels = 1;
-        view.first_slice = f.read_u32(desc + l.Texture2DMSArray_FirstArraySlice);
-        view.array_size = f.read_u32(desc + l.Texture2DMSArray_ArraySize);
+        view.first_slice = in.read_u32(desc + l.Texture2DMSArray_FirstArraySlice);
+        view.array_size = in.read_u32(desc + l.Texture2DMSArray_ArraySize);
         break;
     case D3D12_SRV_DIMENSION_TEXTURE3D:
-        view.most_detailed_mip = f.read_u32(desc + l.Texture3D_MostDetailedMip);
-        view.mip_levels = f.read_u32(desc + l.Texture3D_MipLevels);
-        view.min_lod = f.read_f32(desc + l.Texture3D_ResourceMinLODClamp);
+        view.most_detailed_mip = in.read_u32(desc + l.Texture3D_MostDetailedMip);
+        view.mip_levels = in.read_u32(desc + l.Texture3D_MipLevels);
+        view.min_lod = in.read_f32(desc + l.Texture3D_ResourceMinLODClamp);
         view.array_size = 1;
         break;
     case D3D12_SRV_DIMENSION_TEXTURECUBE:
         view.most_detailed_mip =
-            f.read_u32(desc + l.TextureCube_MostDetailedMip);
-        view.mip_levels = f.read_u32(desc + l.TextureCube_MipLevels);
-        view.min_lod = f.read_f32(desc + l.TextureCube_ResourceMinLODClamp);
+            in.read_u32(desc + l.TextureCube_MostDetailedMip);
+        view.mip_levels = in.read_u32(desc + l.TextureCube_MipLevels);
+        view.min_lod = in.read_f32(desc + l.TextureCube_ResourceMinLODClamp);
         view.array_size = 6;
         break;
     case D3D12_SRV_DIMENSION_TEXTURECUBEARRAY:
         view.most_detailed_mip =
-            f.read_u32(desc + l.TextureCubeArray_MostDetailedMip);
-        view.mip_levels = f.read_u32(desc + l.TextureCubeArray_MipLevels);
+            in.read_u32(desc + l.TextureCubeArray_MostDetailedMip);
+        view.mip_levels = in.read_u32(desc + l.TextureCubeArray_MipLevels);
         view.first_slice =
-            f.read_u32(desc + l.TextureCubeArray_First2DArrayFace);
+            in.read_u32(desc + l.TextureCubeArray_First2DArrayFace);
         view.array_size =
-            f.read_u32(desc + l.TextureCubeArray_NumCubes) * 6u;
+            in.read_u32(desc + l.TextureCubeArray_NumCubes) * 6u;
         view.min_lod =
-            f.read_f32(desc + l.TextureCubeArray_ResourceMinLODClamp);
+            in.read_f32(desc + l.TextureCubeArray_ResourceMinLODClamp);
         break;
     case D3D12_SRV_DIMENSION_RAYTRACING_ACCELERATION_STRUCTURE:
         // D3D12_RAYTRACING_ACCELERATION_STRUCTURE_SRV: the view is the
@@ -545,7 +666,7 @@ namespace {
             return false;
         }
         view.first_element =
-            f.read_u64(desc + l.RaytracingAccelerationStructure_Location);
+            in.read_u64(desc + l.RaytracingAccelerationStructure_Location);
         heap->write(record, view);
         return false;
     default:
@@ -567,41 +688,42 @@ namespace {
                                                  GuestAddr counter_address,
                                                  Descriptor& view) {
     const auto& l = layout::D3D12_UNORDERED_ACCESS_VIEW_DESC[f.m_is_64bit];
-    view.format = f.read_u32(desc + l.Format);
-    view.dimension = f.read_u32(desc + l.ViewDimension);
+    const GuestFields<kViewDescBytes> in(f, desc, l.size);
+    view.format = in.read_u32(desc + l.Format);
+    view.dimension = in.read_u32(desc + l.ViewDimension);
     view.mip_levels = 1;
     switch (view.dimension) {
     case D3D12_UAV_DIMENSION_BUFFER:
-        view.first_element = f.read_u64(desc + l.Buffer_FirstElement);
-        view.num_elements = f.read_u32(desc + l.Buffer_NumElements);
-        view.structure_stride = f.read_u32(desc + l.Buffer_StructureByteStride);
-        view.counter_offset = f.read_u64(desc + l.Buffer_CounterOffsetInBytes);
-        view.flags = f.read_u32(desc + l.Buffer_Flags);
+        view.first_element = in.read_u64(desc + l.Buffer_FirstElement);
+        view.num_elements = in.read_u32(desc + l.Buffer_NumElements);
+        view.structure_stride = in.read_u32(desc + l.Buffer_StructureByteStride);
+        view.counter_offset = in.read_u64(desc + l.Buffer_CounterOffsetInBytes);
+        view.flags = in.read_u32(desc + l.Buffer_Flags);
         break;
     case D3D12_UAV_DIMENSION_TEXTURE1D:
-        view.most_detailed_mip = f.read_u32(desc + l.Texture1D_MipSlice);
+        view.most_detailed_mip = in.read_u32(desc + l.Texture1D_MipSlice);
         view.array_size = 1;
         break;
     case D3D12_UAV_DIMENSION_TEXTURE1DARRAY:
-        view.most_detailed_mip = f.read_u32(desc + l.Texture1DArray_MipSlice);
-        view.first_slice = f.read_u32(desc + l.Texture1DArray_FirstArraySlice);
-        view.array_size = f.read_u32(desc + l.Texture1DArray_ArraySize);
+        view.most_detailed_mip = in.read_u32(desc + l.Texture1DArray_MipSlice);
+        view.first_slice = in.read_u32(desc + l.Texture1DArray_FirstArraySlice);
+        view.array_size = in.read_u32(desc + l.Texture1DArray_ArraySize);
         break;
     case D3D12_UAV_DIMENSION_TEXTURE2D:
-        view.most_detailed_mip = f.read_u32(desc + l.Texture2D_MipSlice);
-        view.plane_slice = f.read_u32(desc + l.Texture2D_PlaneSlice);
+        view.most_detailed_mip = in.read_u32(desc + l.Texture2D_MipSlice);
+        view.plane_slice = in.read_u32(desc + l.Texture2D_PlaneSlice);
         view.array_size = 1;
         break;
     case D3D12_UAV_DIMENSION_TEXTURE2DARRAY:
-        view.most_detailed_mip = f.read_u32(desc + l.Texture2DArray_MipSlice);
-        view.first_slice = f.read_u32(desc + l.Texture2DArray_FirstArraySlice);
-        view.array_size = f.read_u32(desc + l.Texture2DArray_ArraySize);
-        view.plane_slice = f.read_u32(desc + l.Texture2DArray_PlaneSlice);
+        view.most_detailed_mip = in.read_u32(desc + l.Texture2DArray_MipSlice);
+        view.first_slice = in.read_u32(desc + l.Texture2DArray_FirstArraySlice);
+        view.array_size = in.read_u32(desc + l.Texture2DArray_ArraySize);
+        view.plane_slice = in.read_u32(desc + l.Texture2DArray_PlaneSlice);
         break;
     case D3D12_UAV_DIMENSION_TEXTURE3D:
-        view.most_detailed_mip = f.read_u32(desc + l.Texture3D_MipSlice);
-        view.first_slice = f.read_u32(desc + l.Texture3D_FirstWSlice);
-        view.array_size = f.read_u32(desc + l.Texture3D_WSize);
+        view.most_detailed_mip = in.read_u32(desc + l.Texture3D_MipSlice);
+        view.first_slice = in.read_u32(desc + l.Texture3D_FirstWSlice);
+        view.array_size = in.read_u32(desc + l.Texture3D_WSize);
         break;
     default:
         // TEXTURE2DMS / TEXTURE2DMSARRAY UAVs (SDK 26100, 6 and 7) need
@@ -624,45 +746,46 @@ namespace {
 [[gnu::always_inline]] inline bool read_rtv_view(Frontend& f, GuestAddr desc,
                                                  Descriptor& view) {
     const auto& l = layout::D3D12_RENDER_TARGET_VIEW_DESC[f.m_is_64bit];
-    view.format = f.read_u32(desc + l.Format);
-    view.dimension = f.read_u32(desc + l.ViewDimension);
+    const GuestFields<kViewDescBytes> in(f, desc, l.size);
+    view.format = in.read_u32(desc + l.Format);
+    view.dimension = in.read_u32(desc + l.ViewDimension);
     view.mip_levels = 1;
     switch (view.dimension) {
     case D3D12_RTV_DIMENSION_BUFFER:
-        view.first_element = f.read_u64(desc + l.Buffer_FirstElement);
-        view.num_elements = f.read_u32(desc + l.Buffer_NumElements);
+        view.first_element = in.read_u64(desc + l.Buffer_FirstElement);
+        view.num_elements = in.read_u32(desc + l.Buffer_NumElements);
         break;
     case D3D12_RTV_DIMENSION_TEXTURE1D:
-        view.most_detailed_mip = f.read_u32(desc + l.Texture1D_MipSlice);
+        view.most_detailed_mip = in.read_u32(desc + l.Texture1D_MipSlice);
         view.array_size = 1;
         break;
     case D3D12_RTV_DIMENSION_TEXTURE1DARRAY:
-        view.most_detailed_mip = f.read_u32(desc + l.Texture1DArray_MipSlice);
-        view.first_slice = f.read_u32(desc + l.Texture1DArray_FirstArraySlice);
-        view.array_size = f.read_u32(desc + l.Texture1DArray_ArraySize);
+        view.most_detailed_mip = in.read_u32(desc + l.Texture1DArray_MipSlice);
+        view.first_slice = in.read_u32(desc + l.Texture1DArray_FirstArraySlice);
+        view.array_size = in.read_u32(desc + l.Texture1DArray_ArraySize);
         break;
     case D3D12_RTV_DIMENSION_TEXTURE2D:
-        view.most_detailed_mip = f.read_u32(desc + l.Texture2D_MipSlice);
-        view.plane_slice = f.read_u32(desc + l.Texture2D_PlaneSlice);
+        view.most_detailed_mip = in.read_u32(desc + l.Texture2D_MipSlice);
+        view.plane_slice = in.read_u32(desc + l.Texture2D_PlaneSlice);
         view.array_size = 1;
         break;
     case D3D12_RTV_DIMENSION_TEXTURE2DARRAY:
-        view.most_detailed_mip = f.read_u32(desc + l.Texture2DArray_MipSlice);
-        view.first_slice = f.read_u32(desc + l.Texture2DArray_FirstArraySlice);
-        view.array_size = f.read_u32(desc + l.Texture2DArray_ArraySize);
-        view.plane_slice = f.read_u32(desc + l.Texture2DArray_PlaneSlice);
+        view.most_detailed_mip = in.read_u32(desc + l.Texture2DArray_MipSlice);
+        view.first_slice = in.read_u32(desc + l.Texture2DArray_FirstArraySlice);
+        view.array_size = in.read_u32(desc + l.Texture2DArray_ArraySize);
+        view.plane_slice = in.read_u32(desc + l.Texture2DArray_PlaneSlice);
         break;
     case D3D12_RTV_DIMENSION_TEXTURE2DMS:
         view.array_size = 1;
         break;
     case D3D12_RTV_DIMENSION_TEXTURE2DMSARRAY:
-        view.first_slice = f.read_u32(desc + l.Texture2DMSArray_FirstArraySlice);
-        view.array_size = f.read_u32(desc + l.Texture2DMSArray_ArraySize);
+        view.first_slice = in.read_u32(desc + l.Texture2DMSArray_FirstArraySlice);
+        view.array_size = in.read_u32(desc + l.Texture2DMSArray_ArraySize);
         break;
     case D3D12_RTV_DIMENSION_TEXTURE3D:
-        view.most_detailed_mip = f.read_u32(desc + l.Texture3D_MipSlice);
-        view.first_slice = f.read_u32(desc + l.Texture3D_FirstWSlice);
-        view.array_size = f.read_u32(desc + l.Texture3D_WSize);
+        view.most_detailed_mip = in.read_u32(desc + l.Texture3D_MipSlice);
+        view.first_slice = in.read_u32(desc + l.Texture3D_FirstWSlice);
+        view.array_size = in.read_u32(desc + l.Texture3D_WSize);
         break;
     default:
         return false;
@@ -675,35 +798,36 @@ namespace {
 [[gnu::always_inline]] inline bool read_dsv_view(Frontend& f, GuestAddr desc,
                                                  Descriptor& view) {
     const auto& l = layout::D3D12_DEPTH_STENCIL_VIEW_DESC[f.m_is_64bit];
-    view.format = f.read_u32(desc + l.Format);
-    view.dimension = f.read_u32(desc + l.ViewDimension);
-    view.flags = f.read_u32(desc + l.Flags);
+    const GuestFields<kViewDescBytes> in(f, desc, l.size);
+    view.format = in.read_u32(desc + l.Format);
+    view.dimension = in.read_u32(desc + l.ViewDimension);
+    view.flags = in.read_u32(desc + l.Flags);
     view.mip_levels = 1;
     switch (view.dimension) {
     case D3D12_DSV_DIMENSION_TEXTURE1D:
-        view.most_detailed_mip = f.read_u32(desc + l.Texture1D_MipSlice);
+        view.most_detailed_mip = in.read_u32(desc + l.Texture1D_MipSlice);
         view.array_size = 1;
         break;
     case D3D12_DSV_DIMENSION_TEXTURE1DARRAY:
-        view.most_detailed_mip = f.read_u32(desc + l.Texture1DArray_MipSlice);
-        view.first_slice = f.read_u32(desc + l.Texture1DArray_FirstArraySlice);
-        view.array_size = f.read_u32(desc + l.Texture1DArray_ArraySize);
+        view.most_detailed_mip = in.read_u32(desc + l.Texture1DArray_MipSlice);
+        view.first_slice = in.read_u32(desc + l.Texture1DArray_FirstArraySlice);
+        view.array_size = in.read_u32(desc + l.Texture1DArray_ArraySize);
         break;
     case D3D12_DSV_DIMENSION_TEXTURE2D:
-        view.most_detailed_mip = f.read_u32(desc + l.Texture2D_MipSlice);
+        view.most_detailed_mip = in.read_u32(desc + l.Texture2D_MipSlice);
         view.array_size = 1;
         break;
     case D3D12_DSV_DIMENSION_TEXTURE2DARRAY:
-        view.most_detailed_mip = f.read_u32(desc + l.Texture2DArray_MipSlice);
-        view.first_slice = f.read_u32(desc + l.Texture2DArray_FirstArraySlice);
-        view.array_size = f.read_u32(desc + l.Texture2DArray_ArraySize);
+        view.most_detailed_mip = in.read_u32(desc + l.Texture2DArray_MipSlice);
+        view.first_slice = in.read_u32(desc + l.Texture2DArray_FirstArraySlice);
+        view.array_size = in.read_u32(desc + l.Texture2DArray_ArraySize);
         break;
     case D3D12_DSV_DIMENSION_TEXTURE2DMS:
         view.array_size = 1;
         break;
     case D3D12_DSV_DIMENSION_TEXTURE2DMSARRAY:
-        view.first_slice = f.read_u32(desc + l.Texture2DMSArray_FirstArraySlice);
-        view.array_size = f.read_u32(desc + l.Texture2DMSArray_ArraySize);
+        view.first_slice = in.read_u32(desc + l.Texture2DMSArray_FirstArraySlice);
+        view.array_size = in.read_u32(desc + l.Texture2DMSArray_ArraySize);
         break;
     default:
         return false;
@@ -768,6 +892,7 @@ void Frontend::create_view(Marshaler& m, DescriptorType type) {
         }
         view.resource = resource->address;
         view.resource_serial = resource->serial;
+        view.gpu_unwritten = resource->gpu_unwritten();
         // Learn, ALLOW_SIMULTANEOUS_ACCESS: such a render target decays at
         // the end of a submission, so the next one may read it unbarriered.
         if (type == DescriptorType::Rtv &&
@@ -810,6 +935,9 @@ void Frontend::create_view(Marshaler& m, DescriptorType type) {
     default:
         return;
     }
+    // (An acceleration structure's view, which names no resource either, is
+    // written above.)
+    if (resource == nullptr) view.gpu_unwritten = true;
     // UINT_MAX array / mip counts: every slice or mip from the first on
     // (Learn, D3D12_TEX2D_ARRAY_RTV ArraySize, D3D12_TEX2D_SRV MipLevels).
     if (resource != nullptr && !resource->is_buffer()) {
@@ -849,6 +977,7 @@ void Frontend::create_view(Marshaler& m, DescriptorType type) {
     }
     if (type == DescriptorType::Srv && resource != nullptr) {
         prepare_texture_srv(view, *resource);
+        view.untextured = untextured_classes(view, resource);
     }
     heap->write(record, view);
 }
@@ -875,6 +1004,7 @@ void Frontend::create_feedback_view(Marshaler& m) {
     Descriptor view{};
     view.type = DescriptorType::Uav;
     if (feedback_address == 0) {
+        view.gpu_unwritten = true;
         heap->write(record, view);
         return;
     }
@@ -936,6 +1066,7 @@ void Frontend::create_sampler(Marshaler& m, bool desc2) {
     }
     Descriptor view{};
     view.type = DescriptorType::Sampler;
+    view.sampler = SamplerState{};
     if (!read_sampler(desc, desc2, view.sampler)) return;
     // The descriptor is stored whole. Replay writes the sampler-state record
     // the shader branches on (border twin, MINIMUM/MAXIMUM, non-normalized
@@ -987,6 +1118,43 @@ void Frontend::create_sampler(Marshaler& m, bool desc2) {
     heap->write(record, view);
 }
 
+bool Frontend::copy_few_descriptors(GuestAddr dest_start, GuestAddr dest_size, u32 count,
+                                    GuestAddr src_starts, u32 heap_type) {
+    constexpr u32 kFew = 64;
+    if (count == 0 || count > kFew) return false;
+    const usize pointer_size = m_is_64bit ? 8u : 4u;
+    std::array<Byte, kFew * 8u> starts;
+    GuestAddr dest = 0;
+    u32 room = 1;  // Learn: a null sizes array means every range is one descriptor
+    if (!m_memory.read_bytes(src_starts, starts.data(), count * pointer_size).is_ok() ||
+        !read_pointer(dest_start, dest)) {
+        return false;
+    }
+    if (dest_size != 0) {
+        const auto size = m_memory.read_u32(dest_size);
+        if (!size.is_ok()) return false;
+        room = size.value();
+    }
+    DescriptorHeap* heap = nullptr;
+    Descriptor* const first = cpu_descriptor(dest, &heap);
+    if (first == nullptr || heap->type != heap_type ||
+        room > heap->records.size() - static_cast<usize>(first - heap->records.data())) {
+        return false;
+    }
+    std::array<const Descriptor*, kFew> from;
+    for (u32 index = 0; index < count; ++index) {
+        GuestAddr start = 0;
+        std::memcpy(&start, starts.data() + index * pointer_size, pointer_size);
+        DescriptorHeap* source = nullptr;
+        from[index] = cpu_descriptor(start, &source);
+        // A source in the same heap may overlap the destination.
+        if (from[index] == nullptr || source->type != heap_type || source == heap) return false;
+    }
+    heap->write_each(first, std::min(room, count),
+                     [&from](usize k) -> const Descriptor& { return *from[k]; });
+    return true;
+}
+
 void Frontend::copy_descriptors(Marshaler& m) {
     // CopyDescriptors(UINT NumDestDescriptorRanges,
     //     const D3D12_CPU_DESCRIPTOR_HANDLE *pDestDescriptorRangeStarts,
@@ -1002,6 +1170,10 @@ void Frontend::copy_descriptors(Marshaler& m) {
     const GuestAddr src_sizes = m.arg_ptr(6);
     const u32 heap_type = m.arg32(7);
     m.set_return(0);
+    if (dest_ranges == 1 && src_sizes == 0 &&
+        copy_few_descriptors(dest_starts, dest_sizes, src_ranges, src_starts, heap_type)) {
+        return;
+    }
     // One run of records in one heap.
     struct Run {
         DescriptorHeap* heap;

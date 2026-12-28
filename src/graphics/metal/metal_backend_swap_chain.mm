@@ -110,21 +110,6 @@ public:
         return true;
     }
 
-    bool clear_depth(float depth) override {
-        if (!valid()) return false;
-        void* depth_tex = depth_attachment();
-        if (depth_tex == nullptr) return false;
-        CsBeginPass begin{};
-        begin.depth = depth_tex;
-        begin.clear_depth = true;
-        begin.depth_clear = depth;
-        begin.stencil = true;
-        const u64 pass_id = MetalSubmitQueue::instance().record_begin_pass(begin);
-        MetalSubmitQueue::instance().record_end_pass(pass_id);
-        m_depth_initialized = true;
-        return true;
-    }
-
     bool present(unsigned sync_interval, unsigned flags) override {
         return present_texture(nullptr, sync_interval, flags);
     }
@@ -571,6 +556,10 @@ public:
         return m_color_view.get();
     }
 
+    BackendTexture2D* depth_target() noexcept override {
+        return m_depth_view.get();
+    }
+
     bool resize(unsigned width, unsigned height,
                 PixelFormat pixel_format,
                 unsigned buffer_count) override {
@@ -596,6 +585,7 @@ private:
         m_msaa_color.reset();
         m_msaa_depth.reset();
         m_color_view.reset();
+        m_depth_view.reset();
         m_color_initialized = false;
         m_depth_initialized = false;
         const FormatInfo format = format_table(m_desc.pixel_format);
@@ -718,7 +708,14 @@ private:
             // park draws through.
             (void)clear_back_buffer({1.0f, 1.0f, 1.0f, 1.0f});
             if (depth_attachment() != nullptr) {
-                (void)clear_depth(1.0f);
+                BackendTexture2DDesc depth_view = view;
+                depth_view.pixel_format = PixelFormat::D32Float_S8Uint;
+                depth_view.render_target = false;
+                depth_view.shader_resource = false;
+                depth_view.depth_stencil = true;
+                m_depth_view = std::make_unique<MetalBackendTexture2D>(
+                    depth_attachment(), m_command_queue, depth_view);
+                m_depth_initialized = m_depth_view->clear_depth_stencil(1.0f, 0);
             }
         }
     }
@@ -755,6 +752,7 @@ private:
     std::unique_ptr<MetalTexture> m_msaa_color;
     std::unique_ptr<MetalTexture> m_msaa_depth;
     std::unique_ptr<BackendTexture2D> m_color_view;
+    std::unique_ptr<BackendTexture2D> m_depth_view;
     bool m_color_initialized{false};
     bool m_depth_initialized{false};
     BackendColorSpace m_color_space{BackendColorSpace::Srgb};

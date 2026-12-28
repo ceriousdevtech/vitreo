@@ -251,8 +251,9 @@ TEST_F(FileSearchTest, GetFileAttributes_Nonexistent_ReturnsInvalid) {
 // =============================================================================
 
 TEST_F(FileSearchTest, GetFileAttributes_WildcardPath_ReturnsInvalidName) {
-    // Blizzard MSLU probes native Unicode via GetFileAttributesW(L"???.???")
-    // and requires LastError == ERROR_INVALID_NAME (123), not FILE_NOT_FOUND.
+    // A program that can also use the Microsoft Layer for Unicode (MSLU) probes
+    // for native Unicode with GetFileAttributesW(L"???.???") and requires
+    // LastError == ERROR_INVALID_NAME (123), not FILE_NOT_FOUND.
     u32 attrs = mgr.get_file_attributes("???.???");
     EXPECT_EQ(attrs, INVALID_FILE_ATTRIBUTES);
     EXPECT_EQ(get_last_error(), error_codes::ERROR_INVALID_NAME);

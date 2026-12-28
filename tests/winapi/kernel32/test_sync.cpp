@@ -198,7 +198,6 @@ TEST_F(SyncTest, WaitConditionVariableRecognizesAcceleratedTryEnterOwner) {
 
 TEST_F(SyncTest, SrwExclusiveLockSupportsTryAcquire) {
     constexpr GuestAddr lock_addr = 0x9000;
-    m_mgr->initialize_srw_lock(lock_addr);
 
     ThreadManager::set_current_thread_id(1);
     m_mgr->acquire_srw_lock_exclusive(lock_addr);
@@ -278,19 +277,18 @@ TEST_F(SyncTest, CreatedMutexHandleSupportsInfiniteWaitAndRelease) {
     EXPECT_TRUE(m_mgr->release_mutex(h));
 }
 
-// AcquireSRWLockShared used to be implemented by taking the lock EXCLUSIVELY.
-// That is semantically sound -- exclusive is stronger than shared -- and it is
-// why no existing test caught it: every functional assertion still held while
-// every reader serialised against every other reader. On a live Battle.net UI
-// process that was 64% of all non-parked time blocked in
+// AcquireSRWLockShared must not be implemented by taking the lock EXCLUSIVELY.
+// That is semantically sound -- exclusive is stronger than shared -- so no
+// other test would catch it: every functional assertion would still hold while
+// every reader serialised against every other reader. Measured in a launcher's
+// UI process, that is 64% of all non-parked time blocked in
 // acquire_srw_lock_exclusive, with the UI freezing for seconds.
 //
-// So assert the property that was missing: readers must be able to hold the
-// lock AT THE SAME TIME. If shared degrades to exclusive again, no thread can
+// So assert that property itself: readers must be able to hold the
+// lock AT THE SAME TIME. If shared degrades to exclusive, no thread can
 // observe a peer inside the lock and this times out.
 TEST_F(SyncTest, SharedSrwLockHoldersRunConcurrently) {
     constexpr GuestAddr lock_addr = 0xA100;
-    m_mgr->initialize_srw_lock(lock_addr);
 
     constexpr int kReaders = 4;
     std::atomic<int> inside{0};
@@ -337,7 +335,6 @@ TEST_F(SyncTest, SharedSrwLockHoldersRunConcurrently) {
 // An exclusive holder must still exclude readers.
 TEST_F(SyncTest, ExclusiveSrwLockStillExcludesSharedHolders) {
     constexpr GuestAddr lock_addr = 0xA200;
-    m_mgr->initialize_srw_lock(lock_addr);
 
     ThreadManager::set_current_thread_id(1);
     m_mgr->acquire_srw_lock_exclusive(lock_addr);

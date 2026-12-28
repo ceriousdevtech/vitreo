@@ -197,6 +197,7 @@ TlsSession::Step TlsSession::handshake(const uint8_t* in, size_t in_len,
 
     consumed = m_in_pos;
     out.swap(m_out);
+    note_handshake_records(in, consumed);
 
     // The server Certificate may arrive on any leg; Schannel reports its
     // NotAfter as the context expiry from then on.
@@ -336,6 +337,48 @@ TlsSession::DecStep TlsSession::decrypt(const uint8_t* in, size_t in_len,
     return DecStep::Ok;
 }
 
+void TlsSession::note_handshake_records(const uint8_t* data, size_t size) {
+    constexpr size_t kRecordHeader = 5, kMessageHeader = 4;
+    constexpr uint8_t kChangeCipherSpec = 20, kHandshake = 22, kCertificate = 11;
+    const auto u24 = [](const uint8_t* p) {
+        return size_t{p[0]} << 16 | size_t{p[1]} << 8 | size_t{p[2]};
+    };
+    for (size_t at = 0; !m_sent_chain_known && at + kRecordHeader <= size;) {
+        const size_t length = size_t{data[at + 3]} << 8 | size_t{data[at + 4]};
+        const uint8_t type = data[at];
+        at += kRecordHeader;
+        if (length > size - at) return;
+        if (type == kChangeCipherSpec) m_sent_chain_known = true;  // none came
+        if (type == kHandshake) {
+            m_handshake_messages.insert(m_handshake_messages.end(), data + at, data + at + length);
+        }
+        at += length;
+        while (!m_sent_chain_known && m_handshake_messages.size() >= kMessageHeader) {
+            const uint8_t* message = m_handshake_messages.data();
+            const size_t body = u24(message + 1);
+            if (m_handshake_messages.size() - kMessageHeader < body) break;
+            if (message[0] == kCertificate) {
+                m_sent_chain_known = true;
+                const uint8_t* const end = message + kMessageHeader + body;
+                for (const uint8_t* p = message + kMessageHeader + 3; p + 3 <= end;) {
+                    const size_t der = u24(p);
+                    p += 3;
+                    if (der > static_cast<size_t>(end - p)) break;
+                    m_sent_chain_der.emplace_back(p, p + der);
+                    p += der;
+                }
+            }
+            m_handshake_messages.erase(m_handshake_messages.begin(),
+                                       m_handshake_messages.begin() +
+                                           static_cast<std::ptrdiff_t>(kMessageHeader + body));
+        }
+    }
+    if (m_sent_chain_known) {
+        m_handshake_messages.clear();
+        m_handshake_messages.shrink_to_fit();
+    }
+}
+
 void TlsSession::capture_peer_certificate() {
     m_peer_cert_der.clear();
     m_peer_cert_chain_der.clear();
@@ -403,6 +446,12 @@ void TlsSession::capture_peer_certificate() {
     CFRelease(trust);
     if (!m_peer_cert_chain_der.empty()) {
         m_peer_cert_der = m_peer_cert_chain_der.front();
+    }
+    // Secure Transport's trust object holds the chain macOS built, up to a root
+    // the peer did not send. Windows hands out what was sent (measured:
+    // "remote_store", no self-signed certificate among three).
+    if (!m_sent_chain_der.empty() && m_sent_chain_der.front() == m_peer_cert_der) {
+        m_peer_cert_chain_der = m_sent_chain_der;
     }
 #else
     (void)m_ctx;

@@ -5,6 +5,8 @@
 #include "psapi.hpp"
 #include "winapi/system/ntdll/nls/string_conv.hpp"
 #include "winapi/system/ntdll/error/error.hpp"
+#include "winapi/system/ntdll/nt_query_virtual_memory.hpp"
+#include "winapi/system/ntdll/vm/memory.hpp"
 #include "winapi/core/export_table.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "winapi/kernel32/kernel32_ext.hpp"
@@ -50,7 +52,14 @@ void PsapiManager::get_mapped_file_name(Marshaler& m, bool wide) {
     }
     std::string path = m_mapped_path ? m_mapped_path(address) : std::string{};
     if (path.empty()) {
-        set_last_error(error_codes::ERROR_FILE_NOT_FOUND);
+        // A view of a section without a file (unmap_loaded_image_probe).
+        MemoryBasicInformation info{};
+        const auto& memory = ntdll::query_virtual_memory_host();
+        const u64 maximum = m.cpu_is_64bit() ? 0x00007FFF'FFFEFFFFull : 0xFFFF'FFFFull;
+        const bool mapped = memory.basic && memory.basic(address, info, maximum) != 0 &&
+                            info.type == MEM_MAPPED;
+        set_last_error(mapped ? error_codes::ERROR_FILE_INVALID
+                              : error_codes::ERROR_FILE_NOT_FOUND);
         m.set_return(0);
         return;
     }
@@ -117,6 +126,7 @@ constexpr ExportRow<Kernel32ExtManager> kPsapiK32Exports[] = {
     row<Kernel32ExtManager, &Kernel32ExtManager::impl_K32GetProcessMemoryInfo>("GetProcessMemoryInfo", 22, 12),
     row<Kernel32ExtManager, &Kernel32ExtManager::impl_K32GetPerformanceInfo>("GetPerformanceInfo", 19, 8),
     row<Kernel32ExtManager, &Kernel32ExtManager::impl_K32QueryWorkingSet>("QueryWorkingSet", 26, 12),
+    row<Kernel32ExtManager, &Kernel32ExtManager::impl_K32QueryWorkingSetEx>("QueryWorkingSetEx", 27, 12),
     row<Kernel32ExtManager, psapi_EnumPageFilesW>("EnumPageFilesW", 4, 8),
     row<Kernel32ExtManager, psapi_EnumPageFilesA>("EnumPageFilesA", 3, 8),
 };

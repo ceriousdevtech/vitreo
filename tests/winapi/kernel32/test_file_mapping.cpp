@@ -1,6 +1,8 @@
 /// @file test_file_mapping.cpp
 /// @brief Unit tests for memory-mapped files (WIN32-066)
 
+#include "winapi/advapi32/security/object_security.hpp"
+#include "winapi/advapi32/security/security.hpp"
 #include <gtest/gtest.h>
 #include <vitreo/common.hpp>
 #include <capsule/vfs/host_filesystem.hpp>
@@ -18,9 +20,12 @@
 #include <winapi/system/ntdll/sync/sync.hpp>
 #include <winapi/core/marshaler.hpp>
 #include <core/memory/guest_memory.hpp>
+#include <algorithm>
 #include <array>
 #include <atomic>
 #include <filesystem>
+#include <fcntl.h>
+#include <unistd.h>
 #include <cstdlib>
 #include <cstring>
 #include <fstream>
@@ -62,10 +67,10 @@ protected:
 
 // Learn: CreateFileMapping, OpenFileMapping, DuplicateHandle, MapViewOfFile and
 // CloseHandle are kernel-object operations that any thread may issue at any
-// time. Steam's CEF renderer and GPU process died with SIGSEGV on torn
-// std::unordered_map nodes (map_view_impl / duplicate_handle reading a table
-// another thread was inserting into or erasing from). Eight threads hammer
-// the same tables; before the table mutex this crashed within a second.
+// time. Eight threads hammer the same tables. Without the table mutex,
+// map_view_impl and duplicate_handle read torn std::unordered_map nodes of a
+// table that another thread is inserting into or erasing from, and this crashes
+// within a second.
 TEST_F(FileMappingTest, TablesSurviveConcurrentCreateOpenDuplicateMapClose) {
     handles->set_close_callback([this](Handle h, HandleType type, void*) {
         return mgr->on_handle_close(h, type);
@@ -78,8 +83,8 @@ TEST_F(FileMappingTest, TablesSurviveConcurrentCreateOpenDuplicateMapClose) {
         workers.emplace_back([&, t] {
             const std::string name = "Local\\vitreo_mapping_race_" + std::to_string(t % 3);
             // Keep most handles open so the table keeps growing and
-            // rehashing under the other threads' lookups, which is the
-            // torn-node shape the crashes had.
+            // rehashing under the other threads' lookups, which is what
+            // tears a node.
             std::vector<Handle> kept;
             for (int i = 0; i < kRounds; ++i) {
                 Handle h = mgr->create_file_mapping(
@@ -252,7 +257,8 @@ TEST_F(FileMappingTest, MapView_ReturnsAllocationGranularityAlignedBase) {
     ASSERT_NE(addr2, 0u);
     EXPECT_EQ(addr2 % 0x10000u, 0u);
     // Must not pack inside the prior 64 KiB window at a non-granular base;
-    // Chromium UnmapViewOfFile aligns down by dwAllocationGranularity.
+    // a program may align a view's address down by dwAllocationGranularity
+    // before it calls UnmapViewOfFile.
     EXPECT_GE(addr2, addr + 0x10000u);
 }
 
@@ -297,6 +303,19 @@ TEST_F(FileMappingTest, MapViewExFailsInsteadOfRelocatingOccupiedBase) {
     EXPECT_EQ(mgr->map_view_of_file_ex(
                   h, 0x0006, 0, 0x10000, kRequestedBase),
               0u);
+}
+
+// unmap_loaded_image_probe "unmap inside a view": any address of it will do.
+TEST_F(FileMappingTest, UnmapViewTakesAnyAddressOfTheView) {
+    const Handle h = mgr->create_file_mapping(FILE_MAPPING_INVALID_FILE, 0x04, 0x20000, "");
+    ASSERT_NE(h, NULL_HANDLE);
+    const GuestAddr view = mgr->map_view_of_file(h, 0x0006, 0, 0);
+    ASSERT_NE(view, 0u);
+    EXPECT_FALSE(mgr->unmap_view_of_file(view + 0x20000));
+    EXPECT_EQ(get_last_error(), error_codes::ERROR_INVALID_ADDRESS);
+    EXPECT_TRUE(mgr->unmap_view_of_file(view + 0x11234));
+    EXPECT_TRUE(mem->read_u32(view).is_err());
+    EXPECT_FALSE(mgr->unmap_view_of_file(view));
 }
 
 TEST_F(FileMappingTest, MapViewExRejectsMisalignedBase) {
@@ -1331,7 +1350,7 @@ TEST(FileMappingDuplicateApiTest,
     cpu.gpr.rdx = source;
     cpu.gpr.r8 = INVALID_HANDLE;   // current target process
     cpu.gpr.r9 = 0x1800;           // output HANDLE*
-    // Chromium duplicates writable shared-memory handles with explicit
+    // A program may duplicate a writable shared-memory handle with explicit
     // FILE_MAP_COPY | FILE_MAP_WRITE | FILE_MAP_READ access and no
     // DUPLICATE_SAME_ACCESS option.
     ASSERT_TRUE(memory.write_u64(cpu.gpr.rsp + 0x28, 0x0007).is_ok());
@@ -1378,9 +1397,20 @@ TEST(FileMappingDuplicateApiTest,
     Kernel32ExtManager kernel32(memory, vfs);
     kernel32.set_handle_table(&handles);
     kernel32.set_file_mapping_manager(&mappings);
+    SecurityStubs security(handles, nullptr);
+    kernel32.set_security_stubs(&security);
 
+    // The creator's empty DACL is what refuses more access
+    // (duplicate_handle_access_probe denied[section]): a program may create its
+    // shared memory that way and check for the refusal.
     const Handle unrestricted = mappings.create_file_mapping(
-        FILE_MAPPING_INVALID_FILE, 0x04, 0x1000, "");
+        FILE_MAPPING_INVALID_FILE, 0x04, 0x1000, "", false, nullptr,
+        [](object_access::Descriptor& descriptor) {
+            descriptor.supplied = true;
+            descriptor.owner = SecurityStubs::synthetic_sid();
+            descriptor.dacl = std::vector<u8>{2, 0, 8, 0, 0, 0, 0, 0};
+            return true;
+        });
     ASSERT_NE(unrestricted, NULL_HANDLE);
     const Handle read_only = mappings.duplicate_handle(
         unrestricted, 0, FILE_MAP_READ | SECTION_QUERY);
@@ -1771,6 +1801,34 @@ TEST_F(FileMappingTest, SecLargePagesRequiresPrivilege) {
                   PAGE_READWRITE | SEC_LARGE_PAGES, 0x200000, ""),
               NULL_HANDLE);
     EXPECT_EQ(get_last_error(), error_codes::ERROR_INVALID_PARAMETER);
+}
+
+// What an image section keeps of a large file is no private copy, and it is
+// the file as it was: a later write or truncation does not reach it.
+TEST(FileMappingImageTest, LargeImageFileIsClonedAndStaysAsItWas) {
+    const auto path = std::filesystem::temp_directory_path() / "vitreo_image_bytes_test.bin";
+    std::vector<u8> content((usize{3} << 20) + 123);
+    for (usize i = 0; i < content.size(); ++i) content[i] = static_cast<u8>(i * 7 + (i >> 12));
+    const auto write = [&](const std::vector<u8>& bytes) {
+        std::ofstream(path, std::ios::binary | std::ios::trunc)
+            .write(reinterpret_cast<const char*>(bytes.data()),
+                   static_cast<std::streamsize>(bytes.size()));
+    };
+    write(content);
+    ImageFileBytes kept;
+    const int fd = ::open(path.c_str(), O_RDONLY | O_CLOEXEC);
+    ASSERT_GE(fd, 0);
+    const bool cloned = kept.map_clone(fd, content.size());
+    ImageFileBytes small;
+    EXPECT_FALSE(small.map_clone(fd, 4096));
+    ImageFileBytes too_long;
+    EXPECT_FALSE(too_long.map_clone(fd, content.size() + 1));
+    ::close(fd);
+    write(std::vector<u8>(100, u8{0xEE}));
+    std::filesystem::remove(path);
+    if (!cloned) GTEST_SKIP() << "the temporary directory's volume cannot clone";
+    ASSERT_EQ(kept.bytes().size(), content.size());
+    EXPECT_TRUE(std::equal(content.begin(), content.end(), kept.bytes().begin()));
 }
 
 // Audit 01 CreateFileMappingW #4: SEC_IMAGE maps section-aligned PE as MEM_IMAGE
@@ -2328,7 +2386,10 @@ TEST_F(FileMappingTest, WindowsMeasuredViewRightsAndProtectionMatrix) {
         const std::string name="VitreoMapOracle_"+std::to_string(::getpid())+"_"+std::to_string(count);
         const Handle creator=mgr->create_file_mapping(FILE_MAPPING_INVALID_FILE,row.protection,0x30000,name);
         ASSERT_NE(creator,0u);
-        const Handle handle=row.duplicate ? mgr->duplicate_handle(creator,0,row.access)
+        u32 granted=0;   // DuplicateHandle's own step: what the request becomes
+        if(row.duplicate)
+            ASSERT_EQ(object_security::duplicate_access(nullptr,*handles,creator,row.access,granted),0u);
+        const Handle handle=row.duplicate ? mgr->duplicate_handle(creator,0,granted)
                                           : mgr->open_file_mapping(row.access,name);
         ASSERT_NE(handle,0u);
         EXPECT_EQ(handles->get_access(handle),row.grant);

@@ -61,9 +61,9 @@ enum class WsprintfLength { Default, Short, Long };
 /// Windows accepts the `h` (short) and `l`/`w` (long/wide) prefixes on every
 /// conversion, and they are not decoration. A formatter that does not consume
 /// the prefix does not merely lose precision -- it fails to recognise the
-/// conversion at all and copies the spec through as literal text. That is how
-/// RollerCoaster Tycoon 3's setup engine came to create a file named
-/// "%hx.rra": it asked for `%hx` and got the four characters back.
+/// conversion at all and copies the spec through as literal text. A setup
+/// program that builds a file name from "%hx.rra" would then create a file of
+/// exactly that name.
 ///
 /// The prefix also selects character width on the string conversions: `%ls`
 /// names a wide string even from the ANSI entry point, and `%hs` an ANSI one

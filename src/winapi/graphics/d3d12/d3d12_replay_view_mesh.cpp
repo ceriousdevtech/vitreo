@@ -72,7 +72,7 @@ void Replayer::dispatch_mesh_views(ReplayState& st, const cmd::DispatchMesh& d,
     const u64 groups = u64{grid[0]} * grid[1] * grid[2];
     constexpr u64 kMaxBytes = 256ull << 20;
     const bool statistics = pipeline_statistics_open(st);
-    const bool amplified = pso->mesh.as.present;
+    const bool amplified = pso->mesh.as->present;
     const bool mesh_once = pso->vi_first == kViMeshRaster;
     const u32 payload_words = pso->mesh.payload_words;
     std::vector<std::shared_ptr<::vitreo::graphics::BackendBuffer>> kept;
@@ -88,7 +88,7 @@ void Replayer::dispatch_mesh_views(ReplayState& st, const cmd::DispatchMesh& d,
     };
     const auto keep_alive = [&]() {
         for (auto& buffer : kept) {
-            f.m_lowered_feedback.push_back({buffer, generation()});
+            f.add_lowered_feedback(buffer, generation());
         }
     };
     const auto too_large = [&]() {
@@ -105,6 +105,7 @@ void Replayer::dispatch_mesh_views(ReplayState& st, const cmd::DispatchMesh& d,
                             ::vitreo::graphics::BackendBuffer* mesh_records, bool mesh_counts) -> bool {
         if (pipeline == nullptr) return false;
         ::vitreo::graphics::BackendDrawCall call{};
+        call.binds_samplers = call.binds_textures = false;  // they are in the tables
         // The out-of-line mesh dispatch (BackendDrawCall::mesh): this
         // submission's own, read during the draw only.
         ::vitreo::graphics::BackendMeshDraw mesh{};
@@ -127,15 +128,15 @@ void Replayer::dispatch_mesh_views(ReplayState& st, const cmd::DispatchMesh& d,
             mesh.statistics = record.get();
         }
         std::shared_ptr<::vitreo::graphics::BackendBuffer> pixels;
-        if (statistics && v->ps.present) {
+        if (statistics && v->ps->present) {
             pixels = statistics_record(st);
             call.fragment_statistics_buffer = pixels.get();
         }
-        const ::vitreo::graphics::DxbcMeshState& ms = v->mesh.ms_layout.state;
-        const ::vitreo::graphics::DxbcMeshState& as = v->mesh.as_layout.state;
+        const ::vitreo::graphics::DxbcMeshState& ms = v->mesh.ms_layout->state;
+        const ::vitreo::graphics::DxbcMeshState& as = v->mesh.as_layout->state;
         for (u32 k = 0; k < 3; ++k) {
             mesh.mesh_threads[k] = ms.threads[k];
-            if (v->mesh.as.present) mesh.object_threads[k] = as.threads[k];
+            if (v->mesh.as->present) mesh.object_threads[k] = as.threads[k];
         }
         mesh.grid = {g[0], g[1], g[2]};
         mesh.object_capture = object_records;
@@ -145,10 +146,10 @@ void Replayer::dispatch_mesh_views(ReplayState& st, const cmd::DispatchMesh& d,
         std::vector<u32> ps_push;
         const bool bound =
             bind_stage(st, STAGE_MESH, v->mesh.ms, call.vertex_descriptor_tables, ms_push) &&
-            (!v->mesh.as.present ||
+            (!v->mesh.as->present ||
              bind_stage(st, STAGE_AMPLIFICATION, v->mesh.as, mesh.object_descriptor_tables,
                         as_push)) &&
-            (!v->ps.present ||
+            (!v->ps->present ||
              bind_stage(st, STAGE_PIXEL, v->ps, call.fragment_descriptor_tables, ps_push));
         if (!bound) {
             d3d12_dropped("DispatchMesh: bindings could not be resolved: skipped");

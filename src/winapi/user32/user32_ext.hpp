@@ -484,6 +484,10 @@ public:
         /// SetParent's placement: the window moved on screen with its new
         /// parent even if its parent-relative position is unchanged.
         bool reparented{false};
+        /// The activation that is under way has put the window on top already,
+        /// above another application's windows, which are not in the order
+        /// kept here: the messages remain.
+        bool raised{false};
         /// EndDeferWindowPos: x, y, cx and cy are the whole target
         /// rectangle, resolved from the window's rectangle at
         /// WM_WINDOWPOSCHANGING time (SWP_NOMOVE / SWP_NOSIZE included).
@@ -505,6 +509,9 @@ public:
         windowing::Rect changing_client{};
         windowing::Point changing_client_offset{};
     };
+    /// WM_WINDOWPOSCHANGING and WM_WINDOWPOSCHANGED for a window the
+    /// foreground came back to, on the window's own thread.
+    void place_foreground_on_top(windowing::HWND hwnd);
     /// SetParent's SetWindowPos(SWP_NOSIZE | SWP_NOZORDER) at the window's
     /// parent-relative position in its new parent.
     void reposition_after_reparent(windowing::HWND hwnd);
@@ -757,6 +764,13 @@ public:
     /// @p next, whose DefWindowProc then takes keyboard focus. A NULL
     /// @p next deactivates the application: the previous window is
     /// deactivated, WM_ACTIVATEAPP(FALSE) is sent and focus is killed.
+    /// Without the foreground (WindowHost::lost_foreground) a window is
+    /// activated for its thread only: WM_NCACTIVATE(FALSE), and the
+    /// foreground window stays another application's
+    /// (tools/oracle_probe/background_activation_probe.c). When the foreground
+    /// comes back to it, it gets WM_NCACTIVATE(TRUE), then
+    /// WM_WINDOWPOSCHANGING and WM_WINDOWPOSCHANGED for its place on top
+    /// (dxgi_fullscreen_refused_probe.c).
     /// Returns false when nothing changed.
     bool change_active_window(windowing::HWND next, u32 state,
                               u32 other_thread_id = 0);
@@ -765,6 +779,9 @@ public:
     /// (its owner first), or clear activation and focus when none remains.
     /// Clears focus held by a window inside @p hwnd when @p destroying.
     void release_activation(windowing::HWND hwnd, bool destroying);
+    /// The same for the windows of a thread that has ended. They get no
+    /// message, and no other thread is waited for.
+    void release_thread_activation(const std::vector<windowing::HWND>& windows);
     /// DefDlgProc WM_ACTIVATE default (Learn DefDlgProc): on deactivation
     /// save the control inside @p dialog that has focus; on activation
     /// restore focus to the saved control.
@@ -817,8 +834,9 @@ public:
     /// activation of the same top-level window restores that descendant.
     bool set_native_keyboard_focus(windowing::HWND top_level, bool focused);
     void impl_GetTopWindow(Marshaler& m);
+    /// The active window is the foreground window.
     [[nodiscard]] bool application_active() const noexcept {
-        return m_application_active;
+        return m_in_foreground;
     }
     void impl_GetWindow(Marshaler& m);
     void impl_GetLastActivePopup(Marshaler& m);
@@ -850,8 +868,10 @@ public:
     /// SM_CXSCREEN/SM_CYSCREEN, the desktop HWND, and the target window's
     /// client rect report the logical mode rather than the host display size.
     /// Pass width/height 0 to restore the physical desktop metrics.
+    /// @p exclusive: the window also takes the styles and the topmost place
+    /// of a DXGI full-screen window (enter_exclusive_display).
     void apply_virtual_display_mode(windowing::HWND hwnd, u32 width, u32 height,
-                                    u32 bits_per_pixel = 0);
+                                    u32 bits_per_pixel = 0, bool exclusive = false);
     /// Mode and input-desktop transitions published by this USER32 instance.
     [[nodiscard]] u32 display_settings_generation() const noexcept {
         return m_display_settings_generation.load(std::memory_order_acquire);
@@ -873,18 +893,30 @@ public:
     /// With @p change_mode the logical mode width x height is published
     /// exactly as apply_virtual_display_mode does (metrics, WM_DISPLAYCHANGE,
     /// the window sized to the mode, WM_SIZE). Without it the display keeps
-    /// its mode (no WM_DISPLAYCHANGE) and the window only covers @p output,
-    /// with WM_SIZE for that size. False when @p hwnd is not a window.
+    /// its mode and the window only covers @p output, with WM_SIZE if that is
+    /// another size. With @p dxgi every top-level window gets WM_DISPLAYCHANGE
+    /// in both cases, and the window loses its frame and WS_POPUP and becomes
+    /// topmost, as SetFullscreenState(TRUE) does it (measured,
+    /// tools/oracle_probe/dxgi_fullscreen_refused_probe.c). For a Vulkan
+    /// swapchain that is not measured, and only a changed mode is announced.
+    /// False when @p hwnd is not a window.
     [[nodiscard]] bool enter_exclusive_display(windowing::HWND hwnd,
                                                const windowing::Rect& output,
                                                u32 width, u32 height,
-                                               bool change_mode);
-    /// Leave DXGI exclusive full-screen: when @p mode_changed, restore the
-    /// desktop mode and broadcast its WM_DISPLAYCHANGE (Learn: sent to all
-    /// windows when the display resolution has changed); then put the window
-    /// back at @p restore (SetWindowPos, WM_SIZE for the client it gets).
+                                               bool change_mode, bool dxgi = true);
+    /// Leave exclusive full-screen: when @p mode_changed, restore the desktop
+    /// mode. WM_DISPLAYCHANGE follows, for a DXGI window also when the mode
+    /// did not change, and such a window gets its styles back. Then the window
+    /// is put back at @p restore (SetWindowPos, WM_SIZE for the client it
+    /// gets).
     void leave_exclusive_display(windowing::HWND hwnd, bool mode_changed,
                                  const std::optional<windowing::Rect>& restore);
+    /// Ask for the foreground as SetForegroundWindow does, for a DXGI
+    /// full-screen request: @p hwnd becomes the active window of its thread,
+    /// and the foreground window when this application has the foreground.
+    /// Another application the user works in keeps it. True when @p hwnd is
+    /// the foreground window afterwards.
+    [[nodiscard]] bool take_foreground(windowing::HWND hwnd);
     /// The input-queue focus window (GetFocus of the active application).
     [[nodiscard]] windowing::HWND keyboard_focus_window() const noexcept {
         return m_focus_hwnd;
@@ -1144,6 +1176,11 @@ public:
     void set_painting_manager(PaintingManager* mgr) { m_paint_mgr = mgr; }
     void set_message_loop_manager(MessageLoopManager* mgr) { m_msgloop_mgr = mgr; }
     void set_message_send_manager(MessageSendManager* mgr) { m_msgsend_mgr = mgr; }
+    /// Runs on a window's own thread after its WM_SETFOCUS (@p gained) or
+    /// WM_KILLFOCUS; @p other is that message's wParam. msctf follows the
+    /// focus with it (ITfThreadMgr::AssociateFocus).
+    using FocusObserver = std::function<void(windowing::HWND hwnd, bool gained, windowing::HWND other)>;
+    void set_focus_observer(FocusObserver observer) { m_focus_observer = std::move(observer); }
     /// EDIT WM_COPY / WM_CUT: the clipboard sequence an edit control runs
     /// (open as @p owner, empty, CF_UNICODETEXT, close). False when another
     /// thread holds the clipboard open.
@@ -1291,6 +1328,7 @@ private:
     void post_mouse_tracking_message(windowing::HWND hwnd, bool nc, bool hover,
                                       const MouseTrackingPointer& pointer);
     MessageSendManager* m_msgsend_mgr{nullptr};
+    FocusObserver m_focus_observer;
     DialogManager* m_dialog_mgr{nullptr};
     ProcessManager* m_process_mgr{nullptr};
     ShowWindowManager* m_show_mgr{nullptr};
@@ -1304,6 +1342,8 @@ private:
     /// exception; FALSE lets them propagate).
     std::atomic<bool> m_timerproc_exception_suppression{true};
     windowing::HWND m_virtual_fullscreen_hwnd{windowing::NULL_HWND};
+    /// The window a placement is showing and will activate itself (swp_apply).
+    std::atomic<windowing::HWND> m_placement_activates{windowing::NULL_HWND};
     bool m_legacy_frame_metrics{false};
     /// SPI_SETSTICKYKEYS / TOGGLEKEYS / FILTERKEYS state (keyed by the GET
     /// action), created from the measured defaults on first use.
@@ -1332,7 +1372,26 @@ private:
     /// apply_virtual_display_mode and enter/leave_exclusive_display.
     /// True when the window was moved with the SetWindowPos message sequence.
     bool size_window_to_display(windowing::HWND hwnd,
-                                const windowing::Rect& rect);
+                                const windowing::Rect& rect, bool topmost = false);
+    /// The styles a DXGI full-screen window had before, and the ones it was
+    /// given: it gets the first back unless the application changed the second.
+    struct ExclusiveWindowStyle {
+        u32 style;
+        u32 ex_style;
+        u32 given_style;
+        u32 given_ex_style;
+        /// It lost its caption or sizing frame and has not been told yet.
+        bool frame_change_due{false};
+    };
+    /// SetWindowPos(SWP_FRAMECHANGED) alone, when the window's thread next
+    /// looks at its messages.
+    void queue_frame_change(windowing::HWND hwnd);
+    void take_exclusive_style(windowing::HWND hwnd);
+    void leave_exclusive_style(windowing::HWND hwnd, const ExclusiveWindowStyle& had,
+                               const std::optional<windowing::Rect>& restore);
+    std::mutex m_exclusive_styles_mutex;
+    std::unordered_map<windowing::HWND, ExclusiveWindowStyle> m_exclusive_styles;
+    void broadcast_desktop_mode();
 public:
     /// Direct3D 9 exclusive mode: drop the device window's overlapped frame
     /// and make it topmost (enter), or put its style back (leave).
@@ -1483,9 +1542,17 @@ private:
     std::unordered_map<u32, std::vector<DeferredPos>> m_deferred;
     u32 m_next_dialog_handle{0xD1A00000};
     u32 m_active_window{0};
+    /// WM_ACTIVATEAPP: some window of the process is active.
     std::atomic<bool> m_application_active{false};
+    std::atomic<bool> m_in_foreground{false};
+    /// Set @p foreground, and what waits for it. Under m_activation_mutex.
+    void set_in_foreground(bool foreground);
     std::shared_ptr<std::atomic<bool>> m_gamepad_foreground_state;
     std::mutex m_activation_mutex;
+    /// Activation changes so far, and per window the newest one whose
+    /// messages it has received (both under m_activation_mutex).
+    u64 m_activation_changes{0};
+    std::unordered_map<windowing::HWND, u64> m_activation_delivered;
     std::atomic<u32> m_caret_blink_time_ms{530};
     std::function<std::string()> m_display_adapter_name_provider;
     std::mutex m_registered_message_mutex;

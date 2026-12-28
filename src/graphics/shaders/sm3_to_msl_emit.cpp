@@ -139,7 +139,9 @@ std::string Translator::build_msl() const {
     // The varying set is shared between the two stages by name, so a vertex
     // and a pixel shader compiled separately still line up in one pipeline.
     ss << "struct Sm3Varyings {\n";
-    if (vertex) ss << "    float4 position [[position]];\n";
+    // Invariant, as in every other Direct3D vertex shader: a later pass may draw
+    // the same geometry with another shader and test the depth of the first.
+    if (vertex) ss << "    float4 position [[position, invariant]];\n";
     else        ss << "    float4 frag_position [[position]];\n";
     for (u32 color : m_colors_written) {
         ss << "    float4 color" << color << " [[user(color" << color
@@ -203,17 +205,7 @@ std::string Translator::build_msl() const {
         for (u32 sampler = 0; sampler < m_result.samplers_used.size();
              ++sampler) {
             if (!m_result.samplers_used[sampler]) continue;
-            // ps_1_x declares no samplers: a stage takes the dimension of
-            // the texture bound to it.
-            const u8 dim = m_result.major == 1 ? m_stage_dim[sampler]
-                                               : m_sampler_dim[sampler];
-            const char* texture_ty = "texture2d";
-            if (dim == 3) {
-                texture_ty = "texturecube";
-            } else if (dim == 4) {
-                texture_ty = "texture3d";
-            }
-            ss << ",\n    " << texture_ty << "<float> tex" << sampler
+            ss << ",\n    " << texture_type(sampler) << " tex" << sampler
                << " [[texture(" << sampler << ")]]"
                << ",\n    sampler samp" << sampler << " [[sampler(" << sampler
                << ")]]";

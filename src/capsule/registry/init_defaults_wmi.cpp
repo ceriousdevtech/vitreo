@@ -27,6 +27,9 @@ void Registry::seed_wmi_classes() {
     };
     static constexpr WmiClass kClasses[] = {
         {L"{4590F811-1D3A-11D0-891F-00AA004B2E24}", L"WBEM Locator", L"wbemprox.dll"},
+        {L"{CB8555CC-9128-11D1-AD9B-00C04FD8FDFF}", L"WbemAdministrativeLocator Class", L"wbemprox.dll"},
+        {L"{CD184336-9128-11D1-AD9B-00C04FD8FDFF}", L"WbemAuthenticatedLocator Class", L"wbemprox.dll"},
+        {L"{443E7B79-DE31-11D2-B340-00104BCC4B4A}", L"WbemUnauthenticatedLocator Class", L"wbemprox.dll"},
         {L"{CF4CC405-E2C5-4DDD-B3CE-5E7582D8C9FA}", L"WbemDefaultPathParser", L"wmiutils.dll"},
         {L"{EB87E1BD-3233-11D2-AEC9-00C04FB68820}", L"WbemStatusCode", L"wmiutils.dll"},
         {L"{674B6698-EE92-11D0-AD71-00C04FD8FDFF}", L"Microsoft WBEM Call Context", L"fastprox.dll"},

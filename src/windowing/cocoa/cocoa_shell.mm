@@ -221,6 +221,7 @@ CocoaBridge::ColorDialogResult CocoaBridge::show_color_dialog(u32 initial_colorr
         // ChooseColor is modal to its owner: give key status back to the
         // window that had it once the panel ends.
         NSWindow* const previous_key = [NSApp keyWindow];
+        request_panel_activation();
         const NSModalResponse response = [NSApp runModalForWindow:panel];
 
         [[NSNotificationCenter defaultCenter] removeObserver:target];
@@ -300,6 +301,7 @@ CocoaBridge::FileDialogResult CocoaBridge::show_open_file_dialog(
             }
         }
 
+        request_panel_activation();
         NSModalResponse resp = [panel runModal];
         if (resp == NSModalResponseOK && [[panel URLs] count] > 0) {
             NSString* path = [[[panel URLs] firstObject] path];
@@ -513,6 +515,7 @@ CocoaBridge::ItemDialogResult CocoaBridge::show_item_dialog(
             [panel setAccessoryView:root];
             if (!request.save) [(NSOpenPanel*)panel setAccessoryViewDisclosed:YES];
         }
+        request_panel_activation();
         const NSModalResponse response = [panel runModal];
         [panel setDelegate:nil];
         for (const auto& p : presented) {
@@ -612,6 +615,7 @@ CocoaBridge::FileDialogResult CocoaBridge::show_save_file_dialog(
             }
         }
 
+        request_panel_activation();
         NSModalResponse resp = [panel runModal];
         if (resp == NSModalResponseOK && [panel URL]) {
             NSString* path = [[panel URL] path];

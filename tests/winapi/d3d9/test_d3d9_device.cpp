@@ -272,8 +272,9 @@ TEST_F(D3D9ManagerTest, ClearReachesTheBackendWithTheUnpackedColor) {
 }
 
 TEST_F(D3D9ManagerTest, ClearWithRectangleExpandsToFullTarget) {
-    // RCT3 issues Clear with a D3DRECT even for whole-target clears. Returning
-    // E_NOTIMPL left R5G6B5 lightmap RTs as undefined Metal memory (neon green).
+    // A program may issue Clear with a D3DRECT even for whole-target clears.
+    // Returning E_NOTIMPL would leave the target as undefined Metal memory (an
+    // R5G6B5 lightmap then shows as neon green).
     const auto [factory, device] = create_device();
     // D3DRECT {0,0,640,480} covering the default test back buffer.
     const i32 rect[4] = {0, 0, 640, 480};

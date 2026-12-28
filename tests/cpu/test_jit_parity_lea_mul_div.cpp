@@ -219,13 +219,12 @@ TEST_F(JitParityTest, DivRm16Memory) {
 // ===========================================================================
 // DIV/IDIV with a base+index+displacement memory operand.
 //
-// Regression for a JIT/interpreter divergence found in retail StarCraft: the
-// DIV/IDIV codegen asked emit_compute_ea to place the effective address in
-// REG_EA_TMP, which is that helper's *own* internal scratch. The base was
-// therefore overwritten by the index before being added, so
-// `div [esp + esi*4 + 0x3c]` computed esi*4 + esi*4 + 0x3c instead of
-// esp + esi*4 + 0x3c. With esi=2 that produced address 0x4c, and the bogus
-// divisor yielded a bogus remainder that the game used as a table index.
+// The DIV/IDIV codegen must not ask emit_compute_ea to place the effective
+// address in REG_EA_TMP, which is that helper's *own* internal scratch. The
+// base would be overwritten by the index before being added, so
+// `div [esp + esi*4 + 0x3c]` would compute esi*4 + esi*4 + 0x3c instead of
+// esp + esi*4 + 0x3c. With esi=2 that is address 0x4c, and the wrong divisor
+// yields a wrong quotient and remainder.
 // ===========================================================================
 
 TEST_F(JitParityTest, DivMemSibBaseIndexDisp) {
@@ -257,8 +256,8 @@ TEST_F(JitParityTest, IdivMemSibBaseIndexDisp) {
 }
 
 TEST_F(JitParityTest, DivMemSibAfterPushAdjustsEsp) {
-    // The exact retail shape: a PUSH immediately before the DIV, so the
-    // divisor's address depends on the post-push ESP.
+    // A PUSH immediately before the DIV, so the divisor's address depends on
+    // the post-push ESP.
     u8 code[] = {
         0x6A, 0x00,              // push 0
         0xF7, 0x74, 0xB4, 0x3C,  // div dword ptr [esp+esi*4+0x3c]

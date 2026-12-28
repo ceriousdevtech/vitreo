@@ -59,7 +59,7 @@ TEST_F(KnownWindowsExePathTest, SamePathsMapToTheDrive) {
 }
 
 // The capsule root is named through a link, the executable by its real path
-// (what the manager app passed for Steam on the Intel iMac).
+// (the manager app can pass this pair).
 TEST_F(KnownWindowsExePathTest, LinkedCapsuleRootRealExecutablePath) {
     EXPECT_EQ(known(linked_capsule_,
                     capsule_ / "drives/c/Program Files/App/app.exe"),

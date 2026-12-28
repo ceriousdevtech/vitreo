@@ -194,6 +194,9 @@ void JitCompiler::compile_cmpxchg_rm32_r32(
         emit_load_gpr32(REG_SCRATCH1, op1.reg);
         emit(arm64::mov_w(kValueStage, REG_SCRATCH1));
         emit_compute_ea(REG_SCRATCH2, op0.mem, next_rip);
+        // The helper raises when the destination cannot be written, and the
+        // exception names this instruction.
+        emit_publish_rip_for_raising_helper(0);
         emit(arm64::mov_x(0, REG_CPU_STATE));
         emit(arm64::ldr_x_uoff(1, REG_JIT_CTX,
                                 JIT_CTX_OFF_MEMORY >> 3));
@@ -244,6 +247,9 @@ void JitCompiler::compile_cmpxchg_rm16_r16(
         emit_load_gpr16(REG_SCRATCH1, op1.reg);
         emit(arm64::mov_w(kValueStage, REG_SCRATCH1));
         emit_compute_ea(REG_SCRATCH2, op0.mem, next_rip);
+        // The helper raises when the destination cannot be written, and the
+        // exception names this instruction.
+        emit_publish_rip_for_raising_helper(0);
         emit(arm64::mov_x(0, REG_CPU_STATE));
         emit(arm64::ldr_x_uoff(1, REG_JIT_CTX, JIT_CTX_OFF_MEMORY >> 3));
         emit(arm64::mov_x(2, REG_SCRATCH2));
@@ -390,6 +396,9 @@ std::optional<bool> JitCompiler::compile_memory_ops_xchg(
         if (is_register_operand(op0.type)) return false;
         emit_load_gpr8(kValueStage, op1.reg, instr.prefixes.has_rex());
         emit_compute_ea(REG_SCRATCH2, op0.mem, next_rip);
+        // The helper raises when the destination cannot be written, and the
+        // exception names this instruction.
+        emit_publish_rip_for_raising_helper(0);
         emit(arm64::mov_x(0, REG_CPU_STATE));
         emit(arm64::ldr_x_uoff(1, REG_JIT_CTX, JIT_CTX_OFF_MEMORY >> 3));
         emit(arm64::mov_x(2, REG_SCRATCH2));
@@ -418,6 +427,9 @@ std::optional<bool> JitCompiler::compile_memory_ops_xchg(
     // ---- CMPXCHG8B m64 ----
     case Opcode::CMPXCHG8B_M64: {
         emit_compute_ea(REG_SCRATCH2, op0.mem, next_rip);
+        // The helper raises when the destination cannot be written, and the
+        // exception names this instruction.
+        emit_publish_rip_for_raising_helper(0);
         emit(arm64::mov_x(0, REG_CPU_STATE));
         emit(arm64::ldr_x_uoff(1, REG_JIT_CTX,
                                 JIT_CTX_OFF_MEMORY >> 3));
@@ -432,6 +444,9 @@ std::optional<bool> JitCompiler::compile_memory_ops_xchg(
     // ---- CMPXCHG16B m128 (REX.W 0F C7 /1) ----
     case Opcode::CMPXCHG16B_M128: {
         emit_compute_ea(REG_SCRATCH2, op0.mem, next_rip);
+        // The helper raises when the destination cannot be written, and the
+        // exception names this instruction.
+        emit_publish_rip_for_raising_helper(0);
         emit(arm64::mov_x(0, REG_CPU_STATE));
         emit(arm64::ldr_x_uoff(1, REG_JIT_CTX,
                                 JIT_CTX_OFF_MEMORY >> 3));

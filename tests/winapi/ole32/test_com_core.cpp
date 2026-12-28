@@ -104,9 +104,8 @@ TEST_F(ComCoreTest, MTAUsageJoinsUninitializedCallerToMta) {
 // Thread apartment publication (TEB.ReservedForOle)
 //
 // Offsets and flag values below were measured on a real Windows host by
-// snapshotting the TEB across CoInitializeEx / CoUninitialize; guest code
-// (Chromium's GetComApartmentTypeForThread) reads them directly instead of
-// calling CoGetApartmentType.
+// snapshotting the TEB across CoInitializeEx / CoUninitialize; guest code can
+// read them directly instead of calling CoGetApartmentType.
 // =============================================================================
 
 namespace {

@@ -19,10 +19,13 @@
 /// Submission completions (signal_after, run_after) run on a second thread,
 /// in request order, each waited for before the next: a later submission
 /// can wait on what an earlier action signals. They never hold up a fence
-/// request. On one thread, a fence event already reached waited behind the
-/// whole frame a pending Present completion stood for (in game: median
-/// 1.1 ms, p90 5.4 ms from the fence's notification to the event; Windows
-/// wakes the waiter within ~0.3 ms, oracle dxgi_latency_waitable_probe).
+/// request. Actions of work the shared GPU stream does not order
+/// (Order::Independent) have a third thread: behind the others they would
+/// wait for that stream. With one thread for all of them, an event whose
+/// fence is already reached would wait for the whole frame a pending Present
+/// completion stands for (measured: median 1.1 ms, p90 5.4 ms from the
+/// fence's notification to the event; Windows wakes the waiter within
+/// ~0.3 ms, oracle dxgi_latency_waitable_probe).
 /// Without a wired function the frontends must keep refusing -- an S_OK on an
 /// event that never fires hangs the guest with no diagnostic.
 
@@ -73,11 +76,14 @@ public:
     /// Set @p event once @p completion finishes (null means: already done).
     void signal_after(std::shared_ptr<::vitreo::graphics::GpuCompletion> completion,
                       u64 event_handle);
+    /// Which other actions one follows: all requested before it, or only
+    /// those before it that are Independent too.
+    enum class Order : u8 { Requests, Independent };
     /// Run @p action on the signaler thread once @p completion finishes
     /// (null means: already done, so run it now). For the kernel objects
     /// that are not events, such as DXGI's frame-latency semaphore.
     void run_after(std::shared_ptr<::vitreo::graphics::GpuCompletion> completion,
-                   std::function<void()> action);
+                   std::function<void()> action, Order order = Order::Requests);
     /// Drop every pending request on @p fence (it is being destroyed). Windows
     /// never sets those events either: the fence that would have is gone.
     void cancel(const ::vitreo::graphics::BackendFence* fence);
@@ -94,8 +100,6 @@ public:
 private:
     GpuEventSignaler() = default;
     void ensure_thread_locked();
-    void ensure_completion_thread_locked();
-    void run_completions();
     /// Have @p fence wake the signaler thread once it reaches @p value.
     /// Called without m_mutex: the fence may notify on this thread.
     void arm(const ::vitreo::graphics::BackendFence* fence, u64 value);
@@ -112,6 +116,16 @@ private:
         bool all{false};
         [[nodiscard]] bool fences_done() const;
     };
+    /// Submission completions one thread waits for, oldest first; the front
+    /// stays queued (and counted by pending()) until its action or event has
+    /// run.
+    struct CompletionLane {
+        std::deque<Request> requests;
+        std::condition_variable cv;
+        std::thread thread;
+    };
+    void add_completion(CompletionLane& lane, Request request);
+    void run_completions(CompletionLane& lane);
 
     mutable std::mutex m_mutex;
     /// Bumped by every new request, rebind, stop and fence notification.
@@ -120,12 +134,9 @@ private:
         std::make_shared<FenceWakeWord>()};
     SignalFn m_signal;
     std::vector<Request> m_pending;
-    /// Submission completions, oldest first; the front stays queued (and
-    /// counted by pending()) until its action or event has run.
-    std::deque<Request> m_completions;
-    std::condition_variable m_completion_cv;
+    CompletionLane m_completions;
+    CompletionLane m_independent_completions;
     std::thread m_thread;
-    std::thread m_completion_thread;
     bool m_stop{false};
 };
 

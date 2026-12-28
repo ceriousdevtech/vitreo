@@ -615,7 +615,6 @@ TEST_F(JitSseFpParityTest, NativePackedMinmaxExceptions) {
 // lane 0 selected, the rest of the destination untouched, the sticky flags
 // (IE for a QNaN too, DE for a denormal unless DAZ), in all four FTZ/DAZ
 // modes, register and memory source, both bitnesses, interpreter and JIT.
-// They used to compute lane 0 right but set no flag at all.
 namespace {
 // The probe's own grid, in its order (the .expected rows index into it).
 constexpr u32 kScalarProbeF32[] = {
@@ -910,9 +909,9 @@ TEST_F(JitSseFpParityTest, NativeScalarMinmaxExceptions) {
 // interpreter -- so this pins the shape that makes the native arm the one
 // that runs: the selection is an FCMGT (FMIN/FMAX under FPCR.AH), the arm is out of line, and every
 // exit to it is a CBZ/CBNZ (imm19; a TBZ cannot reach a far cold arm). No
-// MXCSR test on IM (7), DM (8) or FTZ (15) is a TBZ/TBNZ any more, and FTZ
-// is not a reason to leave at all: Unreal runs FTZ-only, and every MIN/MAX
-// took the interpreter there.
+// MXCSR test on IM (7), DM (8) or FTZ (15) is a TBZ/TBNZ, and FTZ is not a
+// reason to leave at all: some game engines run FTZ-only, and every MIN/MAX
+// would take the interpreter there.
 TEST_F(JitSseFpParityTest, MinmaxIsNativeInEveryFlushModeAndItsArmIsReachable) {
     namespace a64 = vitreo::cpu::jit::arm64;
     const std::vector<std::vector<u8>> forms = {

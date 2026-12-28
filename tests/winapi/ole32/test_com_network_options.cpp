@@ -136,8 +136,8 @@ TEST_F(ShellLinkEncodingTest, NetworkConnectionEnumeratorIsDispatchDerived) {
             << "slot " << slot << " should be " << expected[slot];
     }
 
-    // Next at slot 8 is the slot Chromium's network change notifier calls.
-    // A connected host yields one INetworkConnection, then S_FALSE.
+    // Next, at slot 8: a connected host yields one INetworkConnection, then
+    // S_FALSE.
     ASSERT_TRUE(memory_.write_u32(fetched_out, 0xDEADBEEFu).is_ok());
     ASSERT_TRUE(memory_.write_u32(element_out, 0).is_ok());
     set_args({enumerator, 1, element_out, fetched_out});
@@ -247,9 +247,9 @@ TEST(NetworkListManagerX64Test, CoCreateInstanceVtableUsesFull64BitPointers) {
     }
 }
 
-// S7 audit: CLSID_GlobalOptions handed x64 callers a 4-byte vtable and a
-// 4-byte *ppv, so Chromium/CEF's options->Set(COMGLB_EXCEPTION_HANDLING, ...)
-// jumped through half a pointer. IGlobalOptions::Query writes a ULONG_PTR.
+// CLSID_GlobalOptions must give an x64 caller a vtable of 8-byte entries and an
+// 8-byte *ppv, or its options->Set(COMGLB_EXCEPTION_HANDLING, ...) jumps
+// through half a pointer. IGlobalOptions::Query writes a ULONG_PTR.
 TEST(GlobalOptionsX64Test, CoCreateInstanceUsesPointerWidthVtableAndQuery) {
     constexpr GuestAddr kData = 0x00100000;
     constexpr GuestAddr kStack = 0x00200000;

@@ -1,0 +1,1084 @@
+null_created_store	1
+null_encoded	0	0	80070057	0	
+null_context	0	0	80070057	0	
+null_stored	0	0	80070057	0	
+null_encoded	1	1	0	1	1	385	1
+null_context	1	1	0	1	1	1	8
+null_stored	1	1	0	1	0	1
+null_encoded	2	1	0	1	1	385	1
+null_context	2	1	0	1	1	1	8
+null_stored	2	1	0	1	0	1
+null_encoded	3	1	0	1	1	385	1
+null_context	3	1	0	1	1	1	8
+null_stored	3	1	0	1	0	1
+null_encoded	4	1	0	1	1	385	1
+null_context	4	1	0	1	1	1	8
+null_stored	4	1	0	1	0	1
+null_encoded	5	1	0	1	1	385	1
+null_context	5	1	0	1	1	1	8
+null_stored	5	1	0	1	0	1
+null_encoded	6	1	0	1	1	385	1
+null_context	6	1	0	1	1	1	8
+null_stored	6	1	0	1	0	1
+null_encoded	7	1	0	1	1	385	1
+null_context	7	1	0	1	1	1	8
+null_stored	7	1	0	1	0	1
+null_encoded	8	0	80070057	0	
+null_context	8	0	80070057	0	
+null_stored	8	0	80070057	0	
+null_encoded_noout	1	0	
+null_context_noout	1	0	
+null_encoding	0	0	80070057	0
+null_encoding	1	1	0	1
+null_encoding	2	0	2	0
+null_encoding	10000	0	80070057	0
+null_encoding	10001	1	0	1
+null_encoding	10002	0	2	0
+null_truncated	0	80093102	0
+null_two	1
+null_delete	1	dead	
+null_enum	0	80092004	
+hash_size	0	0	1	dead	14
+hash_data	0	0	1	dead	14	a9993e364706816aba3e25717850c26c9cd0d89d
+hash_short	0	0	0	ea	14	cccccccc
+hash_size	0	8001	1	0	10
+hash_data	0	8001	1	dead	10	da853b0d3f88d99b30283a69e6ded6bb
+hash_short	0	8001	0	ea	10	cccccccc
+hash_size	0	8002	1	dead	10
+hash_data	0	8002	1	dead	10	a448017aaf21d8525fc10ae87aa6729d
+hash_short	0	8002	0	ea	10	cccccccc
+hash_size	0	8003	1	dead	10
+hash_data	0	8003	1	dead	10	900150983cd24fb0d6963f7d28e17f72
+hash_short	0	8003	0	ea	10	cccccccc
+hash_size	0	8004	1	dead	14
+hash_data	0	8004	1	dead	14	a9993e364706816aba3e25717850c26c9cd0d89d
+hash_short	0	8004	0	ea	14	cccccccc
+hash_size	0	8008	0	6	0
+hash_data	0	8008	0	6	0	cccccccc
+hash_short	0	8008	0	6	0	cccccccc
+hash_size	0	800c	1	dead	20
+hash_data	0	800c	1	dead	20	ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+hash_short	0	800c	0	ea	20	cccccccc
+hash_size	0	800d	1	dead	30
+hash_data	0	800d	1	dead	30	cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7
+hash_short	0	800d	0	ea	30	cccccccc
+hash_size	0	800e	1	dead	40
+hash_data	0	800e	1	dead	40	ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f
+hash_short	0	800e	0	ea	40	cccccccc
+hash_size	0	8009	0	80090003	0
+hash_data	0	8009	0	80090003	0	cccccccc
+hash_short	0	8009	0	80090003	0	cccccccc
+hash_size	0	8005	0	80090003	0
+hash_data	0	8005	0	80090003	0	cccccccc
+hash_short	0	8005	0	80090003	0	cccccccc
+hash_size	0	a400	0	32	0
+hash_data	0	a400	0	32	0	cccccccc
+hash_short	0	a400	0	32	0	cccccccc
+hash_size	0	1234	0	80090008	0
+hash_data	0	1234	0	80090008	0	cccccccc
+hash_short	0	1234	0	80090008	0	cccccccc
+hash_size	0	2400	0	32	0
+hash_data	0	2400	0	32	0	cccccccc
+hash_short	0	2400	0	32	0	cccccccc
+hash_size	0	6801	0	32	0
+hash_data	0	6801	0	32	0	cccccccc
+hash_short	0	6801	0	32	0	cccccccc
+hash_size	0	6610	0	32	0
+hash_data	0	6610	0	32	0	cccccccc
+hash_short	0	6610	0	32	0	cccccccc
+hash_size	0	aa05	0	80090008	0
+hash_data	0	aa05	0	80090008	0	cccccccc
+hash_short	0	aa05	0	80090008	0	cccccccc
+hash_size	0	800b	0	80090008	0
+hash_data	0	800b	0	80090008	0	cccccccc
+hash_short	0	800b	0	80090008	0	cccccccc
+hash_size	0	a003	0	80090008	0
+hash_data	0	a003	0	80090008	0	cccccccc
+hash_short	0	a003	0	80090008	0	cccccccc
+hash_size	0	800a	0	80090003	0
+hash_data	0	800a	0	80090003	0	cccccccc
+hash_short	0	800a	0	80090003	0	cccccccc
+hash_size	0	800f	0	80090008	0
+hash_data	0	800f	0	80090008	0	cccccccc
+hash_short	0	800f	0	80090008	0	cccccccc
+hash_size	1	0	1	dead	14
+hash_data	1	0	1	dead	14	a9993e364706816aba3e25717850c26c9cd0d89d
+hash_short	1	0	0	ea	14	cccccccc
+hash_size	1	8001	1	dead	10
+hash_data	1	8001	1	dead	10	da853b0d3f88d99b30283a69e6ded6bb
+hash_short	1	8001	0	ea	10	cccccccc
+hash_size	1	8002	1	dead	10
+hash_data	1	8002	1	dead	10	a448017aaf21d8525fc10ae87aa6729d
+hash_short	1	8002	0	ea	10	cccccccc
+hash_size	1	8003	1	dead	10
+hash_data	1	8003	1	dead	10	900150983cd24fb0d6963f7d28e17f72
+hash_short	1	8003	0	ea	10	cccccccc
+hash_size	1	8004	1	dead	14
+hash_data	1	8004	1	dead	14	a9993e364706816aba3e25717850c26c9cd0d89d
+hash_short	1	8004	0	ea	14	cccccccc
+hash_size	1	8008	0	6	0
+hash_data	1	8008	0	6	0	cccccccc
+hash_short	1	8008	0	6	0	cccccccc
+hash_size	1	800c	1	dead	20
+hash_data	1	800c	1	dead	20	ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+hash_short	1	800c	0	ea	20	cccccccc
+hash_size	1	800d	1	dead	30
+hash_data	1	800d	1	dead	30	cb00753f45a35e8bb5a03d699ac65007272c32ab0eded1631a8b605a43ff5bed8086072ba1e7cc2358baeca134c825a7
+hash_short	1	800d	0	ea	30	cccccccc
+hash_size	1	800e	1	dead	40
+hash_data	1	800e	1	dead	40	ddaf35a193617abacc417349ae20413112e6fa4e89a97ea20a9eeee64b55d39a2192992a274fc1a836ba3c23a3feebbd454d4423643ce80e2a9ac94fa54ca49f
+hash_short	1	800e	0	ea	40	cccccccc
+hash_size	1	8009	0	80090003	0
+hash_data	1	8009	0	80090003	0	cccccccc
+hash_short	1	8009	0	80090003	0	cccccccc
+hash_size	1	8005	0	80090003	0
+hash_data	1	8005	0	80090003	0	cccccccc
+hash_short	1	8005	0	80090003	0	cccccccc
+hash_size	1	a400	0	32	0
+hash_data	1	a400	0	32	0	cccccccc
+hash_short	1	a400	0	32	0	cccccccc
+hash_size	1	1234	0	80090008	0
+hash_data	1	1234	0	80090008	0	cccccccc
+hash_short	1	1234	0	80090008	0	cccccccc
+hash_size	1	2400	0	32	0
+hash_data	1	2400	0	32	0	cccccccc
+hash_short	1	2400	0	32	0	cccccccc
+hash_size	1	6801	0	32	0
+hash_data	1	6801	0	32	0	cccccccc
+hash_short	1	6801	0	32	0	cccccccc
+hash_size	1	6610	0	32	0
+hash_data	1	6610	0	32	0	cccccccc
+hash_short	1	6610	0	32	0	cccccccc
+hash_size	1	aa05	0	80090008	0
+hash_data	1	aa05	0	80090008	0	cccccccc
+hash_short	1	aa05	0	80090008	0	cccccccc
+hash_size	1	800b	0	80090008	0
+hash_data	1	800b	0	80090008	0	cccccccc
+hash_short	1	800b	0	80090008	0	cccccccc
+hash_size	1	a003	0	80090008	0
+hash_data	1	a003	0	80090008	0	cccccccc
+hash_short	1	a003	0	80090008	0	cccccccc
+hash_size	1	800a	0	80090003	0
+hash_data	1	800a	0	80090003	0	cccccccc
+hash_short	1	800a	0	80090003	0	cccccccc
+hash_size	1	800f	0	80090008	0
+hash_data	1	800f	0	80090008	0	cccccccc
+hash_short	1	800f	0	80090008	0	cccccccc
+hash_size	2	0	1	dead	14
+hash_data	2	0	1	dead	14	a9993e364706816aba3e25717850c26c9cd0d89d
+hash_short	2	0	0	ea	14	cccccccc
+hash_size	2	8001	1	dead	10
+hash_data	2	8001	1	dead	10	da853b0d3f88d99b30283a69e6ded6bb
+hash_short	2	8001	0	ea	10	cccccccc
+hash_size	2	8002	1	dead	10
+hash_data	2	8002	1	dead	10	a448017aaf21d8525fc10ae87aa6729d
+hash_short	2	8002	0	ea	10	cccccccc
+hash_size	2	8003	1	dead	10
+hash_data	2	8003	1	dead	10	900150983cd24fb0d6963f7d28e17f72
+hash_short	2	8003	0	ea	10	cccccccc
+hash_size	2	8004	1	dead	14
+hash_data	2	8004	1	dead	14	a9993e364706816aba3e25717850c26c9cd0d89d
+hash_short	2	8004	0	ea	14	cccccccc
+hash_size	2	8008	0	6	0
+hash_data	2	8008	0	6	0	cccccccc
+hash_short	2	8008	0	6	0	cccccccc
+hash_size	2	800c	0	80090008	0
+hash_data	2	800c	0	80090008	0	cccccccc
+hash_short	2	800c	0	80090008	0	cccccccc
+hash_size	2	800d	0	80090008	0
+hash_data	2	800d	0	80090008	0	cccccccc
+hash_short	2	800d	0	80090008	0	cccccccc
+hash_size	2	800e	0	80090008	0
+hash_data	2	800e	0	80090008	0	cccccccc
+hash_short	2	800e	0	80090008	0	cccccccc
+hash_size	2	8009	0	80090003	0
+hash_data	2	8009	0	80090003	0	cccccccc
+hash_short	2	8009	0	80090003	0	cccccccc
+hash_size	2	8005	0	80090003	0
+hash_data	2	8005	0	80090003	0	cccccccc
+hash_short	2	8005	0	80090003	0	cccccccc
+hash_size	2	a400	0	32	0
+hash_data	2	a400	0	32	0	cccccccc
+hash_short	2	a400	0	32	0	cccccccc
+hash_size	2	1234	0	80090008	0
+hash_data	2	1234	0	80090008	0	cccccccc
+hash_short	2	1234	0	80090008	0	cccccccc
+hash_size	2	2400	0	32	0
+hash_data	2	2400	0	32	0	cccccccc
+hash_short	2	2400	0	32	0	cccccccc
+hash_size	2	6801	0	32	0
+hash_data	2	6801	0	32	0	cccccccc
+hash_short	2	6801	0	32	0	cccccccc
+hash_size	2	6610	0	32	0
+hash_data	2	6610	0	32	0	cccccccc
+hash_short	2	6610	0	32	0	cccccccc
+hash_size	2	aa05	0	80090008	0
+hash_data	2	aa05	0	80090008	0	cccccccc
+hash_short	2	aa05	0	80090008	0	cccccccc
+hash_size	2	800b	0	80090008	0
+hash_data	2	800b	0	80090008	0	cccccccc
+hash_short	2	800b	0	80090008	0	cccccccc
+hash_size	2	a003	0	80090008	0
+hash_data	2	a003	0	80090008	0	cccccccc
+hash_short	2	a003	0	80090008	0	cccccccc
+hash_size	2	800a	0	80090003	0
+hash_data	2	800a	0	80090003	0	cccccccc
+hash_short	2	800a	0	80090003	0	cccccccc
+hash_size	2	800f	0	80090008	0
+hash_data	2	800f	0	80090008	0	cccccccc
+hash_short	2	800f	0	80090008	0	cccccccc
+hash_empty	1	dead	14	da39a3ee5e6b4b0d3255bfef95601890afd80709
+hash_flags	1	dead	14	a9993e364706816aba3e25717850c26c9cd0d89d
+hash_flags_prov	0	80090009	0
+keylen	rsa	0	0	2	
+keylen	rsa	1	800	0	
+keylen	rsa	2	0	2	
+keylen	rsa	10000	800	0	
+keylen	rsa	10001	800	0	
+keylen	ec	0	0	2	
+keylen	ec	1	100	0	
+keylen	ec	2	0	2	
+keylen	ec	10000	100	0	
+keylen	ec	10001	100	0	
+keyinfo	rsa24	0	80090004	
+keyinfo	rsa17	0	80090004	
+keyinfo	rsa_noparams	0	80090004	
+keyinfo	rsa_bad	0	8009310b	
+keyinfo	rsa_empty	0	80093102	
+keyinfo	rsa_pss	0	80090004	
+keyinfo	ec256	0	c000000d	
+keyinfo	ec384	0	c000000d	
+keyinfo	ec521	0	c000000d	
+keyinfo	ec256k	0	c000000d	
+keyinfo	ec_noparams	0	80090015	
+keyinfo	ed25519	0	8009310b	
+keyinfo	unknown	0	8009310b	
+rdnA	0	ab	0	3	dead	
+rdnW	0	ab	0	3	dead	
+rdnA	0	ab	1	1	7a	00cc
+rdnW	0	ab	1	1	dead	0000cccc
+rdnA	0	ab	2	1	7a	0062
+rdnW	0	ab	2	1	7a	0000cccc
+rdnA	0	ab	3	3	dead	616200cc
+rdnW	0	ab	3	3	dead	610062000000cccc
+rdnA	0	ab	40	3	dead	616200cc
+rdnW	0	ab	40	3	dead	610062000000cccc
+rdnA	0	wide	0	2	dead	
+rdnW	0	wide	0	7	dead	
+rdnA	0	wide	1	1	7a	00cc
+rdnW	0	wide	1	1	dead	0000cccc
+rdnA	0	wide	2	2	dead	6100cc
+rdnW	0	wide	2	1	7a	0000cccc
+rdnA	0	wide	3	2	dead	6100cc
+rdnW	0	wide	3	1	7a	0000cccc
+rdnA	0	wide	40	2	dead	6100cc
+rdnW	0	wide	40	7	dead	61000000e4000000ac0020000000cccc
+rdnA	1	ab	0	3	dead	
+rdnW	1	ab	0	3	dead	
+rdnA	1	ab	1	1	7a	00cc
+rdnW	1	ab	1	1	dead	0000cccc
+rdnA	1	ab	2	1	7a	0062
+rdnW	1	ab	2	1	7a	0000cccc
+rdnA	1	ab	3	3	dead	616200cc
+rdnW	1	ab	3	3	dead	610062000000cccc
+rdnA	1	ab	40	3	dead	616200cc
+rdnW	1	ab	40	3	dead	610062000000cccc
+rdnA	1	wide	0	2	dead	
+rdnW	1	wide	0	7	dead	
+rdnA	1	wide	1	1	7a	00cc
+rdnW	1	wide	1	1	dead	0000cccc
+rdnA	1	wide	2	2	dead	6100cc
+rdnW	1	wide	2	1	7a	0000cccc
+rdnA	1	wide	3	2	dead	6100cc
+rdnW	1	wide	3	1	7a	0000cccc
+rdnA	1	wide	40	2	dead	6100cc
+rdnW	1	wide	40	7	dead	61000000e4000000ac0020000000cccc
+rdnA	2	ab	0	3	dead	
+rdnW	2	ab	0	3	dead	
+rdnA	2	ab	1	1	7a	00cc
+rdnW	2	ab	1	1	dead	0000cccc
+rdnA	2	ab	2	1	7a	0062
+rdnW	2	ab	2	1	7a	0000cccc
+rdnA	2	ab	3	3	dead	616200cc
+rdnW	2	ab	3	3	dead	610062000000cccc
+rdnA	2	ab	40	3	dead	616200cc
+rdnW	2	ab	40	3	dead	610062000000cccc
+rdnA	2	wide	0	2	dead	
+rdnW	2	wide	0	7	dead	
+rdnA	2	wide	1	1	7a	00cc
+rdnW	2	wide	1	1	dead	0000cccc
+rdnA	2	wide	2	2	dead	6100cc
+rdnW	2	wide	2	1	7a	0000cccc
+rdnA	2	wide	3	2	dead	6100cc
+rdnW	2	wide	3	1	7a	0000cccc
+rdnA	2	wide	40	2	dead	6100cc
+rdnW	2	wide	40	7	dead	61000000e4000000ac0020000000cccc
+rdnA	3	ab	0	3	dead	
+rdnW	3	ab	0	3	dead	
+rdnA	3	ab	1	1	7a	00cc
+rdnW	3	ab	1	1	dead	0000cccc
+rdnA	3	ab	2	1	7a	0062
+rdnW	3	ab	2	1	7a	0000cccc
+rdnA	3	ab	3	3	dead	616200cc
+rdnW	3	ab	3	3	dead	610062000000cccc
+rdnA	3	ab	40	3	dead	616200cc
+rdnW	3	ab	40	3	dead	610062000000cccc
+rdnA	3	wide	0	2	dead	
+rdnW	3	wide	0	7	dead	
+rdnA	3	wide	1	1	7a	00cc
+rdnW	3	wide	1	1	dead	0000cccc
+rdnA	3	wide	2	2	dead	6100cc
+rdnW	3	wide	2	1	7a	0000cccc
+rdnA	3	wide	3	2	dead	6100cc
+rdnW	3	wide	3	1	7a	0000cccc
+rdnA	3	wide	40	2	dead	6100cc
+rdnW	3	wide	40	7	dead	61000000e4000000ac0020000000cccc
+rdnA	4	ab	0	3	dead	
+rdnW	4	ab	0	3	dead	
+rdnA	4	ab	1	1	7a	00cc
+rdnW	4	ab	1	1	dead	0000cccc
+rdnA	4	ab	2	1	7a	0062
+rdnW	4	ab	2	1	7a	0000cccc
+rdnA	4	ab	3	3	dead	616200cc
+rdnW	4	ab	3	3	dead	610062000000cccc
+rdnA	4	ab	40	3	dead	616200cc
+rdnW	4	ab	40	3	dead	610062000000cccc
+rdnA	4	wide	0	2	dead	
+rdnW	4	wide	0	7	dead	
+rdnA	4	wide	1	1	7a	00cc
+rdnW	4	wide	1	1	dead	0000cccc
+rdnA	4	wide	2	2	dead	6100cc
+rdnW	4	wide	2	1	7a	0000cccc
+rdnA	4	wide	3	2	dead	6100cc
+rdnW	4	wide	3	1	7a	0000cccc
+rdnA	4	wide	40	2	dead	6100cc
+rdnW	4	wide	40	7	dead	61000000e4000000ac0020000000cccc
+rdnA	5	ab	0	3	dead	
+rdnW	5	ab	0	3	dead	
+rdnA	5	ab	1	1	7a	00cc
+rdnW	5	ab	1	1	dead	0000cccc
+rdnA	5	ab	2	1	7a	0062
+rdnW	5	ab	2	1	7a	0000cccc
+rdnA	5	ab	3	3	dead	616200cc
+rdnW	5	ab	3	3	dead	610062000000cccc
+rdnA	5	ab	40	3	dead	616200cc
+rdnW	5	ab	40	3	dead	610062000000cccc
+rdnA	5	wide	0	2	459	
+rdnW	5	wide	0	7	459	
+rdnA	5	wide	1	1	7a	00cc
+rdnW	5	wide	1	1	dead	0000cccc
+rdnA	5	wide	2	2	459	6100cc
+rdnW	5	wide	2	1	7a	0000cccc
+rdnA	5	wide	3	2	459	6100cc
+rdnW	5	wide	3	1	7a	00000000
+rdnA	5	wide	40	2	459	6100cc
+rdnW	5	wide	40	7	459	61000000e4000000ac0020000000cccc
+rdnA	6	ab	0	3	dead	
+rdnW	6	ab	0	3	dead	
+rdnA	6	ab	1	1	7a	00cc
+rdnW	6	ab	1	1	dead	0000cccc
+rdnA	6	ab	2	1	7a	0062
+rdnW	6	ab	2	1	7a	0000cccc
+rdnA	6	ab	3	3	dead	616200cc
+rdnW	6	ab	3	3	dead	610062000000cccc
+rdnA	6	ab	40	3	dead	616200cc
+rdnW	6	ab	40	3	dead	610062000000cccc
+rdnA	6	wide	0	2	dead	
+rdnW	6	wide	0	7	dead	
+rdnA	6	wide	1	1	7a	00cc
+rdnW	6	wide	1	1	dead	0000cccc
+rdnA	6	wide	2	2	dead	6100cc
+rdnW	6	wide	2	1	7a	0000cccc
+rdnA	6	wide	3	2	dead	6100cc
+rdnW	6	wide	3	1	7a	0000cccc
+rdnA	6	wide	40	2	dead	6100cc
+rdnW	6	wide	40	7	dead	61000000e4000000ac0020000000cccc
+rdnA	7	ab	0	3	dead	
+rdnW	7	ab	0	3	dead	
+rdnA	7	ab	1	1	7a	00cc
+rdnW	7	ab	1	1	dead	0000cccc
+rdnA	7	ab	2	1	7a	0062
+rdnW	7	ab	2	1	7a	0000cccc
+rdnA	7	ab	3	3	dead	616200cc
+rdnW	7	ab	3	3	dead	610062000000cccc
+rdnA	7	ab	40	3	dead	616200cc
+rdnW	7	ab	40	3	dead	610062000000cccc
+rdnA	7	wide	0	2	dead	
+rdnW	7	wide	0	7	dead	
+rdnA	7	wide	1	1	7a	00cc
+rdnW	7	wide	1	1	dead	0000cccc
+rdnA	7	wide	2	2	dead	6100cc
+rdnW	7	wide	2	1	7a	0000cccc
+rdnA	7	wide	3	2	dead	6100cc
+rdnW	7	wide	3	1	7a	0000cccc
+rdnA	7	wide	40	2	dead	6100cc
+rdnW	7	wide	40	7	dead	61000000e4000000ac0020000000cccc
+rdnA	8	ab	0	3	dead	
+rdnW	8	ab	0	3	dead	
+rdnA	8	ab	1	1	7a	00cc
+rdnW	8	ab	1	1	dead	0000cccc
+rdnA	8	ab	2	1	7a	0062
+rdnW	8	ab	2	1	7a	0000cccc
+rdnA	8	ab	3	3	dead	616200cc
+rdnW	8	ab	3	3	dead	610062000000cccc
+rdnA	8	ab	40	3	dead	616200cc
+rdnW	8	ab	40	3	dead	610062000000cccc
+rdnA	8	wide	0	2	dead	
+rdnW	8	wide	0	7	dead	
+rdnA	8	wide	1	1	7a	00cc
+rdnW	8	wide	1	1	dead	0000cccc
+rdnA	8	wide	2	2	dead	6100cc
+rdnW	8	wide	2	1	7a	0000cccc
+rdnA	8	wide	3	2	dead	6100cc
+rdnW	8	wide	3	1	7a	0000cccc
+rdnA	8	wide	40	2	dead	6100cc
+rdnW	8	wide	40	7	dead	61000000e4000000ac0020000000cccc
+rdnA	9	ab	0	3	dead	
+rdnW	9	ab	0	3	dead	
+rdnA	9	ab	1	1	7a	00cc
+rdnW	9	ab	1	1	dead	0000cccc
+rdnA	9	ab	2	1	7a	0062
+rdnW	9	ab	2	1	7a	0000cccc
+rdnA	9	ab	3	3	dead	616200cc
+rdnW	9	ab	3	3	dead	610062000000cccc
+rdnA	9	ab	40	3	dead	616200cc
+rdnW	9	ab	40	3	dead	610062000000cccc
+rdnA	9	wide	0	2	dead	
+rdnW	9	wide	0	7	dead	
+rdnA	9	wide	1	1	7a	00cc
+rdnW	9	wide	1	1	dead	0000cccc
+rdnA	9	wide	2	2	dead	6100cc
+rdnW	9	wide	2	1	7a	0000cccc
+rdnA	9	wide	3	2	dead	6100cc
+rdnW	9	wide	3	1	7a	0000cccc
+rdnA	9	wide	40	2	dead	6100cc
+rdnW	9	wide	40	7	dead	61000000e4000000ac0020000000cccc
+rdnA	a	ab	0	3	dead	
+rdnW	a	ab	0	3	dead	
+rdnA	a	ab	1	1	7a	00cc
+rdnW	a	ab	1	1	dead	0000cccc
+rdnA	a	ab	2	1	7a	0062
+rdnW	a	ab	2	1	7a	0000cccc
+rdnA	a	ab	3	3	dead	616200cc
+rdnW	a	ab	3	3	dead	610062000000cccc
+rdnA	a	ab	40	3	dead	616200cc
+rdnW	a	ab	40	3	dead	610062000000cccc
+rdnA	a	wide	0	2	dead	
+rdnW	a	wide	0	7	dead	
+rdnA	a	wide	1	1	7a	00cc
+rdnW	a	wide	1	1	dead	0000cccc
+rdnA	a	wide	2	2	dead	6100cc
+rdnW	a	wide	2	1	7a	0000cccc
+rdnA	a	wide	3	2	dead	6100cc
+rdnW	a	wide	3	1	7a	0000cccc
+rdnA	a	wide	40	2	dead	6100cc
+rdnW	a	wide	40	7	dead	61000000e4000000ac0020000000cccc
+rdnA	b	ab	0	1	dead	
+rdnW	b	ab	0	1	dead	
+rdnA	b	ab	1	1	dead	00cc
+rdnW	b	ab	1	1	dead	0000cccc
+rdnA	b	ab	2	1	dead	00cc
+rdnW	b	ab	2	1	dead	0000cccc
+rdnA	b	ab	3	1	dead	00cc
+rdnW	b	ab	3	1	dead	0000cccc
+rdnA	b	ab	40	1	dead	00cc
+rdnW	b	ab	40	1	dead	0000cccc
+rdnA	b	wide	0	2	dead	
+rdnW	b	wide	0	2	dead	
+rdnA	b	wide	1	1	7a	00cc
+rdnW	b	wide	1	1	dead	0000cccc
+rdnA	b	wide	2	2	dead	3f00cc
+rdnW	b	wide	2	2	dead	fdff0000cccc
+rdnA	b	wide	3	2	dead	3f00cc
+rdnW	b	wide	3	2	dead	fdff0000cccc
+rdnA	b	wide	40	2	dead	3f00cc
+rdnW	b	wide	40	2	dead	fdff0000cccc
+rdnA	c	ab	0	2	dead	
+rdnW	c	ab	0	2	dead	
+rdnA	c	ab	1	1	7a	00cc
+rdnW	c	ab	1	1	dead	0000cccc
+rdnA	c	ab	2	2	dead	3f00cc
+rdnW	c	ab	2	2	dead	61620000cccc
+rdnA	c	ab	3	2	dead	3f00cc
+rdnW	c	ab	3	2	dead	61620000cccc
+rdnA	c	ab	40	2	dead	3f00cc
+rdnW	c	ab	40	2	dead	61620000cccc
+rdnA	c	wide	0	4	dead	
+rdnW	c	wide	0	4	dead	
+rdnA	c	wide	1	1	7a	00cc
+rdnW	c	wide	1	1	dead	0000cccc
+rdnA	c	wide	2	1	7a	00e4
+rdnW	c	wide	2	2	dead	61000000cccc
+rdnA	c	wide	3	1	7a	00e4
+rdnW	c	wide	3	3	dead	6100e4000000cccc
+rdnA	c	wide	40	4	dead	61e48000cc
+rdnW	c	wide	40	4	dead	6100e400ac200000cccc
+rdnA	d	ab	0	2	dead	
+rdnW	d	ab	0	2	dead	
+rdnA	d	ab	1	1	7a	00cc
+rdnW	d	ab	1	1	dead	0000cccc
+rdnA	d	ab	2	2	dead	3f00cc
+rdnW	d	ab	2	2	dead	61620000cccc
+rdnA	d	ab	3	2	dead	3f00cc
+rdnW	d	ab	3	2	dead	61620000cccc
+rdnA	d	ab	40	2	dead	3f00cc
+rdnW	d	ab	40	2	dead	61620000cccc
+rdnA	d	wide	0	4	dead	
+rdnW	d	wide	0	4	dead	
+rdnA	d	wide	1	1	7a	00cc
+rdnW	d	wide	1	1	dead	0000cccc
+rdnA	d	wide	2	1	7a	00e4
+rdnW	d	wide	2	2	dead	61000000cccc
+rdnA	d	wide	3	1	7a	00e4
+rdnW	d	wide	3	3	dead	6100e4000000cccc
+rdnA	d	wide	40	4	dead	61e48000cc
+rdnW	d	wide	40	4	dead	6100e400ac200000cccc
+rdnA	e	ab	0	3	dead	
+rdnW	e	ab	0	3	dead	
+rdnA	e	ab	1	1	7a	00cc
+rdnW	e	ab	1	1	dead	0000cccc
+rdnA	e	ab	2	1	7a	0062
+rdnW	e	ab	2	1	7a	0000cccc
+rdnA	e	ab	3	3	dead	616200cc
+rdnW	e	ab	3	3	dead	610062000000cccc
+rdnA	e	ab	40	3	dead	616200cc
+rdnW	e	ab	40	3	dead	610062000000cccc
+rdnA	e	wide	0	2	dead	
+rdnW	e	wide	0	7	dead	
+rdnA	e	wide	1	1	7a	00cc
+rdnW	e	wide	1	1	dead	0000cccc
+rdnA	e	wide	2	2	dead	6100cc
+rdnW	e	wide	2	1	7a	0000cccc
+rdnA	e	wide	3	2	dead	6100cc
+rdnW	e	wide	3	1	7a	0000cccc
+rdnA	e	wide	40	2	dead	6100cc
+rdnW	e	wide	40	7	dead	61000000e4000000ac0020000000cccc
+rdnA	4	empty	0	1	dead	
+rdnW	4	empty	0	1	dead	
+rdnA	4	empty	1	1	dead	00cc
+rdnW	4	empty	1	1	dead	0000cccc
+rdnA	4	empty	2	1	dead	00cc
+rdnW	4	empty	2	1	dead	0000cccc
+rdnA	4	empty	3	1	dead	00cc
+rdnW	4	empty	3	1	dead	0000cccc
+rdnA	4	empty	40	1	dead	00cc
+rdnW	4	empty	40	1	dead	0000cccc
+rdnA	c	empty	0	1	dead	
+rdnW	c	empty	0	1	dead	
+rdnA	c	empty	1	1	dead	00cc
+rdnW	c	empty	1	1	dead	0000cccc
+rdnA	c	empty	2	1	dead	00cc
+rdnW	c	empty	2	1	dead	0000cccc
+rdnA	c	empty	3	1	dead	00cc
+rdnW	c	empty	3	1	dead	0000cccc
+rdnA	c	empty	40	1	dead	00cc
+rdnW	c	empty	40	1	dead	0000cccc
+rdnA	4	null	0	1	dead	
+rdnW	4	null	0	1	dead	
+rdnA	4	null	1	1	dead	00cc
+rdnW	4	null	1	1	dead	0000cccc
+rdnA	4	null	2	1	dead	00cc
+rdnW	4	null	2	1	dead	0000cccc
+rdnA	4	null	3	1	dead	00cc
+rdnW	4	null	3	1	dead	0000cccc
+rdnA	4	null	40	1	dead	00cc
+rdnW	4	null	40	1	dead	0000cccc
+rdnA	4	nulend	0	3	dead	
+rdnW	4	nulend	0	5	dead	
+rdnA	4	nulend	1	1	7a	00cc
+rdnW	4	nulend	1	1	dead	0000cccc
+rdnA	4	nulend	2	1	7a	0062
+rdnW	4	nulend	2	1	7a	0000cccc
+rdnA	4	nulend	3	3	dead	616200cc
+rdnW	4	nulend	3	1	7a	0000cccc
+rdnA	4	nulend	40	3	dead	616200cc
+rdnW	4	nulend	40	5	dead	61006200000063000000cccc
+rdnA	5	latin	0	5	459	
+rdnW	5	latin	0	5	459	
+rdnA	5	latin	1	1	7a	00cc
+rdnW	5	latin	1	1	dead	0000cccc
+rdnA	5	latin	2	1	7a	0061
+rdnW	5	latin	2	1	7a	0000cccc
+rdnA	5	latin	3	1	7a	0061
+rdnW	5	latin	3	1	7a	00006100
+rdnA	5	latin	40	5	459	636166e900cc
+rdnW	5	latin	40	5	459	630061006600e9000000cccc
+rdnA	1	der	0	4	dead	
+rdnW	1	der	0	4	dead	
+rdnA	1	der	1	1	7a	00cc
+rdnW	1	der	1	1	dead	0000cccc
+rdnA	1	der	2	1	7a	0001
+rdnW	1	der	2	1	7a	0000cccc
+rdnA	1	der	3	1	7a	0001
+rdnW	1	der	3	1	7a	0000cccc
+rdnA	1	der	40	4	dead	02010500cc
+rdnW	1	der	40	4	dead	0200010005000000cccc
+rdnA	c	odd	0	2	dead	
+rdnW	c	odd	0	2	dead	
+rdnA	c	odd	1	1	7a	00cc
+rdnW	c	odd	1	1	dead	0000cccc
+rdnA	c	odd	2	2	dead	6100cc
+rdnW	c	odd	2	2	dead	61000000cccc
+rdnA	c	odd	3	2	dead	6100cc
+rdnW	c	odd	3	2	dead	61000000cccc
+rdnA	c	odd	40	2	dead	6100cc
+rdnW	c	odd	40	2	dead	61000000cccc
+rdnA	40000004	ab	0	3	dead	
+rdnW	40000004	ab	0	3	dead	
+rdnA	40000004	ab	1	1	7a	00cc
+rdnW	40000004	ab	1	1	dead	0000cccc
+rdnA	40000004	ab	2	1	7a	0062
+rdnW	40000004	ab	2	1	7a	0000cccc
+rdnA	40000004	ab	3	3	dead	616200cc
+rdnW	40000004	ab	3	3	dead	610062000000cccc
+rdnA	40000004	ab	40	3	dead	616200cc
+rdnW	40000004	ab	40	3	dead	610062000000cccc
+rdnA	2000000d	wide	0	3	dead	
+rdnW	2000000d	wide	0	3	dead	
+rdnA	2000000d	wide	1	1	7a	00cc
+rdnW	2000000d	wide	1	1	dead	0000cccc
+rdnA	2000000d	wide	2	1	7a	00e4
+rdnW	2000000d	wide	2	2	dead	61000000cccc
+rdnA	2000000d	wide	3	3	dead	61e400cc
+rdnW	2000000d	wide	3	3	dead	6100e4000000cccc
+rdnA	2000000d	wide	40	3	dead	61e400cc
+rdnW	2000000d	wide	40	3	dead	6100e4000000cccc
+rdnA	1000004	ab	0	3	dead	
+rdnW	1000004	ab	0	3	dead	
+rdnA	1000004	ab	1	1	7a	00cc
+rdnW	1000004	ab	1	1	dead	0000cccc
+rdnA	1000004	ab	2	1	7a	0062
+rdnW	1000004	ab	2	1	7a	0000cccc
+rdnA	1000004	ab	3	3	dead	616200cc
+rdnW	1000004	ab	3	3	dead	610062000000cccc
+rdnA	1000004	ab	40	3	dead	616200cc
+rdnW	1000004	ab	40	3	dead	610062000000cccc
+ser_size	1	dead	3a5
+ser_short	0	ea	3a5
+ser_data	1	dead	3a5	b:1:8 20:1:385 
+unser	0	0	0	80070057	0	0	
+unser	0	2	1	0	1	1	1	8	385
+unser	0	4	0	80070057	0	0	
+unser	0	ffffffff	1	0	1	1	1	8	385
+unser	1	0	0	80070057	0	0	
+unser	1	2	1	0	1	1	1	8	385
+unser	1	4	0	80070057	0	0	
+unser	1	ffffffff	1	0	1	1	1	8	385
+unser_disp	0	0	80070057	0	0
+unser_disp	1	0	80092005	0	0
+unser_disp	2	1	0	1	1
+unser_disp	3	1	80092004	1	1
+unser_disp	4	1	0	1	1
+unser_disp	5	1	0	1	1
+unser_disp	6	0	80092005	0	0
+unser_disp	7	0	80092005	0	0
+unser_disp	8	0	80070057	0	0
+unser_cut	0	0	44c	0	0
+unser_cut	1	0	44c	0	0
+unser_cut	2	0	44c	0	0
+unser_cut	3	0	44c	0	0
+unser_noout	1	0	
+decode	name	plain	7	0	1	0	a0	1	0	a0	03000000 [8] 01000000 [20] 01000000 [40] 01000000 [70] [30] 04000000 02000000 [38] 322e352e 342e3600 55530000 cccccccc [50] 04000000 0b000000 [60] 322e352e 342e3130 00cccccc cccccccc 50726f62 652c2049 6e632e00 00cccccc [80] 0d000000 14000000 [88] 322e352e 342e3300 70007200 6f006200 65002e00 74006500 73007400 0000cccc 
+decode	name	plain	7	1	1	0	a0	1	0	a0	03000000 [8] 01000000 [20] 01000000 [40] 01000000 [70] [30] 04000000 02000000 [38] 322e352e 342e3600 55530000 cccccccc [50] 04000000 0b000000 [60] 322e352e 342e3130 00cccccc cccccccc 50726f62 652c2049 6e632e00 00cccccc [80] 0d000000 14000000 [88] 322e352e 342e3300 70007200 6f006200 65002e00 74006500 73007400 0000cccc 
+decode	name	plain	7	5	1	0	80	1	0	80	03000000 [8] 01000000 [20] 01000000 [38] 01000000 [58] 53585a01 04000000 02000000 [30] 55530000 cccccccc 43595a01 04000000 0b000000 [48] 50726f62 652c2049 6e632e00 00cccccc fb555a01 0d000000 14000000 [68] 70007200 6f006200 65002e00 74006500 73007400 0000cccc 
+decode	name	plain	14	0	1	0	a8	1	0	a8	03000000 [8] 01000000 [20] 01000000 [40] 01000000 [78] [30] 04000000 04000000 [38] 322e352e 342e3600 55005300 0000cccc [50] 04000000 16000000 [60] 322e352e 342e3130 00cccccc cccccccc 50007200 6f006200 65002c00 20004900 6e006300 2e000000 [88] 0d000000 14000000 [90] 322e352e 342e3300 70007200 6f006200 65002e00 74006500 73007400 0000cccc 
+decode	name	plain	14	1	1	0	a8	1	0	a8	03000000 [8] 01000000 [20] 01000000 [40] 01000000 [78] [30] 04000000 04000000 [38] 322e352e 342e3600 55005300 0000cccc [50] 04000000 16000000 [60] 322e352e 342e3130 00cccccc cccccccc 50007200 6f006200 65002c00 20004900 6e006300 2e000000 [88] 0d000000 14000000 [90] 322e352e 342e3300 70007200 6f006200 65002e00 74006500 73007400 0000cccc 
+decode	name	plain	14	5	1	0	a8	1	0	a8	03000000 [8] 01000000 [20] 01000000 [40] 01000000 [78] [30] 04000000 04000000 [38] 322e352e 342e3600 55005300 0000cccc [50] 04000000 16000000 [60] 322e352e 342e3130 00cccccc cccccccc 50007200 6f006200 65002c00 20004900 6e006300 2e000000 [88] 0d000000 14000000 [90] 322e352e 342e3300 70007200 6f006200 65002e00 74006500 73007400 0000cccc 
+decode	name	types	7	0	1	0	228	1	0	228	0a000000 [8] 01000000 [58] 01000000 [90] 01000000 [b8] 01000000 [e0] 01000000 [110] 01000000 [138] 01000000 [168] 01000000 [198] 01000000 [1c8] 01000000 [1f8] [68] 0d000000 10000000 [78] 322e352e 342e3130 00cccccc cccccccc 5a00fc00 72006900 63006800 2000ac20 0000cccc cccccccc [a0] 0c000000 06000000 [b0] 322e352e 342e3131 00cccccc cccccccc 4200e400 72000000 [c8] 05000000 04000000 [d8] 322e352e 342e3131 00cccccc cccccccc 636166e9 0000cccc [f0] 07000000 03000000 [108] 312e322e 3834302e 31313335 34392e31 2e392e31 00cccccc 612e6200 00cccccc [120] 03000000 05000000 [130] 322e352e 342e3131 00cccccc cccccccc 31323320 340000cc [148] 09000000 07000000 [158] 322e352e 342e3131 00cccccc cccccccc 76697369 626c6500 00cccccc cccccccc [178] 0b000000 08000000 [188] 322e352e 342e3131 00cccccc cccccccc 55000000 e9000000 0000cccc cccccccc [1a8] 0a000000 07000000 [1b8] 322e352e 342e3131 00cccccc cccccccc 67656e65 72616c00 00cccccc cccccccc [1d8] 08000000 07000000 [1e8] 322e352e 342e3131 00cccccc cccccccc 67726170 68696300 00cccccc cccccccc [208] 06000000 08000000 [218] 322e352e 342e3131 00cccccc cccccccc 76696465 6f746578 0000cccc cccccccc 
+decode	name	types	7	1	1	0	228	1	0	228	0a000000 [8] 01000000 [58] 01000000 [90] 01000000 [b8] 01000000 [e0] 01000000 [110] 01000000 [138] 01000000 [168] 01000000 [198] 01000000 [1c8] 01000000 [1f8] [68] 0d000000 10000000 [78] 322e352e 342e3130 00cccccc cccccccc 5a00fc00 72006900 63006800 2000ac20 0000cccc cccccccc [a0] 0c000000 06000000 [b0] 322e352e 342e3131 00cccccc cccccccc 4200e400 72000000 [c8] 05000000 04000000 [d8] 322e352e 342e3131 00cccccc cccccccc 636166e9 0000cccc [f0] 07000000 03000000 [108] 312e322e 3834302e 31313335 34392e31 2e392e31 00cccccc 612e6200 00cccccc [120] 03000000 05000000 [130] 322e352e 342e3131 00cccccc cccccccc 31323320 340000cc [148] 09000000 07000000 [158] 322e352e 342e3131 00cccccc cccccccc 76697369 626c6500 00cccccc cccccccc [178] 0b000000 08000000 [188] 322e352e 342e3131 00cccccc cccccccc 55000000 e9000000 0000cccc cccccccc [1a8] 0a000000 07000000 [1b8] 322e352e 342e3131 00cccccc cccccccc 67656e65 72616c00 00cccccc cccccccc [1d8] 08000000 07000000 [1e8] 322e352e 342e3131 00cccccc cccccccc 67726170 68696300 00cccccc cccccccc [208] 06000000 08000000 [218] 322e352e 342e3131 00cccccc cccccccc 76696465 6f746578 0000cccc cccccccc 
+decode	name	types	7	5	1	0	180	1	0	180	0a000000 [8] 01000000 [58] 01000000 [80] 01000000 [98] 01000000 [b0] 01000000 [c8] 01000000 [e0] 01000000 [100] 01000000 [120] 01000000 [140] 01000000 [160] 43595a01 0d000000 10000000 [68] 5a00fc00 72006900 63006800 2000ac20 0000cccc cccccccc 23565a01 0c000000 06000000 [90] 4200e400 72000000 23565a01 05000000 04000000 [a8] 636166e9 0000cccc 69675a01 07000000 03000000 [c0] 612e6200 00cccccc 23565a01 03000000 05000000 [d8] 31323320 340000cc 23565a01 09000000 07000000 [f0] 76697369 626c6500 00cccccc cccccccc 23565a01 0b000000 08000000 [110] 55000000 e9000000 0000cccc cccccccc 23565a01 0a000000 07000000 [130] 67656e65 72616c00 00cccccc cccccccc 23565a01 08000000 07000000 [150] 67726170 68696300 00cccccc cccccccc 23565a01 06000000 08000000 [170] 76696465 6f746578 0000cccc cccccccc 
+decode	name	types	14	0	1	459	238	1	459	238	0a000000 [8] 01000000 [58] 01000000 [90] 01000000 [b8] 01000000 [e8] 01000000 [118] 01000000 [148] 01000000 [178] 01000000 [1a0] 01000000 [1d0] 01000000 [200] [68] 0d000000 10000000 [78] 322e352e 342e3130 00cccccc cccccccc 5a00fc00 72006900 63006800 2000ac20 0000cccc cccccccc [a0] 0c000000 06000000 [b0] 322e352e 342e3131 00cccccc cccccccc 4200e400 72000000 [c8] 05000000 08000000 [d8] 322e352e 342e3131 00cccccc cccccccc 63006100 6600e900 0000cccc cccccccc [f8] 07000000 06000000 [110] 312e322e 3834302e 31313335 34392e31 2e392e31 00cccccc 61002e00 62000000 [128] 03000000 0a000000 [138] 322e352e 342e3131 00cccccc cccccccc 31003200 33002000 34000000 cccccccc [158] 09000000 0e000000 [168] 322e352e 342e3131 00cccccc cccccccc 76006900 73006900 62006c00 65000000 [188] 0b000000 04000000 [198] 322e352e 342e3131 00cccccc cccccccc 5500e900 0000cccc [1b0] 0a000000 0e000000 [1c0] 322e352e 342e3131 00cccccc cccccccc 67006500 6e006500 72006100 6c000000 [1e0] 08000000 0e000000 [1f0] 322e352e 342e3131 00cccccc cccccccc 67007200 61007000 68006900 63000000 [210] 06000000 10000000 [220] 322e352e 342e3131 00cccccc cccccccc 76006900 64006500 6f007400 65007800 0000cccc cccccccc 
+decode	name	types	14	1	1	459	238	1	459	238	0a000000 [8] 01000000 [58] 01000000 [90] 01000000 [b8] 01000000 [e8] 01000000 [118] 01000000 [148] 01000000 [178] 01000000 [1a0] 01000000 [1d0] 01000000 [200] [68] 0d000000 10000000 [78] 322e352e 342e3130 00cccccc cccccccc 5a00fc00 72006900 63006800 2000ac20 0000cccc cccccccc [a0] 0c000000 06000000 [b0] 322e352e 342e3131 00cccccc cccccccc 4200e400 72000000 [c8] 05000000 08000000 [d8] 322e352e 342e3131 00cccccc cccccccc 63006100 6600e900 0000cccc cccccccc [f8] 07000000 06000000 [110] 312e322e 3834302e 31313335 34392e31 2e392e31 00cccccc 61002e00 62000000 [128] 03000000 0a000000 [138] 322e352e 342e3131 00cccccc cccccccc 31003200 33002000 34000000 cccccccc [158] 09000000 0e000000 [168] 322e352e 342e3131 00cccccc cccccccc 76006900 73006900 62006c00 65000000 [188] 0b000000 04000000 [198] 322e352e 342e3131 00cccccc cccccccc 5500e900 0000cccc [1b0] 0a000000 0e000000 [1c0] 322e352e 342e3131 00cccccc cccccccc 67006500 6e006500 72006100 6c000000 [1e0] 08000000 0e000000 [1f0] 322e352e 342e3131 00cccccc cccccccc 67007200 61007000 68006900 63000000 [210] 06000000 10000000 [220] 322e352e 342e3131 00cccccc cccccccc 76006900 64006500 6f007400 65007800 0000cccc cccccccc 
+decode	name	types	14	5	1	459	238	1	459	238	0a000000 [8] 01000000 [58] 01000000 [90] 01000000 [b8] 01000000 [e8] 01000000 [118] 01000000 [148] 01000000 [178] 01000000 [1a0] 01000000 [1d0] 01000000 [200] [68] 0d000000 10000000 [78] 322e352e 342e3130 00cccccc cccccccc 5a00fc00 72006900 63006800 2000ac20 0000cccc cccccccc [a0] 0c000000 06000000 [b0] 322e352e 342e3131 00cccccc cccccccc 4200e400 72000000 [c8] 05000000 08000000 [d8] 322e352e 342e3131 00cccccc cccccccc 63006100 6600e900 0000cccc cccccccc [f8] 07000000 06000000 [110] 312e322e 3834302e 31313335 34392e31 2e392e31 00cccccc 61002e00 62000000 [128] 03000000 0a000000 [138] 322e352e 342e3131 00cccccc cccccccc 31003200 33002000 34000000 cccccccc [158] 09000000 0e000000 [168] 322e352e 342e3131 00cccccc cccccccc 76006900 73006900 62006c00 65000000 [188] 0b000000 04000000 [198] 322e352e 342e3131 00cccccc cccccccc 5500e900 0000cccc [1b0] 0a000000 0e000000 [1c0] 322e352e 342e3131 00cccccc cccccccc 67006500 6e006500 72006100 6c000000 [1e0] 08000000 0e000000 [1f0] 322e352e 342e3131 00cccccc cccccccc 67007200 61007000 68006900 63000000 [210] 06000000 10000000 [220] 322e352e 342e3131 00cccccc cccccccc 76006900 64006500 6f007400 65007800 0000cccc cccccccc 
+decode	name	multi	7	0	1	0	88	1	0	88	02000000 [8] 02000000 [18] 01000000 [68] [38] 04000000 01000000 [48] [50] 04000000 02000000 [60] 322e352e 342e3130 00cccccc cccccccc 410000cc cccccccc 322e352e 342e3131 00cccccc cccccccc 42420000 cccccccc [78] 04000000 03000000 [80] 322e352e 342e3300 43434300 00cccccc 
+decode	name	multi	7	1	1	0	88	1	0	88	02000000 [8] 02000000 [18] 01000000 [68] [38] 04000000 01000000 [48] [50] 04000000 02000000 [60] 322e352e 342e3130 00cccccc cccccccc 410000cc cccccccc 322e352e 342e3131 00cccccc cccccccc 42420000 cccccccc [78] 04000000 03000000 [80] 322e352e 342e3300 43434300 00cccccc 
+decode	name	multi	7	5	1	0	60	1	0	60	02000000 [8] 02000000 [18] 01000000 [48] 43595a01 04000000 01000000 [38] 23565a01 04000000 02000000 [40] 410000cc cccccccc 42420000 cccccccc fb555a01 04000000 03000000 [58] 43434300 00cccccc 
+decode	name	multi	14	0	1	0	88	1	0	88	02000000 [8] 02000000 [18] 01000000 [68] [38] 04000000 02000000 [48] [50] 04000000 04000000 [60] 322e352e 342e3130 00cccccc cccccccc 41000000 cccccccc 322e352e 342e3131 00cccccc cccccccc 42004200 0000cccc [78] 04000000 06000000 [80] 322e352e 342e3300 43004300 43000000 
+decode	name	multi	14	1	1	0	88	1	0	88	02000000 [8] 02000000 [18] 01000000 [68] [38] 04000000 02000000 [48] [50] 04000000 04000000 [60] 322e352e 342e3130 00cccccc cccccccc 41000000 cccccccc 322e352e 342e3131 00cccccc cccccccc 42004200 0000cccc [78] 04000000 06000000 [80] 322e352e 342e3300 43004300 43000000 
+decode	name	multi	14	5	1	0	88	1	0	88	02000000 [8] 02000000 [18] 01000000 [68] [38] 04000000 02000000 [48] [50] 04000000 04000000 [60] 322e352e 342e3130 00cccccc cccccccc 41000000 cccccccc 322e352e 342e3131 00cccccc cccccccc 42004200 0000cccc [78] 04000000 06000000 [80] 322e352e 342e3300 43004300 43000000 
+decode	name	odd	7	0	1	0	58	1	0	58	02000000 [8] 01000000 [18] 01000000 [38] [28] 02000000 03000000 [30] 312e322e 332e3400 01020300 00cccccc [48] 01000000 03000000 [50] 312e322e 332e3500 020105cc cccccccc 
+decode	name	odd	7	1	1	0	50	1	0	50	02000000 [8] 01000000 [18] 01000000 [38] [28] 02000000 03000000 [30] 312e322e 332e3400 01020300 00cccccc [48] 01000000 03000000 <19> 312e322e 332e3500 
+decode	name	odd	7	5	1	0	40	1	0	40	02000000 [8] 01000000 [18] 01000000 [30] cb585a01 02000000 03000000 [28] 01020300 00cccccc ab555a01 01000000 03000000 <19> 
+decode	name	odd	14	0	1	0	58	1	0	58	02000000 [8] 01000000 [18] 01000000 [38] [28] 02000000 03000000 [30] 312e322e 332e3400 01020300 00cccccc [48] 01000000 03000000 [50] 312e322e 332e3500 02010500 00cccccc 
+decode	name	odd	14	1	1	0	58	1	0	58	02000000 [8] 01000000 [18] 01000000 [38] [28] 02000000 03000000 [30] 312e322e 332e3400 01020300 00cccccc [48] 01000000 03000000 [50] 312e322e 332e3500 02010500 00cccccc 
+decode	name	odd	14	5	1	0	58	1	0	58	02000000 [8] 01000000 [18] 01000000 [38] [28] 02000000 03000000 [30] 312e322e 332e3400 01020300 00cccccc [48] 01000000 03000000 [50] 312e322e 332e3500 02010500 00cccccc 
+decode	name	emptyvalue	7	0	1	0	30	1	0	30	01000000 [8] 01000000 [10] [20] 04000000 00000000 [28] 322e352e 342e3300 0000cccc cccccccc 
+decode	name	emptyvalue	7	1	1	0	30	1	0	30	01000000 [8] 01000000 [10] [20] 04000000 00000000 [28] 322e352e 342e3300 0000cccc cccccccc 
+decode	name	emptyvalue	7	5	1	0	28	1	0	28	01000000 [8] 01000000 [10] fb555a01 04000000 00000000 [20] 0000cccc cccccccc 
+decode	name	emptyvalue	14	0	1	0	30	1	0	30	01000000 [8] 01000000 [10] [20] 04000000 00000000 [28] 322e352e 342e3300 0000cccc cccccccc 
+decode	name	emptyvalue	14	1	1	0	30	1	0	30	01000000 [8] 01000000 [10] [20] 04000000 00000000 [28] 322e352e 342e3300 0000cccc cccccccc 
+decode	name	emptyvalue	14	5	1	0	30	1	0	30	01000000 [8] 01000000 [10] [20] 04000000 00000000 [28] 322e352e 342e3300 0000cccc cccccccc 
+decode	name	empty	7	0	1	0	8	1	0	8	00000000 10709000 
+decode	name	empty	7	1	1	0	8	1	0	8	00000000 10709000 
+decode	name	empty	7	5	1	0	8	1	0	8	00000000 10709000 
+decode	name	empty	14	0	1	0	8	1	0	8	00000000 10709000 
+decode	name	empty	14	1	1	0	8	1	0	8	00000000 10709000 
+decode	name	empty	14	5	1	0	8	1	0	8	00000000 10709000 
+decode	name	emptyset	7	0	1	0	10	1	0	10	01000000 [8] 00000000 18709000 
+decode	name	emptyset	7	1	1	0	10	1	0	10	01000000 [8] 00000000 18709000 
+decode	name	emptyset	7	5	1	0	10	1	0	10	01000000 [8] 00000000 18709000 
+decode	name	emptyset	14	0	1	0	10	1	0	10	01000000 [8] 00000000 18709000 
+decode	name	emptyset	14	1	1	0	10	1	0	10	01000000 [8] 00000000 18709000 
+decode	name	emptyset	14	5	1	0	10	1	0	10	01000000 [8] 00000000 18709000 
+decode	name	badtag	7	0	0	8009310b	0	0	8009310b	0	
+decode	name	badtag	7	1	0	8009310b	0	0	8009310b	0	
+decode	name	badtag	7	5	0	8009310b	0	0	8009310b	0	
+decode	name	badtag	14	0	0	8009310b	0	0	8009310b	0	
+decode	name	badtag	14	1	0	8009310b	0	0	8009310b	0	
+decode	name	badtag	14	5	0	8009310b	0	0	8009310b	0	
+decode	name	badinner	7	0	0	8009310b	0	0	8009310b	0	
+decode	name	badinner	7	1	0	8009310b	0	0	8009310b	0	
+decode	name	badinner	7	5	0	8009310b	0	0	8009310b	0	
+decode	name	badinner	14	0	0	8009310b	0	0	8009310b	0	
+decode	name	badinner	14	1	0	8009310b	0	0	8009310b	0	
+decode	name	badinner	14	5	0	8009310b	0	0	8009310b	0	
+decode	name	badutf8	7	0	1	0	38	1	0	38	01000000 [8] 01000000 [10] [20] 0d000000 08000000 [28] 322e352e 342e3300 6100fdff fdff6200 0000cccc cccccccc 
+decode	name	badutf8	7	1	1	0	38	1	0	38	01000000 [8] 01000000 [10] [20] 0d000000 08000000 [28] 322e352e 342e3300 6100fdff fdff6200 0000cccc cccccccc 
+decode	name	badutf8	7	5	1	0	30	1	0	30	01000000 [8] 01000000 [10] fb555a01 0d000000 08000000 [20] 6100fdff fdff6200 0000cccc cccccccc 
+decode	name	badutf8	14	0	1	0	38	1	0	38	01000000 [8] 01000000 [10] [20] 0d000000 08000000 [28] 322e352e 342e3300 6100fdff fdff6200 0000cccc cccccccc 
+decode	name	badutf8	14	1	1	0	38	1	0	38	01000000 [8] 01000000 [10] [20] 0d000000 08000000 [28] 322e352e 342e3300 6100fdff fdff6200 0000cccc cccccccc 
+decode	name	badutf8	14	5	1	0	38	1	0	38	01000000 [8] 01000000 [10] [20] 0d000000 08000000 [28] 322e352e 342e3300 6100fdff fdff6200 0000cccc cccccccc 
+decode	name	trailing	7	0	1	0	a0	1	0	a0	03000000 [8] 01000000 [20] 01000000 [40] 01000000 [70] [30] 04000000 02000000 [38] 322e352e 342e3600 55530000 cccccccc [50] 04000000 0b000000 [60] 322e352e 342e3130 00cccccc cccccccc 50726f62 652c2049 6e632e00 00cccccc [80] 0d000000 14000000 [88] 322e352e 342e3300 70007200 6f006200 65002e00 74006500 73007400 0000cccc 
+decode	name	trailing	7	1	1	0	a0	1	0	a0	03000000 [8] 01000000 [20] 01000000 [40] 01000000 [70] [30] 04000000 02000000 [38] 322e352e 342e3600 55530000 cccccccc [50] 04000000 0b000000 [60] 322e352e 342e3130 00cccccc cccccccc 50726f62 652c2049 6e632e00 00cccccc [80] 0d000000 14000000 [88] 322e352e 342e3300 70007200 6f006200 65002e00 74006500 73007400 0000cccc 
+decode	name	trailing	7	5	1	0	80	1	0	80	03000000 [8] 01000000 [20] 01000000 [38] 01000000 [58] 53585a01 04000000 02000000 [30] 55530000 cccccccc 43595a01 04000000 0b000000 [48] 50726f62 652c2049 6e632e00 00cccccc fb555a01 0d000000 14000000 [68] 70007200 6f006200 65002e00 74006500 73007400 0000cccc 
+decode	name	trailing	14	0	1	0	a8	1	0	a8	03000000 [8] 01000000 [20] 01000000 [40] 01000000 [78] [30] 04000000 04000000 [38] 322e352e 342e3600 55005300 0000cccc [50] 04000000 16000000 [60] 322e352e 342e3130 00cccccc cccccccc 50007200 6f006200 65002c00 20004900 6e006300 2e000000 [88] 0d000000 14000000 [90] 322e352e 342e3300 70007200 6f006200 65002e00 74006500 73007400 0000cccc 
+decode	name	trailing	14	1	1	0	a8	1	0	a8	03000000 [8] 01000000 [20] 01000000 [40] 01000000 [78] [30] 04000000 04000000 [38] 322e352e 342e3600 55005300 0000cccc [50] 04000000 16000000 [60] 322e352e 342e3130 00cccccc cccccccc 50007200 6f006200 65002c00 20004900 6e006300 2e000000 [88] 0d000000 14000000 [90] 322e352e 342e3300 70007200 6f006200 65002e00 74006500 73007400 0000cccc 
+decode	name	trailing	14	5	1	0	a8	1	0	a8	03000000 [8] 01000000 [20] 01000000 [40] 01000000 [78] [30] 04000000 04000000 [38] 322e352e 342e3600 55005300 0000cccc [50] 04000000 16000000 [60] 322e352e 342e3130 00cccccc cccccccc 50007200 6f006200 65002c00 20004900 6e006300 2e000000 [88] 0d000000 14000000 [90] 322e352e 342e3300 70007200 6f006200 65002e00 74006500 73007400 0000cccc 
+decode	name	short	7	0	0	80093102	0	0	80093102	0	
+decode	name	short	7	1	0	80093102	0	0	80093102	0	
+decode	name	short	7	5	0	80093102	0	0	80093102	0	
+decode	name	short	14	0	0	80093102	0	0	80093102	0	
+decode	name	short	14	1	0	80093102	0	0	80093102	0	
+decode	name	short	14	5	0	80093102	0	0	80093102	0	
+decode	name	none	7	0	0	80093102	0	0	80093102	0	
+decode	name	none	7	1	0	80093102	0	0	80093102	0	
+decode	name	none	7	5	0	80093102	0	0	80093102	0	
+decode	name	none	14	0	0	80093102	0	0	80093102	0	
+decode	name	none	14	1	0	80093102	0	0	80093102	0	
+decode	name	none	14	5	0	80093102	0	0	80093102	0	
+decode	value	printable	6	0	1	0	14	1	0	14	04000000 02000000 [c] 55530000 cccccccc 
+decode	value	printable	6	1	1	0	14	1	0	14	04000000 02000000 [c] 55530000 cccccccc 
+decode	value	printable	6	5	1	0	14	1	0	14	04000000 02000000 [c] 55530000 cccccccc 
+decode	value	printable	18	0	1	0	14	1	0	14	04000000 04000000 [c] 55005300 0000cccc 
+decode	value	printable	18	1	1	0	14	1	0	14	04000000 04000000 [c] 55005300 0000cccc 
+decode	value	printable	18	5	1	0	14	1	0	14	04000000 04000000 [c] 55005300 0000cccc 
+decode	value	utf8	6	0	1	0	14	1	0	14	0d000000 04000000 [c] 5a00fc00 0000cccc 
+decode	value	utf8	6	1	1	0	14	1	0	14	0d000000 04000000 [c] 5a00fc00 0000cccc 
+decode	value	utf8	6	5	1	0	14	1	0	14	0d000000 04000000 [c] 5a00fc00 0000cccc 
+decode	value	utf8	18	0	1	0	14	1	0	14	0d000000 04000000 [c] 5a00fc00 0000cccc 
+decode	value	utf8	18	1	1	0	14	1	0	14	0d000000 04000000 [c] 5a00fc00 0000cccc 
+decode	value	utf8	18	5	1	0	14	1	0	14	0d000000 04000000 [c] 5a00fc00 0000cccc 
+decode	value	bmp	6	0	1	0	14	1	0	14	0c000000 04000000 [c] 4200e400 0000cccc 
+decode	value	bmp	6	1	1	0	14	1	0	14	0c000000 04000000 [c] 4200e400 0000cccc 
+decode	value	bmp	6	5	1	0	14	1	0	14	0c000000 04000000 [c] 4200e400 0000cccc 
+decode	value	bmp	18	0	1	0	14	1	0	14	0c000000 04000000 [c] 4200e400 0000cccc 
+decode	value	bmp	18	1	1	0	14	1	0	14	0c000000 04000000 [c] 4200e400 0000cccc 
+decode	value	bmp	18	5	1	0	14	1	0	14	0c000000 04000000 [c] 4200e400 0000cccc 
+decode	value	integer	6	0	1	0	14	1	0	14	01000000 03000000 [c] 020105cc cccccccc 
+decode	value	integer	6	1	1	0	c	1	0	c	01000000 03000000 <0> 
+decode	value	integer	6	5	1	0	c	1	0	c	01000000 03000000 <0> 
+decode	value	integer	18	0	0	80092024	0	0	80092024	0	
+decode	value	integer	18	1	0	80092024	0	0	80092024	0	
+decode	value	integer	18	5	0	80092024	0	0	80092024	0	
+decode	value	empty	6	0	1	0	14	1	0	14	04000000 00000000 [c] 0000cccc cccccccc 
+decode	value	empty	6	1	1	0	14	1	0	14	04000000 00000000 [c] 0000cccc cccccccc 
+decode	value	empty	6	5	1	0	14	1	0	14	04000000 00000000 [c] 0000cccc cccccccc 
+decode	value	empty	18	0	1	0	14	1	0	14	04000000 00000000 [c] 0000cccc cccccccc 
+decode	value	empty	18	1	1	0	14	1	0	14	04000000 00000000 [c] 0000cccc cccccccc 
+decode	value	empty	18	5	1	0	14	1	0	14	04000000 00000000 [c] 0000cccc cccccccc 
+decode	value	octet	6	0	1	0	14	1	0	14	02000000 02000000 [c] 01020000 cccccccc 
+decode	value	octet	6	1	1	0	14	1	0	14	02000000 02000000 [c] 01020000 cccccccc 
+decode	value	octet	6	5	1	0	14	1	0	14	02000000 02000000 [c] 01020000 cccccccc 
+decode	value	octet	18	0	0	80092024	0	0	80092024	0	
+decode	value	octet	18	1	0	80092024	0	0	80092024	0	
+decode	value	octet	18	5	0	80092024	0	0	80092024	0	
+decode	value	ascii61	6	0	1	0	14	1	0	14	05000000 02000000 [c] 61620000 cccccccc 
+decode	value	ascii61	6	1	1	0	14	1	0	14	05000000 02000000 [c] 61620000 cccccccc 
+decode	value	ascii61	6	5	1	0	14	1	0	14	05000000 02000000 [c] 61620000 cccccccc 
+decode	value	ascii61	18	0	1	0	14	1	0	14	05000000 04000000 [c] 61006200 0000cccc 
+decode	value	ascii61	18	1	1	0	14	1	0	14	05000000 04000000 [c] 61006200 0000cccc 
+decode	value	ascii61	18	5	1	0	14	1	0	14	05000000 04000000 [c] 61006200 0000cccc 
+decode	value	utf61	6	0	1	0	14	1	0	14	05000000 03000000 [c] 5ac3bc00 00cccccc 
+decode	value	utf61	6	1	1	0	14	1	0	14	05000000 03000000 [c] 5ac3bc00 00cccccc 
+decode	value	utf61	6	5	1	0	14	1	0	14	05000000 03000000 [c] 5ac3bc00 00cccccc 
+decode	value	utf61	18	0	1	0	14	1	0	14	05000000 04000000 [c] 5a00fc00 0000cccc 
+decode	value	utf61	18	1	1	0	14	1	0	14	05000000 04000000 [c] 5a00fc00 0000cccc 
+decode	value	utf61	18	5	1	0	14	1	0	14	05000000 04000000 [c] 5a00fc00 0000cccc 
+decode	value	bmpodd	6	0	1	0	14	1	0	14	0c000000 02000000 [c] 61000000 cccccccc 
+decode	value	bmpodd	6	1	1	0	14	1	0	14	0c000000 02000000 [c] 61000000 cccccccc 
+decode	value	bmpodd	6	5	1	0	14	1	0	14	0c000000 02000000 [c] 61000000 cccccccc 
+decode	value	bmpodd	18	0	1	0	14	1	0	14	0c000000 02000000 [c] 61000000 cccccccc 
+decode	value	bmpodd	18	1	1	0	14	1	0	14	0c000000 02000000 [c] 61000000 cccccccc 
+decode	value	bmpodd	18	5	1	0	14	1	0	14	0c000000 02000000 [c] 61000000 cccccccc 
+decode	value	surrogate	6	0	1	0	14	1	0	14	0b000000 04000000 [c] 00f60100 0000cccc 
+decode	value	surrogate	6	1	1	0	14	1	0	14	0b000000 04000000 [c] 00f60100 0000cccc 
+decode	value	surrogate	6	5	1	0	14	1	0	14	0b000000 04000000 [c] 00f60100 0000cccc 
+decode	value	surrogate	18	0	1	0	14	1	0	14	0b000000 04000000 [c] 3dd800de 0000cccc 
+decode	value	surrogate	18	1	1	0	14	1	0	14	0b000000 04000000 [c] 3dd800de 0000cccc 
+decode	value	surrogate	18	5	1	0	14	1	0	14	0b000000 04000000 [c] 3dd800de 0000cccc 
+decode	value	trailing	6	0	1	0	14	1	0	14	04000000 02000000 [c] 55530000 cccccccc 
+decode	value	trailing	6	1	1	0	14	1	0	14	04000000 02000000 [c] 55530000 cccccccc 
+decode	value	trailing	6	5	1	0	14	1	0	14	04000000 02000000 [c] 55530000 cccccccc 
+decode	value	trailing	18	0	1	0	14	1	0	14	04000000 04000000 [c] 55005300 0000cccc 
+decode	value	trailing	18	1	1	0	14	1	0	14	04000000 04000000 [c] 55005300 0000cccc 
+decode	value	trailing	18	5	1	0	14	1	0	14	04000000 04000000 [c] 55005300 0000cccc 
+decode	value	none	6	0	0	0	0	0	0	0	
+decode	value	none	6	1	0	0	0	0	0	0	
+decode	value	none	6	5	0	0	0	0	0	0	
+decode	value	none	18	0	0	0	0	0	0	0	
+decode	value	none	18	1	0	0	0	0	0	0	
+decode	value	none	18	5	0	0	0	0	0	0	
+decode	value	short	6	0	0	0	0	0	0	0	
+decode	value	short	6	1	0	0	0	0	0	0	
+decode	value	short	6	5	0	0	0	0	0	0	
+decode	value	short	18	0	0	0	0	0	0	0	
+decode	value	short	18	1	0	0	0	0	0	0	
+decode	value	short	18	5	0	0	0	0	0	0	
+decode	akid	key	9	0	1	0	30	1	0	30	14000000 [18] 00000000 00000000 00000000 00000000 01020304 05060708 090a0b0c 0d0e0f10 11121314 cccccccc 
+decode	akid	key	9	1	1	0	18	1	0	18	14000000 <4> 00000000 00000000 00000000 00000000 
+decode	akid	key	9	5	1	0	18	1	0	18	14000000 <4> 00000000 00000000 00000000 00000000 
+decode	akid	key	1f	0	1	0	30	1	0	30	14000000 [18] 00000000 00000000 00000000 00000000 01020304 05060708 090a0b0c 0d0e0f10 11121314 cccccccc 
+decode	akid	key	1f	1	1	0	18	1	0	18	14000000 <4> 00000000 00000000 00000000 00000000 
+decode	akid	key	1f	5	1	0	18	1	0	18	14000000 <4> 00000000 00000000 00000000 00000000 
+decode	akid	issuer	9	0	1	0	68	1	0	68	02000000 [18] 3c000000 [20] 03000000 [60] aabbcccc cccccccc a43a3038 310b3009 06035504 06130255 53311430 12060355 040a130b 50726f62 652c2049 6e632e31 13301106 03550403 0c0a7072 6f62652e 74657374 cccccccc 030201cc cccccccc 
+decode	akid	issuer	9	1	1	0	20	1	0	20	02000000 <4> 3c000000 <8> 03000000 [18] 030201cc cccccccc 
+decode	akid	issuer	9	5	1	0	20	1	0	20	02000000 <4> 3c000000 <8> 03000000 [18] 030201cc cccccccc 
+decode	akid	issuer	1f	0	1	0	78	1	0	78	02000000 [18] 01000000 [20] 03000000 [70] aabbcccc cccccccc 05000000 3a000000 [30] cccccccc 3038310b 30090603 55040613 02555331 14301206 0355040a 130b5072 6f62652c 20496e63 2e311330 11060355 04030c0a 70726f62 652e7465 7374cccc cccccccc 030201cc cccccccc 
+decode	akid	issuer	1f	1	1	0	30	1	0	30	02000000 <4> 01000000 [18] 03000000 [28] 05000000 3a000000 <a> cccccccc 030201cc cccccccc 
+decode	akid	issuer	1f	5	1	0	30	1	0	30	02000000 <4> 01000000 [18] 03000000 [28] 05000000 3a000000 <a> cccccccc 030201cc cccccccc 
+decode	akid	dnsissuer	9	0	1	0	28	1	0	28	00000000 00000000 08000000 [18] 01000000 [20] 8206782e 74657374 09cccccc cccccccc 
+decode	akid	dnsissuer	9	1	1	0	20	1	0	20	00000000 00000000 08000000 <4> 01000000 [18] 09cccccc cccccccc 
+decode	akid	dnsissuer	9	5	1	0	20	1	0	20	00000000 00000000 08000000 <4> 01000000 [18] 09cccccc cccccccc 
+decode	akid	dnsissuer	1f	0	1	0	40	1	0	40	00000000 00000000 01000000 [18] 01000000 [38] 03000000 [28] cccccccc cccccccc 78002e00 74006500 73007400 0000cccc 09cccccc cccccccc 
+decode	akid	dnsissuer	1f	1	1	0	40	1	0	40	00000000 00000000 01000000 [18] 01000000 [38] 03000000 [28] cccccccc cccccccc 78002e00 74006500 73007400 0000cccc 09cccccc cccccccc 
+decode	akid	dnsissuer	1f	5	1	0	40	1	0	40	00000000 00000000 01000000 [18] 01000000 [38] 03000000 [28] cccccccc cccccccc 78002e00 74006500 73007400 0000cccc 09cccccc cccccccc 
+decode	akid	serial	9	0	1	0	20	1	0	20	00000000 00000000 00000000 00000000 01000000 [18] 7fcccccc cccccccc 
+decode	akid	serial	9	1	1	0	20	1	0	20	00000000 00000000 00000000 00000000 01000000 [18] 7fcccccc cccccccc 
+decode	akid	serial	9	5	1	0	20	1	0	20	00000000 00000000 00000000 00000000 01000000 [18] 7fcccccc cccccccc 
+decode	akid	serial	1f	0	1	0	20	1	0	20	00000000 00000000 00000000 00000000 01000000 [18] 7fcccccc cccccccc 
+decode	akid	serial	1f	1	1	0	20	1	0	20	00000000 00000000 00000000 00000000 01000000 [18] 7fcccccc cccccccc 
+decode	akid	serial	1f	5	1	0	20	1	0	20	00000000 00000000 00000000 00000000 01000000 [18] 7fcccccc cccccccc 
+decode	akid	serial0	9	0	1	0	20	1	0	20	00000000 00000000 00000000 00000000 02000000 [18] 8f00cccc cccccccc 
+decode	akid	serial0	9	1	1	0	20	1	0	20	00000000 00000000 00000000 00000000 02000000 [18] 8f00cccc cccccccc 
+decode	akid	serial0	9	5	1	0	20	1	0	20	00000000 00000000 00000000 00000000 02000000 [18] 8f00cccc cccccccc 
+decode	akid	serial0	1f	0	1	0	20	1	0	20	00000000 00000000 00000000 00000000 02000000 [18] 8f00cccc cccccccc 
+decode	akid	serial0	1f	1	1	0	20	1	0	20	00000000 00000000 00000000 00000000 02000000 [18] 8f00cccc cccccccc 
+decode	akid	serial0	1f	5	1	0	20	1	0	20	00000000 00000000 00000000 00000000 02000000 [18] 8f00cccc cccccccc 
+decode	akid	serialff	9	0	1	0	20	1	0	20	00000000 00000000 00000000 00000000 02000000 [18] 8fffcccc cccccccc 
+decode	akid	serialff	9	1	1	0	20	1	0	20	00000000 00000000 00000000 00000000 02000000 [18] 8fffcccc cccccccc 
+decode	akid	serialff	9	5	1	0	20	1	0	20	00000000 00000000 00000000 00000000 02000000 [18] 8fffcccc cccccccc 
+decode	akid	serialff	1f	0	1	0	20	1	0	20	00000000 00000000 00000000 00000000 02000000 [18] 8fffcccc cccccccc 
+decode	akid	serialff	1f	1	1	0	20	1	0	20	00000000 00000000 00000000 00000000 02000000 [18] 8fffcccc cccccccc 
+decode	akid	serialff	1f	5	1	0	20	1	0	20	00000000 00000000 00000000 00000000 02000000 [18] 8fffcccc cccccccc 
+decode	akid	serial00	9	0	1	0	20	1	0	20	00000000 00000000 00000000 00000000 01000000 [18] 00cccccc cccccccc 
+decode	akid	serial00	9	1	1	0	20	1	0	20	00000000 00000000 00000000 00000000 01000000 [18] 00cccccc cccccccc 
+decode	akid	serial00	9	5	1	0	20	1	0	20	00000000 00000000 00000000 00000000 01000000 [18] 00cccccc cccccccc 
+decode	akid	serial00	1f	0	1	0	20	1	0	20	00000000 00000000 00000000 00000000 01000000 [18] 00cccccc cccccccc 
+decode	akid	serial00	1f	1	1	0	20	1	0	20	00000000 00000000 00000000 00000000 01000000 [18] 00cccccc cccccccc 
+decode	akid	serial00	1f	5	1	0	20	1	0	20	00000000 00000000 00000000 00000000 01000000 [18] 00cccccc cccccccc 
+decode	akid	extra	9	0	0	80093103	0	0	80093103	0	
+decode	akid	extra	9	1	0	80093103	0	0	80093103	0	
+decode	akid	extra	9	5	0	80093103	0	0	80093103	0	
+decode	akid	extra	1f	0	0	80093103	0	0	80093103	0	
+decode	akid	extra	1f	1	0	80093103	0	0	80093103	0	
+decode	akid	extra	1f	5	0	80093103	0	0	80093103	0	
+decode	akid	order	9	0	0	80093103	0	0	80093103	0	
+decode	akid	order	9	1	0	80093103	0	0	80093103	0	
+decode	akid	order	9	5	0	80093103	0	0	80093103	0	
+decode	akid	order	1f	0	0	80093103	0	0	80093103	0	
+decode	akid	order	1f	1	0	80093103	0	0	80093103	0	
+decode	akid	order	1f	5	0	80093103	0	0	80093103	0	
+decode	akid	empty	9	0	1	0	18	1	0	18	00000000 00000000 00000000 00000000 00000000 00000000 
+decode	akid	empty	9	1	1	0	18	1	0	18	00000000 00000000 00000000 00000000 00000000 00000000 
+decode	akid	empty	9	5	1	0	18	1	0	18	00000000 00000000 00000000 00000000 00000000 00000000 
+decode	akid	empty	1f	0	1	0	18	1	0	18	00000000 00000000 00000000 00000000 00000000 00000000 
+decode	akid	empty	1f	1	1	0	18	1	0	18	00000000 00000000 00000000 00000000 00000000 00000000 
+decode	akid	empty	1f	5	1	0	18	1	0	18	00000000 00000000 00000000 00000000 00000000 00000000 
+decode	akid	badtag	9	0	0	8009310b	0	0	8009310b	0	
+decode	akid	badtag	9	1	0	8009310b	0	0	8009310b	0	
+decode	akid	badtag	9	5	0	8009310b	0	0	8009310b	0	
+decode	akid	badtag	1f	0	0	8009310b	0	0	8009310b	0	
+decode	akid	badtag	1f	1	0	8009310b	0	0	8009310b	0	
+decode	akid	badtag	1f	5	0	8009310b	0	0	8009310b	0	
+decode	akid	short	9	0	0	80093102	0	0	80093102	0	
+decode	akid	short	9	1	0	80093102	0	0	80093102	0	
+decode	akid	short	9	5	0	80093102	0	0	80093102	0	
+decode	akid	short	1f	0	0	80093102	0	0	80093102	0	
+decode	akid	short	1f	1	0	80093102	0	0	80093102	0	
+decode	akid	short	1f	5	0	80093102	0	0	80093102	0	
+decode	akid	none	9	0	0	80093102	0	0	80093102	0	
+decode	akid	none	9	1	0	80093102	0	0	80093102	0	
+decode	akid	none	9	5	0	80093102	0	0	80093102	0	
+decode	akid	none	1f	0	0	80093102	0	0	80093102	0	
+decode	akid	none	1f	1	0	80093102	0	0	80093102	0	
+decode	akid	none	1f	5	0	80093102	0	0	80093102	0	
+decode	pol	one	10	0	1	0	28	1	0	28	01000000 [8] [18] 00000000 00000000 cccccccc 322e3233 2e313430 2e312e32 2e3200cc 
+decode	pol	one	10	1	1	0	28	1	0	28	01000000 [8] [18] 00000000 00000000 cccccccc 322e3233 2e313430 2e312e32 2e3200cc 
+decode	pol	one	10	5	1	0	18	1	0	18	01000000 [8] 96b45a01 00000000 00000000 cccccccc 
+decode	pol	cps	10	0	1	0	88	1	0	88	02000000 [8] [20] 01000000 [38] [78] 00000000 00000000 322e3136 2e383430 2e312e31 31343431 322e312e 3100cccc [48] 14000000 [60] cccccccc 312e332e 362e312e 352e352e 372e322e 3100cccc cccccccc 16126874 7470733a 2f2f782e 74657374 2f435053 cccccccc 322e3233 2e313430 2e312e32 2e3200cc 
+decode	pol	cps	10	1	1	0	70	1	0	70	02000000 [8] [20] 01000000 [38] [60] 00000000 00000000 322e3136 2e383430 2e312e31 31343431 322e312e 3100cccc [48] 14000000 <1d> cccccccc 312e332e 362e312e 352e352e 372e322e 3100cccc cccccccc 322e3233 2e313430 2e312e32 2e3200cc 
+decode	pol	cps	10	5	1	0	30	1	0	30	02000000 [8] 596b5a01 01000000 [20] 96b45a01 00000000 00000000 f86d5a01 14000000 <1d> cccccccc 
+decode	pol	noquals	10	0	1	0	48	1	0	48	01000000 [8] [18] 01000000 [20] cccccccc 312e322e 3300cccc [30] 00000000 00000000 cccccccc 312e332e 362e312e 352e352e 372e322e 3200cccc cccccccc 
+decode	pol	noquals	10	1	1	0	48	1	0	48	01000000 [8] [18] 01000000 [20] cccccccc 312e322e 3300cccc [30] 00000000 00000000 cccccccc 312e332e 362e312e 352e352e 372e322e 3200cccc cccccccc 
+decode	pol	noquals	10	5	1	0	28	1	0	28	01000000 [8] 5abf5a01 01000000 [18] cccccccc 886d5a01 00000000 00000000 cccccccc 
+decode	pol	twoquals	10	0	1	0	78	1	0	78	01000000 [8] [18] 02000000 [20] cccccccc 312e322e 3300cccc [38] 03000000 [50] [58] 08000000 [70] 312e332e 362e312e 352e352e 372e322e 3100cccc cccccccc 160161cc cccccccc 312e332e 362e312e 352e352e 372e322e 3200cccc cccccccc 30061a04 6e6f7465 
+decode	pol	twoquals	10	1	1	0	68	1	0	68	01000000 [8] [18] 02000000 [20] cccccccc 312e322e 3300cccc [38] 03000000 <16> [50] 08000000 <25> 312e332e 362e312e 352e352e 372e322e 3100cccc cccccccc 312e332e 362e312e 352e352e 372e322e 3200cccc cccccccc 
+decode	pol	twoquals	10	5	1	0	30	1	0	30	01000000 [8] 5abf5a01 02000000 [18] cccccccc f86d5a01 03000000 <16> 886d5a01 08000000 <25> 
+decode	pol	empty	10	0	1	0	8	1	0	8	00000000 00000000 
+decode	pol	empty	10	1	1	0	8	1	0	8	00000000 00000000 
+decode	pol	empty	10	5	1	0	8	1	0	8	00000000 00000000 
+decode	pol	badtag	10	0	0	8009310b	0	0	8009310b	0	
+decode	pol	badtag	10	1	0	8009310b	0	0	8009310b	0	
+decode	pol	badtag	10	5	0	8009310b	0	0	8009310b	0	
+decode	pol	badinner	10	0	0	8009310b	0	0	8009310b	0	
+decode	pol	badinner	10	1	0	8009310b	0	0	8009310b	0	
+decode	pol	badinner	10	5	0	8009310b	0	0	8009310b	0	
+decode	pol	short	10	0	0	80093102	0	0	80093102	0	
+decode	pol	short	10	1	0	80093102	0	0	80093102	0	
+decode	pol	short	10	5	0	80093102	0	0	80093102	0	
+decode	pol	none	10	0	0	80093102	0	0	80093102	0	
+decode	pol	none	10	1	0	80093102	0	0	80093102	0	
+decode	pol	none	10	5	0	80093102	0	0	80093102	0	
+decode	bc	ca	f	0	1	0	c	1	0	c	01000000 00000000 00000000 
+decode	bc	ca	f	1	1	0	c	1	0	c	01000000 00000000 00000000 
+decode	bc	ca	f	5	1	0	c	1	0	c	01000000 00000000 00000000 
+decode	bc	capath	f	0	1	0	c	1	0	c	01000000 01000000 03000000 
+decode	bc	capath	f	1	1	0	c	1	0	c	01000000 01000000 03000000 
+decode	bc	capath	f	5	1	0	c	1	0	c	01000000 01000000 03000000 
+decode	bc	end	f	0	1	0	c	1	0	c	00000000 00000000 00000000 
+decode	bc	end	f	1	1	0	c	1	0	c	00000000 00000000 00000000 
+decode	bc	end	f	5	1	0	c	1	0	c	00000000 00000000 00000000 
+decode	bc	false	f	0	1	0	c	1	0	c	00000000 00000000 00000000 
+decode	bc	false	f	1	1	0	c	1	0	c	00000000 00000000 00000000 
+decode	bc	false	f	5	1	0	c	1	0	c	00000000 00000000 00000000 
+decode	bc	path	f	0	1	0	c	1	0	c	00000000 01000000 01000000 
+decode	bc	path	f	1	1	0	c	1	0	c	00000000 01000000 01000000 
+decode	bc	path	f	5	1	0	c	1	0	c	00000000 01000000 01000000 
+decode	bc	badtag	f	0	0	8009310b	0	0	8009310b	0	
+decode	bc	badtag	f	1	0	8009310b	0	0	8009310b	0	
+decode	bc	badtag	f	5	0	8009310b	0	0	8009310b	0	
+decode	bc	short	f	0	0	80093102	0	0	80093102	0	
+decode	bc	short	f	1	0	80093102	0	0	80093102	0	
+decode	bc	short	f	5	0	80093102	0	0	80093102	0	
+decode	bc	none	f	0	0	80093102	0	0	80093102	0	
+decode	bc	none	f	1	0	80093102	0	0	80093102	0	
+decode	bc	none	f	5	0	80093102	0	0	80093102	0	
+decode	bc	extra	f	0	0	80093103	0	0	80093103	0	
+decode	bc	extra	f	1	0	80093103	0	0	80093103	0	
+decode	bc	extra	f	5	0	80093103	0	0	80093103	0	
+decode	bc	other	f	0	0	80093103	0	0	80093103	0	
+decode	bc	other	f	1	0	80093103	0	0	80093103	0	
+decode	bc	other	f	5	0	80093103	0	0	80093103	0	
+decode	bc	bigpath	f	0	1	0	c	1	0	c	01000000 01000000 00000100 
+decode	bc	bigpath	f	1	1	0	c	1	0	c	01000000 01000000 00000100 
+decode	bc	bigpath	f	5	1	0	c	1	0	c	01000000 01000000 00000100 
+decode	bc	negpath	f	0	1	0	c	1	0	c	00000000 01000000 ffffffff 
+decode	bc	negpath	f	1	1	0	c	1	0	c	00000000 01000000 ffffffff 
+decode	bc	negpath	f	5	1	0	c	1	0	c	00000000 01000000 ffffffff 
+decode	bits	dirty	e	0	1	0	14	1	0	14	01000000 [c] 05000000 a0cccccc cccccccc 
+decode	bits	dirty	e	1	1	0	14	1	0	14	01000000 [c] 05000000 a0cccccc cccccccc 
+decode	bits	dirty	e	5	1	0	14	1	0	14	01000000 [c] 05000000 a0cccccc cccccccc 
+decode	bits	dirty	1a	0	1	0	14	1	0	14	01000000 [c] 05000000 a0cccccc cccccccc 
+decode	bits	dirty	1a	1	1	0	14	1	0	14	01000000 [c] 05000000 a0cccccc cccccccc 
+decode	bits	dirty	1a	5	1	0	14	1	0	14	01000000 [c] 05000000 a0cccccc cccccccc 
+decode	bits	ku	e	0	1	0	14	1	0	14	01000000 [c] 05000000 a0cccccc cccccccc 
+decode	bits	ku	e	1	1	0	14	1	0	14	01000000 [c] 05000000 a0cccccc cccccccc 
+decode	bits	ku	e	5	1	0	14	1	0	14	01000000 [c] 05000000 a0cccccc cccccccc 
+decode	bits	ku	1a	0	1	0	14	1	0	14	01000000 [c] 05000000 a0cccccc cccccccc 
+decode	bits	ku	1a	1	1	0	14	1	0	14	01000000 [c] 05000000 a0cccccc cccccccc 
+decode	bits	ku	1a	5	1	0	14	1	0	14	01000000 [c] 05000000 a0cccccc cccccccc 
+decode	bits	ku2	e	0	1	0	14	1	0	14	02000000 [c] 07000000 0080cccc cccccccc 
+decode	bits	ku2	e	1	1	0	14	1	0	14	02000000 [c] 07000000 0080cccc cccccccc 
+decode	bits	ku2	e	5	1	0	14	1	0	14	02000000 [c] 07000000 0080cccc cccccccc 
+decode	bits	ku2	1a	0	1	0	14	1	0	14	02000000 [c] 07000000 0080cccc cccccccc 
+decode	bits	ku2	1a	1	1	0	14	1	0	14	02000000 [c] 07000000 0080cccc cccccccc 
+decode	bits	ku2	1a	5	1	0	14	1	0	14	02000000 [c] 07000000 0080cccc cccccccc 
+decode	bits	zero	e	0	1	0	c	1	0	c	00000000 00000000 00000000 
+decode	bits	zero	e	1	1	0	c	1	0	c	00000000 00000000 00000000 
+decode	bits	zero	e	5	1	0	c	1	0	c	00000000 00000000 00000000 
+decode	bits	zero	1a	0	1	0	c	1	0	c	00000000 00000000 00000000 
+decode	bits	zero	1a	1	1	0	c	1	0	c	00000000 00000000 00000000 
+decode	bits	zero	1a	5	1	0	c	1	0	c	00000000 00000000 00000000 
+decode	bits	nolen	e	0	1	0	c	1	0	c	00000000 00000000 00000000 
+decode	bits	nolen	e	1	1	0	c	1	0	c	00000000 00000000 00000000 
+decode	bits	nolen	e	5	1	0	c	1	0	c	00000000 00000000 00000000 
+decode	bits	nolen	1a	0	1	0	c	1	0	c	00000000 00000000 00000000 
+decode	bits	nolen	1a	1	1	0	c	1	0	c	00000000 00000000 00000000 
+decode	bits	nolen	1a	5	1	0	c	1	0	c	00000000 00000000 00000000 
+decode	bits	badtag	e	0	0	8009310b	0	0	8009310b	0	
+decode	bits	badtag	e	1	0	8009310b	0	0	8009310b	0	
+decode	bits	badtag	e	5	0	8009310b	0	0	8009310b	0	
+decode	bits	badtag	1a	0	0	8009310b	0	0	8009310b	0	
+decode	bits	badtag	1a	1	0	8009310b	0	0	8009310b	0	
+decode	bits	badtag	1a	5	0	8009310b	0	0	8009310b	0	
+decode	bits	short	e	0	0	80093102	0	0	80093102	0	
+decode	bits	short	e	1	0	80093102	0	0	80093102	0	
+decode	bits	short	e	5	0	80093102	0	0	80093102	0	
+decode	bits	short	1a	0	0	80093102	0	0	80093102	0	
+decode	bits	short	1a	1	0	80093102	0	0	80093102	0	
+decode	bits	short	1a	5	0	80093102	0	0	80093102	0	
+decode	bits	none	e	0	0	80093102	0	0	80093102	0	
+decode	bits	none	e	1	0	80093102	0	0	80093102	0	
+decode	bits	none	e	5	0	80093102	0	0	80093102	0	
+decode	bits	none	1a	0	0	80093102	0	0	80093102	0	
+decode	bits	none	1a	1	0	80093102	0	0	80093102	0	
+decode	bits	none	1a	5	0	80093102	0	0	80093102	0	
+decode	octets	id	19	0	1	0	20	1	0	20	14000000 [8] 10111213 14151617 18191a1b 1c1d1e1f 20212223 cccccccc 
+decode	octets	id	19	1	1	0	8	1	0	8	14000000 <2> 
+decode	octets	id	19	5	1	0	8	1	0	8	14000000 <2> 
+decode	octets	empty	19	0	1	0	8	1	0	8	00000000 00000000 
+decode	octets	empty	19	1	1	0	8	1	0	8	00000000 <2> 
+decode	octets	empty	19	5	1	0	8	1	0	8	00000000 <2> 
+decode	octets	badtag	19	0	0	8009310b	0	0	8009310b	0	
+decode	octets	badtag	19	1	0	8009310b	0	0	8009310b	0	
+decode	octets	badtag	19	5	0	8009310b	0	0	8009310b	0	
+decode	octets	short	19	0	0	80093102	0	0	80093102	0	
+decode	octets	short	19	1	0	80093102	0	0	80093102	0	
+decode	octets	short	19	5	0	80093102	0	0	80093102	0	
+decode	octets	none	19	0	0	80093102	0	0	80093102	0	
+decode	octets	none	19	1	0	80093102	0	0	80093102	0	
+decode	octets	none	19	5	0	80093102	0	0	80093102	0	
+decode	spki	rsa	8	0	1	0	48	1	0	48	[18] 02000000 [30] 0d000000 [38] 00000000 312e322e 3834302e 31313335 34392e31 2e312e31 00cccccc 0500cccc cccccccc 300b0204 00c10203 02030100 01cccccc 
+decode	spki	rsa	8	1	1	0	30	1	0	30	[18] 02000000 <f> 0d000000 <14> 00000000 312e322e 3834302e 31313335 34392e31 2e312e31 00cccccc 
+decode	spki	rsa	8	5	1	0	18	1	0	18	79545901 02000000 <f> 0d000000 <14> 00000000 
+decode	spki	noparams	8	0	1	0	48	1	0	48	[18] 00000000 00000000 20000000 [28] 00000000 312e332e 3130312e 31313200 cccccccc 00000000 00000000 00000000 00000000 00000000 00000000 00000000 00000000 
+decode	spki	noparams	8	1	1	0	28	1	0	28	[18] 00000000 00000000 20000000 <c> 00000000 312e332e 3130312e 31313200 cccccccc 
+decode	spki	noparams	8	5	1	0	18	1	0	18	7b585a01 00000000 00000000 20000000 <c> 00000000 
+decode	spki	badtag	8	0	0	8009310b	0	0	8009310b	0	
+decode	spki	badtag	8	1	0	8009310b	0	0	8009310b	0	
+decode	spki	badtag	8	5	0	8009310b	0	0	8009310b	0	
+decode	spki	none	8	0	0	80093102	0	0	80093102	0	
+decode	spki	none	8	1	0	80093102	0	0	80093102	0	
+decode	spki	none	8	5	0	80093102	0	0	80093102	0	
+decode	alt	all	c	0	1	0	c0	1	0	c0	06000000 [8] 02000000 [50] cccccccc 03000000 [60] cccccccc 05000000 27000000 [70] 07000000 [98] cccccccc 08000000 04000000 [b0] 09000000 [b8] cccccccc 61004000 62002e00 63000000 cccccccc 78002e00 74006500 73007400 0000cccc 30253115 30080603 55040a13 01413009 06035504 0b130242 42310c30 0a060355 04031303 434343cc 68007400 74007000 3a002f00 2f007800 2f000000 cccccccc 7f000001 cccccccc 312e322e 3300cccc 
+decode	alt	all	c	1	1	0	90	1	0	90	06000000 [8] 02000000 [50] cccccccc 03000000 [60] cccccccc 05000000 27000000 <13> 07000000 [70] cccccccc 08000000 04000000 <47> 09000000 [88] cccccccc 61004000 62002e00 63000000 cccccccc 78002e00 74006500 73007400 0000cccc 68007400 74007000 3a002f00 2f007800 2f000000 cccccccc 312e322e 3300cccc 
+decode	alt	all	c	5	1	0	88	1	0	88	06000000 [8] 02000000 [50] cccccccc 03000000 [60] cccccccc 05000000 27000000 <13> 07000000 [70] cccccccc 08000000 04000000 <47> 09000000 5abf5a01 cccccccc 61004000 62002e00 63000000 cccccccc 78002e00 74006500 73007400 0000cccc 68007400 74007000 3a002f00 2f007800 2f000000 cccccccc 
+decode	alt	other	c	0	1	0	48	1	0	48	01000000 [8] 01000000 [18] cccccccc cccccccc [28] 05000000 [40] cccccccc 312e332e 362e312e 342e312e 3331312e 32302e32 2e3300cc 0c037540 64cccccc 
+decode	alt	other	c	1	1	0	40	1	0	40	01000000 [8] 01000000 [18] cccccccc cccccccc [28] 05000000 <12> cccccccc 312e332e 362e312e 342e312e 3331312e 32302e32 2e3300cc 
+decode	alt	other	c	5	1	0	28	1	0	28	01000000 [8] 01000000 [18] cccccccc cccccccc d2af5a01 05000000 <12> cccccccc 
+decode	alt	empty	c	0	1	0	8	1	0	8	00000000 10709000 
+decode	alt	empty	c	1	1	0	8	1	0	8	00000000 10709000 
+decode	alt	empty	c	5	1	0	8	1	0	8	00000000 10709000 
+decode	alt	badtag	c	0	0	8009310b	0	0	8009310b	0	
+decode	alt	badtag	c	1	0	8009310b	0	0	8009310b	0	
+decode	alt	badtag	c	5	0	8009310b	0	0	8009310b	0	
+decode	alt	latin	c	0	1	459	20	1	459	20	01000000 [8] 03000000 [18] cccccccc cccccccc 0000cccc cccccccc 
+decode	alt	latin	c	1	1	459	20	1	459	20	01000000 [8] 03000000 [18] cccccccc cccccccc 0000cccc cccccccc 
+decode	alt	latin	c	5	1	459	20	1	459	20	01000000 [8] 03000000 [18] cccccccc cccccccc 0000cccc cccccccc 
+decode_oid	2.5.29.32	1	0	88	02000000 [8] [20] 01000000 [38] [78] 00000000 00000000 322e3136 2e383430 2e312e31 31343431 322e312e 3100cccc [48] 14000000 [60] cccccccc 312e332e 362e312e 352e352e 372e322e 3100cccc cccccccc 16126874 7470733a 2f2f782e 74657374 2f435053 cccccccc 322e3233 2e313430 2e312e32 2e3200cc 
+decode_oid	2.5.29.1	1	0	68	02000000 [18] 3c000000 [20] 03000000 [60] aabbcccc cccccccc a43a3038 310b3009 06035504 06130255 53311430 12060355 040a130b 50726f62 652c2049 6e632e31 13301106 03550403 0c0a7072 6f62652e 74657374 cccccccc 030201cc cccccccc 
+decode_oid	2.5.29.35	1	0	78	02000000 [18] 01000000 [20] 03000000 [70] aabbcccc cccccccc 05000000 3a000000 [30] cccccccc 3038310b 30090603 55040613 02555331 14301206 0355040a 130b5072 6f62652c 20496e63 2e311330 11060355 04030c0a 70726f62 652e7465 7374cccc cccccccc 030201cc cccccccc 
+decode_oid	2.5.29.19	1	0	c	01000000 01000000 03000000 
+decode_oid	2.5.29.15	1	0	14	01000000 [c] 05000000 a0cccccc cccccccc 
+decode_oid	2.5.29.14	1	0	20	14000000 [8] 10111213 14151617 18191a1b 1c1d1e1f 20212223 cccccccc 
+decode_oid	1.3.6.1.4.1.311.21.10	0	2	0	
+decode_oid	2.5.4.3	0	2	0	
+decode_oid	1.2.3.4	0	2	0	
+decode_alloc	0	1	0	a0	0	0	1
+decode_alloc	1	alloc a0	1	0	a0	1	0	1
+decode_alloc	2	alloc a0	1	0	a0	1	0	1
+decode_alloc	3	alloc0 a0	0	77	0	1	0	0
+decode_alloc	4	1	0	a0	0	0	1
+decode_alloc	5	1	0	a0	0	0	1
+decode_alloc	6	1	0	a0	0	0	1
+decode_alloc_bad	0	8009310b	0	0

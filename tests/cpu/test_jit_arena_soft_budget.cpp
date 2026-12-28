@@ -543,7 +543,7 @@ bool run_block(JitCompiler& jit, BlockCache& cache, CpuState& cpu,
 }  // namespace
 
 // A process whose live translated working set is larger than the soft budget
-// (Satisfactory's menu: ~890 MB live against 512 MB) re-runs every block of
+// (a large game: ~890 MB live against 512 MB) re-runs every block of
 // it every frame. Retiring any of it reclaims nothing -- the block is
 // translated again at once -- so the budget must yield to it: total compiles
 // stay about one per block plus the bounded cost of noticing, instead of
@@ -605,8 +605,8 @@ TEST(JitArenaSoftBudget, ALiveWorkingSetAboveTheBudgetIsNotRecompiledEveryPass) 
     EXPECT_LE(total, kBlocks + kBlocks / 2);
 }
 
-// The case the soft budget exists for (a Steam CEF renderer: ~690 MB of arena
-// pages against ~80 MB of live translations). The guest keeps regenerating
+// The case the soft budget exists for (a browser's renderer process: ~690 MB of
+// arena pages against ~80 MB of live translations). The guest keeps regenerating
 // code -- new code into a ring of code regions, each region's old code dead
 // once rewritten -- while a small hot set runs throughout. Live arena bytes
 // must stay at the budget: regenerated code is not "re-translation", even at
@@ -801,7 +801,7 @@ TEST(JitArenaSoftBudget, MemoRetirementOnlyRemovesTheRevokedGeneration) {
         record.arena_generation = generation;
     };
     const auto publish = [&](const auto& key, void* code, u64 generation) {
-        return JitCompileMemo::publish_record(key, code, generation, 0,
+        return JitCompileMemo::publish_record(key, code, generation,
             [&](auto& record) { fill_record(record, code, generation); });
     };
     const auto old_key = key_for(kCodeBase);
@@ -816,7 +816,7 @@ TEST(JitArenaSoftBudget, MemoRetirementOnlyRemovesTheRevokedGeneration) {
     bool inserted_late = false;
     std::thread publisher([&] {
         inserted_late = JitCompileMemo::publish_record(
-            key_for(kCodeBase + 2 * page), old_code + 32, old_generation, 0,
+            key_for(kCodeBase + 2 * page), old_code + 32, old_generation,
             [&](auto& record) {
                 build_ready.store(true, std::memory_order_release);
                 while (!retired.load(std::memory_order_acquire)) {
@@ -907,7 +907,7 @@ TEST(JitArenaSoftBudget, MemoRetirementBacklogDefersArmingUntilCleanup) {
         JitCompileMemo::CompiledKey key{};
         key.start_addr = kCodeBase + i * kStride;
         key.guest_size = 5;
-        ASSERT_TRUE(JitCompileMemo::publish_record(key, code, generation, 0,
+        ASSERT_TRUE(JitCompileMemo::publish_record(key, code, generation,
             [&](auto& record) {
                 record.code = code;
                 record.arena_generation = generation;

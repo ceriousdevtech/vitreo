@@ -329,11 +329,14 @@ void D3D9Manager::device_reset_common(Marshaler& m, u32 self,
     state.vs_const_dirty = true;
     state.ps_const_dirty = true;
     state.ff_uniform_dirty = true;
-    state.rt_depth_scratch.clear();
 
     const u32 old_swap_chain = state.implicit_swap_chain;
     const u32 old_back_buffer = state.back_buffer_surface;
-    const u32 old_depth = state.depth_stencil_surface;
+    const u32 old_depth = state.implicit_depth_stencil_surface;
+    if (state.depth_stencil_surface != 0 &&
+        state.depth_stencil_surface != old_depth) {
+        (void)release(state.depth_stencil_surface);
+    }
     state.implicit_swap_chain = 0;
     state.back_buffer_surface = 0;
     state.depth_stencil_surface = 0;
@@ -605,6 +608,8 @@ u32 D3D9Manager::present_chain(Marshaler& m, u32 self, DeviceState& state,
                      state.diagnostic_draw);
     }
     const auto present_start = std::chrono::steady_clock::now();
+    // Present submits what is left itself.
+    state.draws_since_submit = 0;
     flush_render_pass(state);
     // A Present is a synchronization point for shared resources other
     // processes opened (d3d9_sharing.cpp): publish what this frame wrote.

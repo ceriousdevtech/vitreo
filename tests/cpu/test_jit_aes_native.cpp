@@ -398,9 +398,8 @@ TEST_F(JitAesNativeTest, MemoryFormMatchesInterpreterForAllVectors) {
 }
 
 TEST_F(JitAesNativeTest, MemoryFormIsNativeUnderLinear64) {
-    // Under the 64-bit linear model -- the configuration Steam runs in -- the
-    // memory form must be lowered natively AND produce the interpreter's
-    // answer, not merely emit AES opcodes.
+    // Under the 64-bit linear model the memory form must be lowered natively
+    // AND produce the interpreter's answer, not merely emit AES opcodes.
     GuestMemory memory;
     if (!memory.enable_linear_reservation(usize{1} << 32)) {
         GTEST_SKIP() << "linear reservation unavailable on this host";

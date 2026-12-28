@@ -17,8 +17,8 @@
 ///    that covered a monitor (exclusive or borderless full screen): the
 ///    windowing layer drops a marker file into the bundle
 ///    (note_guest_bundle_is_game), and every later launch keeps the keys.
-///    Modular engines (Unreal's -D3D12RHI DLL, a launcher stub) import no
-///    graphics DLL from the executable, so the marker is what reaches them.
+///    An executable that loads its Direct3D code from a DLL of its own, or a
+///    launcher stub, imports no graphics DLL, so the marker is what reaches it.
 /// VITREO_GAME_MODE=0 turns both off.
 
 #include <filesystem>
@@ -34,7 +34,8 @@ struct GuestBundlePlist {
     std::string display_name;
     std::string executable;
     std::string identifier;
-    bool has_icon = false;
+    /// The icon file in Contents/Resources (CFBundleIconFile), or empty.
+    std::string icon_file;
     /// LSUIElement: an agent app with no startup Dock tile (a child process
     /// whose windowing promotes it when a visible window asks for it).
     bool accessory = false;
@@ -52,8 +53,8 @@ struct GuestBundlePlist {
 /// True when one of `dll_names` (any case, with or without ".dll") is a
 /// Direct3D or DirectDraw runtime a guest presents frames through:
 /// d3d8, d3d9, d3d10, d3d10_1, d3d11, d3d12, ddraw. DXGI alone, OpenGL and
-/// Vulkan are not: tools import them to enumerate adapters
-/// (Steam's gldriverquery / vulkandriverquery helpers do).
+/// Vulkan are not: tools import them only to enumerate adapters or to query
+/// the driver.
 [[nodiscard]] bool imports_name_graphics_runtime(
     std::span<const std::string> dll_names) noexcept;
 

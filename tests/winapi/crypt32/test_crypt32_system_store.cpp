@@ -279,7 +279,17 @@ TEST_F(Crypt32FullTest,
     ASSERT_TRUE(m_memory.write_u32(stack + 8, 0).is_ok());
     Marshaler enumerate(m_memory);
     enumerate.attach_cpu(m_cpu);
-    EXPECT_NE(m_mgr->cert_enum_certificates_in_store(enumerate), 0u);
+    // The peer's own certificate and the one it sent with it (measured on
+    // Windows: "remote_position", the leaf first).
+    u32 count = 0;
+    for (GuestAddr found = m_mgr->cert_enum_certificates_in_store(enumerate);
+         found != 0 && count < 3;
+         found = m_mgr->cert_enum_certificates_in_store(enumerate)) {
+        ++count;
+        ASSERT_TRUE(m_memory.write_u32(
+            stack + 8, static_cast<u32>(found)).is_ok());
+    }
+    EXPECT_EQ(count, 2u);
 
     ASSERT_TRUE(m_memory.write_u32(stack + 4, context).is_ok());
     Marshaler release(m_memory);

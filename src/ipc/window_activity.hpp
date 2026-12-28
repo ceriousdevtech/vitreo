@@ -34,6 +34,8 @@ struct ActivityWindow {
     bool focused{false};
     i32 left{0}, top{0}, right{0}, bottom{0};
     bool game{false}; ///< Its owner is a game (HwndRegistryAttributes::game).
+    /// Its owner hides the pointer (HwndRegistryAttributes::pointer_hidden).
+    bool pointer_hidden{false};
 };
 
 struct ActivityProcess {
@@ -67,10 +69,32 @@ struct ActivityProcess {
 [[nodiscard]] bool behind_focused_game(u32 pid, WindowActivity activity,
                                        const std::vector<ActivityWindow>& windows);
 
+/// Nobody waits for what a process with the activity @p activity draws: it is
+/// Background, and the game in focus hides the pointer. A game that shows it
+/// may have an overlay open that a process behind it draws.
+[[nodiscard]] bool draws_for_nobody(WindowActivity activity,
+                                    const std::vector<ActivityWindow>& windows);
+
+/// Process @p pid has a window of its own on the desktop, covered or not. One
+/// that has none is a helper (a page's renderer, a crash reporter).
+[[nodiscard]] bool shows_window(u32 pid, const std::vector<ActivityWindow>& windows);
+
+/// The other processes for which the same process as for @p pid is the nearest
+/// going up that owns a window, that one included. Empty when none does. A
+/// browser draws a page, plays its sound and talks to the network in processes
+/// of their own. A game its store started has windows of its own.
+[[nodiscard]] std::vector<u32> work_for_the_same_window(
+    u32 pid, const std::vector<ActivityProcess>& processes,
+    const std::vector<ActivityWindow>& windows);
+
 struct WindowStanding {
     WindowActivity activity{WindowActivity::Unclassified};
-    bool front_game{false};  ///< owns_focused_game
-    bool behind_game{false}; ///< behind_focused_game
+    bool front_game{false};       ///< owns_focused_game
+    bool behind_game{false};      ///< behind_focused_game
+    bool draws_for_nobody{false}; ///< draws_for_nobody
+    bool shows_window{false};     ///< shows_window
+    /// Host pids of work_for_the_same_window, when draws_for_nobody.
+    std::vector<u32> relatives;
 };
 
 /// classify_window_activity and owns_focused_game for this process, from the

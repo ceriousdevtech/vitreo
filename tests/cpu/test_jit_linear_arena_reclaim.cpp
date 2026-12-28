@@ -149,12 +149,12 @@ TEST_F(JitLinearTest, ArenaRetirementInvalidatesPublishedNativePointer) {
 // dispatcher records the latter permanently, so conflating them demotes a
 // perfectly compilable block to the interpreter for the life of the process
 // every time the arena rolls over.
-// A zero-instruction BasicBlock cannot represent guest code; compiling one
-// used to emit a bare prologue whose execution ran off the end of the emitted
-// bytes into unwritten arena (host SIGILL). StarCraft II reached this through
-// a guest null-pointer call whose rip=0 "block" arrived as a zeroed husk. The
-// compiler must refuse it as a permanent (not deferred) failure so dispatch
-// falls to the interpreter, which raises the guest-visible access violation.
+// A zero-instruction BasicBlock cannot represent guest code: compiled, it is a
+// bare prologue whose execution runs off the end of the emitted bytes into
+// unwritten arena (host SIGILL). A guest call through a null pointer leads
+// here, because its rip=0 "block" is a zeroed husk. The compiler must refuse it
+// as a permanent (not deferred) failure so dispatch falls to the interpreter,
+// which raises the guest-visible access violation.
 TEST_F(JitLinearTest, EmptyBlockIsRefusedNotCompiled) {
     BasicBlock empty{};
     ASSERT_EQ(empty.instruction_count, 0u);
@@ -336,8 +336,8 @@ TEST_F(JitLinearTest, WorkerChainCanYieldToPendingArenaReclaim) {
 // there may be no instant at which every lease is free. The gate must not turn
 // that into a permanent loss of native execution: the closed window is bounded,
 // and an attempt that cannot drain gives the gate back and retries later.
-// StarCraft II hit exactly this -- the gate closed once and never reopened, so
-// the whole process ran interpreted for the rest of its life.
+// A gate that closes once and never reopens leaves the whole process
+// interpreted for the rest of its life.
 TEST_F(JitLinearTest, UndrainableLeaseDoesNotCloseTheGateForever) {
     std::atomic<bool> release_lease{false};
     std::atomic<bool> ready{false};

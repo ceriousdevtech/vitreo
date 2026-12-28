@@ -29,11 +29,11 @@ inline void cpu_relax() noexcept { __asm__ volatile("pause" ::: "memory"); }
 /// 32-bit compare-and-wait.
 ///
 /// The kernel also returns a second result in RDX (unix_syscall64 writes
-/// rval[1] there), so RDX is an in/out operand, never a plain input. Declared
-/// input-only, the compiler kept `expected` in EDX across guest_request()'s
-/// retry loop: the first spurious or interrupted return left RDX = 0, the
-/// retry then waited for kIdle, spun until the host stored kIdle, and slept
-/// after the host's only wake. Steam's main thread hung there on Intel.
+/// rval[1] there), so RDX is an in/out operand, never a plain input. If it is
+/// declared input-only, the compiler keeps `expected` in EDX across
+/// guest_request()'s retry loop: the first spurious or interrupted return
+/// leaves RDX = 0, the retry then waits for kIdle, spins until the host stores
+/// kIdle, and sleeps after the host's only wake, so the guest thread hangs.
 constexpr u64 kDarwinBsdSyscallBase = 0x2000000ULL;
 constexpr u64 kUlockWaitSyscall = kDarwinBsdSyscallBase + 515;
 constexpr u64 kUlockWakeSyscall = kDarwinBsdSyscallBase + 516;
@@ -163,15 +163,15 @@ void* guest_thread_main(void* arg) {
 
 // Every Windows API call on this backend is two cross-thread handoffs (guest
 // -> host to service it, host -> guest to resume), and most calls are
-// serviced in microseconds. Parking in the kernel straight away made each
+// serviced in microseconds. Parking in the kernel straight away makes each
 // handoff a full sleep/wake, which is far slower than the work itself once
-// an idle core has dropped into a deep C-state: a CEF renderer's main thread
-// and its servicer were both blocked for ~7.8 s of a ~13 s startup. Each side
-// therefore watches the state word for a bounded spin first and parks only
-// when the other side is genuinely busy. The kernel wait stays the fallback,
-// so the protocol is unchanged. PAUSE is the spin-wait hint the SDM
-// prescribes and keeps the loop libc-free, as the guest side must be.
-// ~2000 PAUSEs is tens of microseconds on Skylake-class cores.
+// an idle core has dropped into a deep C-state: the main thread of a browser
+// engine's renderer and its servicer are then both blocked for ~7.8 s of a
+// ~13 s startup. Each side therefore watches the state word for a bounded spin
+// first and parks only when the other side is genuinely busy. The kernel wait
+// is the fallback, so the protocol does not depend on the spin. PAUSE is the
+// spin-wait hint the SDM prescribes and keeps the loop libc-free, as the guest
+// side must be. ~2000 PAUSEs is tens of microseconds on Skylake-class cores.
 namespace {
 
 constexpr u32 kHopSpinIterations = 2000;

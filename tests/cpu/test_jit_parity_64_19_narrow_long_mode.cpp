@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT vs Interpreter parity tests -- 64-bit long mode (CPU-048): 8/16-bit forms
+// JIT vs Interpreter parity tests -- 64-bit long mode: 8/16-bit forms
 // and string ops with 64-bit pointers.
 
 #include "jit_parity_64_fixture.hpp"

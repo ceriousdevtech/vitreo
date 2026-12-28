@@ -38,8 +38,8 @@ VITREO_SWITCH(jit_linear64_hwprot, "VITREO_JIT_LINEAR64_HWPROT", Flag,
               "reservation")
 
 // --- commands/run.cpp: guest command-line append (diagnostics) --------------
-// Read once per process at launch. Generic: any guest, any arguments. Used to
-// pass engine flags (e.g. Chromium --js-flags=--jitless) to CreateProcess
+// Read once per process at launch. Generic: any guest, any arguments. It
+// passes flags (e.g. a browser engine's --js-flags=--jitless) to CreateProcess
 // children whose parent builds their command line.
 VITREO_SWITCH(guest_cmdline_append, "VITREO_GUEST_CMDLINE_APPEND", String,
               String, nullptr, FirstUse, NoMarker, User, NoEmitter,

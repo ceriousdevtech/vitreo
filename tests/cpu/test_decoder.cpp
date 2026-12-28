@@ -867,9 +867,8 @@ TEST(Decoder, Mode32MovR32Imm32) {
 //   FF /2 with mod=00, rm=101 -> absolute disp32 in 32-bit mode.
 // The encoding is 6 bytes, so the return address pushed must be
 // instruction_start + 6. A length of 7 would resume one byte into the next
-// instruction, which is how a StarCraft/storm.dll fault presented: MulDiv
-// returned correctly but the guest resumed mid-instruction at 0xa100 instead
-// of 0xa0ff.
+// instruction: after a call at 0xa0f9 the import returns correctly, but the
+// guest resumes mid-instruction at 0xa100 instead of 0xa0ff.
 
 TEST(Decoder, CallIndirectAbsoluteDisp32Is6BytesMode32) {
     // call dword ptr [0x1502a1c4]

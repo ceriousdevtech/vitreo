@@ -151,10 +151,10 @@ TEST_F(CrtEnvironmentTest, WgetenvSUsesUtf16ElementCount) {
 //
 // Learn (_putenv_s, _wputenv_s): errno_t, 0 on success. varname == NULL or
 // value_string == NULL -> EINVAL (and errno = EINVAL). An empty value_string
-// removes the variable. Steam imports this from
-// api-ms-win-crt-environment-l1-1-0.dll, where it was reaching the
-// missing-export stub: 0xFFFFFFFF happens to be a nonzero errno_t, so the guest
-// saw an unexplainable failure instead of a variable that got set.
+// removes the variable. Programs import this from
+// api-ms-win-crt-environment-l1-1-0.dll. The missing-export stub is no
+// substitute: its 0xFFFFFFFF happens to be a nonzero errno_t, so the guest
+// sees an unexplainable failure instead of a variable that got set.
 
 TEST_F(CrtEnvironmentTest, WPutenvSSetsAVariableVisibleToTheNarrowStore) {
     ExportEntry* entry = find_export(exports, "_wputenv_s");

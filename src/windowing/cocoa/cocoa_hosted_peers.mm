@@ -8,8 +8,8 @@
 /// to its window and to what the peer presents, and retire the local host
 /// once the peer has taken the child over.
 ///
-/// Split out of cocoa_bridge.mm, which was 7,624 lines. These are CocoaBridge
-/// methods defined in a separate translation unit; the class is unchanged.
+/// These are CocoaBridge methods defined in a translation unit of their own;
+/// the class is declared in cocoa_bridge.hpp.
 
 #import <Cocoa/Cocoa.h>
 #import <QuartzCore/CATransaction.h>
@@ -50,10 +50,11 @@
 
 // VtrPixelView is layer-hosting: it owns its CALayer so GDI blits are not
 // replaced during live resize. AppKit does not composite subviews into a
-// layer-hosting view, so a hosted CEF/DirectComposition child parented under
-// one stays in the NSView tree (hit testing) and never appears. The child is
-// layer-backed; putting its layer into the plate's layer draws it above the
-// GDI contents, which is the Win32 child-on-parent order.
+// layer-hosting view, so a hosted child (another process's window, or a
+// DirectComposition target) parented under one stays in the NSView tree (hit
+// testing) and never appears. The child is layer-backed; putting its layer
+// into the plate's layer draws it above the GDI contents, which is the Win32
+// child-on-parent order.
 void vtr_graft_onto_layer_hosting_parent(NSView* child) {
     if (child == nil) return;
     NSView* parent = child.superview;
@@ -129,14 +130,12 @@ bool CocoaBridge::ensure_hosted_peer_child(HWND parent_hwnd, HWND child_hwnd,
                 [child_view removeFromSuperview];
                 // SetParent puts the moved window at the TOP of its new
                 // parent's child z-order (tools/oracle_probe/
-                // setparent_zorder_probe.expected). This used to be the
-                // bottom, to keep an empty Metal plate from burying the legacy
-                // compositor child. That was the wrong fix: the hosted view is
-                // clear until its first frame, and that child is
-                // WS_EX_TRANSPARENT, which Windows composes beneath its
-                // siblings anyway (restack_transparent_children). Placed at
-                // the bottom, the child's opaque unpainted plate
-                // covered every popup's GPU content.
+                // setparent_zorder_probe.expected). The hosted view is clear until
+                // its first frame, so it hides nothing there. At the bottom, the
+                // opaque unpainted plate of a WS_EX_TRANSPARENT sibling, which
+                // Windows composes beneath its siblings
+                // (restack_transparent_children), would cover every popup's GPU
+                // content.
                 [parent_view addSubview:child_view
                              positioned:NSWindowAbove
                              relativeTo:nil];
@@ -226,22 +225,22 @@ void CocoaBridge::resize_hosted_peer_children_for_window(void* ns_window) {
 bool CocoaBridge::grow_hosted_peer_child_to_present_size(HWND hwnd, i32 width,
                                                          i32 height) {
     if (hwnd == NULL_HWND || width < 1 || height < 1) return false;
-    // NOT CACHED, deliberately. An earlier version skipped the main-thread
-    // round trip when this HWND had already been sized to these dimensions.
-    // That is wrong: this function does not only size this child, it also
-    // walks m_hosted_peer_parents expanding placeholder ANCESTORS, whose state
-    // changes independently of (hwnd, width, height) -- SetParent re-parents
-    // them, and a fresh placeholder is 1x1 with clipsToBounds set.
+    // NOT CACHED, deliberately. Skipping the main-thread round trip when this
+    // HWND already has these dimensions would be wrong: this function does not
+    // only size this child, it also walks m_hosted_peer_parents expanding
+    // placeholder ANCESTORS, whose state changes independently of
+    // (hwnd, width, height) -- SetParent re-parents them, and a fresh
+    // placeholder is 1x1 with clipsToBounds set.
     //
-    // Skipping the call left those ancestors at 1x1 and 0x0 while the child's
-    // own Metal view was correctly sized, visible and full of content. A
-    // clipping ancestor of zero size clips all of it away, so the popup showed
+    // Skipping the call would leave those ancestors at 1x1 and 0x0 while the
+    // child's own Metal view is correctly sized, visible and full of content. A
+    // clipping ancestor of zero size clips all of it away, so a popup shows
     // as a blank rectangle. Measured on a dropdown:
     //   metal view        150x264 hidden=0
     //   ancestor VtrPixelView 1x1 clips=1
     //   ancestor VtrPixelView 0x0 clips=1
     //
-    // The round trip it saved was worth at most 15 ms per second of
+    // Skipping the round trip would save at most 15 ms per second of
     // main-thread blocking (VITREO_MAIN_HOPS). Not worth a window that never
     // draws. Cache a function only on state that covers all of its effects.
     __block bool result = false;
@@ -459,9 +458,7 @@ void CocoaBridge::retire_local_host_after_peer_reparent(HWND child_hwnd) {
             // application's own window. The guest parents its
             // compositing child under the real top-level. Ordering that out
             // hides the app while the guest still believes its window is
-            // visible, which is exactly what a launcher looked like: the
-            // guest still reported the window visible, with no later hide,
-            // and macOS reported the process owning 0 windows.
+            // visible.
             //
             // Vitreo must never take a window off screen that the guest has
             // shown; only a placeholder host it created itself is retirable.

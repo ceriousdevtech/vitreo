@@ -1390,23 +1390,12 @@ void ntdll::impl_NtUnmapViewOfSection(Marshaler& m, NtdllExtManager& mgr) {
         m.set_return(STATUS_NOT_SUPPORTED);
         return;
     }
+    constexpr u32 STATUS_NOT_MAPPED_VIEW = 0xC0000019u;
     auto* file_mapping = mgr.file_mapping_manager();
-    if (file_mapping == nullptr || base_address == 0) {
-        VITREO_TRACE(
-            "[ntdll] NtUnmapViewOfSection base=0x%llx -> INVALID_PARAMETER\n",
-            static_cast<unsigned long long>(base_address));
-        m.set_return(nt_status::STATUS_INVALID_PARAMETER);
-        return;
-    }
-    if (!file_mapping->unmap_view_of_file(base_address)) {
-        // Only the failing path used to be silent, which hides exactly the
-        // call a packer makes to unmap its own image before remapping a
-        // decrypted copy over the same base.
-        VITREO_TRACE(
-            "[ntdll] NtUnmapViewOfSection base=0x%llx -> FAILED "
-            "(no MapViewOfFile view at that base)\n",
-            static_cast<unsigned long long>(base_address));
-        m.set_return(map_view_failure_status());
+    if (file_mapping == nullptr || !file_mapping->unmap_view_of_file(base_address)) {
+        VITREO_TRACE("[ntdll] NtUnmapViewOfSection base=0x%llx -> NOT_MAPPED_VIEW\n",
+                     static_cast<unsigned long long>(base_address));
+        m.set_return(STATUS_NOT_MAPPED_VIEW);
         return;
     }
 

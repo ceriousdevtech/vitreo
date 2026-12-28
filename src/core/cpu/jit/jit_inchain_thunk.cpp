@@ -249,6 +249,14 @@ JitCompiler::InChainNext JitCompiler::inchain_from_stub(
 
     const InChainThunkResult served = hook(*cpu, ctx->inchain_env);
     switch (served) {
+    case InChainThunkResult::ReturnedLeaf:
+    case InChainThunkResult::Jumped:
+        if (void* const next =
+                l1_link_entry(*ctx, static_cast<GuestAddr>(cpu->rip))) {
+            note_resumed(*ctx);
+            return InChainNext{next, 0};
+        }
+        break;
     case InChainThunkResult::NotServed:
         // Nothing ran: the chain loop serves the call as it always did.
         return leave;

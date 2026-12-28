@@ -408,7 +408,7 @@ TEST_F(NtdllExtTest, MapViewOfSectionRejectsRemoteProcessHonestly) {
 }
 
 TEST_F(NtdllExtTest, ObjectNameAndCreateSectionSupportRendererSignedPolicy) {
-    // Chromium SignedPolicy::GenerateRules: CreateFile(FILE_EXECUTE) →
+    // A browser engine's sandbox opens a signed DLL: CreateFile(FILE_EXECUTE) →
     // NtQueryObject(ObjectNameInformation) → NtCreateSection(SEC_IMAGE).
     char path_template[] = "/tmp/vitreo_ntsection_XXXXXX";
     char* root = ::mkdtemp(path_template);

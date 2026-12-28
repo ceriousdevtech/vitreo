@@ -13,7 +13,9 @@
 //  - an explicit dispatch next to an implicitly ordered one is ordered;
 //  - Vulkan's barrier (GraphicsBackendDevice::stage_barrier) orders them the
 //    same way, an indirect dispatch included, and also orders the encoders of
-//    a stage-ordered heap, which Metal tracks no hazards of.
+//    a stage-ordered heap, which Metal tracks no hazards of;
+//  - dispatches of one BackendDispatchCall::independent_group may overlap, and
+//    each is ordered against every dispatch outside of the group.
 //
 // 64K threads per stage, eight stages: a missing barrier lets a stage read
 // words the one before has not written yet.
@@ -138,6 +140,39 @@ TEST_F(ConcurrentComputeTest, ImplicitlyOrderedDispatchesNeedNoBarrier) {
 TEST_F(ConcurrentComputeTest, AnExplicitDispatchNextToAnImplicitOneIsOrdered) {
     for (u32 s = 0; s < kStages; ++s) dispatch(s % 2, (s + 1) % 2, s % 2 == 0);
     EXPECT_EQ(mismatches(result()), 0u);
+}
+
+// Each stage in four dispatches of a quarter each, with one group number: one
+// barrier between two stages, none inside of one.
+TEST_F(ConcurrentComputeTest, IndependentGroupsAreOrderedAgainstOneAnother) {
+    auto& stream = MetalSubmitQueue::instance();
+    ASSERT_TRUE(device().wait_idle());
+    const u64 encoders = stream.concurrent_compute_encoders();
+    const u64 barriers = stream.dispatch_barriers();
+    constexpr u32 kParts = 4;
+    constexpr u32 kPart = kWords / kParts;
+    for (u32 s = 0; s < kStages; ++s) {
+        for (u32 part = 0; part < kParts; ++part) {
+            BackendDispatchCall call{};
+            call.pipeline = stage.get();
+            call.group_count_x = kPart / 64u;
+            call.group_count_y = call.group_count_z = 1;
+            call.threads_per_group_x = 64;
+            call.buffers[BACKEND_SRV_BUFFER_BASE] = buffers[s % 2].get();
+            call.buffer_offsets[BACKEND_SRV_BUFFER_BASE] = part * kPart * 4u;
+            call.buffers[BACKEND_UAV_BUFFER_BASE] = buffers[(s + 1) % 2].get();
+            call.buffer_offsets[BACKEND_UAV_BUFFER_BASE] = part * kPart * 4u;
+            call.independent_group = s + 1;
+            ASSERT_TRUE(device().dispatch(call));
+        }
+    }
+    const std::vector<u32> words = result();
+    ASSERT_EQ(words.size(), kWords);
+    u32 bad = 0;
+    for (u32 i = 0; i < kWords; ++i) bad += words[i] != expected(i % kPart);
+    EXPECT_EQ(bad, 0u);
+    EXPECT_EQ(stream.concurrent_compute_encoders() - encoders, 1u);
+    EXPECT_EQ(stream.dispatch_barriers() - barriers, u64{kStages - 1});
 }
 
 TEST_F(ConcurrentComputeTest, StageBarriersOrderDispatches) {

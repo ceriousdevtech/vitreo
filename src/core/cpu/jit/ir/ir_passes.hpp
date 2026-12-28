@@ -68,6 +68,14 @@ enum class Pass : u32 {
     /// covered by a recovery plan), publishes its record on those exits'
     /// taken edges instead of inline (`FlagDef::exit_deferred`).
     ExitRecord = 1u << 7,
+    /// Long mode: a record a later definition overwrites, whose readers before
+    /// that are served by host NZCV, is made at a fault and on the taken edge
+    /// of a branch instead of at its definition (`FlagRepr::ByRecipe`).
+    RecordRecipe = 1u << 8,
+    /// Long mode: in a block that branches back to itself, the record of the
+    /// flags the branch reads is made on the way out and at a fault, not on
+    /// every iteration.
+    LoopRecord = 1u << 9,
 };
 
 /// True when `pass` is enabled. Reads `VITREO_JIT_IR_PASSES` once into a
@@ -84,6 +92,14 @@ u32 prove_alignment(IrBlock& block);
 u32 reuse_register_reads(IrBlock& block, PassStats& stats);
 u32 defer_records_to_exits(IrBlock& block, PassStats& stats,
                            bool recovery_available);
+u32 make_records_by_recipe(IrBlock& block, PassStats& stats);
+
+/// For a block whose last branch goes back to its own start: make that branch's
+/// flag record only where the loop is left or faults (`FlagRepr::ByRecipe`).
+/// Run on a finished block (after run_passes and the verifier), and only on one
+/// whose emitter stores JitContext::loop_entry_hops in front of the loop.
+/// Returns whether it did.
+bool carry_record_over_back_edge(IrBlock& block);
 /// No memory, narrow/vector operations or CF-merge helpers. A terminal branch
 /// may destroy scratch state only after all integer values have died.
 bool scalar_block_allocatable(const IrBlock& block) noexcept;
@@ -129,6 +145,9 @@ struct PassStats {
     u32 flags_pstate_only{0};
     /// Definitions whose record moved onto a mid-block exit's taken edge.
     u32 flags_exit_deferred{0};
+    /// Definitions made by a recipe, and the operands they store for it.
+    u32 flags_by_recipe{0};
+    u32 recipe_operands_stored{0};
     /// Flag definitions killed because a recovery plan covers the may-fault
     /// ops that would otherwise have kept them alive. A subset of
     /// `flags_killed`.
@@ -189,6 +208,16 @@ u32 drop_dead_join_flags(IrBlock& block) noexcept;
 /// Returns the number of definitions killed; updates `stats`.
 u32 eliminate_dead_flags(IrBlock& block, PassStats& stats,
                          bool recovery_available);
+
+/// True for ops whose lowering may destroy host NZCV.
+///
+/// Conservative on purpose. A memory access takes the region-cache path's
+/// bounds-check SUBS when the linear fast path is unavailable, and which one
+/// applies is a runtime configuration the IR cannot see. A CF-preserving
+/// definition captures the incoming carry through `emit_lazy_cf_to_call_tmp`,
+/// which may make a helper call. Marking both as clobbering costs a fusion
+/// opportunity that `cmp ; jcc` never has anyway -- nothing sits between them.
+[[nodiscard]] bool clobbers_nzcv(const Inst& in) noexcept;
 
 /// True when materializing `record` sets BOTH CF and OF from the record alone,
 /// whatever RFLAGS held before. Only such a record makes an earlier CF/OF

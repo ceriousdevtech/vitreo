@@ -136,8 +136,11 @@ void stdio_initialize_guest_binary_buffer(CrtMemoryManager& memory_manager, Mars
     (void)m.write_u32(stream + kPushback, 0);
     (void)m.write_u32(stream + kEof, 0);
     // Publish the marker last: accelerated code cannot enter until
-    // every public FILE cell and private sidecar field is initialized.
-    (void)m.write_u32(stream + kMagic, kMagicValue);
+    // every public FILE cell and private sidecar field is initialized. While
+    // a thread is inside _lock_file (a freopen), _unlock_file publishes it.
+    const auto lock = stdio_arena().stream_locks.find(stream);
+    const bool owned = lock != stdio_arena().stream_locks.end() && lock->second->nesting != 0;
+    (void)m.write_u32(stream + kMagic, owned ? 0u : kMagicValue);
 }
 
 // Give a freshly opened stream a real descriptor and publish it in the
@@ -192,6 +195,24 @@ i32 stdio_standard_stream_index(CrtDataBlock& crt_data, GuestAddr stream) {
 
     // msvcrt's public _iob[] (32-byte FILE on x86, 48-byte on x64).
     return crt_data.legacy_stream_index(stream);
+}
+
+GuestAddr stdio_stream_key(CrtDataBlock& crt_data, GuestAddr stream) {
+    const i32 index = stdio_standard_stream_index(crt_data, stream);
+    return index >= 0 ? standard_stream_key(index) : stream;
+}
+
+bool stdio_stream_has_flush(CrtStdioManager& mgr, GuestAddr key) {
+    if (key == 0) return false;
+    if (key > standard_stream_key(2)) {
+        const auto it = stdio_arena().files.find(key);
+        return it != stdio_arena().files.end() && it->second.has_flush();
+    }
+    // stdout has a buffer unless it is a character device; stderr has none.
+    const auto index = static_cast<i32>(key - standard_stream_key(0));
+    const StdDescriptor& desc = std_descriptor(mgr, index);
+    return desc.written &&
+           desc.buffered.value_or(index == 1 && !std_is_character_device(mgr, index));
 }
 
 FILE* stdio_host_standard_stream(CrtStdioManager& mgr, CrtDataBlock& crt_data,

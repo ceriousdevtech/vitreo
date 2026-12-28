@@ -8,6 +8,7 @@
 #import <QuartzCore/CAMetalLayer.h>
 #include "metal_device.hpp"
 #include "graphics/common/diagnostic_path.hpp"
+#include "graphics/metal/metal_backend_pipeline.hpp"
 #include "graphics/metal/metal_internal_pipeline.hpp"
 #include "graphics/metal/metal_buffer.hpp"
 #include "graphics/metal/metal_swapchain.hpp"
@@ -350,8 +351,7 @@ void* MetalDevice::fill_texels_pipeline(bool volume) {
             NSError* error = nil;
             // Safe math: the typed fills pass infinities and signed zeros
             // through unchanged.
-            MTLCompileOptions* options = [MTLCompileOptions new];
-            options.mathMode = MTLMathModeSafe;
+            MTLCompileOptions* options = metal_compile_options(BackendMathMode::Safe, false);
             id<MTLLibrary> library =
                 [device newLibraryWithSource:@(kFillTexelsKernel)
                                      options:options

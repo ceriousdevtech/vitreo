@@ -11,6 +11,7 @@
 /// veneers from entry order. Do not reorder entries or call the parts out
 /// of order.
 
+#include "winapi/advapi32/security/object_security.hpp"
 #include "winapi/system/ntdll/object/object_namespace.hpp"
 #include "winapi/system/ntdll/nt_debug_services.hpp"
 #include "winapi/common/object_access.hpp"
@@ -167,19 +168,7 @@ void ntdll_NtQueryObject(Marshaler& m, NtdllExtManager& mgr) {
                     return;
                 }
 
-                u32 granted_access = handles->get_access(handle);
-                const bool is_file_object =
-                    type == HandleType::File || type == HandleType::Pipe ||
-                    type == HandleType::Mailslot ||
-                    type == HandleType::ConsoleInput ||
-                    type == HandleType::ConsoleOutput;
-                if (is_file_object) {
-                    // The object manager reports mapped, object-specific rights;
-                    // generic bits supplied to CreateFile are not retained in
-                    // GrantedAccess.
-                    granted_access = object_access::file_granted_access(
-                        granted_access, HandleAccess::All);
-                }
+                const u32 granted_access = object_security::held_rights(*handles, handle);
 
                 for (u32 offset = 0; offset < required; ++offset)
                     (void)m.write_u8(info + offset, 0);

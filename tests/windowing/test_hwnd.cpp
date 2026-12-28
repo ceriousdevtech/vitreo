@@ -1,6 +1,7 @@
 #include <gtest/gtest.h>
 #include <algorithm>
 #include <vitreo/common.hpp>
+#include <windowing/cocoa/window_presentation.hpp>
 #include <windowing/model/hwnd_manager.hpp>
 #include <atomic>
 #include <thread>
@@ -350,6 +351,44 @@ TEST_F(HwndManagerTest, VisibilityObserverSeesCreationStateAndChanges) {
     const HWND m = mgr.create(message);
     ASSERT_TRUE(mgr.update_geometry(m, [](WindowData& d) { d.visible = true; }));
     EXPECT_EQ(seen.size(), 4u);
+}
+
+// owned_topmost_probe: a window created with a topmost owner is topmost and
+// above it, one without an owner stays below, and all follow the owner out.
+TEST(HwndManagerOrderTest, ANewOwnedWindowJoinsItsOwnersBand) {
+    HwndManager mgr;
+    const auto make = [&](HWND owner, u32 ex_style) {
+        WindowData data{};
+        data.parent = HWND_DESKTOP;
+        data.style = WS::POPUP;
+        data.ex_style = ex_style;
+        data.owner = owner;
+        return mgr.create(data);
+    };
+    const auto topmost = [&](HWND h) { return (mgr.find(h)->ex_style & WS_EX::TOPMOST) != 0; };
+    const auto above = [&](HWND a, HWND b) {
+        const auto order = mgr.enum_children(HWND_DESKTOP);
+        return std::find(order.begin(), order.end(), a) < std::find(order.begin(), order.end(), b);
+    };
+
+    const HWND owner = make(NULL_HWND, WS_EX::TOPMOST);
+    const HWND owned = make(owner, 0);
+    EXPECT_TRUE(topmost(owned));
+    EXPECT_TRUE(above(owned, owner));
+    const HWND third = make(owned, 0);
+    EXPECT_TRUE(topmost(third));
+    EXPECT_TRUE(above(third, owned));
+    const HWND plain = make(NULL_HWND, 0);
+    EXPECT_FALSE(topmost(plain));
+    EXPECT_FALSE(above(plain, owner));
+
+    ASSERT_TRUE(mgr.set_z_order(owner, HWND_NOTOPMOST));
+    for (const HWND h : {owner, owned, third}) EXPECT_FALSE(topmost(h));
+    EXPECT_TRUE(above(owned, owner));
+    EXPECT_TRUE(above(third, owned));
+
+    const HWND late = make(owner, 0);
+    EXPECT_FALSE(topmost(late));
 }
 
 // The desktop's Z order is shared by every process, so each change to the

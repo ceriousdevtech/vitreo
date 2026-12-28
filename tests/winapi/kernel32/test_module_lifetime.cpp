@@ -82,13 +82,13 @@ TEST_F(ModuleManagerTest, DisableThreadLibraryCallsRejectsInvalidHandle) {
 }
 
 // =============================================================================
-// Re-attach after detach (StarCraft standard.snp)
+// Re-attach after detach
 // =============================================================================
 //
 // free_library() sends DLL_PROCESS_DETACH but keeps the image mapped, so a
 // later LoadLibrary must re-run DLL_PROCESS_ATTACH. Without it the guest gets
-// back a base whose CRT has already torn down its heap and globals. Storm's
-// provider enumeration does exactly load → query → free → load → bind.
+// back a base whose CRT has already torn down its heap and globals. A program
+// that enumerates provider DLLs does exactly load → query → free → load → bind.
 
 TEST_F(ModuleManagerTest, ReattachDetachedModuleRunsProcessAttach) {
     std::vector<u64> reasons;

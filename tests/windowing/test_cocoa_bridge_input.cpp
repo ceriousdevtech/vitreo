@@ -1,5 +1,5 @@
 /// @file test_cocoa_bridge_input.cpp
-/// @brief Tests for CocoaBridge client mouse target resolution and modifier-key translation (WINDOW-003)
+/// @brief Tests for CocoaBridge client mouse target resolution and modifier-key translation
 
 #include "cocoa_bridge_test_fixture.hpp"
 
@@ -264,7 +264,7 @@ TEST_F(CocoaBridgeTest, ForeignPresentDoesNotReplaceTopLevelGuestPixels) {
 //
 // macOS delivers modifier press/release as NSEventTypeFlagsChanged rather than
 // keyDown/keyUp. These cover the translation into Windows key messages, which
-// Ctrl-based application hotkeys (StarCraft control groups) depend on.
+// Ctrl-based application hotkeys depend on.
 
 namespace {
 // NSEventModifierFlags values, spelled out so the test does not need AppKit.
@@ -333,8 +333,8 @@ TEST_F(CocoaBridgeTest, FlagsChangedReportsEachModifierSeparately) {
 // THAT window's client coordinates. A list box captures on WM_LBUTTONDOWN, so
 // its WM_LBUTTONUP must arrive in the list's own client space -- the same item
 // the down hit -- even though the event enters as the top-level's client point.
-// Before, a child capture kept the top-level point (off by the list's
-// position) and Inno's check list never toggled on a click.
+// With the top-level point (off by the list's position) a check list never
+// toggles on a click.
 TEST_F(CocoaBridgeTest, ChildCaptureReceivesItsOwnClientCoordinates) {
     WindowData parent;
     parent.handle = 140;

@@ -527,9 +527,9 @@ usize rewrite_segment_overrides_in_range(GuestMemory& memory,
     // The span is an executable extent of the guest's region table, so its
     // guest protection is read+execute, plus write when the guest made it
     // writable. Do NOT replay the host's per-page protections here (as the
-    // CPUID patcher does): on a native64 CEF renderer that left pages the
-    // guest owns inaccessible and stalled steam.exe's UI thread for 11-69 s,
-    // until Steam quit on a WebUI transport timeout. Measured.
+    // CPUID patcher does): in a native64 guest that leaves pages the guest
+    // owns inaccessible and can stall its threads for tens of seconds, longer
+    // than the timeouts between the processes of one program.
     int restore = PROT_READ | PROT_EXEC;
     if (was_writable) restore |= PROT_WRITE;
     (void)mprotect(lo, span, restore);

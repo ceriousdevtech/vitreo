@@ -10,10 +10,15 @@
 #include "platform/large_stack.hpp"
 
 #include <algorithm>
+#include <array>
 #include <cctype>
+#include <cstdio>
 #include <map>
+#include <mutex>
 #include <string>
+#include <string_view>
 #include <unordered_set>
+#include <vector>
 
 // Suppress warnings from SPIRV-Cross headers
 #pragma clang diagnostic push
@@ -22,7 +27,8 @@
 #include <GLSL.std.450.h>
 #pragma clang diagnostic pop
 #include <vitreo/common.hpp>
-#include "graphics/contracts/backend_device.hpp"
+#include "graphics/contracts/backend_pipeline.hpp"
+#include "graphics/contracts/backend_bindings.hpp"
 #include "graphics/shaders/msl_mesh_emit.hpp"
 #include "graphics/shaders/dxbc_to_spirv.hpp"  // VERTEX_PULL_TABLE_BINDING
 #include "graphics/shaders/mesh_stage.hpp"
@@ -92,6 +98,13 @@ bool msl_memory_fence_available() noexcept {
 
 namespace {
 
+/// Metal 4.0 (macOS 26) takes a centroid_ or sample_ location for
+/// [[barycentric_coord]]; 3.0 to 3.2 refuse the shader (measured).
+bool msl_barycentric_location_available() noexcept {
+    if (__builtin_available(macOS 26.0, *)) return true;
+    return false;
+}
+
 bool msl_precise_reassociation_pragma_available() noexcept {
     // Ventura's Metal compiler accepts contract(off), but rejects the
     // reassociate option. Keep the per-operation boundary on older compilers
@@ -135,6 +148,36 @@ std::vector<std::string> gpu_division_helper_lines() {
             "#pragma clang fp reassociate(off) contract(off)",
             "    return l / r;",
             "}"};
+}
+
+/// The compares of a module whose entry point asks for
+/// SignedZeroInfNanPreserve. A Relaxed library may compile `<`, `>=`, `==`
+/// and `!=` as if no operand were NaN: on macOS 26 it does so for scalars
+/// (`x == x` is true, `!(a < b) && !(a >= b)` is false) and not for vectors.
+/// The scoped mode makes this one operation IEEE-754's in every form. Without
+/// the per-scope math mode (before macOS 15) isnan() decides, which Relaxed
+/// honours.
+std::vector<std::string> ieee_compare_helper_lines() {
+    const bool scoped = msl_precise_reassociation_pragma_available();
+    std::vector<std::string> lines;
+    const auto helper = [&](const char* name, const char* op, bool unordered) {
+        lines.push_back(std::string("template<typename T> [[clang::always_inline]] auto ") + name +
+                        "(T l, T r) {");
+        if (scoped) {
+            lines.push_back("#pragma METAL fp math_mode(safe)");
+            lines.push_back(std::string("    return l ") + op + " r;");
+        } else {
+            lines.push_back(std::string("    return (l ") + op + " r) " +
+                            (unordered ? "|| (metal::isnan(l) || metal::isnan(r));"
+                                       : "&& !(metal::isnan(l) || metal::isnan(r));"));
+        }
+        lines.push_back("}");
+    };
+    helper("vitreoLess", "<", false);
+    helper("vitreoGreaterEqual", ">=", false);
+    helper("vitreoEqual", "==", false);
+    helper("vitreoNotEqual", "!=", true);
+    return lines;
 }
 
 /// SPIRV-Cross 1.3.283 lowers OpMemoryBarrier to threadgroup_barrier
@@ -182,12 +225,15 @@ public:
     void materialize_metadata_snapshots() {
         // These internal SSA values hold immutable runtime metadata. Keep
         // each as one explicit read instead of forwarding the readonly
-        // buffer expression into every bounds check. OpName is only an
-        // optimization hint; stripping names cannot change guest behavior.
+        // buffer expression into every bounds check. A heap window's words
+        // (load_window_word_span) stay in front of the branch that may
+        // replace them. OpName is only an optimization hint; stripping names
+        // cannot change guest behavior.
         for (const auto& [id, meta] : ir.meta) {
             (void)meta;
             const std::string name = get_name(id);
             if (name.rfind("vitreo_view_limit_snapshot", 0) == 0 ||
+                name.rfind("vitreo_window_word", 0) == 0 ||
                 name.rfind("vitreo_sampler_record", 0) == 0)
                 forced_temporaries.insert(id);
         }
@@ -273,6 +319,14 @@ inline metal::float4 vitreoBoundedDxbcSin(metal::float4 x) {
         m_gpu_division = !lines.empty();
     }
     bool m_gpu_division = false;
+    /// SPIR-V's float compares keep their NaN results when the entry point
+    /// asks for it (SignedZeroInfNanPreserve).
+    void honour_nan_in_compares() {
+        if (!get_entry_point().flags.get(spv::ExecutionModeSignedZeroInfNanPreserve)) return;
+        for (const auto& line : ieee_compare_helper_lines()) add_header_line(line);
+        m_ieee_compares = true;
+    }
+    bool m_ieee_compares = false;
     bool m_precise_plain = false;
     bool m_precise_isolated = false;
 
@@ -342,6 +396,21 @@ protected:
                                         qualifier, base_offset);
     }
 
+public:
+    /// MslCompileOptions::single_sample.
+    void take_centroid_inputs_at_the_center() {
+        ir.for_each_typed_id<spirv_cross::SPIRVariable>(
+            [&](uint32_t id, spirv_cross::SPIRVariable& var) {
+                if (var.storage != spv::StorageClassInput) return;
+                unset_decoration(id, spv::DecorationCentroid);
+                const auto& type = get_variable_data_type(var);
+                for (uint32_t i = 0; i < type.member_types.size(); ++i) {
+                    unset_member_decoration(type.self, i, spv::DecorationCentroid);
+                }
+            });
+    }
+protected:
+
     // ---- SM 6.1 barycentrics (dxbc_to_spirv_vitreo_bary.cpp) ----
     /// MSL qualifier of each BaryCoord builtin (the variable's Centroid /
     /// Sample decorations, removed before compile: SPIRV-Cross refuses
@@ -367,6 +436,15 @@ public:
                 if (has_decoration(id, spv::DecorationSample)) where = "sample";
                 unset_decoration(id, spv::DecorationCentroid);
                 unset_decoration(id, spv::DecorationSample);
+                if (where != "center" && !msl_barycentric_location_available()) {
+                    static std::once_flag warned;
+                    std::call_once(warned, [&] {
+                        std::fprintf(stderr, "[vitreo] UNIMPLEMENTED metal: %s barycentrics before "
+                                             "macOS 26; they are taken at the pixel center\n",
+                                     where.c_str());
+                    });
+                    where = "center";
+                }
                 (builtin == spv::BuiltInBaryCoordKHR ? m_bary_location
                                                      : m_bary_no_perspective_location) = where;
             });
@@ -616,6 +694,41 @@ protected:
     const GsMeshLayout* m_mesh = nullptr;
     uint32_t m_mesh_set = 0;
 
+    /// Two instructions on physical addresses that SPIRV-Cross prints wrongly.
+    /// A cast between pointers: for a pointer to a vector it writes an as_type
+    /// to a pointer, which is not valid MSL, and for an access chain it writes
+    /// the value pointed to instead of the address. The load of a vector whose
+    /// Aligned operand promises less than the alignment of MSL's vector type
+    /// (its size): it is read as a packed vector, which needs only the
+    /// alignment of one component.
+    bool emit_physical_pointer_instruction(const spirv_cross::Instruction& instruction) {
+        const auto op = static_cast<spv::Op>(instruction.op);
+        if (op != spv::OpBitcast && op != spv::OpLoad) return false;
+        const uint32_t* ops = stream(instruction);
+        const auto& type = get<spirv_cross::SPIRType>(ops[0]);
+        if (op == spv::OpBitcast) {
+            if (!type.pointer || !expression_type(ops[2]).pointer) return false;
+            emit_op(ops[0], ops[1],
+                    "reinterpret_cast<" + type_to_glsl(type) + ">(" + to_pointer_expression(ops[2]) + ")",
+                    should_forward(ops[2]));
+            inherit_expression_dependencies(ops[1], ops[2]);
+            return true;
+        }
+        if (instruction.length != 5 || ops[3] != spv::MemoryAccessAlignedMask || type.pointer ||
+            type.vecsize < 2 || type.columns != 1 || !type.array.empty() ||
+            expression_type(ops[2]).storage != spv::StorageClassPhysicalStorageBuffer ||
+            !should_dereference(ops[2])) {
+            return false;
+        }
+        const uint32_t component = type.width / 8u;
+        if (ops[4] >= component * (type.vecsize == 3 ? 4u : type.vecsize)) return false;
+        const std::string name = type_to_glsl(type);
+        emit_op(ops[0], ops[1],
+                name + "(*reinterpret_cast<const device packed_" + name + "*>(" + to_expression(ops[2]) + "))",
+                false);
+        return true;
+    }
+
     void emit_instruction(const spirv_cross::Instruction& instruction) override {
         const auto op = static_cast<spv::Op>(instruction.op);
         if (emit_mesh_instruction(instruction)) return;
@@ -628,6 +741,7 @@ protected:
                 return;
             }
         }
+        if (emit_physical_pointer_instruction(instruction)) return;
         if (m_gpu_division && op == spv::OpFDiv) {
             const uint32_t* ops = stream(instruction);
             // x / x is 1, or NaN for 0 and INF: programs compare it with 1
@@ -636,6 +750,30 @@ protected:
                 to_expression(ops[2], false) != to_expression(ops[3], false)) {
                 emit_binary_func_op(ops[0], ops[1], ops[2], ops[3], "vitreoDivide");
                 return;
+            }
+        }
+        if (m_ieee_compares) {
+            const uint32_t* ops = stream(instruction);
+            switch (op) {
+            case spv::OpFOrdLessThan:
+                emit_binary_func_op(ops[0], ops[1], ops[2], ops[3], "vitreoLess");
+                return;
+            case spv::OpFOrdGreaterThan:
+                emit_binary_func_op(ops[0], ops[1], ops[3], ops[2], "vitreoLess");
+                return;
+            case spv::OpFOrdGreaterThanEqual:
+                emit_binary_func_op(ops[0], ops[1], ops[2], ops[3], "vitreoGreaterEqual");
+                return;
+            case spv::OpFOrdLessThanEqual:
+                emit_binary_func_op(ops[0], ops[1], ops[3], ops[2], "vitreoGreaterEqual");
+                return;
+            case spv::OpFOrdEqual:
+                emit_binary_func_op(ops[0], ops[1], ops[2], ops[3], "vitreoEqual");
+                return;
+            case spv::OpFUnordNotEqual:
+                emit_binary_func_op(ops[0], ops[1], ops[2], ops[3], "vitreoNotEqual");
+                return;
+            default: break;
             }
         }
         if ((m_precise_plain || m_precise_isolated) &&
@@ -965,6 +1103,7 @@ const char* prepare_compiler(FencingCompilerMSL& compiler,
         compiler.lower_precise_to_plain_operators(options.fp_contract_off);
     }
     if (options.gpu_division) compiler.lower_division_to_gpu();
+    compiler.honour_nan_in_compares();
     if (!options.raster_ordered_bindings.empty()) {
         // Raster order groups exist for fragment functions only (MSL 2.0
         // and later); a binding that names no resource is a caller error,
@@ -1039,6 +1178,7 @@ void configure_msl_options(FencingCompilerMSL& compiler,
         common.vertex.flip_vert_y = true;
         compiler.set_common_options(common);
     }
+    if (options.single_sample) compiler.take_centroid_inputs_at_the_center();
     compiler.prepare_barycentrics();
 }
 
@@ -1454,21 +1594,33 @@ void register_vertex_pull_table(FencingCompilerMSL& compiler,
     }
     // Binding 0 of set 4 is the capture buffer (the D3D12 cull index pass
     // writes its indexes there, DxbcTranslationOptions::
-    // vertex_cull_index_pass), where the draw binds it.
-    for (const auto& r : compiler.get_shader_resources().storage_buffers) {
-        if (compiler.get_decoration(r.id, spv::DecorationDescriptorSet) != 4u ||
-            compiler.get_decoration(r.id, spv::DecorationBinding) != 0u) {
-            continue;
+    // vertex_cull_index_pass), where the draw binds it. The draw's record and
+    // the window's typed views (DxbcTranslationOptions::vertex_direct) take
+    // two of the flat t# indices above the tables.
+    constexpr std::array<std::pair<u32, u32>, 3> others{{
+        {0u, BACKEND_VERTEX_CAPTURE_BUFFER_INDEX},
+        {VERTEX_RECORD_BINDING, BACKEND_SRV_BUFFER_BASE + BACKEND_VERTEX_RECORD_SRV_SLOT},
+        {VERTEX_RECORD_VIEWS_BINDING, BACKEND_SRV_BUFFER_BASE + BACKEND_TYPED_VIEWS_SRV_SLOT},
+    }};
+    const auto resources = compiler.get_shader_resources();
+    const auto bind = [&](const auto& buffers) {
+        for (const auto& r : buffers) {
+            if (compiler.get_decoration(r.id, spv::DecorationDescriptorSet) != 4u) continue;
+            for (const auto& [set_binding, metal_index] : others) {
+                if (compiler.get_decoration(r.id, spv::DecorationBinding) != set_binding) continue;
+                spirv_cross::MSLResourceBinding binding{};
+                binding.stage = target_model;
+                binding.desc_set = 4u;
+                binding.binding = set_binding;
+                binding.msl_buffer = metal_index;
+                binding.basetype = spirv_cross::SPIRType::UInt;
+                binding.count = 1;
+                compiler.add_msl_resource_binding(binding);
+            }
         }
-        spirv_cross::MSLResourceBinding binding{};
-        binding.stage = target_model;
-        binding.desc_set = 4u;
-        binding.binding = 0u;
-        binding.msl_buffer = BACKEND_VERTEX_CAPTURE_BUFFER_INDEX;
-        binding.basetype = spirv_cross::SPIRType::UInt;
-        binding.count = 1;
-        compiler.add_msl_resource_binding(binding);
-    }
+    };
+    bind(resources.storage_buffers);
+    bind(resources.uniform_buffers);
 }
 
 /// Argument-buffer mode: every set's table, or its discrete marking.
@@ -1553,7 +1705,7 @@ const char* register_flat_register_windows(FencingCompilerMSL& compiler,
                                            spv::ExecutionModel target_model) {
     // The MSL index windows for b#, t#, u# and the input-assembler streams are
     // one shared contract, defined and bounds-checked in
-    // graphics/contracts/backend_device.hpp. Read them from there rather than
+    // graphics/contracts/backend_bindings.hpp. Read them from there rather than
     // restating them: the backend binds at these indices and the frontends fill
     // their call structs at them, and a disagreement is a silent wrong-render.
     auto resources = compiler.get_shader_resources();
@@ -1910,10 +2062,10 @@ void keep_minmax_reductions_out_of_line(std::string& msl) {
 /// that address (a reinterpret_cast to an array of the window's length;
 /// every index is checked against the heap's own size first), so only the
 /// declared type changes. Declared at its full length of
-/// kDescriptorHeapWindowLength (1,000,001) slots, Metal's back end walked
-/// the argument-buffer type one element at a time at every pipeline
-/// compile: about a quarter of the compiler's time over Hogwarts Legacy's
-/// pipelines (AGCLLVMUserObject::setupIndirectArgumentRogMetadata).
+/// kDescriptorHeapWindowLength (1,000,002) slots, the member makes Metal's
+/// compiler walk the argument-buffer type one element at a time at every
+/// pipeline compile: about a quarter of its time, measured over a large set
+/// of pipelines.
 void declare_heap_window_base_by_address(std::string& msl, u32 set) {
     const std::string head = "struct spvDescriptorSetBuffer" + std::to_string(set) + "\n{\n";
     const usize start = msl.find(head);
@@ -1927,6 +2079,79 @@ void declare_heap_window_base_by_address(std::string& msl, u32 set) {
     const usize close = msl.find("];", length);
     if (close == std::string::npos || close > end) return;
     msl.replace(length, close - length, "1");
+}
+
+/// The tables a Direct3D 12 program reads beside its own resources
+/// (dxbc_to_spirv_bindings.cpp, dxbc_to_spirv_resources.cpp), as pointers in
+/// its first argument buffer: a draw's or dispatch's base slots, the record
+/// of each heap slot, sizes, limits, null flags, typed-buffer entries and
+/// sampler states. The CPU writes each of them before it commits the commands
+/// that read it, and no program writes one.
+constexpr std::array<std::string_view, 10> kReadOnlyTables = {
+    "vitreo_heap_window_params", "vitreo_heap_window_side",
+    "vitreo_srv_view_sizes",     "vitreo_uav_view_sizes",
+    "vitreo_cbv_limits",         "vitreo_srv_null",
+    "vitreo_uav_null",           "vitreo_srv_typed_bias",
+    "vitreo_uav_typed_bias",     "vitreo_sampler_state",
+};
+
+/// Those tables in the constant address space. SPIRV-Cross declares a
+/// read-only storage buffer "const device", which a store through any device
+/// pointer may change as far as Metal's compiler knows: in a program that
+/// writes a buffer it loads every record again after each store and in every
+/// thread. Data in the constant address space does not change while a program
+/// runs, so what a whole draw or dispatch shares is loaded once, before its
+/// first thread. A pointer to the constant address space has its type's
+/// alignment and, on Apple GPUs, no size limit.
+///
+/// Metal runs that shared part once on every GPU core a dispatch reaches, one
+/// core after the other. A program that stores to a texture or a typed buffer
+/// covers a screen, a volume or a buffer with many threads, or decodes a
+/// view's format in the shared part as it is, and wins. One that writes
+/// nothing but raw and structured buffers (skinning, culling) runs as many
+/// dispatches of a few thread groups, where each thread's own loads are the
+/// cheaper ones: compile_spirv_to_msl leaves its tables in device memory.
+void declare_read_only_tables_constant(std::string& msl) {
+    const std::string_view space = "const device ";
+    // The block type of each table: SPIR-V gives every variable its own.
+    std::vector<std::string> types;
+    for (const std::string_view name : kReadOnlyTables) {
+        const std::string member = "* " + std::string(name) + " [[id(";
+        const usize at = msl.find(member);
+        if (at == std::string::npos) continue;
+        const usize line = msl.rfind('\n', at) + 1;  // npos + 1 == 0
+        const usize type = msl.find(space, line);
+        if (type == std::string::npos || type >= at) continue;
+        types.push_back(msl.substr(type + space.size(), at - type - space.size()));
+    }
+    if (types.empty()) return;
+    // Every mention: the member, and the parameters of functions that read it.
+    const auto identifier = [](char c) {
+        return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
+    };
+    std::string out;
+    out.reserve(msl.size());
+    usize copied = 0;
+    for (usize at = msl.find(space); at != std::string::npos; at = msl.find(space, at + 1)) {
+        usize end = at + space.size();
+        while (end < msl.size() && identifier(msl[end])) ++end;
+        const std::string_view type(msl.data() + at + space.size(), end - at - space.size());
+        if (std::find(types.begin(), types.end(), type) == types.end()) continue;
+        out.append(msl, copied, at - copied);
+        out += "constant ";
+        copied = at + space.size();
+    }
+    out.append(msl, copied, std::string::npos);
+    msl.swap(out);
+}
+
+/// Whether the program declares a texture or a typed buffer it may write.
+bool stores_to_images(const spirv_cross::Compiler& compiler) {
+    const auto resources = compiler.get_shader_resources();
+    return std::any_of(resources.storage_images.begin(), resources.storage_images.end(),
+                       [&](const spirv_cross::Resource& image) {
+                           return !compiler.has_decoration(image.id, spv::DecorationNonWritable);
+                       });
 }
 
 /// An acceleration structure in an argument buffer is a by-value member.
@@ -2140,20 +2365,22 @@ static CompiledShader compile_spirv_to_msl_uncached(
     std::string msl = compiler.compile();
     if (const char* why = rewrite_mesh_stage_msl(msl, options)) return refuse_msl(result, why);
     // SPIRV-Cross marks its multiply helpers optnone, so each one is a real
-    // call the Metal compiler will not inline or schedule across. 320 of the
-    // captured Satisfactory shaders call them. always_inline keeps the fma
+    // call the Metal compiler will not inline or schedule across, and many
+    // shaders call them. always_inline keeps the fma
     // body (the -0 contract is vitreoFMul, which stays optnone) and lets the
     // surrounding shader fuse non-precise operations.
     inline_cross_multiply_helpers(msl);
     // The descriptor-table MIN/MAX reductions (dxbc_to_spirv_minmax_sample.cpp
     // emit_minmax_sample_call) stay out of line: inlined at every sample
-    // site they multiplied a shader's Metal compile time (measured, the
-    // captured Satisfactory pixel shaders), and they run only when a
-    // sampler-state record asks for the reduction.
+    // site they multiply a shader's Metal compile time (measured), and they
+    // run only when a sampler-state record asks for the reduction.
     keep_minmax_reductions_out_of_line(msl);
     fence_minmax_reduction(msl);
     if (options.heap_window.enabled) {
         declare_heap_window_base_by_address(msl, options.heap_window.descriptor_set);
+    }
+    if (stage != ShaderStage::Compute || stores_to_images(compiler)) {
+        declare_read_only_tables_constant(msl);
     }
     // An acceleration structure in an argument buffer: this SPIRV-Cross
     // (vulkan-sdk-1.3.283) keeps only images and samplers by value there and
@@ -2202,7 +2429,8 @@ std::array<u8, 32> msl_cache_key(const u32* spirv, usize words, ShaderStage stag
                   (o.fp_contract_off ? 64u : 0u) | (o.heap_window.enabled ? 128u : 0u) |
                   (msl_memory_fence_available() ? 256u : 0u) |
                   (msl_precise_reassociation_pragma_available() ? 512u : 0u) |
-                  (o.bounded_dxbc_sine ? 1024u : 0u) | (o.gpu_division ? 2048u : 0u));
+                  (o.bounded_dxbc_sine ? 1024u : 0u) | (o.gpu_division ? 2048u : 0u) |
+                  (o.single_sample ? 4096u : 0u));
     key.u32_value(o.fragment_output_mask);
     key.u32_value(o.buffer_size_buffer_index);
     key.u32_value(o.push_constant_buffer_index);
@@ -2260,12 +2488,16 @@ std::array<u8, 32> msl_cache_key(const u32* spirv, usize words, ShaderStage stag
     return key.finish();
 }
 
+/// Where encode_compiled puts the MSL: after its length.
+constexpr usize kStoredMslOffset = sizeof(u32);
+
 /// A translated shader as a cache value. The SPIR-V it was made from is the
 /// lookup's own input and is not stored.
 std::vector<u8> encode_compiled(const CompiledShader& c) {
-    static_assert(sizeof(CompiledShader) == 168,
+    static_assert(sizeof(CompiledShader) == 208,
                   "a new CompiledShader field must be part of encode_compiled");
     PayloadWriter w;
+    // First, at kStoredMslOffset.
     w.bytes(c.msl_source.data(), c.msl_source.size());
     w.u32_value(static_cast<u32>(c.bindings.size()));
     for (const ResourceBinding& b : c.bindings) {
@@ -2360,8 +2592,11 @@ try {
         key = msl_cache_key(spirv_data, spirv_word_count, stage, options);
         std::vector<u8> payload;
         CompiledShader hit;
-        if (cache.lookup(key, payload) &&
+        StoredSlice stored;
+        if (cache.lookup(key, payload, &stored) &&
             decode_compiled(payload, stage, spirv_data, spirv_word_count, hit)) {
+            stored.offset = kStoredMslOffset;
+            hit.stored_msl = std::move(stored);
             compile_profile::note(compile_profile::MslHit);
             return hit;
         }

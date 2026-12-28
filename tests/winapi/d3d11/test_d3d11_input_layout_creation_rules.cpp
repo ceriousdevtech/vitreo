@@ -585,10 +585,41 @@ TEST_F(D3D11CreationRulesTest, Texture2DDescriptorRules) {
     EXPECT_EQ(t2d(4, 4, 1, 1, 88, 1, 0, 0, 0x28, 0, 0), d3d11::S_OK);
     EXPECT_EQ(backend.state.last_texture_desc.pixel_format,
               ::vitreo::graphics::PixelFormat::BGRA8Unorm);
-    EXPECT_TRUE(backend.state.last_texture_desc.pixel_format_view)
-        << "the alpha = 1 read is a texture view";
+    EXPECT_FALSE(backend.state.last_texture_desc.pixel_format_view)
+        << "the alpha = 1 read is a swizzle of the stored format";
     EXPECT_EQ(t2d(4, 4, 1, 1, 67, 1, 0, 0, 0x28, 0, 0), d3d11::E_INVALIDARG)
         << "R9G9B9E5 render target";
+}
+
+// PixelFormatView turns a colour texture's lossless compression off, so only
+// a texture some view of which may reinterpret its texels is created with it:
+// not one whose views name the stored format or its sRGB twin, swizzled or
+// not. A UAV of a 32-bit typeless texture may name R32_UINT (Learn,
+// "Unpacking and Packing DXGI_FORMAT for In-Place Image Editing").
+TEST_F(D3D11CreationRulesTest, OnlyReinterpretingViewsAskForPixelFormatViews) {
+    const auto views = [&](u32 format, u32 bind) {
+        EXPECT_EQ(create_2d({16, 16, 1, 1, format, 1, 0, 0, bind, 0, 0}), d3d11::S_OK)
+            << "format " << format << " bind " << bind;
+        return backend.state.last_texture_desc.pixel_format_view;
+    };
+    constexpr u32 kRead = 0x8, kTarget = 0x28, kUav = 0x80;
+    for (const u32 format : {90u, 92u}) {  // B8G8R8A8_TYPELESS, B8G8R8X8_TYPELESS
+        EXPECT_FALSE(views(format, kTarget)) << format;
+        EXPECT_FALSE(views(format, kRead)) << format;
+        EXPECT_TRUE(views(format, kTarget | kUav)) << format;
+    }
+    // Read through a swizzle: B8G8R8X8, B4G4R4A4, R32_TYPELESS as a depth buffer.
+    EXPECT_FALSE(views(88, kTarget));
+    EXPECT_FALSE(views(93, kTarget));
+    EXPECT_FALSE(views(115, kRead));
+    EXPECT_FALSE(views(39, kRead | 0x40));
+    // R8G8B8A8_TYPELESS has UINT and SINT members.
+    EXPECT_TRUE(views(27, kTarget));
+    EXPECT_FALSE(views(28, kTarget));
+    // A stencil plane is viewed in a format of its own: the typeless depth
+    // buffers, and the view formats a texture may be created in as well.
+    for (const u32 format : {19u, 44u}) EXPECT_TRUE(views(format, kRead | 0x40)) << format;
+    for (const u32 format : {21u, 22u, 46u, 47u}) EXPECT_TRUE(views(format, kRead)) << format;
 }
 
 // D3D11_SUBRESOURCE_DATA: only the bytes a subresource occupies are read

@@ -171,8 +171,8 @@ TEST_F(X64GuestThreadTest, HostTlsSurvivesServicing) {
     EXPECT_TRUE(thread.wait_until_exited());
 }
 
-/// Two guest threads run concurrently against their own hops. Steam is heavily
-/// threaded, so a design that only works for one guest thread is not a design.
+/// Two guest threads run concurrently against their own hops: Windows programs
+/// are multithreaded, so one working guest thread is not enough.
 TEST_F(X64GuestThreadTest, TwoGuestThreadsRunConcurrently) {
     Shared a{};
     Shared b{};

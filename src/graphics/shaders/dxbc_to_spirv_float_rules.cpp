@@ -27,29 +27,14 @@ u32 DxbcTranslator::make_uvec4_imm(u32 x, u32 y, u32 z, u32 w) {
 
 // D3D11.3 3.1.3.1: a comparison with a NaN operand is false, except `ne`,
 // which is true. Metal's Relaxed math mode -- chosen for every shader fxc
-// compiled with refactoringAllowed, i.e. its default -- compiles a float
-// compare as if no operand were NaN: `x != x` (fxc's isnan(x)) folds to
-// false, `x == x` and `x >= x` to true. isnan() itself is honoured there,
-// for loaded and computed values alike (measured on an M4 Pro, Relaxed and
-// Safe), so every NaN-observing lane of a compare is decided by it instead.
-// An immediate without a NaN needs no test. In a Safe library the compare
-// itself is IEEE-754's, and the tests would only repeat it (3-5% of the code
-// of Satisfactory's light passes).
-u32 DxbcTranslator::source_nan_lanes(const Sm4Operand& operand, u32 value) {
-    if (m_safe_math) return 0;
-    if (operand.is_immediate || operand.type == Sm4OperandType::Immediate32) {
-        bool any_nan = false;
-        for (const float component : operand.immediate) {
-            any_nan = any_nan || std::isnan(component);
-        }
-        if (!any_nan) return 0;
-    }
-    return m_builder.emit_is_nan(m_type_bvec4, value);
-}
-
-u32 DxbcTranslator::float_compare_result(Sm4Opcode opcode,
-                                         const Sm4Operand& a, u32 va,
-                                         const Sm4Operand& b, u32 vb) {
+// compiled with refactoringAllowed, i.e. its default -- may compile a float
+// compare as if no operand were NaN: `x != x` (fxc's isnan(x)) can fold to
+// false, `x == x` and `x >= x` to true. SPIR-V's ordered and unordered
+// compares are the ones D3D asks for, and SignedZeroInfNanPreserve (run())
+// tells the MSL emitter to keep them so (honour_nan_in_compares). In a Safe
+// library the plain operators already are IEEE-754's.
+u32 DxbcTranslator::float_compare_result(Sm4Opcode opcode, u32 va, u32 vb) {
+    m_ieee_compares = m_ieee_compares || !m_safe_math;
     u32 compare = 0;
     if (opcode == Sm4Opcode::NE) {
         compare = m_builder.emit_funord_ne(m_type_bvec4, va, vb);
@@ -60,21 +45,6 @@ u32 DxbcTranslator::float_compare_result(Sm4Opcode opcode,
     } else {
         compare = m_builder.emit_ford_ge(m_type_bvec4, va, vb);
     }
-    const u32 a_nan = source_nan_lanes(a, va);
-    const u32 b_nan = source_nan_lanes(b, vb);
-    u32 any_nan = a_nan != 0 ? a_nan : b_nan;
-    if (a_nan != 0 && b_nan != 0) {
-        any_nan = m_builder.emit_logical(SpvOp::OpLogicalOr, m_type_bvec4,
-                                         a_nan, b_nan);
-    }
-    if (any_nan != 0) {
-        compare = opcode == Sm4Opcode::NE
-            ? m_builder.emit_logical(SpvOp::OpLogicalOr, m_type_bvec4,
-                                     compare, any_nan)
-            : m_builder.emit_logical(
-                  SpvOp::OpLogicalAnd, m_type_bvec4, compare,
-                  m_builder.emit_logical_not(m_type_bvec4, any_nan));
-    }
     return m_builder.emit_select(m_type_uvec4, compare, m_const_u_ffff4,
                                  m_const_u_zero4);
 }
@@ -83,7 +53,9 @@ u32 DxbcTranslator::float_compare_result(Sm4Opcode opcode,
 // output of every float operation; only raw mov/movc/swapc leave bits alone.
 // Apple GPUs flush in arithmetic, but a negate/abs modifier or an x*1.0 that
 // Metal folds away is a pure sign-bit operation that keeps the denormal.
+// A program that leaves denormals to the implementation needs none of it.
 u32 DxbcTranslator::flush_denormals(u32 value) {
+    if (m_denormals_optional) return value;
     const u32 bits = m_builder.emit_bitcast(m_type_uvec4, value);
     const u32 exponent = m_builder.emit_bitwise_and(
         m_type_uvec4, bits,
@@ -129,65 +101,31 @@ u32 DxbcTranslator::non_finite_lanes(u32 value) {
                                           exponent, exponent_mask);
 }
 
-// f32tof16 (22.13.2) under D3D11.3 3.2.2's conversion rules, on the bits:
-// round toward zero; a finite value beyond the half range becomes the
-// largest half (0x7BFF), "NOT including signed infinity"; INF stays INF,
-// NaN stays NaN; a result below the half denormal range (and every float32
-// denormal, flushed on input) is a sign-preserved zero. GLSL PackHalf2x16
-// rounds to nearest and overflows to INF, which is what this replaces.
-// Windows (WARP): NaN -> 0x7FFF with the sign, 65520 -> 0x7BFF,
-// 0.99999994 -> 0x3BFF, 1e-7 -> 0x0001.
+// f32tof16 (22.13.2) under D3D11.3 3.2.2's conversion rules: round toward
+// zero; a finite value beyond the half range becomes the largest half
+// (0x7BFF), "NOT including signed infinity"; INF stays INF, NaN stays a NaN
+// (its bits are free, 3.1.3); a result below the half denormal range (and
+// every float32 denormal, flushed on input) is a sign-preserved zero.
+//
+// The GPU converts in one operation, but to the nearest half. A result larger
+// than the input was rounded away from zero, the one from 65520 on to INF
+// included: the half before it, one less in the bits, is the one asked for.
 u32 DxbcTranslator::f32_to_f16_bits(u32 value) {
-    const auto splat = [&](u32 v) { return make_uvec4_imm(v, v, v, v); };
-    const u32 bits = m_builder.emit_bitcast(m_type_uvec4, value);
-    const u32 sign = m_builder.emit_bitwise_and(
-        m_type_uvec4,
-        m_builder.emit_shift_right_logical(m_type_uvec4, bits, splat(16u)),
-        splat(0x8000u));
-    const u32 magnitude =
-        m_builder.emit_bitwise_and(m_type_uvec4, bits, splat(0x7FFFFFFFu));
-    const auto at_least = [&](u32 threshold) {
-        return m_builder.emit_integer_compare(SpvOp::OpUGreaterThanEqual,
-                                              m_type_bvec4, magnitude,
-                                              splat(threshold));
+    const u32 half4 = m_builder.emit_type_vector(vx_type_half(), 4);
+    const u32 ushort4 = m_builder.emit_type_vector(vx_type_u16(), 4);
+    const u32 one = m_builder.emit_constant_int(vx_type_u16(), 1u);
+    const u32 ones = m_builder.emit_constant_composite(ushort4, {one, one, one, one});
+    const u32 nearest = m_builder.emit_unary_integer(SpvOp::OpFConvert, half4, value);
+    const u32 bits = m_builder.emit_bitcast(ushort4, nearest);
+    const auto magnitude = [&](u32 v) {
+        return m_builder.emit_ext_inst(m_type_vec4, m_glsl_std450, kGlslStd450FAbs, {v});
     };
-    // Half denormal: magnitude in [2^-24, 2^-14). The value in units of
-    // 2^-24 is the implicit-1 mantissa shifted right by 126 - exponent
-    // (14..23 in this range; masked so other lanes stay defined).
-    const u32 exponent =
-        m_builder.emit_shift_right_logical(m_type_uvec4, magnitude,
-                                           splat(23u));
-    const u32 shift = m_builder.emit_bitwise_and(
-        m_type_uvec4, m_builder.emit_isub(m_type_uvec4, splat(126u), exponent),
-        splat(31u));
-    const u32 mantissa = m_builder.emit_bitwise_or(
-        m_type_uvec4,
-        m_builder.emit_bitwise_and(m_type_uvec4, magnitude,
-                                   splat(0x007FFFFFu)),
-        splat(0x00800000u));
-    const u32 half_denormal =
-        m_builder.emit_shift_right_logical(m_type_uvec4, mantissa, shift);
-    // Half normal: rebias the exponent (127 -> 15) and drop 13 mantissa bits.
-    const u32 half_normal = m_builder.emit_isub(
-        m_type_uvec4,
-        m_builder.emit_shift_right_logical(m_type_uvec4, magnitude,
-                                           splat(13u)),
-        splat(0x1C000u));
-    u32 result = m_const_u_zero4;
-    result = m_builder.emit_select(m_type_uvec4, at_least(0x33800000u),
-                                   half_denormal, result);
-    result = m_builder.emit_select(m_type_uvec4, at_least(0x38800000u),
-                                   half_normal, result);
-    result = m_builder.emit_select(m_type_uvec4, at_least(0x47800000u),
-                                   splat(0x7BFFu), result);
-    result = m_builder.emit_select(m_type_uvec4, at_least(0x7F800000u),
-                                   splat(0x7C00u), result);
-    result = m_builder.emit_select(
-        m_type_uvec4,
-        m_builder.emit_integer_compare(SpvOp::OpUGreaterThan, m_type_bvec4,
-                                       magnitude, splat(0x7F800000u)),
-        splat(0x7FFFu), result);
-    return m_builder.emit_bitwise_or(m_type_uvec4, result, sign);
+    const u32 widened = m_builder.emit_unary_integer(SpvOp::OpFConvert, m_type_vec4, nearest);
+    const u32 rounded_up =
+        m_builder.emit_ford_lt(m_type_bvec4, magnitude(value), magnitude(widened));
+    const u32 result = m_builder.emit_select(
+        ushort4, rounded_up, m_builder.emit_isub(ushort4, bits, ones), bits);
+    return m_builder.emit_unary_integer(SpvOp::OpUConvert, m_type_uvec4, result);
 }
 
 } // namespace vitreo::graphics::dxbc_spirv_detail

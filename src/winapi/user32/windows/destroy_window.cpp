@@ -5,7 +5,8 @@
 ///
 /// Tears down a window and its descendants in the order Windows sends
 /// WM_DESTROY / WM_NCDESTROY, and sends WM_PARENTNOTIFY up the parent chain
-/// (send_parent_notify), which window creation uses as well.
+/// (send_parent_notify), which window creation uses as well. The windows of a
+/// thread that ends go without messages (destroy_thread_windows).
 
 #include "window.hpp"
 #include "winapi/user32/painting/painting.hpp"
@@ -13,6 +14,7 @@
 #include "winapi/system/ntdll/thread/thread.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "ipc/hwnd_registry.hpp"
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cwctype>
@@ -156,34 +158,95 @@ void WindowManager::destroy_tree(windowing::HWND root) {
         for (auto it = kids.rbegin(); it != kids.rend(); ++it) stack.push_back(*it);
     }
 
+    free_tree(root);
+}
+
+void WindowManager::free_tree(windowing::HWND root) {
     // WM_NCDESTROY, post-order: every descendant before its parent, then the
     // native object and the HWND are freed.
-    std::function<void(windowing::HWND)> free_window = [&](windowing::HWND h) {
-        const windowing::WindowData* w = m_hwnd_mgr.find(h);
-        if (!w) return;
-        for (const windowing::HWND kid : m_hwnd_mgr.enum_children(h)) free_window(kid);
-        w = m_hwnd_mgr.find(h);
-        if (!w) return;
-        const u64 proc = w->wndproc;
-        if (m_wndproc_callback && proc != 0) {
-            (void)m_wndproc_callback(h, static_cast<u32>(windowing::WM::NCDESTROY), 0, 0, proc);
-        } else {
-            post(h, windowing::WM::NCDESTROY);
-        }
-        if (!m_hwnd_mgr.find(h)) return;
-        // For a top-level window this closes the NSWindow; for a child
-        // control it removes the NSView from its superview.
-        m_bridge.destroy_window(h);
-        // Per-window USER state kept outside WindowData (properties, menus).
-        if (m_destroyed_callback) m_destroyed_callback(h);
-        // Measured (winevent_sequence_probe): EVENT_OBJECT_DESTROY for each
-        // destroyed window, after the HIDE of a visible one.
-        constexpr u32 EVENT_OBJECT_DESTROY = 0x8001u;
-        raise_win_event(EVENT_OBJECT_DESTROY, h);
-        m_hwnd_mgr.destroy(h);
-        ipc::hwnd_registry_unpublish(static_cast<u32>(h));
+    const windowing::WindowData* w = m_hwnd_mgr.find(root);
+    if (!w) return;
+    for (const windowing::HWND kid : m_hwnd_mgr.enum_children(root)) free_tree(kid);
+    w = m_hwnd_mgr.find(root);
+    if (!w) return;
+    const u64 proc = w->wndproc;
+    if (m_wndproc_callback && proc != 0) {
+        (void)m_wndproc_callback(root, static_cast<u32>(windowing::WM::NCDESTROY), 0, 0, proc);
+    } else {
+        windowing::MSG queued{};
+        queued.hwnd = root;
+        queued.message = windowing::WM::NCDESTROY;
+        m_queue.post(queued);
+    }
+    if (m_hwnd_mgr.find(root)) free_window(root);
+}
+
+void WindowManager::free_window(windowing::HWND hwnd) {
+    // For a top-level window this closes the NSWindow; for a child
+    // control it removes the NSView from its superview.
+    m_bridge.destroy_window(hwnd);
+    // Per-window USER state kept outside WindowData (properties, menus).
+    if (m_destroyed_callback) m_destroyed_callback(hwnd);
+    // Measured (winevent_sequence_probe): EVENT_OBJECT_DESTROY for each
+    // destroyed window, after the HIDE of a visible one.
+    constexpr u32 EVENT_OBJECT_DESTROY = 0x8001u;
+    raise_win_event(EVENT_OBJECT_DESTROY, hwnd);
+    m_hwnd_mgr.destroy(hwnd);
+    ipc::hwnd_registry_unpublish(static_cast<u32>(hwnd));
+}
+
+void WindowManager::destroy_thread_windows(u32 thread_id) {
+    // Measured (tools/oracle_probe/thread_exit_windows_probe): whether the
+    // thread returns, calls ExitThread or is terminated, by the time its
+    // handle is signaled
+    //  - every window it created is gone (in no fixed order), each with
+    //    EVENT_OBJECT_HIDE (if visible) and EVENT_OBJECT_DESTROY;
+    //  - none of them, and no parent or owner, received a message;
+    //  - a window of another thread that one of them owned lives on, without
+    //    an owner, still visible;
+    //  - a child window of another thread is hidden with its parent and goes
+    //    when its own thread next handles messages, which brings it
+    //    WM_NCDESTROY alone.
+    // The window class can be unregistered right away.
+    std::vector<windowing::HWND> windows;
+    m_hwnd_mgr.for_each_window([&](windowing::HWND hwnd,
+                                   const windowing::WindowData& window) {
+        if (window.owner_thread_id == thread_id) windows.push_back(hwnd);
+    });
+    if (windows.empty()) return;
+    std::sort(windows.begin(), windows.end(), std::greater<>{});
+    if (m_thread_windows_callback) m_thread_windows_callback(windows);
+
+    const auto theirs = [&](windowing::HWND hwnd) {
+        return std::binary_search(windows.begin(), windows.end(), hwnd,
+                                  std::greater<>{});
     };
-    free_window(root);
+    for (const windowing::HWND top :
+         m_hwnd_mgr.enum_children(windowing::HWND_DESKTOP)) {
+        windowing::WindowData* window = m_hwnd_mgr.find(top);
+        if (window && !theirs(top) && theirs(window->owner)) {
+            window->owner = windowing::NULL_HWND;
+        }
+    }
+    for (const windowing::HWND hwnd : windows) {
+        const windowing::WindowData* window = m_hwnd_mgr.find(hwnd);
+        if (!window) continue;
+        const bool visible = (window->style & windowing::WS::VISIBLE) != 0;
+        const bool top_level = window->parent == windowing::HWND_DESKTOP ||
+                               window->parent == windowing::NULL_HWND;
+        for (const windowing::HWND kid : m_hwnd_mgr.enum_children(hwnd)) {
+            const std::optional<u32> owner = m_hwnd_mgr.owner_thread_id(kid);
+            if (theirs(kid) || !owner) continue;
+            (void)m_queue.notify_thread_send(thread_id, *owner, [this, kid] {
+                free_tree(kid);
+                return u64{0};
+            });
+        }
+        constexpr u32 EVENT_OBJECT_HIDE = 0x8003u;
+        if (visible) raise_win_event(EVENT_OBJECT_HIDE, hwnd);
+        free_window(hwnd);
+        if (top_level && m_lifecycle_callback) m_lifecycle_callback(false, hwnd);
+    }
 }
 
 } // namespace vitreo::winapi::user32

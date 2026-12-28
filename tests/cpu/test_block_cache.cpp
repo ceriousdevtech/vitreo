@@ -1,5 +1,5 @@
 /// @file test_block_cache.cpp
-/// @brief Tests for JIT basic block cache (CPU-035)
+/// @brief Tests for JIT basic block cache
 
 #include <gtest/gtest.h>
 #include <core/cpu/jit/block_cache.hpp>
@@ -135,32 +135,28 @@ TEST(BlockPublication, FullyNativeBlockReleasesDecodedInstructions) {
     EXPECT_EQ(block.compiled_hot_dump_variant, 11u);
 }
 
-TEST(BlockPublication, DelegatedBlockRetainsDecodedInstructions) {
-    // A delegate stencil bakes `&instructions[i]`, so the array has to outlive
-    // publication. `native_insns != instruction_count` used to stand in for
-    // that, but publish_compiled now asks the exact question the lifetime
-    // depends on -- whether the compiled record itself carries the array --
-    // and a record that answers no releases it -- which is exactly what
-    // FullyNativeBlockReleasesDecodedInstructions above asserts. Set the
-    // delegate array, not the old proxy, or this test asserts the opposite of
-    // the shipped contract.
+TEST(BlockPublication, DelegatedBlockReleasesDecodedInstructions) {
+    // An interpreter delegate reads the copy of its instruction behind the
+    // block's own code, so the cache entry's array goes like a native block's.
     BasicBlock block = make_block(0x1000, 4, 2);
     block.instructions.resize(2);
+    const std::weak_ptr<const DecodedInsns::Storage> decoded =
+        block.instructions.share();
 
     CompiledBlock compiled{};
     compiled.native_insns = 1;
-    compiled.delegate_insns = block.instructions.share();
+    compiled.has_delegate = true;
     publish_compiled(block, compiled);
 
-    EXPECT_EQ(block.instructions.size(), 2u);
+    EXPECT_TRUE(block.instructions.empty());
+    EXPECT_TRUE(decoded.expired());
+    EXPECT_EQ(block.instruction_count, 2u);
+    EXPECT_EQ(block.compiled_native_insns, 1u);
 }
 
 TEST(BlockPublication, ReconstructsEveryCompiledBlockField) {
     std::array<u8, 64> code{};
     BasicBlock block = make_block(0x123456789ABCull, 0x37, 2);
-    block.instructions.resize(2);
-    const std::weak_ptr<const DecodedInsns::Storage> decoded =
-        block.instructions.share();
     block.compiled_code = code.data();
     block.compiled_link_code = code.data() + 20;
     block.compiled_call_code = code.data() + 28;
@@ -185,16 +181,8 @@ TEST(BlockPublication, ReconstructsEveryCompiledBlockField) {
     EXPECT_EQ(compiled.pin_layout, block.compiled_pin_layout);
     EXPECT_EQ(compiled.link_code_offset, 20u);
     EXPECT_EQ(compiled.call_code_offset, 28u);
-    EXPECT_EQ(compiled.delegate_insns, decoded.lock());
-    EXPECT_EQ(compiled.decoded_owner, nullptr);
     EXPECT_EQ(compiled.link_entry(), block.compiled_link_code);
     EXPECT_EQ(compiled.call_entry(), block.compiled_call_code);
-
-    block.instructions.reset();
-    EXPECT_TRUE(block.instructions.empty());
-    ASSERT_NE(compiled.delegate_insns, nullptr);
-    EXPECT_EQ(compiled.delegate_insns->size(), 2u);
-    EXPECT_FALSE(decoded.expired());
 }
 
 TEST(BlockPublication, MalformedCachedLinkFailsClosed) {

@@ -114,17 +114,6 @@ struct Writer {
     }
 };
 
-/// Mach absolute time units -> FILETIME (100 ns) units.
-u64 mach_to_filetime(u64 abs) {
-    static const mach_timebase_info_data_t tb = [] {
-        mach_timebase_info_data_t t{};
-        mach_timebase_info(&t);
-        if (t.denom == 0) { t.numer = 1; t.denom = 1; }
-        return t;
-    }();
-    return static_cast<u64>((static_cast<__uint128_t>(abs) * tb.numer / tb.denom) / 100u);
-}
-
 u64 boot_filetime() {
     timeval boot{};
     usize size = sizeof boot;
@@ -158,8 +147,8 @@ HostCounters host_counters(u32 host_pid) {
     if (host_pid != 0 &&
         ::proc_pid_rusage(static_cast<int>(host_pid), RUSAGE_INFO_V4,
                           reinterpret_cast<rusage_info_t*>(&ri)) == 0) {
-        c.user = mach_to_filetime(ri.ri_user_time);
-        c.kernel = mach_to_filetime(ri.ri_system_time);
+        c.user = filetime_from_host_ticks(ri.ri_user_time);
+        c.kernel = filetime_from_host_ticks(ri.ri_system_time);
         c.cycles = ri.ri_cycles;
         c.resident = ri.ri_resident_size;
         c.footprint = ri.ri_phys_footprint;
@@ -181,14 +170,19 @@ HostCounters host_counters(u32 host_pid) {
 struct ProcessRow {
     u32 pid = 0, parent = 0, host_pid = 0;
     std::u16string name;
+    std::string image_path;
     u64 create = 0;
     HostCounters counters;
     u32 handle_count = 0;
+    bool current = false;
     i32 base_priority = 8;
     bool idle = false;
     std::vector<NtSystemThread> threads;
     std::vector<u8> sid;
 };
+
+/// The Idle process and System run in session 0.
+u32 session_of(const ProcessRow& r) { return r.pid <= 4 ? 0 : kSessionId; }
 
 std::u16string to_u16(const std::string& utf8) {
     const std::vector<u16> units = utf8_to_utf16(utf8);
@@ -233,6 +227,8 @@ std::vector<ProcessRow> gather(const NtSystemProcessHost& h, bool full_paths) {
             if (!device.empty()) name = device;
         }
         row.name = to_u16(name);
+        row.image_path = p.image_path;
+        row.current = p.pid == self;
         row.create = ipc::host_process_start_filetime(p.host_pid).value_or(0);
         row.counters = host_counters(p.host_pid);
         row.sid = user_sid;
@@ -301,7 +297,7 @@ std::vector<u8> build_list(const Layout& L, u32 info_class, GuestAddr base,
         w.put(entry + L.pid, r.pid, L.ptr);
         w.put(entry + L.parent, r.parent, L.ptr);
         w.put(entry + L.handles, r.handle_count, 4);
-        w.put(entry + L.session, r.pid <= 4 ? 0 : kSessionId, 4);
+        w.put(entry + L.session, session_of(r), 4);
         w.put(entry + L.key, extended ? r.pid : 0, L.ptr);
         const auto put_size = [&](u32 offset, u64 value) {
             w.put(entry + offset, L.is64 ? value : std::min<u64>(value, 0xFFFFFFFFull), L.ptr);
@@ -359,6 +355,33 @@ void finish(Marshaler& m, u32 status, std::optional<u32> return_length, GuestAdd
 void set_nt_system_process_host(NtSystemProcessHost h) {
     std::lock_guard lock(g_host_mutex);
     g_host = std::move(h);
+}
+
+std::vector<NtSystemProcess> list_system_processes() {
+    std::vector<NtSystemProcess> out;
+    for (const ProcessRow& r : gather(host(), false)) {
+        NtSystemProcess p;
+        p.process_id = r.pid;
+        p.parent_process_id = r.parent;
+        p.session_id = session_of(r);
+        p.host_pid = r.host_pid;
+        p.current = r.current;
+        p.image_name = utf16_to_utf8(reinterpret_cast<const u16*>(r.name.data()),
+                                     static_cast<int>(r.name.size()));
+        p.image_path = r.image_path;
+        p.creation_time = r.create;
+        p.kernel_time = r.counters.kernel;
+        p.user_time = r.counters.user;
+        p.thread_count = static_cast<u32>(r.threads.size());
+        if (r.current || r.host_pid == 0) p.handle_count = r.handle_count;
+        p.base_priority = r.base_priority;
+        p.page_faults = r.counters.faults;
+        p.working_set = r.counters.resident;
+        p.page_file_usage = r.counters.footprint;
+        p.peak_page_file_usage = r.counters.peak_footprint;
+        out.push_back(std::move(p));
+    }
+    return out;
 }
 
 // Measured length rules (classes 5, 57, 148 alike, x64 = x86): a Length

@@ -22,8 +22,10 @@
 #include "graphics/contracts/backend_device.hpp"
 #include "graphics/metal/metal_backend_texture_2d.hpp"
 #include "graphics/metal/metal_device.hpp"
+#include "graphics/metal/metal_texture.hpp"
 
 #include <memory>
+#include <vector>
 
 using namespace vitreo;
 using namespace vitreo::graphics;
@@ -243,6 +245,82 @@ TEST_F(PixelFormatViewUsageTest, DepthOnlyTexturesNeedNoFlagButStencilViewsDo) {
     stencil.mip_levels = 1;
     EXPECT_EQ(view(plain.get(), stencil), nil);
     EXPECT_NE(view(viewable.get(), stencil), nil);
+}
+
+// A resolve in the sRGB twin of the storage format needs no flag; one in any
+// other format is refused without it.
+TEST_F(PixelFormatViewUsageTest, ResolvesInTheSrgbTwinNeedNoPixelFormatView) {
+    BackendTexture2DDesc td{};
+    td.width = td.height = 16;
+    td.mip_levels = td.array_size = 1;
+    td.pixel_format = PixelFormat::BGRA8Unorm;
+    td.shader_resource = td.render_target = true;
+    auto& device = MetalDevice::instance();
+    auto resolved = device.create_texture_2d(td, nullptr, 0);
+    td.sample_count = 4;
+    auto samples = device.create_texture_2d(td, nullptr, 0);
+    ASSERT_TRUE(resolved && resolved->valid() && samples && samples->valid());
+    EXPECT_EQ(native(resolved.get()).usage & MTLTextureUsagePixelFormatView, 0u);
+    ASSERT_TRUE(samples->clear_render_target({0.0f, 1.0f, 0.0f, 1.0f}));
+    const auto resolve = [&](PixelFormat format) {
+        return device.resolve_texture_2d(resolved.get(), 0, 0, samples.get(), 0, 0, format);
+    };
+    EXPECT_TRUE(resolve(PixelFormat::BGRA8Unorm));
+    EXPECT_TRUE(resolve(PixelFormat::BGRA8Unorm_sRGB));
+    EXPECT_FALSE(resolve(PixelFormat::RGBA8Unorm));
+    std::vector<u32> texels(16 * 16);
+    ASSERT_TRUE(resolved->readback_slice(0, 0, reinterpret_cast<u8*>(texels.data()), 16 * 4));
+    for (const u32 v : texels) ASSERT_EQ(v, 0xFF00FF00u);
+}
+
+// What the [metal-rt] line says of a texture, against the driver's own answer
+// where the texture gives one.
+TEST_F(PixelFormatViewUsageTest, LosslessRuleMatchesTheDriver) {
+    constexpr MTLTextureUsage kTarget = MTLTextureUsageRenderTarget | MTLTextureUsageShaderRead;
+    constexpr MTLTextureUsage kView = MTLTextureUsagePixelFormatView;
+    constexpr MTLTextureUsage kWrite = MTLTextureUsageShaderWrite;
+    struct Case {
+        MTLPixelFormat format;
+        MTLTextureUsage usage;
+        NSUInteger side;
+        bool optimized;
+        bool lossless;
+    };
+    const Case cases[] = {
+        {MTLPixelFormatBGRA8Unorm, kTarget, 64, true, true},
+        {MTLPixelFormatBGRA8Unorm, kTarget | kView, 64, true, false},
+        {MTLPixelFormatRGBA16Float, kTarget, 64, true, true},
+        {MTLPixelFormatRGBA16Float, kTarget | kWrite, 64, true, false},
+        {MTLPixelFormatR32Float, kTarget | kWrite | kView, 64, true, false},
+        {MTLPixelFormatRGB10A2Unorm, kTarget, 64, false, false},
+        {MTLPixelFormatRGB10A2Unorm, kTarget, 16, true, true},
+        {MTLPixelFormatRGB10A2Unorm, kTarget, 8, true, false},
+        {MTLPixelFormatDepth32Float, kTarget, 64, true, true},
+        {MTLPixelFormatDepth32Float, kTarget | kView, 64, true, true},
+        {MTLPixelFormatDepth32Float_Stencil8, kTarget | kView, 64, true, true},
+        {MTLPixelFormatDepth16Unorm, kTarget, 64, false, false},
+    };
+    id<MTLDevice> device = MTLCreateSystemDefaultDevice();
+    const SEL ask = NSSelectorFromString(@"isCompressed");
+    for (const Case& c : cases) {
+        SCOPED_TRACE(testing::Message() << "format " << c.format << " usage " << c.usage
+                                        << " side " << c.side << " optimized " << c.optimized);
+        MTLTextureDescriptor* d = [MTLTextureDescriptor texture2DDescriptorWithPixelFormat:c.format
+                                                                                     width:c.side
+                                                                                    height:c.side
+                                                                                 mipmapped:NO];
+        d.storageMode = MTLStorageModePrivate;
+        d.usage = c.usage;
+        d.allowGPUOptimizedContents = c.optimized;
+        id<MTLTexture> t = [device newTextureWithDescriptor:d];
+        ASSERT_NE(t, nil);
+        EXPECT_EQ(texture_is_lossless((__bridge void*)t), c.lossless);
+        if (![t respondsToSelector:ask]) continue;
+        const auto answer =
+            reinterpret_cast<BOOL (*)(id, SEL)>([static_cast<NSObject*>(t) methodForSelector:ask]);
+        EXPECT_EQ(answer(t, ask) != NO, c.lossless) << "the driver's answer";
+    }
+    EXPECT_FALSE(texture_is_lossless(nullptr));
 }
 
 }  // namespace

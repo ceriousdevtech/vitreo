@@ -276,7 +276,9 @@ public:
     
     /// Set the return value (RAX)
     /// @param value Value to place in RAX
-    void set_return(u64 value) noexcept;
+    void set_return(u64 value) noexcept {
+        if (cpu_) cpu_->gpr.rax = cpu_->is_64bit() ? value : value & 0xFFFFFFFFull;
+    }
 
     /// The value last placed in RAX/EAX by set_return (0 without a CPU), for
     /// diagnostics that log a call's result after the method returned.

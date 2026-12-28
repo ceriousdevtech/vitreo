@@ -187,9 +187,8 @@ void D3D11Manager::context_get_bound_objects(Marshaler& m, usize slot,
 }
 
 /// OMGetRenderTargetsAndUnorderedAccessViews (slot 90).
-void D3D11Manager::context_om_get_render_targets_and_uavs(Marshaler& m,
-                                                          GuestAddr self) {
-    auto& state = m_context_states[self];
+void D3D11Manager::context_om_get_render_targets_and_uavs(
+    Marshaler& m, const BoundOutputs& outputs) {
     const usize ptr_size = m_is_64bit ? 8u : 4u;
     const u32 rtv_count = static_cast<u32>(m.arg(1));
     const GuestAddr rtvs_out = m.arg_ptr(2);
@@ -200,19 +199,19 @@ void D3D11Manager::context_om_get_render_targets_and_uavs(Marshaler& m,
     if (rtvs_out != 0) {
         for (u32 i = 0; i < rtv_count; ++i) {
             const GuestAddr view =
-                i < state.render_targets.size() ? state.render_targets[i] : 0;
+                i < outputs.rtvs.size() ? outputs.rtvs[i] : 0;
             if (view != 0) (void)retain_object(view);
             (void)m.write_ptr(
                 rtvs_out + static_cast<GuestAddr>(i) * ptr_size, view);
         }
     }
     if (dsv_out != 0) {
-        const GuestAddr dsv = state.depth_stencil_view;
+        const GuestAddr dsv = outputs.dsv;
         if (dsv != 0) (void)retain_object(dsv);
         (void)m.write_ptr(dsv_out, dsv);
     }
     if (uavs_out != 0) {
-        auto& uavs = state.output_merger_unordered_access_views;
+        const auto& uavs = outputs.uavs;
         for (u32 i = 0; i < uav_count; ++i) {
             const usize index = static_cast<usize>(uav_start) + i;
             const GuestAddr view = index < uavs.size() ? uavs[index] : 0;
@@ -289,7 +288,8 @@ void D3D11Manager::context_rs_get_rects(Marshaler& m, usize slot,
 }
 
 /// OMGetRenderTargets (slot 89).
-void D3D11Manager::context_om_get_render_targets(Marshaler& m, GuestAddr self) {
+void D3D11Manager::context_om_get_render_targets(Marshaler& m,
+                                                 const BoundOutputs& outputs) {
     // OMGetRenderTargets(NumViews, ppRenderTargetViews, ppDepthStencilView)
     // Learn: every returned interface is AddRef'd, and slots beyond the
     // bound count are set to NULL. UE saves and restores render-target
@@ -298,23 +298,21 @@ void D3D11Manager::context_om_get_render_targets(Marshaler& m, GuestAddr self) {
     const u32 count = static_cast<u32>(m.arg(1));
     const GuestAddr views_out = m.arg_ptr(2);
     const GuestAddr depth_out = m.arg_ptr(3);
-    auto& state = m_context_states[self];
     const usize ptr_size = m_is_64bit ? 8u : 4u;
     if (views_out != 0) {
-        for (u32 i = 0; i < count && i < state.render_targets.size(); ++i) {
-            const GuestAddr view = state.render_targets[i];
+        for (u32 i = 0; i < count && i < outputs.rtvs.size(); ++i) {
+            const GuestAddr view = outputs.rtvs[i];
             if (view != 0) (void)retain_object(view);
             (void)m.write_ptr(
                 views_out + static_cast<GuestAddr>(i) * ptr_size, view);
         }
-        for (u32 i = static_cast<u32>(state.render_targets.size());
-             i < count; ++i) {
+        for (u32 i = static_cast<u32>(outputs.rtvs.size()); i < count; ++i) {
             (void)m.write_ptr(
                 views_out + static_cast<GuestAddr>(i) * ptr_size, 0);
         }
     }
     if (depth_out != 0) {
-        const GuestAddr depth = state.depth_stencil_view;
+        const GuestAddr depth = outputs.dsv;
         if (depth != 0) (void)retain_object(depth);
         (void)m.write_ptr(depth_out, depth);
     }
@@ -322,11 +320,19 @@ void D3D11Manager::context_om_get_render_targets(Marshaler& m, GuestAddr self) {
         "ID3D11DeviceContext::OMGetRenderTargets count=%u -> rt0=0x%llx "
         "dsv=0x%llx",
         count,
-        static_cast<unsigned long long>(
-            state.render_targets.empty() ? 0 : state.render_targets[0]),
-        static_cast<unsigned long long>(state.depth_stencil_view));
+        static_cast<unsigned long long>(outputs.rtvs[0]),
+        static_cast<unsigned long long>(outputs.dsv));
     m.set_return(0);
     return;
+}
+
+void D3D11Manager::get_bound_outputs(Marshaler& m, usize slot,
+                                     const BoundOutputs& outputs) {
+    if (slot == 90) {
+        context_om_get_render_targets_and_uavs(m, outputs);
+    } else {
+        context_om_get_render_targets(m, outputs);
+    }
 }
 
 void D3D11Manager::context_getter_method(Marshaler& m, usize slot,
@@ -402,8 +408,13 @@ void D3D11Manager::context_getter_method(Marshaler& m, usize slot,
     // OMGetRenderTargetsAndUnorderedAccessViews: the render-target half is
     // OMGetRenderTargets, and the UAV half reads the u# array that
     // OMSetRenderTargetsAndUnorderedAccessViews fills.
+    case 89:
     case 90: {
-        context_om_get_render_targets_and_uavs(m, self);
+        const ContextState& state = m_context_states[self];
+        get_bound_outputs(m, slot,
+                          {state.render_targets.values(),
+                           state.depth_stencil_view,
+                           state.output_merger_unordered_access_views});
         return;
     }
     // IAGetVertexBuffers(StartSlot, NumBuffers, ppBuffers, pStrides, pOffsets)
@@ -418,10 +429,6 @@ void D3D11Manager::context_getter_method(Marshaler& m, usize slot,
     case 95:
     case 96: {
         context_rs_get_rects(m, slot, self);
-        return;
-    }
-    case 89: {
-        context_om_get_render_targets(m, self);
         return;
     }
     }

@@ -8,6 +8,7 @@
 #import <QuartzCore/CAMetalLayer.h>
 #include "metal_device.hpp"
 #include "graphics/common/diagnostic_path.hpp"
+#include "graphics/common/frame_profile.hpp"
 #include "graphics/metal/metal_buffer.hpp"
 #include "graphics/metal/metal_backend_buffer.hpp"
 #include "graphics/metal/metal_swapchain.hpp"
@@ -91,6 +92,10 @@ public:
 
     [[nodiscard]] bool is_closed() const noexcept override { return m_closed; }
 
+    [[nodiscard]] bool join_passes() override {
+        return m_id != 0 && m_closed && MetalSubmitQueue::instance().join_command_list_passes(m_id, m_access);
+    }
+
     [[nodiscard]] bool reset() override {
         if (m_id == 0) return false;
         MetalSubmitQueue::instance().reset_command_list(m_id);
@@ -161,6 +166,12 @@ private:
 /// draws around them; only the CPU-side operations act immediately. A signal
 /// applied straight to `signaledValue` would be observed before the work it is
 /// meant to follow, which is the whole thing a fence exists to prevent.
+///
+/// The GPU goes on from a wait for an MTLSharedEvent over 100 us after another
+/// command buffer signalled it, and is idle until then if it has nothing else
+/// to do; from one for an MTLEvent, which the CPU can neither read nor signal,
+/// within a microsecond (M4 Pro). So the GPU signals both, and waits for the
+/// MTLEvent wherever the signal it waits for is one of its own.
 class MetalBackendFence final : public BackendFence {
 public:
     MetalBackendFence(void* device, u64 initial_value) {
@@ -170,10 +181,12 @@ public:
             if (event == nil) return;
             event.signaledValue = initial_value;
             m_event = (__bridge_retained void*)event;
+            m_gpu_event = (__bridge_retained void*)[(__bridge id<MTLDevice>)device newEvent];
         }
     }
 
     ~MetalBackendFence() override {
+        if (m_gpu_event != nullptr) CFRelease(m_gpu_event);
         if (m_event != nullptr) CFRelease(m_event);
     }
 
@@ -191,28 +204,40 @@ public:
 
     [[nodiscard]] bool signal(u64 value) override {
         if (m_event == nullptr) return false;
+        (void)signal_gpu(value);
         MetalSubmitQueue::instance().record_signal_fence(m_event, value);
+        return true;
+    }
+
+    [[nodiscard]] bool signal_gpu(u64 value) override {
+        if (m_gpu_event == nullptr) return false;
+        MetalSubmitQueue::instance().record_signal_fence(m_gpu_event, value);
+        // Only now may a wait rely on it.
+        std::lock_guard<std::mutex> lock(m_mutex);
+        m_gpu_signals = std::max(m_gpu_signals, value);
         return true;
     }
 
     [[nodiscard]] bool wait_gpu(u64 value) override {
         if (m_event == nullptr) return false;
-        MetalSubmitQueue::instance().record_wait_fence(m_event, value);
+        void* event = m_event;
+        {
+            std::lock_guard<std::mutex> lock(m_mutex);
+            if (value <= m_gpu_signals && completed_value() < value &&
+                !diagnostics::ab_cycle_off("fence-events")) {
+                event = m_gpu_event;
+                m_gpu_waits = std::max(m_gpu_waits, value);
+            }
+        }
+        if (frame_profile::enabled()) [[unlikely]] {
+            frame_profile::note_internal(event == m_event ? "fence-wait:shared-event" : "fence-wait:event");
+        }
+        MetalSubmitQueue::instance().record_wait_fence(event, value);
         return true;
     }
 
-    [[nodiscard]] bool signal_cpu(u64 value) override {
-        if (m_event == nullptr) return false;
-        @autoreleasepool {
-            id<MTLSharedEvent> event = (__bridge id<MTLSharedEvent>)m_event;
-            // An MTLSharedEvent never runs backwards: a lower value would be
-            // ignored, so it is refused, and a frontend whose API lowers a
-            // fence (ID3D12Fence::Signal) replaces the timeline instead.
-            if (value < static_cast<u64>(event.signaledValue)) return false;
-            event.signaledValue = value;
-        }
-        return true;
-    }
+    [[nodiscard]] bool signal_cpu(u64 value) override { return raise(value, true); }
+    [[nodiscard]] bool finish_signal(u64 value) override { return raise(value, false); }
 
     [[nodiscard]] bool wait_cpu(u64 value, u64 timeout_ns) override {
         if (m_event == nullptr) return false;
@@ -252,6 +277,36 @@ public:
     }
 
 private:
+    /// @p ahead: possibly before the GPU's own signal of a value it waits for.
+    [[nodiscard]] bool raise(u64 value, bool ahead) {
+        if (m_event == nullptr) return false;
+        @autoreleasepool {
+            id<MTLSharedEvent> event = (__bridge id<MTLSharedEvent>)m_event;
+            std::lock_guard<std::mutex> lock(m_mutex);
+            // An MTLSharedEvent never runs backwards: a lower value would be
+            // ignored, so it is refused, and a frontend whose API lowers a
+            // fence (ID3D12Fence::Signal) replaces the timeline instead.
+            const u64 before = static_cast<u64>(event.signaledValue);
+            if (value < before) return false;
+            event.signaledValue = value;
+            if (ahead && m_gpu_waits > before) signal_ahead((__bridge id<MTLEvent>)m_gpu_event, value);
+        }
+        return true;
+    }
+
+    /// Have the GPU signal @p event from a command queue nothing else uses, so
+    /// behind no other work. Its own signal of a lower value then does nothing.
+    static void signal_ahead(id<MTLEvent> event, u64 value) {
+        static void* const queue = (__bridge_retained void*)[
+            (__bridge id<MTLDevice>)MetalDevice::instance().device_ptr() newCommandQueue];
+        id<MTLCommandBuffer> buffer = [(__bridge id<MTLCommandQueue>)queue commandBuffer];
+        [buffer encodeSignalEvent:event value:value];
+        [buffer addCompletedHandler:^(id<MTLCommandBuffer>) {
+          (void)event;  // kept until then
+        }];
+        [buffer commit];
+    }
+
     /// One listener, on its own serial queue, for every fence of the process.
     /// Retained for the process lifetime: a block may fire during teardown.
     [[nodiscard]] static void* fence_listener() {
@@ -265,6 +320,10 @@ private:
     }
 
     void* m_event{nullptr};
+    void* m_gpu_event{nullptr};  ///< id<MTLEvent>
+    std::mutex m_mutex;          ///< the two values, against raise
+    u64 m_gpu_signals{0};        ///< the highest value recorded for the GPU to signal
+    u64 m_gpu_waits{0};          ///< the highest one waited for through m_gpu_event
 };
 
 } // namespace
@@ -342,6 +401,7 @@ std::unique_ptr<BackendFence> MetalDevice::create_fence(u64 initial_value) {
 bool MetalDevice::wants_early_submit() const {
     if (!available()) return false;
     auto& queue = MetalSubmitQueue::instance();
+    if (queue.independent_queue() != nullptr) return queue.stream_lists_in_flight() <= 1;
     // recording_generation() is the last submission + 1; everything up to
     // completed_generation() has retired. At most one list left in flight:
     // the GPU will be idle once it finishes, unless more is submitted.
@@ -379,7 +439,39 @@ private:
     u64 m_generation{0};
 };
 
+/// Work of the independent stream up to a generation, whatever the shared
+/// stream still runs.
+class MetalIndependentCompletion final : public GpuCompletion {
+public:
+    explicit MetalIndependentCompletion(u64 generation) : m_generation(generation) {}
+    bool wait() override {
+        return MetalSubmitQueue::instance().wait_for_independent(m_generation);
+    }
+    bool ready() const override {
+        return MetalSubmitQueue::instance().independent_complete(m_generation);
+    }
+
+private:
+    u64 m_generation{0};
+};
+
 } // namespace
+
+GraphicsBackendDevice::QueueWork MetalDevice::set_queue_work(QueueWork work) {
+    using Work = MetalSubmitQueue::Work;
+    if (!available()) return QueueWork::None;
+    const Work previous = MetalSubmitQueue::instance().set_work(
+        work == QueueWork::Independent ? Work::Independent
+        : work == QueueWork::Shared    ? Work::Queue
+                                       : Work::None);
+    return previous == Work::Independent ? QueueWork::Independent
+           : previous == Work::Queue     ? QueueWork::Shared
+                                         : QueueWork::None;
+}
+
+void MetalDevice::join_independent_work() {
+    if (available()) MetalSubmitQueue::instance().join_independent();
+}
 
 std::unique_ptr<BackendImmediateExecution> MetalDevice::begin_immediate_execution() {
     if (!available()) return nullptr;
@@ -392,6 +484,9 @@ std::shared_ptr<GpuCompletion> MetalDevice::flush_completion() {
     }
     auto& queue = MetalSubmitQueue::instance();
     if (queue.immediate_on_this_thread()) return queue.flush_immediate();
+    if (MetalSubmitQueue::work() == MetalSubmitQueue::Work::Independent) {
+        return std::make_shared<MetalIndependentCompletion>(queue.submit_independent());
+    }
     const u64 generation = queue.submit();
     return std::make_shared<MetalGenerationCompletion>(generation);
 }
@@ -460,13 +555,15 @@ bool MetalDevice::wait_idle() {
     if (!available()) return false;
     MetalSubmitQueue::instance().drain();
     @autoreleasepool {
-        id<MTLCommandQueue> queue =
-            (__bridge id<MTLCommandQueue>)m_command_queue;
-        id<MTLCommandBuffer> command = [queue commandBuffer];
-        if (command == nil) return false;
-        [command commit];
-        [command waitUntilCompleted];
-        return command.status == MTLCommandBufferStatusCompleted;
+        for (void* native : {m_command_queue, MetalSubmitQueue::instance().independent_queue()}) {
+            if (native == nullptr) continue;
+            id<MTLCommandBuffer> command = [(__bridge id<MTLCommandQueue>)native commandBuffer];
+            if (command == nil) return false;
+            [command commit];
+            [command waitUntilCompleted];
+            if (command.status != MTLCommandBufferStatusCompleted) return false;
+        }
+        return true;
     }
 }
 

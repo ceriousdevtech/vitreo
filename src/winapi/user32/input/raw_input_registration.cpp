@@ -248,7 +248,7 @@ void User32ExtManager::impl_RegisterRawInputDevices(Marshaler& m) {
                         const auto registration = raw_registration_locked(
                             m_raw_gamepad_registration, 0x0001u,
                             hid_sdk::kHID_USAGE_GENERIC_GAMEPAD);
-                        return registration && (m_application_active.load() ||
+                        return registration && (m_in_foreground.load() ||
                             (registration->flags & hid_sdk::kRIDEV_DEVNOTIFY)!=0);
                     };
                     while(!stop.stop_requested()) {
@@ -530,7 +530,7 @@ void User32ExtManager::impl_GetRegisteredRawInputDevices(Marshaler& m) {
 
 void User32ExtManager::set_gamepad_foreground_state(std::shared_ptr<std::atomic<bool>> state) {
     std::lock_guard lock(m_activation_mutex);m_gamepad_foreground_state=std::move(state);
-    if(m_gamepad_foreground_state) m_gamepad_foreground_state->store(m_application_active.load(),std::memory_order_release);
+    if(m_gamepad_foreground_state) m_gamepad_foreground_state->store(m_in_foreground.load(),std::memory_order_release);
 }
 void User32ExtManager::set_gamepad_catalog(std::shared_ptr<GamepadHidCatalog> catalog) {
     if(m_raw_gamepad_worker.joinable()) {m_raw_gamepad_worker.request_stop();m_raw_gamepad_worker.join();}
@@ -540,8 +540,8 @@ void User32ExtManager::set_gamepad_catalog(std::shared_ptr<GamepadHidCatalog> ca
 void User32ExtManager::poll_raw_gamepads() {
     if(!m_gamepad_catalog) return;
     const auto devices=m_gamepad_catalog->devices();
-    windowing::HWND active{};bool application_active=false;
-    {std::lock_guard lock(m_activation_mutex);active=m_active_window;application_active=m_application_active.load();}
+    windowing::HWND active{};bool in_foreground=false;
+    {std::lock_guard lock(m_activation_mutex);active=m_active_window;in_foreground=m_in_foreground.load();}
     std::vector<windowing::MSG> messages;
     {
         std::lock_guard lock(m_raw_input_mutex);
@@ -564,7 +564,7 @@ void User32ExtManager::poll_raw_gamepads() {
         }
         std::erase_if(m_raw_gamepad_previous,[&](const auto& pair){return !present.contains(pair.first);});
         for(const auto& device:devices) {
-            if(!application_active) continue;
+            if(!in_foreground) continue;
             const auto found=m_raw_gamepad_previous.find(device.raw_handle());
             if(found!=m_raw_gamepad_previous.end() && found->second==device.report) continue;
             m_raw_gamepad_previous[device.raw_handle()]=device.report;

@@ -64,9 +64,8 @@ std::string index_of(unsigned base, unsigned slot, const char* kind) {
 
 }  // namespace
 
-// The Satisfactory (UE5, D3D11 SM5) main-menu failure: CreatePixelShader of a
-// ps_5_0 using store_uav_typed returned E_FAIL because the translator refused
-// typed UAV access outside compute. Learn (dcl_uav_typed, ld_uav_typed,
+// Typed UAV access is not limited to compute shaders: CreatePixelShader must
+// accept a ps_5_0 that uses store_uav_typed. Learn (dcl_uav_typed, ld_uav_typed,
 // store_uav_typed): the pixel stage has u# at feature level 11_0, and the
 // measured CreatePixelShader of this blob returns S_OK
 // (tools/oracle_probe/d3d11_stage_uav_probe.expected).

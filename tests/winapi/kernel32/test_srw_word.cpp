@@ -182,15 +182,15 @@ TEST_F(SrwWordTest, WakeAllReleasesEverySleeperAndSharedModeSleepWorks) {
 }
 
 // ---------------------------------------------------------------------------
-// Satisfactory (UE5) deadlock: GameThread parked forever in
-// AcquireSRWLockExclusive with every other thread idle. Each test below is a
-// way the word could stay held after the guest had released it.
+// A thread parked forever in AcquireSRWLockExclusive with every other thread
+// idle means that the lock word stayed held. Each test below is a way the word
+// could stay held after the guest had released it.
 // ---------------------------------------------------------------------------
 
 // Windows keeps no owner in an SRWLOCK, so ReleaseSRWLockExclusive releases
-// it whichever thread calls it. Vitreo used to ignore a release whose tid
-// did not match the owner recorded in the word, leaving the lock held with
-// nobody left to release it -- the next acquirer parked forever.
+// it whichever thread calls it. Ignoring a release whose tid does not match
+// the owner recorded in the word would leave the lock held with nobody left
+// to release it, and the next acquirer would park forever.
 TEST_F(SrwWordTest, ReleaseFromAnotherThreadFreesTheLockAndWakesWaiters) {
     std::thread owner([&] { srw_word::acquire_exclusive(lock, 1); });
     owner.join();   // the acquiring thread is gone; the hold stays
@@ -219,7 +219,7 @@ TEST_F(SrwWordTest, ReleaseFromAnotherThreadFreesTheLockAndWakesWaiters) {
 }
 
 // Two host threads presenting the same guest tid (a host thread that never
-// set its tid defaults to 1, the GameThread) leave a recursion count on one
+// set its tid defaults to 1, the main thread) leave a recursion count on one
 // of them that no release consumes. It must not turn that thread's NEXT,
 // fresh, exclusive hold into one whose release is a no-op.
 TEST_F(SrwWordTest, StaleRecursionCountDoesNotSwallowAFreshRelease) {
@@ -249,8 +249,9 @@ TEST_F(SrwWordTest, StaleRecursionCountDoesNotSwallowAFreshRelease) {
 }
 
 // A 4-byte (x86 guest) word has 30 owner bits. Vitreo's service threads use
-// tids 0xF000000x; the owner was stored truncated, so the owner's own
-// release read as "not ours" and the lock leaked.
+// tids 0xF000000x, which the word stores truncated. The owner check must
+// truncate the same way, or the owner's own release would read as "not ours"
+// and the lock would leak.
 TEST_F(SrwWordTest, FourByteWordOwnerRoundTripsAHighTid) {
     srw_word::Word w32;
     ASSERT_TRUE(srw_word::resolve(memory, kBase + 0x304, /*is_64bit=*/false, w32));

@@ -258,11 +258,10 @@ void record_jit_delegate_fallback(Opcode opcode, u64 instr_rip) {
 }  // namespace
 
 // Fast fallback stencil variant: execute one *already-decoded* instruction.
-// The JIT bakes a stable pointer to the block's own DecodedInstruction (owned
-// by the block cache and freed together with the compiled code) plus the
-// instruction rip, so this path skips the fetch+decode that jit_interpret_step
-// repeats on every execution -- the dominant cost in the x64 extraction sample
-// profile. Semantics are otherwise identical to jit_interpret_step.
+// The JIT writes the DecodedInstruction behind the block's code, in the same
+// arena chunk, and passes its address and the instruction's RIP. So this path
+// skips the fetch and decode that jit_interpret_step repeats on every
+// execution. Semantics are otherwise identical to jit_interpret_step.
 extern "C" void jit_interpret_decoded(CpuState* cpu, GuestMemory* mem,
                                        const ::vitreo::cpu::DecodedInstruction* instr,
                                        u64 instr_rip) {

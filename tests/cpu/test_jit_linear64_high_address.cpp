@@ -2,9 +2,8 @@
 // Vitreo - Windows Runtime Engine for macOS ARM64
 //
 // Linear64 accesses above 4 GiB and above the window: oracle faults,
-// range-by-fault, 128/256-bit and scalar widths. Split from
-// test_jit_linear.cpp; shared fixtures and matchers live in
-// jit_linear_fixture.hpp.
+// range-by-fault, 128/256-bit and scalar widths. Shared fixtures and matchers
+// live in jit_linear_fixture.hpp.
 
 #include "jit_linear_fixture.hpp"
 
@@ -74,7 +73,7 @@ TEST_F(JitLinear64Test, HighAddressFaultsMatchOracle) {
 // Range by fault (JitConfig::linear64_range_by_fault): no inline reservation
 // test. The check map ends at the VA limit, so the unmasked map load of an EA
 // above the window faults, and the handler redirects that one site to its
-// range variant -- the old reservation test -- after which the checked helper
+// range variant -- the inline reservation test -- after which the checked helper
 // serves it. A high-DLL address (above the 2^46 window, mapped through the
 // scattered model) must still load and store correctly, before and after the
 // redirect, and an in-window access through the redirected site still works.
@@ -145,11 +144,10 @@ TEST_F(JitLinear64Test, RangeByFaultSiteServesAddressesAboveTheWindow) {
     ASSERT_TRUE(m_memory->unmap_region(high, 0x4000));
 }
 
-// The 128-bit SSE memory operand in a long-mode block used to be the largest
-// form with no inline lowering at all -- every MOVUPS called the C SSE helper.
-// These two tests pin the guest-base lowering, and they run entirely above
-// 4 GiB (kData64 = 6 GiB) because an EA truncated to 32 bits is silent below it
-// (jit64_ea_truncation_bug_family).
+// Without an inline lowering of the 128-bit SSE memory operand in a long-mode
+// block, every MOVUPS calls the C SSE helper. These two tests pin the
+// guest-base lowering, and they run entirely above 4 GiB (kData64 = 6 GiB)
+// because an EA truncated to 32 bits is silent below it.
 TEST_F(JitLinear64Test, Movups128LoadAbove4GiBMatchesInterpreter) {
     std::array<u8, 16> bytes{};
     for (usize i = 0; i < bytes.size(); ++i) {
@@ -242,7 +240,7 @@ TEST_F(JitLinear64Test, Movups128LoadFromUnmappedAbove4GiBRaisesAv) {
 
 // The 32-byte path's cold stub: every fault a VEX.256 move can take must
 // still arrive as a precise pending AV, and the faulting address must be the
-// first byte that could not be accessed, exactly as the split form reported.
+// first byte that could not be accessed, exactly as two 16-byte halves report it.
 TEST_F(JitLinear64Test, Vex256LoadFromUnmappedAbove4GiBRaisesAv) {
     const std::vector<u8> code = {0xC5, 0xFE, 0x6F, 0x03};  // vmovdqu ymm0,[rbx]
     ASSERT_TRUE(m_memory->write_bytes(kCode64, code.data(), code.size()));
@@ -305,10 +303,10 @@ TEST_F(JitLinear64Test, Vex256MisalignedVmovdqaStoreRaisesGpAndAlignedOneDoesNot
 
 // The 32-byte cold path must move the DATA correctly, not only raise. A
 // PAGE_NOACCESS 4 KiB page inside the 16 KiB host page makes that host page
-// "mixed", which sends every access to it through the helper stub. The first
-// version of the stub held one half in a V register across the other half's
-// helper calls, which clobber V0-V7: raises were precise and the data was
-// garbage. Steam's renderer died of it in two seconds.
+// "mixed", which sends every access to it through the helper stub. The stub
+// must not hold one half in a V register across the other half's helper calls,
+// which clobber V0-V7: raises would still be precise, but the data would be
+// garbage.
 TEST_F(JitLinear64Test, Vex256LoadThroughAMixedHostPageMovesAll32Bytes) {
     ASSERT_TRUE(m_memory->protect_region(kData64 + 0x1000, 0x1000,
                                          MemoryProtection::None));

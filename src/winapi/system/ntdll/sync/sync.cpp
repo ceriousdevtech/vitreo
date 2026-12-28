@@ -378,6 +378,11 @@ void impl_CreateWaitableTimerA(Marshaler& m, SyncManager& mgr) {
     m.set_return(static_cast<u64>(h));
 }
 
+/// CREATE_WAITABLE_TIMER_HIGH_RESOLUTION: 1.6 ms for a 1 ms timer where every
+/// other wait takes 15.8 (tools/oracle_probe/hidden_timer_probe.c, "requests
+/// ignored").
+constexpr u32 kHighResolutionTimer = 0x2;
+
 // HANDLE CreateWaitableTimerExA(LPSECURITY_ATTRIBUTES, LPCSTR lpTimerName,
 //     DWORD dwFlags, DWORD dwDesiredAccess) -- 16.
 // Learn: dwFlags CREATE_WAITABLE_TIMER_MANUAL_RESET (1) and
@@ -414,6 +419,7 @@ void impl_CreateWaitableTimerExA(Marshaler& m, SyncManager& mgr) {
         (flags & 0x1u) != 0, /*initial=*/false, name, /*inheritable=*/false,
         make_sync_trace_context(m, "CreateWaitableTimerExA", mgr.causal_trace_enabled()),
         /*waitable_timer=*/true);
+    if ((flags & kHighResolutionTimer) != 0) mgr.set_high_resolution_timer(h);
     m.set_return(static_cast<u64>(h));
 }
 
@@ -433,6 +439,7 @@ void impl_CreateWaitableTimerExW(Marshaler& m, SyncManager& mgr) {
         make_sync_trace_context(
             m, "CreateWaitableTimerExW", mgr.causal_trace_enabled()),
         /*waitable_timer=*/true);
+    if ((flags & kHighResolutionTimer) != 0) mgr.set_high_resolution_timer(h);
     VITREO_TRACE("[sync] CreateWaitableTimerExW(name=\"%s\", flags=0x%x) -> 0x%x\n",
                  name.c_str(), flags, h);
     m.set_return(static_cast<u64>(h));
@@ -444,6 +451,7 @@ void SyncManager::arm_waitable_timer(Handle h, u64 gen,
                                      std::chrono::milliseconds delay,
                                      i32 period_ms, GuestAddr pfn,
                                      GuestAddr arg, u32 issuer_tid) {
+    const bool on_time = is_high_resolution_timer(h);
     {
         std::lock_guard lock(m_waitable_timer_mutex);
         if (!m_waitable_timer_thread_started) {
@@ -451,9 +459,10 @@ void SyncManager::arm_waitable_timer(Handle h, u64 gen,
             m_waitable_timer_thread =
                 std::thread([this]() { waitable_timer_service(); });
         }
+        const auto due = std::chrono::steady_clock::now() + delay;
         m_waitable_timer_queue.emplace(
-            std::chrono::steady_clock::now() + delay,
-            WaitableTimerArm{h, gen, period_ms, pfn, arg, issuer_tid});
+            on_time ? due : end_on_timer_tick(due),
+            WaitableTimerArm{h, gen, period_ms, pfn, arg, issuer_tid, on_time});
     }
     // Wake the service: this arm may be earlier than the deadline it is
     // currently sleeping to.
@@ -476,7 +485,7 @@ void SyncManager::waitable_timer_service() {
         if (std::chrono::steady_clock::now() < next) {
             // A new, earlier arm or a shutdown wakes this early; both are
             // handled by re-testing at the top.
-            m_waitable_timer_cv.wait_until(lock, next);
+            m_waitable_timer_cv.wait_on_time(lock, next);
             continue;
         }
         // Collect everything due, dropping arms a later SetWaitableTimer or
@@ -496,8 +505,9 @@ void SyncManager::waitable_timer_service() {
             if (current != arm.gen) continue;  // superseded -- drop it
             due.push_back(arm);
             if (arm.period_ms > 0) {
+                const auto again = now + std::chrono::milliseconds(arm.period_ms);
                 m_waitable_timer_queue.emplace(
-                    now + std::chrono::milliseconds(arm.period_ms), arm);
+                    arm.on_time ? again : end_on_timer_tick(again), arm);
             }
         }
         // fire_waitable_timer signals an event and queues an APC; it runs no

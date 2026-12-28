@@ -25,9 +25,9 @@ public:
         if (const char* previous = std::getenv(name)) m_previous = previous;
         if (value) setenv(name, value, 1);
         else unsetenv(name);
-        // decode_basic_block caches its environment-derived flags (getenv on
-        // every decode measured 3.0% of running CPU in a live CEF guest), so
-        // an in-process A/B must publish the change explicitly.
+        // decode_basic_block caches its environment-derived flags (a getenv on
+        // every decode can cost 3.0% of a large program's CPU time), so an
+        // in-process A/B must publish the change explicitly.
         refresh_decode_env_flags();
     }
     ~ScopedEnvVar() {
@@ -147,11 +147,9 @@ TEST(BlockDecoder64, GuardedTerminalTraceDefaultsOnAndCanBeDisabled) {
 // in the same translation and decodes through UD2; without traces the block
 // stops at the branch.
 //
-// The predecessor of this test asserted only the DEFAULT, because
-// trace_blocks_32 cached its getenv in a function-local static and no test
-// could reach the other arm. It now uses the same refreshable slot as the
-// guarded-island flag, so both arms are covered and the default is pinned by
-// the third case rather than being the only thing checked.
+// trace_blocks_32 reads the environment into a refreshable slot, as the
+// guarded-island flag does, so both arms are covered here and the third case
+// pins the default.
 TEST(BlockDecoder32, TracesFollowAForwardJccAndAreOnByDefault) {
     ScopedEnvVar default_guarded("VITREO_JIT_GUARDED_TERMINAL_TRACES", nullptr);
     const std::initializer_list<u8> code{0x74, 0x02, 0x0F, 0x0B,
@@ -248,10 +246,12 @@ TEST(BlockDecoder64, AShortForwardJmpStaysInTheBlockAsANop) {
     EXPECT_TRUE(block.ends_with_branch);
     EXPECT_TRUE(block.decode_complete);
 
-    // A 32-bit block still ends at the JMP.
+    // The same in a 32-bit block.
     block = decode_bytes(code, false);
-    ASSERT_EQ(block.instruction_count, 2u);
-    EXPECT_EQ(block.instructions[1].opcode, Opcode::JMP_REL8);
+    ASSERT_EQ(block.instruction_count, 4u);
+    EXPECT_EQ(block.instructions[1].opcode, Opcode::NOP);
+    EXPECT_EQ(block.instructions[1].length, 5u);
+    EXPECT_EQ(block.byte_length, code.size());
 }
 
 TEST(BlockDecoder64, AJmpEndsTheBlockWhenItsGapDoesNotFit) {

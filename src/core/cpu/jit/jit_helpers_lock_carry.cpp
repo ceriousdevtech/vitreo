@@ -35,13 +35,13 @@ extern "C" void jit_lock_adc64(CpuState* cpu, GuestMemory* mem, u64 addr,
         reinterpret_cast<uintptr_t>(host) % alignof(u64) != 0) {
         auto read = mem->read_u64(addr);
         if (!read.is_ok()) {
-            jit_lock_raise_av(cpu, addr, true);
+            jit_lock_raise_av(cpu, mem, addr, 8, true);
             return;
         }
         previous = read.value();
         result = previous + addend + carry;
         if (mem->write_u64(addr, result).is_err()) {
-            jit_lock_raise_av(cpu, addr, true);
+            jit_lock_raise_av(cpu, mem, addr, 8, true);
             return;
         }
     } else {
@@ -85,13 +85,13 @@ extern "C" void jit_lock_sbb64(CpuState* cpu, GuestMemory* mem, u64 addr,
         reinterpret_cast<uintptr_t>(host) % alignof(u64) != 0) {
         auto read = mem->read_u64(addr);
         if (!read.is_ok()) {
-            jit_lock_raise_av(cpu, addr, true);
+            jit_lock_raise_av(cpu, mem, addr, 8, true);
             return;
         }
         previous = read.value();
         result = previous - subtrahend - carry;
         if (mem->write_u64(addr, result).is_err()) {
-            jit_lock_raise_av(cpu, addr, true);
+            jit_lock_raise_av(cpu, mem, addr, 8, true);
             return;
         }
     } else {
@@ -136,13 +136,13 @@ extern "C" void jit_lock_adc32(CpuState* cpu, GuestMemory* mem, u64 addr,
         reinterpret_cast<uintptr_t>(host) % alignof(u32) != 0) {
         auto read = mem->read_u32(addr);
         if (!read.is_ok()) {
-            jit_lock_raise_av(cpu, addr, true);
+            jit_lock_raise_av(cpu, mem, addr, 4, true);
             return;
         }
         previous = read.value();
         result = previous + addend + carry;
         if (mem->write_u32(addr, result).is_err()) {
-            jit_lock_raise_av(cpu, addr, true);
+            jit_lock_raise_av(cpu, mem, addr, 4, true);
             return;
         }
     } else {
@@ -188,13 +188,13 @@ extern "C" void jit_lock_sbb32(CpuState* cpu, GuestMemory* mem, u64 addr,
         reinterpret_cast<uintptr_t>(host) % alignof(u32) != 0) {
         auto read = mem->read_u32(addr);
         if (!read.is_ok()) {
-            jit_lock_raise_av(cpu, addr, true);
+            jit_lock_raise_av(cpu, mem, addr, 4, true);
             return;
         }
         previous = read.value();
         result = previous - subtrahend - carry;
         if (mem->write_u32(addr, result).is_err()) {
-            jit_lock_raise_av(cpu, addr, true);
+            jit_lock_raise_av(cpu, mem, addr, 4, true);
             return;
         }
     } else {

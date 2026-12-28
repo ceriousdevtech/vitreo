@@ -9,6 +9,7 @@
 #include "jit_compiler.hpp"
 #include "jit_emit_internal.hpp"
 #include "jit_helpers.hpp"
+#include "jit_tier_queue.hpp"
 #include "stencils.hpp"
 #include "jit_compile_internal.hpp"
 #include "core/cpu/jit/core_jit_switches.hpp"
@@ -76,8 +77,11 @@ u32 env_threshold() noexcept {
 struct TierSlot {
     u64 start;      ///< guest block start
     u64 code_hash;  ///< identity the slot was bound under
-    u32 cold_run;   ///< the translation's cold-counter run unit, 0 for none
-    u32 threshold;  ///< entries that request tier 1, as bound
+    u32 cold_run : 31;  ///< the translation's cold-counter run unit, 0 for none
+    u32 is_64bit : 1;
+    /// Entries by the time the counter requests tier 1: as bound, and those
+    /// of each wait for a helper on top.
+    u32 threshold;
     u64 reserved;
 };
 constexpr usize kMaxSlots = usize{1} << 21;
@@ -131,7 +135,8 @@ bool slots_available() {
                g_slot_limit.load(std::memory_order_relaxed);
 }
 
-u32 alloc_slot(GuestAddr start, u64 code_hash, u32 cold_run, u32 threshold) {
+u32 alloc_slot(GuestAddr start, u64 code_hash, bool is_64bit, u32 cold_run,
+               u32 threshold) {
     TierSlot* const slots = g_slots.load(std::memory_order_acquire);
     if (slots == nullptr) return 0;
     const usize limit = g_slot_limit.load(std::memory_order_relaxed);
@@ -151,7 +156,8 @@ u32 alloc_slot(GuestAddr start, u64 code_hash, u32 cold_run, u32 threshold) {
     TierSlot& s = slots[at];
     s.start = start;
     s.code_hash = code_hash;
-    s.cold_run = cold_run;
+    s.cold_run = cold_run & 0x7FFFFFFFu;
+    s.is_64bit = is_64bit;
     s.threshold = threshold < 2 ? 2 : threshold;
     // The threshold-th decrement takes the counter to -1, which requests.
     __atomic_store_n(&g_counters.load(std::memory_order_relaxed)[at],
@@ -264,6 +270,16 @@ void print_ir_tier_stats() {
                  static_cast<unsigned long long>(s.store_tier1),
                  static_cast<unsigned long long>(s.declines),
                  static_cast<unsigned long long>(s.parked));
+    const Tier1Queue::Stats q = Tier1Queue::stats();
+    std::fprintf(stderr,
+                 "[jit] ir-tier helpers: queued=%llu ready=%llu retried=%llu "
+                 "taken-back=%llu raised=%llu refused=%llu\n",
+                 static_cast<unsigned long long>(q.queued),
+                 static_cast<unsigned long long>(q.ready),
+                 static_cast<unsigned long long>(q.retried),
+                 static_cast<unsigned long long>(q.taken_back),
+                 static_cast<unsigned long long>(q.raised),
+                 static_cast<unsigned long long>(q.refused));
 }
 
 bool tier_entry_scratch_enabled() noexcept {
@@ -562,7 +578,7 @@ void JitCompiler::select_ir_tier(const BasicBlock& block, u64 code_hash,
         if (!tier_hot(block.start_addr, code_hash)) m_tier_stencil = true;
         return;
     }
-    if (tier_hot(block.start_addr, code_hash)) return;
+    if (m_queued_tier1 != nullptr || tier_hot(block.start_addr, code_hash)) return;
     m_tier_stencil = true;
     // Past the slot cap a block stays at tier 0 without a counter: paying
     // the IR on every first compile is the startup cost tiering removes.
@@ -721,11 +737,22 @@ void JitCompiler::emit_tier_counter_tail_body() {
 
 void JitCompiler::emit_force_hop_exit() {
     // W22 low 12 bits set and bit 12 clear: the next counted hop's ADD sets
-    // bit 12 (kHopCapTestWord) and that hop returns to the dispatcher. Bits
-    // above 12 are the in-block loop budget's and stay as they are.
+    // bit 12 (kHopCapTestWord) and that hop returns to the dispatcher. With
+    // bit 12 set already, after 4096 iterations of an in-block loop, it does so
+    // as it is. The count never goes down: a loop that comes here every
+    // thousand iterations still has to use up its budget (bit 16), which is
+    // what lets another thread suspend this one.
+    //
+    // A loop in its first iteration stays in it: the value it was entered with
+    // moves along (JitContext::loop_entry_hops). Clobbers X14.
+    constexpr u32 entry = JIT_CTX_OFF_LOOP_ENTRY_HOPS >> 2;
+    emit(arm64::ldr_w_uoff(14, REG_JIT_CTX, entry));
+    emit(arm64::sub_w(14, 14, REG_LOOP_CTR));
+    emit(arm64::tbnz(REG_LOOP_CTR, 12, 8));
     emit(0x32000000u | (arm64::logical_imm("orr_w_imm", 0xFFFu, 32) << 10) |
          (u32{REG_LOOP_CTR} << 5) | REG_LOOP_CTR);  // ORR W22, W22, #0xFFF
-    emit(arm64::and_w_imm(REG_LOOP_CTR, REG_LOOP_CTR, 0xFFFFEFFFu));
+    emit(arm64::cbnz_w(14, 8));
+    emit(arm64::str_w_uoff(REG_LOOP_CTR, REG_JIT_CTX, entry));
 }
 
 bool JitCompiler::has_unbound_tier_site(const u32* w, usize n) noexcept {
@@ -742,7 +769,7 @@ bool JitCompiler::has_unbound_tier_site(const u32* w, usize n) noexcept {
     return false;
 }
 
-void JitCompiler::bind_tier_counter(GuestAddr start) {
+void JitCompiler::bind_tier_counter(GuestAddr start, bool is_64bit) {
     const usize total = m_code_buf.size();
     if (total < kTierSiteWords) return;
     const u32 tail_word = tier_counter_site_word();
@@ -763,7 +790,8 @@ void JitCompiler::bind_tier_counter(GuestAddr start) {
     if (m_tier_stencil && m_tier_counted &&
         (m_jit_ctx.dispatch_tail[kTierCounter] != nullptr ||
          materialize_dispatch_tail(kTierCounter) != nullptr)) {
-        slot = alloc_slot(start, m_emit_code_hash, m_bound_cold_run, m_tier_threshold);
+        slot = alloc_slot(start, m_emit_code_hash, is_64bit, m_bound_cold_run,
+                          m_tier_threshold);
     }
     if (slot != 0 && m_jit_ctx.tier_counters == nullptr) {
         m_jit_ctx.tier_counters = tier_counter_base();
@@ -831,12 +859,25 @@ bool JitCompiler::service_tier_request(u64 request) {
         if (!withdrew) bump(g_stats.parked);
         return true;
     }
-    mark_tier_hot(start, code_hash);
-    if (cold_residency_enabled() && s->cold_run != 0) {
-        // The same hot ratio the residency request uses (1/8 of the block's
-        // entries), so the one tier-1 compile is also the residency variant.
-        const u64 hot = cold_run_hot_mask(s->cold_run, s->threshold);
+    // The same hot ratio the residency request uses (1/8 of the block's
+    // entries), so the one tier-1 compile is also the residency variant.
+    const u64 hot = cold_residency_enabled() && s->cold_run != 0
+        ? cold_run_hot_mask(s->cold_run, s->threshold) : 0;
+    if (!tier_hot(start, code_hash)) {
+        // Written before the question: the helper's zero must come last.
+        __atomic_store_n(counter, Tier1Queue::kWaitEntries, __ATOMIC_RELAXED);
+        const QueuedTier1 job{start, code_hash, hot, s->is_64bit != 0};
+        if (Tier1Queue::ask(m_memory, job, static_cast<u32>(request)) ==
+            Tier1Queue::Answer::Wait) {
+            // This thread goes on with the tier-0 code. Should it ask again,
+            // the pieces' counts are of that many more entries: measured
+            // against the first ones alone, any piece would seem hot.
+            (void)__atomic_fetch_add(const_cast<u32*>(&s->threshold),
+                                     Tier1Queue::kWaitEntries, __ATOMIC_RELAXED);
+            return true;
+        }
         if (hot != 0) note_residency_profile(start, code_hash, hot);
+        mark_tier_hot(start, code_hash);
     }
     // Withdrawal is per thread: the counter goes to zero, and another thread
     // still running this translation asks on its next entry. A thread that
@@ -847,6 +888,39 @@ bool JitCompiler::service_tier_request(u64 request) {
     if (withdrew) bump(g_stats.withdrawals);
     __atomic_store_n(counter, withdrew ? 0u : s->threshold - 1, __ATOMIC_RELAXED);
     if (withdrew) note_promotion_for_relayout();
+    return true;
+}
+
+bool JitCompiler::compile_queued_tier1(const BasicBlock& block, const QueuedTier1& job) {
+    const u64 generation = m_memory.executable_generation();
+    m_queued_tier1 = &job;
+    CompiledBlock* const compiled = compile(block, job.code_hash);
+    m_queued_tier1 = nullptr;
+    if (compiled != nullptr) {
+        // The parts a trace took from other blocks are filed by now. A writer
+        // without a JIT leaves the unlinking to the threads that hear of the
+        // write, and all of them may have done it before that: do it for them.
+        // A guest thread's next synchronize_executable_writes does the same.
+        for (const auto& event : m_memory.collect_executable_writes_after(generation)) {
+            if (event.writer_purged) continue;
+            if (event.addr == 0 && event.size == 0) {
+                (void)reset_links_for_lost_writes(event.unpurged_generation);
+            } else {
+                unlink_direct_links_overlapping(event.addr, event.size, /*writer=*/false);
+            }
+        }
+        // The memo has the code and its links. Nothing dispatches from here.
+        m_direct_links.erase(block.start_addr);
+        BasicBlock unused = block;
+        publish_adopted_block(unused, *compiled);
+    } else if (m_compile_deferred || m_compile_source_changed) {
+        return false;
+    }
+    // Also when there is no code: the thread that asked then finds out for
+    // itself, as it does without a helper. The profile comes first, so that a
+    // compile that finds the identity hot has the key of this one.
+    if (job.hot_mask != 0) note_residency_profile(job.start, job.code_hash, job.hot_mask);
+    mark_tier_hot(job.start, job.code_hash);
     return true;
 }
 

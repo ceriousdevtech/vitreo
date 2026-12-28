@@ -875,9 +875,74 @@ TEST(Sm3ToMslTest, TexldpDividesCoordinatesByWBeforeSampling) {
     };
     const Sm3Shader shader = translate(tokens);
     ASSERT_TRUE(shader.ok) << shader.failure;
-    EXPECT_NE(shader.msl.find("/ max(abs("), std::string::npos)
+    // Learn, texldp: x and y over w, sign included.
+    EXPECT_NE(shader.msl.find("(in.texcoord0).xy / (in.texcoord0).w"), std::string::npos)
         << shader.msl;
     EXPECT_NE(shader.msl.find("tex0.sample(samp0,"), std::string::npos);
+}
+
+TEST(Sm3ToMslTest, ADepthTextureIsComparedWithTheCoordinatesZ) {
+    // NVIDIA GPU Programming Guide, "Hardware Shadow Maps": every texture
+    // instruction compares; a projected one with the projected z.
+    const auto pixel = [](u32 opcode, u32 control) {
+        return std::vector<u32>{
+            ps_version(3, 0),
+            instruction(31, 2), (2u << 27), dst(SAMPLER, 0),
+            instruction(31, 2), (2u << 27), dst(SAMPLER, 1),
+            instruction(31, 2), 5u, dst(INPUT, 0),
+            instruction(66, 3), dst(TEMP, 1), src(INPUT, 0), src(SAMPLER, 1),
+            instruction(opcode, 3, control), dst(TEMP, 0), src(INPUT, 0), src(SAMPLER, 0),
+            instruction(1, 2), dst(COLOROUT, 0), src(TEMP, 0),
+            END_TOKEN,
+        };
+    };
+    struct Case {
+        u32 opcode, control;
+        const char* expected;
+    };
+    for (const Case& c : {
+             Case{66 /* texld */, 0,
+                  "float4(tex0.sample_compare(samp0, (in.texcoord0).xy, "
+                  "saturate((in.texcoord0).z)))"},
+             Case{66 /* texldp */, 1,
+                  "float4(tex0.sample_compare(samp0, (in.texcoord0).xy / (in.texcoord0).w, "
+                  "saturate((in.texcoord0).z / (in.texcoord0).w)))"},
+             Case{66 /* texldb */, 2,
+                  "float4(tex0.sample_compare(samp0, (in.texcoord0).xy, "
+                  "saturate((in.texcoord0).z), bias((in.texcoord0).w)))"},
+             Case{95 /* texldl */, 0,
+                  "float4(tex0.sample_compare(samp0, (in.texcoord0).xy, "
+                  "saturate((in.texcoord0).z), level((in.texcoord0).w)))"},
+         }) {
+        const auto tokens = pixel(c.opcode, c.control);
+        const Sm3Shader shader =
+            translate_sm3_to_msl(tokens.data(), tokens.size(), nullptr, 0, nullptr, 1u);
+        ASSERT_TRUE(shader.ok) << shader.failure;
+        EXPECT_NE(shader.msl.find(c.expected), std::string::npos) << shader.msl;
+        EXPECT_NE(shader.msl.find("depth2d<float> tex0"), std::string::npos) << shader.msl;
+        // The other sampler holds a colour texture.
+        EXPECT_NE(shader.msl.find("texture2d<float> tex1"), std::string::npos) << shader.msl;
+        EXPECT_NE(shader.msl.find("tex1.sample(samp1,"), std::string::npos) << shader.msl;
+    }
+}
+
+TEST(Sm3ToMslTest, Sm1ProjectsADepthTexturesReferenceWithTheTransformFlags) {
+    // The same guide: ps_1_1 to ps_1_3 need D3DTTFF_COUNT4 | PROJECTED.
+    const std::vector<u32> tokens{
+        ps_version(1, 1),
+        instruction(66 /* TEX */, 1), dst(TEXTURE, 0),
+        instruction(1 /* MOV */, 2), dst(TEMP, 0), src(TEXTURE, 0),
+        END_TOKEN,
+    };
+    for (const u32 ttf : {0u, 0x104u}) {
+        const Sm3Shader shader =
+            translate_sm3_to_msl(tokens.data(), tokens.size(), &ttf, 1, nullptr, 1u);
+        ASSERT_TRUE(shader.ok) << shader.failure;
+        EXPECT_NE(shader.msl.find("tex0.sample_compare(samp0,"), std::string::npos) << shader.msl;
+        EXPECT_NE(shader.msl.find(ttf != 0 ? "saturate((t0).z / (t0).w)" : "saturate((t0).z)"),
+                  std::string::npos)
+            << shader.msl;
+    }
 }
 
 TEST(Sm3ToMslTest, TexldlSamplesWithExplicitLevelFromW) {
@@ -914,11 +979,11 @@ TEST(Sm3ToMslTest, SamplerLodBiasAddsToImplicitTexldbAndTexldlLod) {
     };
     const Sm3Shader texldl = translate(texldl_tokens);
     ASSERT_TRUE(texldl.ok) << texldl.failure;
-    std::array<float, SM3_MAX_SAMPLERS> biases{};
-    biases[0] = 2.0f;
-    const std::string explicit_lod =
-        apply_sm3_sampler_lod_bias(texldl.msl, biases);
-    EXPECT_NE(explicit_lod.find("level((in.texcoord0).w + 2.0)"),
+    const std::string explicit_lod = apply_sm3_sampler_lod_bias(texldl.msl);
+    EXPECT_NE(explicit_lod.find(
+                  "level((in.texcoord0).w + cb.sampler_lod_biases[0].x)"),
+              std::string::npos) << explicit_lod;
+    EXPECT_NE(explicit_lod.find("float4 sampler_lod_biases[4];"),
               std::string::npos) << explicit_lod;
 
     const std::vector<u32> texldb_tokens{
@@ -932,21 +997,41 @@ TEST(Sm3ToMslTest, SamplerLodBiasAddsToImplicitTexldbAndTexldlLod) {
     };
     const Sm3Shader texldb = translate(texldb_tokens);
     ASSERT_TRUE(texldb.ok) << texldb.failure;
-    biases[0] = 1.5f;
-    const std::string instruction_bias =
-        apply_sm3_sampler_lod_bias(texldb.msl, biases);
-    EXPECT_NE(instruction_bias.find("bias((in.texcoord0).w + 1.5)"),
+    const std::string instruction_bias = apply_sm3_sampler_lod_bias(texldb.msl);
+    EXPECT_NE(instruction_bias.find(
+                  "bias((in.texcoord0).w + cb.sampler_lod_biases[0].x)"),
               std::string::npos) << instruction_bias;
 
     std::vector<u32> implicit_tokens = texldb_tokens;
     implicit_tokens[7] = instruction(66 /* TEX */, 3);
     const Sm3Shader implicit = translate(implicit_tokens);
     ASSERT_TRUE(implicit.ok) << implicit.failure;
-    const std::string implicit_bias =
-        apply_sm3_sampler_lod_bias(implicit.msl, biases);
-    EXPECT_NE(implicit_bias.find(
-                  "tex0.sample(samp0, in.texcoord0.xy, bias(1.5))"),
+    const std::string implicit_bias = apply_sm3_sampler_lod_bias(implicit.msl);
+    EXPECT_NE(implicit_bias.find("tex0.sample(samp0, in.texcoord0.xy, "
+                                 "bias(cb.sampler_lod_biases[0].x))"),
               std::string::npos) << implicit_bias;
+}
+
+TEST(Sm3ToMslTest, SamplerLodBiasScalesTexlddGradients) {
+    // A Metal sample takes gradients or a bias, not both; log2 of the scaled
+    // gradients is the level plus the bias.
+    const std::vector<u32> tokens{
+        ps_version(3, 0),
+        instruction(31, 2), (2u << 27), dst(SAMPLER, 5),
+        instruction(31, 2), 5u, dst(INPUT, 0),
+        instruction(93 /* TEXLDD */, 5), dst(TEMP, 0), src(INPUT, 0),
+        src(SAMPLER, 5), src(CONST, 0), src(CONST, 1),
+        instruction(1, 2), dst(COLOROUT, 0), src(TEMP, 0),
+        END_TOKEN,
+    };
+    const Sm3Shader shader = translate(tokens);
+    ASSERT_TRUE(shader.ok) << shader.failure;
+    const std::string biased = apply_sm3_sampler_lod_bias(shader.msl);
+    const std::string scale = " * exp2(cb.sampler_lod_biases[1].y)";
+    const auto first = biased.find(scale);
+    ASSERT_NE(first, std::string::npos) << biased;
+    EXPECT_NE(biased.find(scale, first + 1), std::string::npos) << biased;
+    EXPECT_EQ(biased.find("bias("), std::string::npos) << biased;
 }
 
 TEST(Sm3ToMslTest, VertexShaderModel3TexldlBindsVertexTextureSampler) {
@@ -1052,8 +1137,7 @@ TEST(Sm3ToMslTest, Sm1TexHonoursRuntimeProjectedTransformFlags) {
     const Sm3Shader shader =
         translate_sm3_to_msl(tokens.data(), tokens.size(), &ttf, 1);
     ASSERT_TRUE(shader.ok) << shader.failure;
-    EXPECT_NE(shader.msl.find(".z"), std::string::npos) << shader.msl;
-    EXPECT_NE(shader.msl.find("/ max(abs("), std::string::npos) << shader.msl;
+    EXPECT_NE(shader.msl.find("(t0).xy / (t0).z"), std::string::npos) << shader.msl;
 }
 
 TEST(Sm3ToMslTest, Sm1TexProjectedWithZeroCountDividesByW) {
@@ -1069,8 +1153,7 @@ TEST(Sm3ToMslTest, Sm1TexProjectedWithZeroCountDividesByW) {
     const Sm3Shader shader =
         translate_sm3_to_msl(tokens.data(), tokens.size(), &ttf, 1);
     ASSERT_TRUE(shader.ok) << shader.failure;
-    EXPECT_NE(shader.msl.find(".w"), std::string::npos) << shader.msl;
-    EXPECT_NE(shader.msl.find("/ max(abs("), std::string::npos) << shader.msl;
+    EXPECT_NE(shader.msl.find("(t0).xy / (t0).w"), std::string::npos) << shader.msl;
 }
 
 TEST(Sm3ToMslTest, VaryingsUseMatchingNamesAcrossTheTwoStages) {
@@ -1190,6 +1273,25 @@ TEST(Sm3ToMslTest, TranslatesVFaceAndODepth) {
     EXPECT_NE(shader.msl.find("float depth [[depth(any)]]"), std::string::npos)
         << shader.msl;
     EXPECT_NE(shader.msl.find("out.depth ="), std::string::npos) << shader.msl;
+}
+
+TEST(Sm3ToMslTest, ODepthTakesTheFirstComponentOfAFullMaskWrite) {
+    // fxc writes `mul oDepth, r0.x, r0.y` with all four mask bits set; oDepth
+    // is one scalar (Learn: "oDepth - ps").
+    constexpr u32 DEPTHOUT = 9;
+    const std::vector<u32> tokens{
+        ps_version(3, 0),
+        instruction(1 /* MOV */, 2), dst(TEMP, 0), src(CONST, 0),
+        instruction(5 /* MUL */, 3), dst(DEPTHOUT, 0),
+        src(TEMP, 0, replicate(0)), src(TEMP, 0, replicate(1)),
+        instruction(1 /* MOV */, 2), dst(COLOROUT, 0), src(TEMP, 0),
+        END_TOKEN,
+    };
+    const Sm3Shader shader = translate(tokens);
+    ASSERT_TRUE(shader.ok) << shader.failure;
+    EXPECT_NE(shader.msl.find("out.depth = (r0.xxxx * r0.yyyy).x;"),
+              std::string::npos)
+        << shader.msl;
 }
 
 TEST(Sm3ToMslTest, TranslatesDstDistanceVector) {

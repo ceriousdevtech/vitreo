@@ -22,6 +22,7 @@
 #include "core/cpu/jit/jit_compiler.hpp"
 #include "core/cpu/jit/jit_helpers.hpp"
 #include "core/cpu/jit/stencils.hpp"
+#include "jit_dispatch_execute.hpp"
 
 namespace ws3test {
 
@@ -196,7 +197,7 @@ public:
             std::memcpy(&w, bytes + off, 4);
             r.words.push_back(w);
         }
-        r.result = jitc.execute(*compiled, r.cpu);
+        r.result = test::execute_like_dispatcher(jitc, *compiled, r.cpu);
         return r;
     }
 

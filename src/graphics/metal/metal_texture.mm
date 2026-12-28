@@ -132,12 +132,32 @@ u32 iosurface_bytes_per_element(u32 mtl_pixel_format) noexcept {
     }
 }
 
+bool texture_is_lossless(void* handle) {
+    id<MTLTexture> texture = (__bridge id<MTLTexture>)handle;
+    if (texture == nil || texture.storageMode != MTLStorageModePrivate ||
+        !texture.allowGPUOptimizedContents || texture.width < 16 ||
+        texture.height < 16) {
+        return false;
+    }
+    switch (texture.pixelFormat) {
+    case MTLPixelFormatDepth16Unorm:
+    case MTLPixelFormatDepth32Float:
+    case MTLPixelFormatDepth32Float_Stencil8:
+    case MTLPixelFormatStencil8:
+        return true;
+    default:
+        return (texture.usage & (MTLTextureUsagePixelFormatView |
+                                 MTLTextureUsageShaderWrite)) == 0;
+    }
+}
+
 namespace {
 
 /// VITREO_PRESENT_RATE: one line per kind of render-target or depth texture
-/// of at least 512x512, saying whether it keeps lossless compression and,
-/// when not, why (PixelFormatView: a typeless or UAV resource; ShaderWrite:
-/// a UAV; plain contents). The GPU cost of a frame's passes follows it.
+/// of at least 512x512, saying whether it keeps lossless compression
+/// (texture_is_lossless) and what may cost it that: PixelFormatView (a
+/// typeless or UAV resource), ShaderWrite (a UAV), plain contents. The GPU
+/// cost of a frame's passes follows it.
 void note_render_texture(id<MTLTexture> texture, bool placed) {
     static const bool on = switches::profile::present_rate.enabled();
     if (!on || texture == nil) return;
@@ -173,7 +193,8 @@ void note_render_texture(id<MTLTexture> texture, bool placed) {
                  static_cast<unsigned long>(texture.mipmapLevelCount),
                  placed ? "placed" : "committed",
                  static_cast<unsigned long>(usage),
-                 optimized && !pfv ? 1 : 0, pfv ? " pfv" : "",
+                 texture_is_lossless((__bridge void*)texture) ? 1 : 0,
+                 pfv ? " pfv" : "",
                  write ? " shader-write" : "", optimized ? "" : " plain");
 }
 

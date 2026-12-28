@@ -365,12 +365,15 @@ DirectThunkResult run_direct_thunk(
     return emulate_return(direct, cpu, memory, window, entry_sp, is64);
 }
 
-DirectThunkResult run_brief_thunk(
-    const winapi::DirectThunk& direct,
-    cpu::CpuState& cpu,
-    GuestMemory& memory,
-    winapi::Marshaler& marshaler,
-    CrossingThread& thread) {
+namespace {
+
+/// The crossing around a brief call: @p call makes it and answers whether it
+/// did. False: it did not, and nothing has changed.
+template <typename Call>
+[[gnu::always_inline]] inline bool cross_briefly(
+    const winapi::DirectThunk& direct, cpu::CpuState& cpu, GuestMemory& memory,
+    winapi::Marshaler& marshaler, CrossingThread& thread,
+    DirectThunkResult& result, Call&& call) {
     const bool is64 = cpu.is_64bit();
     maybe_clobber_x86_thunk_callee_stack(cpu, memory);
     const GuestAddr entry_sp = static_cast<GuestAddr>(cpu.sp());
@@ -383,14 +386,75 @@ DirectThunkResult run_brief_thunk(
     }
     if (!thread.host_fp) math::install_host_fp_environment(thread.fp);
     thread.pool.before_call();
-    direct.handler.fn(direct.handler.context, marshaler, direct.handler.slot);
+    const bool made = call();
     thread.pool.after_call();
+    if (!made) return false;
     // The export's trampoline jumped to a layer.
     if (cpu.thunk_control_transfer) {
         cpu.thunk_control_transfer = false;
-        return DirectThunkResult::ControlTransferred;
+        result = DirectThunkResult::ControlTransferred;
+    } else {
+        result = emulate_return(direct, cpu, memory, window, entry_sp, is64);
     }
-    return emulate_return(direct, cpu, memory, window, entry_sp, is64);
+    return true;
+}
+
+}  // namespace
+
+DirectThunkResult run_brief_thunk(
+    const winapi::DirectThunk& direct,
+    cpu::CpuState& cpu,
+    GuestMemory& memory,
+    winapi::Marshaler& marshaler,
+    CrossingThread& thread) {
+    DirectThunkResult result{};
+    (void)cross_briefly(direct, cpu, memory, marshaler, thread, result, [&] {
+        direct.handler.fn(direct.handler.context, marshaler, direct.handler.slot);
+        return true;
+    });
+    return result;
+}
+
+bool try_leaf_direct_thunk(
+    const winapi::DirectThunk& direct,
+    cpu::CpuState& cpu,
+    GuestMemory& memory,
+    winapi::Marshaler& marshaler,
+    CrossingThread& thread) {
+    const GuestAddr sp = static_cast<GuestAddr>(cpu.sp());
+    const u32 size = 4u + direct.stdcall_bytes;
+    const u8* const window = thread.stack.find(memory, sp, size);
+    if (window == nullptr) return false;
+    // The callee-stack contract (maybe_clobber_x86_thunk_callee_stack) is left
+    // out: a call this small leaves next to nothing below ESP on Windows.
+    const winapi::Marshaler::StackWindow outer = marshaler.stack_window();
+    marshaler.set_stack_window({sp, size, window});
+    const bool made = direct.handler.brief(direct.handler.context, marshaler,
+                                           direct.handler.slot);
+    marshaler.set_stack_window(outer);
+    if (!made) return false;
+    cpu.rip = load_return_address(window, /*is_64bit=*/false);
+    cpu.set_sp(sp + size);
+    if (g_count_direct_crossings.load(std::memory_order_relaxed)) {
+        ++t_direct_crossings;
+    }
+    return true;
+}
+
+bool try_brief_direct_thunk(
+    const winapi::DirectThunk& direct,
+    cpu::CpuState& cpu,
+    GuestMemory& memory,
+    winapi::Marshaler& marshaler,
+    CrossingThread& thread,
+    DirectThunkResult& result) {
+    const bool made = cross_briefly(direct, cpu, memory, marshaler, thread, result, [&] {
+        return direct.handler.brief(direct.handler.context, marshaler, direct.handler.slot);
+    });
+    if (made && g_count_direct_crossings.load(std::memory_order_relaxed)) {
+        ++t_direct_crossings;
+    }
+    return made;
 }
 
 }  // namespace vitreo::cli

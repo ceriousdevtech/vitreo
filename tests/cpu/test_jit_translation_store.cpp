@@ -987,8 +987,8 @@ TEST_F(TranslationStoreTest, X64BlockAdoptedFromAnImageRunsLikeACompile) {
 
 // An arena-compiled cache entry for a RIP that a later-mapped translation
 // image also holds must be replaceable by adopt_from_image (the dispatch
-// upgrade path). Without that, CEF processes that compile during the image
-// build delay stay on private MAP_JIT code forever.
+// upgrade path). Without that, processes that compile during the image build
+// delay stay on private MAP_JIT code forever.
 TEST_F(TranslationStoreTest, ArenaCompiledBlockYieldsToALaterMappedImage) {
     StoreSession session;
     timage::reset_for_test();
@@ -2001,6 +2001,21 @@ bool switch_registered(const char* name) {
     return probe.found;
 }
 }  // namespace
+
+TEST_F(TranslationStoreTest, TheComparisonCycleKeepsTheStore) {
+    StoreSession session;
+    ASSERT_TRUE(session.open());
+    const std::string base_dir = session.store_dir();
+    session.new_process();
+    ::setenv("VITREO_AB_CYCLE_S", "10", 1);
+    ::setenv("VITREO_AB_CYCLE_ONLY", "vertex-waits", 1);
+    const bool opened = session.open();
+    const std::string dir = session.store_dir();
+    ::unsetenv("VITREO_AB_CYCLE_S");
+    ::unsetenv("VITREO_AB_CYCLE_ONLY");
+    ASSERT_TRUE(opened);
+    EXPECT_EQ(dir, base_dir);
+}
 
 TEST_F(TranslationStoreTest, RegisteredNonEmitterEnvDoesNotSplitTheStore) {
     // VITREO_RESULT_FILE is a per-launch path (the app sets it to the run's log
@@ -3303,9 +3318,8 @@ TEST_F(StoreOnlyAdoptionTest, AdoptionCostBenchmark) {
                 BasicBlock* cached = cache.insert(decode(a));
                 CompiledBlock* cb = jit.compile(*cached);
                 ASSERT_NE(cb, nullptr);
-                const bool baked = cb->decoded_owner != nullptr || cb->delegate_insns != nullptr;
                 jit.publish_compiled_block(*cached, *cb);
-                (void)release_block_decoded(*cached, baked);
+                (void)release_block_decoded(*cached);
             }
             const u64 t1 = now_ns();
             const auto t = tstats::totals();
@@ -3357,8 +3371,8 @@ JitCompiler::ImageBlockInput linked_image_block(u64 addr, u64 target) {
 // A block entered through an intra-image link is never adopted in the process
 // that runs it, so the block that links to it carries its process-wide stubs
 // and memory helpers: adopting the entry block publishes them all. Without
-// this, a 256-bit load in the linked block called through a null helper slot
-// (gameoverlayrenderer64.dll under Steam: BLR X16 to 0).
+// this, a 256-bit load in the linked block calls through a null helper slot
+// (BLR X16 to 0).
 TEST(TranslationImageLayout, LinkedBlocksCarryTheirTargetsPrerequisites) {
     constexpr u64 kA = 0x140001000, kB = 0x140001010, kC = 0x140001020, kD = 0x140001030;
     std::vector<JitCompiler::ImageBlockInput> blocks;
@@ -4716,12 +4730,12 @@ TEST_F(VolatileMetadataImageTest, RelaxedAccessAcrossAHostPage) {
     timage::reset_for_test();
 }
 
-// VITREO_JIT_CALL_CONT_INLINE vs the translation store (Steam CEF renderers:
-// SIGILL inside the JIT arena). A store hit runs finalize_code() before
-// compile_reset_emit_state(), and used to do it with the inline CALL
-// continuations the previous fresh compile on that thread left behind: it
-// filed them as fail-closed sites at those word offsets of the ADOPTED block,
-// and the next link-generation bump wrote `B stub` into unrelated code.
+// VITREO_JIT_CALL_CONT_INLINE vs the translation store. A store hit runs
+// finalize_code() before compile_reset_emit_state(), so it must first drop the
+// inline CALL continuations the previous fresh compile on that thread left
+// behind. Otherwise they are filed as fail-closed sites at those word offsets
+// of the adopted block, and the next link-generation bump writes `B stub` into
+// unrelated code (a SIGILL inside the JIT arena).
 //   outer: call f ; mov rdx,rax ; add rdx,1 ; jmp x      f: mov eax,7 ; ret
 TEST_F(StoreOnlyAdoptionTest, StoreHitDoesNotInheritInlineContinuationSites) {
     using vitreo::cpu::jit::test::ScopedEnvironmentFlag;

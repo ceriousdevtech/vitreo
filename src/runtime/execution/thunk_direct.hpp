@@ -134,6 +134,27 @@ extern std::atomic<int> g_direct_crossing_allowed;  // -1 not yet decided
     winapi::Marshaler& marshaler,
     CrossingThread& thread);
 
+/// The in-chain crossing of a 32-bit caller for DirectHandler::leaf: the call
+/// and its RET, and nothing around them. False: the call was not made and
+/// nothing has changed.
+[[nodiscard]] bool try_leaf_direct_thunk(
+    const winapi::DirectThunk& direct,
+    cpu::CpuState& cpu,
+    GuestMemory& memory,
+    winapi::Marshaler& marshaler,
+    CrossingThread& thread);
+
+/// The same for a direct entry with a brief form (DirectHandler::brief), if
+/// that takes the call now. False: it declined and nothing has happened;
+/// run_direct_thunk serves the crossing. True: @p result is its outcome.
+[[nodiscard]] bool try_brief_direct_thunk(
+    const winapi::DirectThunk& direct,
+    cpu::CpuState& cpu,
+    GuestMemory& memory,
+    winapi::Marshaler& marshaler,
+    CrossingThread& thread,
+    DirectThunkResult& result);
+
 /// Direct crossings the calling thread has made while counting was on.
 [[nodiscard]] u64 direct_thunk_crossings_this_thread() noexcept;
 /// Tests: count crossings in direct_thunk_crossings_this_thread (off by

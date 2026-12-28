@@ -713,8 +713,8 @@ void submit_from_another_thread(GraphicsBackendDevice& device,
 // what the pass stored so far (never re-running its clear), counting into
 // the pass's occlusion slot: the left half (2048 samples) and the next
 // quarter (1024) are drawn and counted, and the last quarter keeps the
-// clear the pass's BeginPass loaded. With Reset visibility (the macOS 13
-// path, forced) a second encoder replaces the value at its offset, so each
+// clear the pass's BeginPass loaded. With Reset visibility (the path before
+// macOS 26, forced) a second encoder replaces the value at its offset, so each
 // reopened encoder counts into a carry slot added in when its list
 // completes: the count is the same 3072.
 TEST(OcclusionGpu, DrawsSplitFromTheirPassByAnotherThreadsSubmitsAreRenderedAndCounted) {

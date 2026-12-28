@@ -39,6 +39,7 @@
 #include "winapi/system/powrprof/powrprof.hpp"
 #include "winapi/networking/sensapi/sensapi.hpp"
 #include "winapi/networking/secur32/secur32.hpp"
+#include "winapi/ui/msctf/tsf.hpp"
 
 #include <cstdio>
 #include <mutex>
@@ -304,7 +305,7 @@ void register_xml_and_graphics_services(RuntimeContext& ctx) {
                 if (winapi::OlePictureManager::is_std_picture_clsid(clsid) ||
                     winapi::OlePictureManager::is_std_font_clsid(clsid))
                     return ctx.oleaut32_mgr.pictures().get_class_object(m, clsid, iid, out);
-                return std::nullopt;
+                return winapi::tsf_get_class_object(*winapi::tsf_of(ctx.com_mgr), m, clsid, iid, out);
             });
 
         ctx.com_mgr.set_external_class_factory(
@@ -332,6 +333,11 @@ void register_xml_and_graphics_services(RuntimeContext& ctx) {
                     // diagnostics point at the right thing.
                     if (ppv != 0) (void)m.write_ptr(ppv, 0);
                     return vitreo::u32{0x80040111u}; // CLASS_E_CLASSNOTAVAILABLE
+                }
+                // msctf's classes only have an in-process server (CLSCTX_INPROC_SERVER).
+                if ((m.arg32(2) & 1u) != 0) {
+                    return winapi::tsf_create_instance(*winapi::tsf_of(ctx.com_mgr), m, clsid,
+                                                       m.arg_ptr(1), iid, ppv);
                 }
                 return std::nullopt;
             });

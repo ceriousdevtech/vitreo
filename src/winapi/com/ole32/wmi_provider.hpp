@@ -30,7 +30,14 @@ struct WmiSnapshot {
     std::vector<wmi::WmiInstance> instances;
 };
 
-/// CoCreateInstance(CLSID_WbemLocator). @p claimed is false for any other CLSID.
+/// Whether @p clsid is one of wbemprox.dll's locators: CLSID_WbemLocator,
+/// CLSID_WbemAdministrativeLocator, CLSID_WbemAuthenticatedLocator or
+/// CLSID_WbemUnauthenticatedLocator (WbemCli.h). Windows 11 gives the same
+/// IWbemLocator for each: same contexts, same ConnectServer, same instances
+/// (tools/oracle_probe/wmi_locator_classes_probe.c).
+[[nodiscard]] bool is_wbem_locator_class(const Guid& clsid) noexcept;
+
+/// CoCreateInstance of a locator class. @p claimed is false for any other CLSID.
 [[nodiscard]] u32 wmi_co_create_instance(ComCoreManager& mgr, Marshaler& m, const Guid& clsid,
                                          const Guid& iid, GuestAddr outer, GuestAddr ppv,
                                          bool& claimed);

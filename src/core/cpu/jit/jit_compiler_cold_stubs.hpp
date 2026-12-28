@@ -305,9 +305,14 @@
         /// saved and restored HERE rather than around every inline store.
         bool  spill_nzcv = false;
         /// Emitted by emit_linear_store_checked(), so the stub knows the byte
-        /// in W5 is the per-host-page check byte and can serve the
+        /// in `check_reg` is the per-host-page check byte and can serve the
         /// write-watch-only case without a helper call.
         bool  checked = false;
+        u8    check_reg = 5;
+        /// The site read its first byte's check byte only and leaves a
+        /// crossing to its release store's alignment fault: the stub carries
+        /// the variant the fault handler redirects it to.
+        bool  crossing_variant = false;
         /// A Tier 1 flag record this store's guest instruction elided, to be
         /// republished before the write helper can raise. Inactive normally.
         StubFlagReplay replay{};

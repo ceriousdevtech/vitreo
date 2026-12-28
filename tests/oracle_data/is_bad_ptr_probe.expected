@@ -1,0 +1,212 @@
+== second page RESERVED
+IsBadReadPtr in = 1
+IsBadReadPtr in, again = 1
+IsBadReadPtr up to = 0
+IsBadReadPtr across = 1
+IsBadWritePtr in = 1
+IsBadWritePtr in, again = 1
+IsBadWritePtr up to = 0
+IsBadWritePtr across = 1
+IsBadHugeReadPtr in = 1
+IsBadHugeWritePtr in = 1
+IsBadCodePtr in = 1
+IsBadStringPtrA in = 1
+IsBadStringPtrA in, again = 1
+IsBadStringPtrA up to = 0
+IsBadStringPtrA across = 1
+IsBadStringPtrW in = 1
+IsBadStringPtrW up to = 0
+IsBadStringPtrW across = 1
+== second page NOACCESS
+IsBadReadPtr in = 1
+IsBadReadPtr in, again = 1
+IsBadReadPtr up to = 0
+IsBadReadPtr across = 1
+IsBadWritePtr in = 1
+IsBadWritePtr in, again = 1
+IsBadWritePtr up to = 0
+IsBadWritePtr across = 1
+IsBadHugeReadPtr in = 1
+IsBadHugeWritePtr in = 1
+IsBadCodePtr in = 1
+IsBadStringPtrA in = 1
+IsBadStringPtrA in, again = 1
+IsBadStringPtrA up to = 0
+IsBadStringPtrA across = 1
+IsBadStringPtrW in = 1
+IsBadStringPtrW up to = 0
+IsBadStringPtrW across = 1
+== second page READONLY
+IsBadReadPtr in = 0
+IsBadReadPtr in, again = 0
+IsBadReadPtr up to = 0
+IsBadReadPtr across = 0
+IsBadWritePtr in = 1
+IsBadWritePtr in, again = 1
+IsBadWritePtr up to = 0
+IsBadWritePtr across = 1
+IsBadHugeReadPtr in = 0
+IsBadHugeWritePtr in = 1
+IsBadCodePtr in = 0
+IsBadStringPtrA in = 0
+IsBadStringPtrA in, again = 0
+IsBadStringPtrA up to = 0
+IsBadStringPtrA across = 0
+IsBadStringPtrW in = 0
+IsBadStringPtrW up to = 0
+IsBadStringPtrW across = 0
+== second page READWRITE
+IsBadReadPtr in = 0
+IsBadReadPtr in, again = 0
+IsBadReadPtr up to = 0
+IsBadReadPtr across = 0
+IsBadWritePtr in = 0
+IsBadWritePtr in, again = 0
+IsBadWritePtr up to = 0
+IsBadWritePtr across = 0
+IsBadHugeReadPtr in = 0
+IsBadHugeWritePtr in = 0
+IsBadCodePtr in = 0
+IsBadStringPtrA in = 0
+IsBadStringPtrA in, again = 0
+IsBadStringPtrA up to = 0
+IsBadStringPtrA across = 0
+IsBadStringPtrW in = 0
+IsBadStringPtrW up to = 0
+IsBadStringPtrW across = 0
+== second page EXECUTE
+IsBadReadPtr in = 0
+IsBadReadPtr in, again = 0
+IsBadReadPtr up to = 0
+IsBadReadPtr across = 0
+IsBadWritePtr in = 1
+IsBadWritePtr in, again = 1
+IsBadWritePtr up to = 0
+IsBadWritePtr across = 1
+IsBadHugeReadPtr in = 0
+IsBadHugeWritePtr in = 1
+IsBadCodePtr in = 0
+IsBadStringPtrA in = 0
+IsBadStringPtrA in, again = 0
+IsBadStringPtrA up to = 0
+IsBadStringPtrA across = 0
+IsBadStringPtrW in = 0
+IsBadStringPtrW up to = 0
+IsBadStringPtrW across = 0
+== second page EXECUTE_READ
+IsBadReadPtr in = 0
+IsBadReadPtr in, again = 0
+IsBadReadPtr up to = 0
+IsBadReadPtr across = 0
+IsBadWritePtr in = 1
+IsBadWritePtr in, again = 1
+IsBadWritePtr up to = 0
+IsBadWritePtr across = 1
+IsBadHugeReadPtr in = 0
+IsBadHugeWritePtr in = 1
+IsBadCodePtr in = 0
+IsBadStringPtrA in = 0
+IsBadStringPtrA in, again = 0
+IsBadStringPtrA up to = 0
+IsBadStringPtrA across = 0
+IsBadStringPtrW in = 0
+IsBadStringPtrW up to = 0
+IsBadStringPtrW across = 0
+== second page EXECUTE_READWRITE
+IsBadReadPtr in = 0
+IsBadReadPtr in, again = 0
+IsBadReadPtr up to = 0
+IsBadReadPtr across = 0
+IsBadWritePtr in = 0
+IsBadWritePtr in, again = 0
+IsBadWritePtr up to = 0
+IsBadWritePtr across = 0
+IsBadHugeReadPtr in = 0
+IsBadHugeWritePtr in = 0
+IsBadCodePtr in = 0
+IsBadStringPtrA in = 0
+IsBadStringPtrA in, again = 0
+IsBadStringPtrA up to = 0
+IsBadStringPtrA across = 0
+IsBadStringPtrW in = 0
+IsBadStringPtrW up to = 0
+IsBadStringPtrW across = 0
+== second page GUARD
+IsBadReadPtr in = 1
+  protection 104 -> 4
+IsBadReadPtr in, again = 0
+IsBadReadPtr up to = 0
+IsBadReadPtr across = 1
+IsBadWritePtr in = 1
+  protection 104 -> 4
+IsBadWritePtr in, again = 0
+IsBadWritePtr up to = 0
+IsBadWritePtr across = 1
+IsBadHugeReadPtr in = 1
+  protection 104 -> 4
+IsBadHugeWritePtr in = 1
+  protection 104 -> 4
+IsBadCodePtr in = 1
+  protection 104 -> 4
+IsBadStringPtrA in = 1
+  protection 104 -> 4
+IsBadStringPtrA in, again = 0
+IsBadStringPtrA up to = 0
+IsBadStringPtrA across = 1
+IsBadStringPtrW in = 1
+  protection 104 -> 4
+IsBadStringPtrW up to = 0
+IsBadStringPtrW across = 1
+== second page GUARD_READONLY
+IsBadReadPtr in = 1
+  protection 102 -> 2
+IsBadReadPtr in, again = 0
+IsBadReadPtr up to = 0
+IsBadReadPtr across = 1
+IsBadWritePtr in = 1
+  protection 102 -> 2
+IsBadWritePtr in, again = 1
+IsBadWritePtr up to = 0
+IsBadWritePtr across = 1
+IsBadHugeReadPtr in = 1
+  protection 102 -> 2
+IsBadHugeWritePtr in = 1
+  protection 102 -> 2
+IsBadCodePtr in = 1
+  protection 102 -> 2
+IsBadStringPtrA in = 1
+  protection 102 -> 2
+IsBadStringPtrA in, again = 0
+IsBadStringPtrA up to = 0
+IsBadStringPtrA across = 1
+IsBadStringPtrW in = 1
+  protection 102 -> 2
+IsBadStringPtrW up to = 0
+IsBadStringPtrW across = 1
+== ranges
+IsBadReadPtr NULL 0 = 0
+IsBadReadPtr NULL 1 = 1
+IsBadWritePtr NULL 0 = 0
+IsBadWritePtr NULL 1 = 1
+IsBadCodePtr NULL = 1
+IsBadStringPtrA NULL 0 = 0
+IsBadStringPtrA NULL 1 = 1
+IsBadStringPtrW NULL 0 = 0
+IsBadStringPtrW NULL 1 = 1
+IsBadReadPtr bad page 0 = 0
+IsBadWritePtr bad page 0 = 0
+IsBadStringPtrA bad page 0 = 0
+IsBadReadPtr past the end of the address space = 1
+IsBadWritePtr past the end of the address space = 1
+IsBadReadPtr -1 1 = 1
+IsBadReadPtr 0x10 1 = 1
+IsBadStringPtrA ends before the bad page = 0
+IsBadStringPtrA ends before the bad page, no limit = 0
+IsBadStringPtrA runs into the bad page, no limit = 1
+IsBadStringPtrW ends before the bad page = 0
+IsBadStringPtrW ends before the bad page, no limit = 0
+IsBadStringPtrW runs into the bad page, no limit = 1
+IsBadStringPtrW half a character in the bad page = 1
+IsBadReadPtr main = 0
+IsBadWritePtr main = 1
+IsBadCodePtr main = 0

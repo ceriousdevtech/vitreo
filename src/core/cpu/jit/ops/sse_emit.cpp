@@ -285,7 +285,6 @@ void JitCompiler::emit_vec_store_span(u8 addr_reg, u32 lo_off, u32 hi_off,
     emit_vector_tso_fence();
     if (width > 16) emit(arm64::stp_q_off(0, 1, REG_SCRATCH3, 0));
     else emit(arm64::str_q_uoff(0, REG_SCRATCH3, 0));
-    emit_mark_write_watch(9, last);
     const u32 b_done = static_cast<u32>(m_code_buf.size());
     emit(0);
 

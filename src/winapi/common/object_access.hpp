@@ -5,6 +5,8 @@
 #include <vector>
 #include <optional>
 #include <cstring>
+#include <string>
+#include <string_view>
 #include "winapi/common/object_access_constants.hpp"
 namespace vitreo::winapi::object_access {
 struct Sid { std::vector<u8> bytes; u32 attributes{}; };
@@ -35,6 +37,13 @@ struct Descriptor {
     u32 label_policy{};
     /// The SACL holds SYSTEM_AUDIT/ALARM ACEs (no effect on access).
     bool has_audit{};
+    /// The creator passed a descriptor, or one was set later. An unnamed
+    /// event, mutex, semaphore, timer or section has a descriptor only then
+    /// (duplicate_handle_access_probe denied[*]).
+    bool supplied{};
+    /// The object was reached by name in another process, which did not hand
+    /// its descriptor over: what it grants is not known here.
+    bool unknown{};
 };
 enum class Result { Granted, Denied, Unsupported, Invalid };
 inline u32 word(std::span<const u8> b, usize at) {
@@ -94,6 +103,71 @@ inline bool valid_acl(std::span<const u8> acl,u32* used=nullptr) {
     }
     if(used)*used=offset;
     return true;
+}
+/// A descriptor as bytes, for shared memory and for handles that travel to
+/// another process.
+struct EncodedDescriptorHeader { u32 owner_size, label_rid, label_policy, flags; };
+enum EncodedDescriptorFlag : u32 {
+    kEncodedDacl = 1, kEncodedLabel = 2, kEncodedAudit = 4, kEncodedUnsupportedSacl = 8,
+    kEncodedSupplied = 16, kEncodedUnknown = 32,
+};
+inline std::vector<u8> encode_descriptor(const Descriptor& sd) {
+    const EncodedDescriptorHeader header{static_cast<u32>(sd.owner.size()), sd.label_rid, sd.label_policy,
+        (sd.dacl ? kEncodedDacl : 0u) | (sd.has_label ? kEncodedLabel : 0u) |
+        (sd.has_audit ? kEncodedAudit : 0u) | (sd.unsupported_sacl ? kEncodedUnsupportedSacl : 0u) |
+        (sd.supplied ? kEncodedSupplied : 0u) | (sd.unknown ? kEncodedUnknown : 0u)};
+    std::vector<u8> out(sizeof(header));
+    std::memcpy(out.data(), &header, sizeof(header));
+    out.insert(out.end(), sd.owner.begin(), sd.owner.end());
+    if (sd.dacl) out.insert(out.end(), sd.dacl->begin(), sd.dacl->end());
+    return out;
+}
+[[nodiscard]] inline bool decode_descriptor(std::span<const u8> source, Descriptor& sd) {
+    EncodedDescriptorHeader header{};
+    if (source.size() < sizeof(header)) return false;
+    std::memcpy(&header, source.data(), sizeof(header));
+    source = source.subspan(sizeof(header));
+    if (header.owner_size > source.size()) return false;
+    const auto owner = source.first(header.owner_size);
+    sd.owner.assign(owner.begin(), owner.end());
+    source = source.subspan(header.owner_size);
+    if (header.flags & kEncodedDacl) sd.dacl.emplace(source.begin(), source.end());
+    sd.has_label = (header.flags & kEncodedLabel) != 0;
+    sd.has_audit = (header.flags & kEncodedAudit) != 0;
+    sd.unsupported_sacl = (header.flags & kEncodedUnsupportedSacl) != 0;
+    sd.supplied = (header.flags & kEncodedSupplied) != 0;
+    sd.unknown = (header.flags & kEncodedUnknown) != 0;
+    sd.label_rid = header.label_rid;
+    sd.label_policy = header.label_policy;
+    return true;
+}
+/// The same as text ("" for an object that has nothing of its own to tell),
+/// the form a transfer descriptor between processes carries.
+inline std::string descriptor_text(const Descriptor& sd) {
+    if (!sd.supplied && !sd.unknown) return {};
+    static constexpr char kDigits[] = "0123456789abcdef";
+    std::string out;
+    for (const u8 byte : encode_descriptor(sd)) {
+        out.push_back(kDigits[byte >> 4]);
+        out.push_back(kDigits[byte & 15]);
+    }
+    return out;
+}
+[[nodiscard]] inline bool descriptor_from_text(std::string_view text, Descriptor& sd) {
+    if (text.empty()) return true;
+    if (text.size() % 2 != 0) return false;
+    auto digit = [](char c) -> i32 {
+        if (c >= '0' && c <= '9') return c - '0';
+        if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+        return -1;
+    };
+    std::vector<u8> bytes(text.size() / 2);
+    for (usize i = 0; i < bytes.size(); ++i) {
+        const i32 high = digit(text[2 * i]), low = digit(text[2 * i + 1]);
+        if (high < 0 || low < 0) return false;
+        bytes[i] = static_cast<u8>(high * 16 + low);
+    }
+    return decode_descriptor(bytes, sd);
 }
 inline u32 map_generic(u32 mask,u32 all,u32 read,u32 write,u32 execute) {
     u32 out=mask & ~(sync_access::GENERIC_READ|sync_access::GENERIC_WRITE|sync_access::GENERIC_EXECUTE|sync_access::GENERIC_ALL);

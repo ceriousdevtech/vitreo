@@ -177,7 +177,7 @@ usize VirtualQueryManager::virtual_query(u64 address,
                 info.region_size = image_run_end - page_base;
                 info.type = MEM_IMAGE;
             } else {
-                const auto at = m_modules->module_for_address(
+                const auto at = m_modules->module_image_for_address(
                     static_cast<GuestAddr>(page_base));
                 if (at.info != nullptr) {
                     // Loaded PE without protection_runs (synthetic / bare
@@ -529,7 +529,7 @@ static void impl_VirtualAlloc2(Marshaler& m, VirtualMemoryManager& vmm) {
 
     // MEM_RESET / MEM_RESET_UNDO stand alone and share VirtualAlloc's
     // contract, including its errors (mem_reset_probe: identical through both
-    // entry points). Chromium's DiscardSystemPages reaches this with 8 GiB of
+    // entry points). A browser engine's allocator reaches this with 8 GiB of
     // reserved NOACCESS pool after DiscardVirtualMemory refuses non-RW pages.
     if (allocation_type == MEM_RESET || allocation_type == MEM_RESET_UNDO) {
         const u64 result =

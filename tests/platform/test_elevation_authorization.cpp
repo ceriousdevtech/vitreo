@@ -20,7 +20,8 @@ TEST(ElevationAuthorizationTest, RejectsForgedCredentialWithoutInteraction) {
 
 // Capsule elevation is granted without a host prompt: authorize() returns at
 // once with a credential that validates, so a guest thread asking for
-// elevation (Steam's install script on every Play) is never parked on a UI.
+// elevation (a launcher that runs an install script before every start of a
+// program, for one) is never parked on a UI.
 TEST(ElevationAuthorizationTest, AuthorizesWithoutInteractionAndCredentialValidates) {
     auto authorizer = create_elevation_authorizer();
     ASSERT_NE(authorizer, nullptr);

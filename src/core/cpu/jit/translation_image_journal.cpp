@@ -33,7 +33,7 @@ struct FileHeader {
     TableHeader identity{};
     u64 mac{0};
 };
-static_assert(sizeof(FileHeader) == 104);
+static_assert(sizeof(FileHeader) == 112);
 
 struct FrameHeader {
     u32 magic{kFrameMagic};

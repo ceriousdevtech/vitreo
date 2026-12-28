@@ -119,7 +119,10 @@ std::optional<Win32FullPath> win32_full_path(std::string_view in,
 
     // Collapse separators, then apply "." / "..". The final segment loses
     // trailing periods and spaces (gfp_trailing_dots_spaces "foo. ." ->
-    // "foo"); inner segments keep them (gfp_trailing_dots_dir "a..").
+    // "foo"). A segment with a separator behind it loses one period that
+    // follows anything but another period (full_path_inner_dots_probe
+    // "a.\b" -> "a\b", "a.. .\b" -> "a.. \b") and keeps the rest
+    // (gfp_trailing_dots_dir "a..").
     const bool trailing_sep = !rest.empty() && rest.back() == '\\';
     std::vector<std::string> raw;
     usize pos = 0;
@@ -140,12 +143,15 @@ std::optional<Win32FullPath> win32_full_path(std::string_view in,
         }
     }
     std::vector<std::string> segs;
-    for (auto& s : raw) {
+    for (usize i = 0; i < raw.size(); ++i) {
+        std::string& s = raw[i];
         if (s == ".") continue;
         if (s == "..") {
             if (!segs.empty()) segs.pop_back();
             continue;
         }
+        const bool inner = trailing_sep || i + 1 < raw.size();
+        if (inner && s.size() > 1 && s.back() == '.' && s[s.size() - 2] != '.') s.pop_back();
         segs.push_back(std::move(s));
     }
 

@@ -173,7 +173,7 @@ TEST_F(SecurityStubsTest, RestrictedTokenPreservesObservableRestrictionState) {
     EXPECT_TRUE(m_stubs->token_is_restricted(restricted));
 
     // TokenSecurityAttributes (39): empty V1 header when none are set.
-    // x64 header is 16 bytes; pass is64 so the layout matches Chrome PE.
+    // The x64 header is 16 bytes; is64 asks for the layout of a 64-bit program.
     ASSERT_TRUE(m_stubs->get_token_information(
         restricted, 39, data, return_length, /*is64=*/true));
     ASSERT_GE(data.size(), 16u);

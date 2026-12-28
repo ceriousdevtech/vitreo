@@ -37,6 +37,76 @@ u32 DxbcTranslator::scan_temp_count(usize start_token) const {
     return count;
 }
 
+// The registers that every instruction reads and writes one component at a
+// time, as the DXIL lowering uses them, each with its components in use. As
+// variables of their own, a component that lives across a loop's iterations
+// is a scalar to Metal's compiler, which follows a counter in it and unrolls
+// the loop; a component of a vector it does not follow. Empty when a token
+// is not understood.
+std::map<u32, u32> DxbcTranslator::scan_lane_temps() const {
+    DxbcDecoder scan(m_container.bytecode.data(), m_container.bytecode.size());
+    std::map<u32, u32> lanes;
+    std::set<u32> whole;
+    const auto relative = [&](bool used, Sm4OperandType type, u32 index, u32 component) {
+        if (used && type == Sm4OperandType::Temp) lanes[index] |= 1u << (component & 3u);
+    };
+    if (!scan.has_tokens(2)) return {};
+    scan.set_position(2);
+    while (scan.has_tokens(1)) {
+        const usize position = scan.position();
+        const u32 token = scan.read_token();
+        const u32 opcode = token & 0x7FFu;
+        if (opcode == 53u) {  // CUSTOMDATA: its length is the next DWORD.
+            if (!scan.has_tokens(1)) return {};
+            const u32 length = scan.read_token();
+            if (length < 2u || !scan.has_tokens(length - 2u)) return {};
+            scan.skip_tokens(length - 2u);
+            continue;
+        }
+        const u32 length = scan.decode_instruction_length(token);
+        if (length == 0u || !scan.has_tokens(length - 1u)) return {};
+        const usize end = position + length;
+        const bool declaration = (opcode >= 88u && opcode <= 106u) ||
+                                 (opcode >= 143u && opcode <= 162u) ||
+                                 opcode == 206u;
+        if (!declaration) {
+            for (u32 extended = token; (extended >> 31) != 0u;) {
+                if (scan.position() >= end) return {};
+                extended = scan.read_token();
+            }
+            while (scan.position() < end) {
+                const u32 selection = scan.peek_token();
+                Sm4Operand operand;
+                if (!scan.decode_operand(operand) || scan.position() > end) {
+                    return {};
+                }
+                relative(operand.index0_relative, operand.index0_relative_type,
+                         operand.index0_relative_register,
+                         operand.index0_relative_component);
+                relative(operand.index1_relative, operand.relative_type,
+                         operand.relative_index0, operand.relative_component);
+                relative(operand.register_relative,
+                         operand.register_relative_type,
+                         operand.register_relative_register,
+                         operand.register_relative_component);
+                if (operand.type != Sm4OperandType::Temp) continue;
+                const u32 used = (selection & 0xFu) == 2u
+                    ? operand.write_mask
+                    : 1u << (operand.swizzle & 3u);
+                if ((selection & 3u) != 2u || std::popcount(used) != 1 ||
+                    ((selection & 0xFu) != 2u &&
+                     operand.swizzle != (operand.swizzle & 3u) * 0x55u)) {
+                    whole.insert(operand.index0);
+                }
+                lanes[operand.index0] |= used;
+            }
+        }
+        scan.set_position(end);
+    }
+    for (u32 index : whole) lanes.erase(index);
+    return lanes;
+}
+
 std::map<u32, DxbcTranslator::IndexableTempDecl> DxbcTranslator::scan_indexable_temps(
     usize start_token) const {
     // D3D10_SB_OPCODE_DCL_INDEXABLE_TEMP == 105. The three payload DWORDs

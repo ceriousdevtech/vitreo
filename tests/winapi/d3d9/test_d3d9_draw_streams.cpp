@@ -5,7 +5,9 @@
 #include "d3d9_test_fixture.hpp"
 
 #include <array>
+#include <cstring>
 #include <string>
+#include <vector>
 
 using namespace vitreo;
 using namespace vitreo::winapi;
@@ -80,6 +82,128 @@ TEST_F(D3D9ManagerTest, DrawIndexedPrimitiveUPSubmitsAndClearsIndices) {
                      {device, static_cast<u32>(SCRATCH_ADDR + 0x10)}),
               D3D_OK);
     EXPECT_EQ(memory_.read_u32(SCRATCH_ADDR + 0x10).value(), 0u);
+}
+
+TEST_F(D3D9ManagerTest, DrawsFromUserMemoryShareAnUploadBuffer) {
+    // Learn: "the application can immediately reuse the memory after calling
+    // DrawPrimitiveUP". Each draw reads its own copy, none of them waits for
+    // another, and none needs a buffer of its own.
+    const auto [factory, device] = create_device();
+    ASSERT_EQ(invoke(D3D9InterfaceId::Device, 89, {device, 0x002 | 0x040}),
+              D3D_OK);
+    ASSERT_EQ(invoke(D3D9InterfaceId::Device, 41, {device}), D3D_OK);
+    backend_.record.draw_delay_ms = 5;
+    constexpr u32 kDraws = 6;
+    const auto fill = [&](u8 value) {
+        const std::vector<u8> bytes(48, value);
+        return memory_.write_bytes(SCRATCH_ADDR + 0x100, bytes.data(),
+                                   bytes.size());
+    };
+    for (u32 i = 0; i < kDraws; ++i) {
+        ASSERT_TRUE(fill(static_cast<u8>(i + 1)).is_ok());
+        const u16 indices[3] = {static_cast<u16>(i), 1, 2};
+        ASSERT_TRUE(memory_
+                        .write_bytes(SCRATCH_ADDR + 0x200,
+                                     reinterpret_cast<const Byte*>(indices),
+                                     sizeof(indices))
+                        .is_ok());
+        ASSERT_EQ(invoke_queued(D3D9InterfaceId::Device, 84,
+                                {device, 4 /* TRIANGLELIST */, 0, 3, 1,
+                          static_cast<u32>(SCRATCH_ADDR + 0x200),
+                          D3DFMT_INDEX16,
+                          static_cast<u32>(SCRATCH_ADDR + 0x100), 16}),
+                  D3D_OK);
+        EXPECT_EQ(backend_.record.last_buffer_update_mode,
+                  ::vitreo::graphics::BufferWrite::NoOverwrite);
+    }
+    ASSERT_TRUE(fill(0xEE).is_ok());
+    EXPECT_LT(backend_.record.draws_finished.load(), kDraws);
+    ASSERT_EQ(invoke(D3D9InterfaceId::Device, 42, {device}), D3D_OK);
+    mgr_.d3d9_cs_flush();
+
+    ASSERT_EQ(backend_.record.draw_calls.size(), kDraws);
+    EXPECT_EQ(backend_.record.buffers_created, 2u);
+    for (u32 i = 0; i < kDraws; ++i) {
+        const auto& call = backend_.record.draw_calls[i];
+        const auto& vertices =
+            static_cast<const d3d9_test::TestBackendBuffer*>(call.vertex_buffer)
+                ->contents();
+        const auto& indices =
+            static_cast<const d3d9_test::TestBackendBuffer*>(call.index_buffer)
+                ->contents();
+        ASSERT_LE(call.vertex_buffer_offset + 48u, vertices.size());
+        EXPECT_EQ(call.vertex_buffer_offset % 4u, 0u);
+        for (u32 byte = 0; byte < 48; ++byte) {
+            ASSERT_EQ(vertices[call.vertex_buffer_offset + byte], i + 1) << byte;
+        }
+        const usize first = call.index_buffer_offset;
+        ASSERT_LE(first + 6u, indices.size());
+        EXPECT_EQ(indices[first], i);
+    }
+}
+
+TEST_F(D3D9ManagerTest, AFullUploadBufferIsReplacedNotReused) {
+    const auto [factory, device] = create_device();
+    ASSERT_EQ(invoke(D3D9InterfaceId::Device, 89, {device, 0x002 | 0x040}),
+              D3D_OK);
+    ASSERT_EQ(invoke(D3D9InterfaceId::Device, 41, {device}), D3D_OK);
+    // Three draws of 2 MiB: the third no longer fits the first buffer.
+    constexpr u32 kVertices = 3u * 43690u;
+    constexpr u32 kBytes = kVertices * 16u;
+    constexpr GuestAddr kSource = 0x30000000;
+    ASSERT_TRUE(
+        memory_.map_region(kSource, 0x200000, MemoryProtection::ReadWrite)
+            .is_ok());
+    backend_.record.draw_delay_ms = 5;
+    for (u32 i = 0; i < 3; ++i) {
+        const std::vector<u8> bytes(kBytes, static_cast<u8>(i + 1));
+        ASSERT_TRUE(
+            memory_.write_bytes(kSource, bytes.data(), bytes.size()).is_ok());
+        ASSERT_EQ(invoke_queued(D3D9InterfaceId::Device, 83,
+                                {device, 4 /* TRIANGLELIST */, kVertices / 3,
+                          static_cast<u32>(kSource), 16}),
+                  D3D_OK);
+    }
+    ASSERT_EQ(invoke(D3D9InterfaceId::Device, 42, {device}), D3D_OK);
+    mgr_.d3d9_cs_flush();
+    ASSERT_EQ(backend_.record.draw_calls.size(), 3u);
+    EXPECT_EQ(backend_.record.buffers_created, 2u);
+    const auto& calls = backend_.record.draw_calls;
+    EXPECT_EQ(calls[0].vertex_buffer, calls[1].vertex_buffer);
+    EXPECT_NE(calls[0].vertex_buffer, calls[2].vertex_buffer);
+    EXPECT_EQ(calls[2].vertex_buffer_offset, 0u);
+}
+
+TEST_F(D3D9ManagerTest, AnIndexedFanFromUserMemoryDrawsItsTriangles) {
+    const auto [factory, device] = create_device();
+    ASSERT_EQ(invoke(D3D9InterfaceId::Device, 89, {device, 0x002 | 0x040}),
+              D3D_OK);
+    alignas(4) u8 verts[16 * 8]{};
+    ASSERT_TRUE(memory_.write_bytes(SCRATCH_ADDR + 0x100, verts, sizeof(verts))
+                    .is_ok());
+    const u16 fan[5] = {7, 3, 1, 4, 6};
+    ASSERT_TRUE(memory_
+                    .write_bytes(SCRATCH_ADDR + 0x200,
+                                 reinterpret_cast<const Byte*>(fan), sizeof(fan))
+                    .is_ok());
+    ASSERT_EQ(invoke(D3D9InterfaceId::Device, 41, {device}), D3D_OK);
+    ASSERT_EQ(invoke(D3D9InterfaceId::Device, 84,
+                     {device, 6 /* TRIANGLEFAN */, 0, 8, 3,
+                      static_cast<u32>(SCRATCH_ADDR + 0x200), D3DFMT_INDEX16,
+                      static_cast<u32>(SCRATCH_ADDR + 0x100), 16}),
+              D3D_OK);
+    ASSERT_EQ(invoke(D3D9InterfaceId::Device, 42, {device}), D3D_OK);
+    ASSERT_EQ(backend_.record.draw_calls.size(), 1u);
+    const auto& call = backend_.record.draw_calls.front();
+    ASSERT_EQ(call.index_count, 9u);
+    const auto& bytes =
+        static_cast<const d3d9_test::TestBackendBuffer*>(call.index_buffer)
+            ->contents();
+    std::array<u16, 9> list{};
+    const usize first = call.index_buffer_offset;
+    ASSERT_LE(first + sizeof(list), bytes.size());
+    std::memcpy(list.data(), bytes.data() + first, sizeof(list));
+    EXPECT_EQ(list, (std::array<u16, 9>{7, 3, 1, 7, 1, 4, 7, 4, 6}));
 }
 
 TEST_F(D3D9ManagerTest, DrawPrimitiveUPIgnoresExtraStreamBindings) {
@@ -370,6 +494,35 @@ TEST_F(D3D9ManagerTest, DrawPrimitiveMultiStreamVertexDeclaration) {
     EXPECT_EQ(desc.vertex_stride, 12u);
     EXPECT_EQ(desc.vertex_buffer_strides[0], 12u);
     EXPECT_EQ(desc.vertex_buffer_strides[1], 8u);
+    EXPECT_FALSE(desc.vertex_buffer_constant[1]);
+
+    // A buffer bound with stride 0 gives every vertex the data at the offset.
+    // Windows accepts it (d3d8_contract_probe: SetStreamSource.stride0, and
+    // GetStreamSource gives the 0 back).
+    ASSERT_EQ(invoke(D3D9InterfaceId::Device, 100,
+                     {device, 1, texcoords, 8, 0}),
+              D3D_OK);
+    ASSERT_EQ(invoke(D3D9InterfaceId::Device, 101,
+                     {device, 1, static_cast<u32>(SCRATCH_ADDR + 0x210),
+                      static_cast<u32>(SCRATCH_ADDR + 0x214),
+                      static_cast<u32>(SCRATCH_ADDR + 0x218)}),
+              D3D_OK);
+    EXPECT_EQ(memory_.read_u32(SCRATCH_ADDR + 0x210).value(), texcoords);
+    EXPECT_EQ(memory_.read_u32(SCRATCH_ADDR + 0x214).value(), 8u);
+    EXPECT_EQ(memory_.read_u32(SCRATCH_ADDR + 0x218).value(), 0u);
+    EXPECT_EQ(invoke(D3D9InterfaceId::Device, 81,
+                     {device, 4 /* TRIANGLELIST */, 0, 1}),
+              D3D_OK);
+    ASSERT_EQ(backend_.record.draws, 2u);
+    const auto& constant = backend_.record.last_pipeline_desc;
+    EXPECT_FALSE(constant.vertex_buffer_constant[0]);
+    EXPECT_TRUE(constant.vertex_buffer_constant[1]);
+    EXPECT_EQ(constant.vertex_buffer_strides[1], 8u);
+    EXPECT_EQ(backend_.record.draw_calls.back().vertex_buffer_offsets[1], 8u);
+
+    // A stream without a buffer keeps whatever stride it is given.
+    EXPECT_EQ(invoke(D3D9InterfaceId::Device, 100, {device, 1, 0, 0, 8}),
+              D3D_OK);
 
     EXPECT_EQ(invoke(D3D9InterfaceId::Device, 42, {device}), D3D_OK);
 }

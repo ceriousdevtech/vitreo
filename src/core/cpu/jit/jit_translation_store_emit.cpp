@@ -342,6 +342,7 @@ bool JitCompiler::restore_emission(const BasicBlock& block,
     m_block_terminal_opcode = in.terminal_opcode;
     m_stack_entry_load_proof = in.stack_entry_load_proof;
     m_has_predecoded_delegate = false;
+    m_delegate_sites.clear();
     m_branch_reach_exceeded = false;
     m_block_start_addr = block.start_addr;
     m_block_is_64bit = block.is_64bit;
@@ -432,7 +433,7 @@ CompiledBlock* JitCompiler::compile_stored(GuestAddr addr, bool is_64bit, BasicB
     // compiles of a block this process already holds.
     if (n == 0 || TranslationStore::seen(addr)) return nullptr;
     const bool timing = tstats::timing();
-    m_direct_given_up = m_cfg.linear64_jit_view && direct_access_given_up();
+    m_direct_given_up = m_cfg.jit_view() && direct_access_given_up();
     // Only a record of the page's own state can match (ts_name_code).
     GuestImageIdentity image{};
     const bool unpacked = m_memory.images().pages_at(addr, 1, image) ==

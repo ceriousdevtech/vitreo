@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT vs Interpreter parity tests -- 64-bit long mode (CPU-048): BSWAP, CMOVcc,
+// JIT vs Interpreter parity tests -- 64-bit long mode: BSWAP, CMOVcc,
 // PUSH imm, shifts, SETcc and ROL/ROR.
 
 #include "jit_parity_64_fixture.hpp"
@@ -136,10 +136,10 @@ TEST_F(JitParity64Test, CmovnzR64Taken) {
 // read but the condition is the one live at the instruction, and EFLAGS are
 // unaffected.
 //
-// This is the MSVC small-string-optimization shape that faulted Steam's
-// bootstrapper: CMP R15, 0x10 / CMOVAE RAX, [RBP+0x30] picks the heap pointer
-// only when capacity >= 16, and taking it at capacity 15 hands the following
-// store a buffer's worth of characters as its base address.
+// This is the MSVC small-string-optimization shape: CMP R15, 0x10 /
+// CMOVAE RAX, [RBP+0x30] picks the heap pointer only when capacity >= 16, and
+// taking it at capacity 15 hands the following store a buffer's worth of
+// characters as its base address.
 TEST_F(JitParity64Test, CmovaeR64MemSourceNotTaken) {
     ASSERT_TRUE(m_memory->write_u64(0x2030, 0x4141414141414165ull).is_ok());
     u8 code[] = {

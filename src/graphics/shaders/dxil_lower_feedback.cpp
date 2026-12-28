@@ -34,7 +34,7 @@
 ///  - Array slice: round_ne(c2); outside the array nothing is recorded (as
 ///    the RTX 4080 SUPER does; WARP clamps the slice).
 /// The clamp operand is not applied: both measured implementations
-/// (winoracle-gpu, the NVIDIA one, and WARP; d3d12_a41_feedback_probe
+/// (an RTX 4080 SUPER and WARP; d3d12_a41_feedback_probe
 /// "grad min clamp 3", "ps clamp 4 min", "ps bias 0.5 clamp 3 min") record
 /// the unclamped mips.
 ///

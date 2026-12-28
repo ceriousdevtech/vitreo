@@ -48,6 +48,13 @@ constexpr u32 WAIT_TIMEOUT        = 0x00000102;
 constexpr u32 WAIT_FAILED         = 0xFFFFFFFF;
 constexpr u32 INFINITE_WAIT       = 0xFFFFFFFF;
 
+/// When a wait of @p milliseconds that starts now times out.
+[[nodiscard]] inline std::chrono::steady_clock::time_point timeout_end(
+    u32 milliseconds) noexcept {
+    return end_on_timer_tick(std::chrono::steady_clock::now() +
+                             std::chrono::milliseconds(milliseconds));
+}
+
 // =============================================================================
 // Critical Section (guest-side structure, host-backed by mutex)
 // =============================================================================
@@ -172,6 +179,8 @@ struct SyncEvent {
     /// True when the handle was created by CreateWaitableTimer*: SetEvent /
     /// ResetEvent / PulseEvent must fail with ERROR_INVALID_HANDLE.
     bool waitable_timer{false};
+    /// CREATE_WAITABLE_TIMER_HIGH_RESOLUTION.
+    bool high_resolution_timer{false};
     // Also used by pending I/O references, which outlive a handle or manager.
     // Promotion must hold this lock while replacing the native backend.
     std::mutex backend_mutex;
@@ -182,6 +191,7 @@ struct SyncSemaphore {
     std::shared_ptr<ipc::SharedSyncObject> shared;
     std::string name;
     std::string transfer_name;
+    object_access::Descriptor security;
 };
 
 // =============================================================================
@@ -256,7 +266,6 @@ public:
     void wake_condition_variable(GuestAddr cv_addr);
     void wake_all_condition_variable(GuestAddr cv_addr);
 
-    void initialize_srw_lock(GuestAddr lock_addr);
     void acquire_srw_lock_exclusive(GuestAddr lock_addr);
     [[nodiscard]] bool try_acquire_srw_lock_exclusive(GuestAddr lock_addr);
     void release_srw_lock_exclusive(GuestAddr lock_addr);
@@ -363,6 +372,9 @@ public:
     /// @p h is not a waitable timer.
     bool reset_waitable_timer(Handle h, SyncTraceContext trace = {});
     [[nodiscard]] bool is_waitable_timer(Handle h) const;
+    /// CREATE_WAITABLE_TIMER_HIGH_RESOLUTION for a timer just created.
+    void set_high_resolution_timer(Handle h);
+    [[nodiscard]] bool is_high_resolution_timer(Handle h) const;
     bool close_handle(Handle h);
     bool on_handle_close(Handle h, HandleType type) noexcept;
 
@@ -373,7 +385,8 @@ public:
     [[nodiscard]] Handle create_semaphore(i32 initial_count, i32 max_count,
                                           const std::string& name,
                                           bool inheritable = false,
-                                          u32 desired_access = 0x001F0003u);
+                                          u32 desired_access = 0x001F0003u,
+                                          const SecurityFactory& security_factory = {});
     [[nodiscard]] Handle open_semaphore(const std::string& name);
     [[nodiscard]] Handle open_semaphore(const std::string& name,
                                         u32 desired_access, bool inheritable);
@@ -549,8 +562,8 @@ public:
                                        u64& generation_in_out) {
         std::unique_lock<std::mutex> lk(m_apc_mutex);
         ++m_alertable_sleeps;
-        const bool woken = m_apc_cv.wait_for(
-            lk, std::chrono::milliseconds(milliseconds),
+        const bool woken = m_apc_cv.wait_until(
+            lk, timeout_end(milliseconds),
             [&] { return m_apc_generation != generation_in_out; });
         generation_in_out = m_apc_generation;
         if (woken) ++m_apc_early_wakes;
@@ -608,6 +621,8 @@ private:
         GuestAddr pfn{0};
         GuestAddr arg{0};
         u32 issuer_tid{0};
+        /// Expires on time whatever the timer resolution of the process.
+        bool on_time{false};
     };
     std::multimap<std::chrono::steady_clock::time_point, WaitableTimerArm>
         m_waitable_timer_queue;

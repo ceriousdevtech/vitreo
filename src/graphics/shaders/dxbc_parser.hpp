@@ -265,6 +265,8 @@ struct DxbcBindingDeclaration {
     [[nodiscard]] bool unbounded() const {
         return upper == kDxbcUnboundedRange;
     }
+    /// Texture1DArray, Texture2DArray, Texture2DMSArray or TextureCubeArray.
+    [[nodiscard]] bool array_texture() const { return dimension >= 7u && dimension <= 10u; }
     /// Registers in the range; kDxbcUnboundedRange when unbounded.
     [[nodiscard]] u32 count() const {
         return unbounded() ? kDxbcUnboundedRange : upper - lower + 1u;

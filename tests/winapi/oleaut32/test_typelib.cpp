@@ -151,7 +151,7 @@ TEST(TypeLibParse, Win64SysKindIsReported) {
 }
 
 TEST(TypeLibParse, IsProBeNtResolvesKnownInterfaceGuid) {
-    // Oracle: IsProBENT.tlb from the RCT3 InstallShield runtime. GUID
+    // Oracle: IsProBENT.tlb from an InstallShield runtime. GUID
     // {F4817E4B-04B6-11D3-8862-00C04F72F303} is ISetupServiceProvider at
     // typeinfo index 50 (hreftype 5000 / 0x64).
     const char* path = "/tmp/rct3-analysis/IsProBENT.tlb";

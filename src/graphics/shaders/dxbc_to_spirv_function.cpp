@@ -77,6 +77,7 @@ bool DxbcTranslator::emit_function() {
     emit_unpacked_vertex_input_stores();
     // Vertex pulling: every input register from the pull table.
     if (!emit_vertex_pull_prologue()) return false;
+    begin_vertex_record();
 
     // Raster emulation: the pixel's coverage before anything reads it.
     if (raster_emulated() && !emit_raster_emulation_prologue()) return false;

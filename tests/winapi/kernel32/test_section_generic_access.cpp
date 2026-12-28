@@ -11,6 +11,8 @@
 #include <gtest/gtest.h>
 #include <vitreo/common.hpp>
 #include <core/memory/guest_memory.hpp>
+#include "winapi/advapi32/security/object_security.hpp"
+#include "winapi/advapi32/security/security.hpp"
 #include <winapi/system/ntdll/error/error.hpp>
 #include <winapi/system/ntdll/object/handle.hpp>
 #include <winapi/system/ntdll/vm/file_mapping.hpp>
@@ -68,6 +70,15 @@ TEST_P(SectionGenericAccess, MatchesWindows) {
     GuestMemory memory;
     HandleTable handles;
     FileMappingManager mgr(handles, memory);
+    // Measured in an elevated session that held SeSecurityPrivilege enabled.
+    GuestElevationState elevated{true};
+    SecurityStubs stubs(handles, nullptr, &elevated);
+    Handle token = NULL_HANDLE;
+    u32 token_error = 0;
+    ASSERT_TRUE(stubs.open_process_token(static_cast<Handle>(-1), 0xF01FF, token, token_error));
+    bool all_assigned = false;
+    ASSERT_TRUE(stubs.adjust_token_privileges(token, false, {{8, 2}}, all_assigned));
+    ASSERT_TRUE(all_assigned);
     const Handle named = mgr.create_file_mapping(kInvalidFile, 0x04, 0x10000, "Local\\vitreo_section_access_probe");
     const Handle unnamed = mgr.create_file_mapping(kInvalidFile, 0x04, 0x10000, "");
     ASSERT_NE(named, NULL_HANDLE);
@@ -76,7 +87,14 @@ TEST_P(SectionGenericAccess, MatchesWindows) {
         set_last_error(0xdeadbeef);
         Handle h = NULL_HANDLE;
         if (r.kind == "open") h = mgr.open_file_mapping(r.desired, "Local\\vitreo_section_access_probe");
-        else h = mgr.duplicate_handle(r.kind == "dup.rw" ? named : unnamed, 0, r.desired);
+        else {
+            const Handle source = r.kind == "dup.rw" ? named : unnamed;
+            u32 granted = 0;
+            const u32 error =
+                object_security::duplicate_access(&stubs, handles, source, r.desired, granted);
+            if (error == 0) h = mgr.duplicate_handle(source, 0, granted);
+            else set_last_error(error);
+        }
         const std::string what = r.kind + " " + std::to_string(r.desired);
         ASSERT_EQ(h != NULL_HANDLE, r.ok) << what;
         if (r.ok) {

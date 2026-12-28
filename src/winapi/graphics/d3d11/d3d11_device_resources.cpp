@@ -5,9 +5,9 @@
 ///        CreateTexture1D/2D/3D (vtable slots 3-6).
 ///
 /// CreateTexture2D and CreateTexture3D are also the bodies of
-/// ID3D11Device3::CreateTexture2D1 / CreateTexture3D1. Split out of
-/// d3d11_device_methods.cpp; impl_DeviceMethod forwards these slots here
-/// once it has found the device.
+/// ID3D11Device3::CreateTexture2D1 / CreateTexture3D1. impl_DeviceMethod
+/// (d3d11_device_methods.cpp) forwards these slots here once it has found the
+/// device.
 
 #include "core/memory/host_memory_floor.hpp"
 #include "winapi/graphics/d3d11/d3d11.hpp"
@@ -66,11 +66,12 @@ void D3D11Manager::device_create_buffer(Marshaler& m, GuestAddr self,
     // d3d11_buffer_misc_probe).
     //
     // D3D11_RESOURCE_MISC_FLAG's Remarks claim the misc flags "cannot be
-    // used when creating resources with D3D11_CPU_ACCESS flags", and
-    // reading that literally refused UE5's dynamic byte-address buffer
-    // (DYNAMIC, SRV|VERTEX_BUFFER, CPU_ACCESS_WRITE, ALLOW_RAW_VIEWS) as
-    // an engine fatal. Measured, the buffer-SHAPE flags all succeed
-    // alongside CPU_ACCESS_WRITE; only sharing conflicts.
+    // used when creating resources with D3D11_CPU_ACCESS flags". Read
+    // literally, that would refuse a dynamic byte-address buffer
+    // (DYNAMIC, SRV|VERTEX_BUFFER, CPU_ACCESS_WRITE, ALLOW_RAW_VIEWS),
+    // which programs create and cannot run without. Measured, the
+    // buffer-SHAPE flags all succeed alongside CPU_ACCESS_WRITE; only
+    // sharing conflicts.
     const char* violation = nullptr;
     const u32 check = d3d11::buffer_desc_check(
         d3d11::BufferRuleDesc{
@@ -133,12 +134,12 @@ void D3D11Manager::device_create_buffer(Marshaler& m, GuestAddr self,
     const void* const initial =
         initial_bytes.empty() ? nullptr : initial_bytes.data();
     // An ordinary buffer's storage is a pure backend allocation (an
-    // IOKit call on Metal) that needs no device state. UE creates
-    // thousands of transient buffers a second on worker threads; made
-    // under the device lock, each one queued the RHI thread's draws
-    // behind it (~80 lock waits a frame at the menu). So
-    // the storage is allocated with the lock released and recorded
-    // under it; nothing here holds an iterator across the window.
+    // IOKit call on Metal) that needs no device state. A renderer can
+    // create thousands of transient buffers a second on worker threads;
+    // made under the device lock, each one would hold up the rendering
+    // thread's draws (measured: ~80 lock waits a frame). So the storage
+    // is allocated with the lock released and recorded under it; nothing
+    // here holds an iterator across the window.
     // Shared, keyed-mutex, tiled and tile-pool buffers keep the locked
     // path in create_buffer.
     constexpr u32 kLockedStorage =
@@ -150,7 +151,7 @@ void D3D11Manager::device_create_buffer(Marshaler& m, GuestAddr self,
             backend_buffer_desc(desc);
         // Split mode: CreateBuffer holds no DXGI lock, only its device's
         // shared CS, so there is nothing to give up; the global arm gives the
-        // one lock up as before.
+        // one lock up for the allocation.
         std::optional<DxgiManager::ApiUnlock> unlocked;
         if (!graphics_locks::split_locks()) unlocked.emplace(m_dxgi);
         storage = m_backend.create_buffer(backend_desc, initial);
@@ -206,7 +207,7 @@ void D3D11Manager::device_create_texture_1d(Marshaler& m, GuestAddr self,
     // texture -- so everything after creation is the 2D path unchanged.
     // The descriptor rules are the 2D ones with Height 1 and one sample
     // (measured, d3d11_a02_create_contracts_probe [B]); a descriptor that
-    // skipped them reached Metal's own validation and aborted the host.
+    // skipped them would reach Metal's own validation and abort the host.
     const GuestAddr desc_address = m.arg_ptr(1);
     const GuestAddr initial_data_address = m.arg_ptr(2);
     const GuestAddr texture_out = m.arg_ptr(3);
@@ -358,10 +359,10 @@ void D3D11Manager::device_create_texture_2d(Marshaler& m, GuestAddr self,
     // E_INVALIDARG here, before any backend call: Metal's descriptor
     // validation aborts the process instead of failing.
     //
-    // Nothing in the contract limits a TEXTURECUBE to sampling: UE5's
-    // SkyLight.ConvolvedSkyRenderTarget0 is a RENDER_TARGET |
-    // SHADER_RESOURCE | UNORDERED_ACCESS R11G11B10 cube, and a depth cube
-    // is the point-light shadow map.
+    // Nothing in the contract limits a TEXTURECUBE to sampling: a
+    // convolved sky light can be a RENDER_TARGET | SHADER_RESOURCE |
+    // UNORDERED_ACCESS R11G11B10 cube, and a depth cube is the
+    // point-light shadow map.
     if (const char* violation = d3d11::texture_desc_violation(
             d3d11::TextureRuleDesc{
                 .dimension = 2,

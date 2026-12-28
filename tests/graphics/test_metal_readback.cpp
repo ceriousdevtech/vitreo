@@ -63,13 +63,12 @@ TEST(MetalReadback, ShareableTextureWithoutAnIOSurfaceFormIsMirrored) {
     if (!device.available()) GTEST_SKIP() << "no Metal device";
 
     // Learn D3D11_RESOURCE_MISC_SHARED: the flag makes a resource *shareable*,
-    // it does not constrain the shape. UE5 tags ordinary render targets with
-    // it, so refusing to create one is a fatal RHI error. An IOSurface holds
-    // one image, so a mip chain is mirrored through a canonical store
+    // it does not constrain the shape. An engine may tag ordinary render targets
+    // with it and treat a refusal to create one as fatal. An IOSurface holds one
+    // image, so a mip chain is mirrored through a canonical store
     // (metal_shared_resource.hpp), allocated when it is first exported: until
-    // then it has no shared id and costs nothing extra. (This test used to
-    // expect such a texture to be created unshared; the backend now shares
-    // every shape -- d3d11_share_ers_probe measures Windows doing so.)
+    // then it has no shared id and costs nothing extra. The backend shares
+    // every shape, as Windows does (d3d11_share_ers_probe).
     BackendTexture2DDesc shared_chain{};
     shared_chain.width = shared_chain.height = 1000;
     shared_chain.mip_levels = 2;
@@ -232,23 +231,20 @@ TEST(MetalReadback, R11G11B10FloatSupportsUnorderedAccess) {
     auto& device = MetalDevice::instance();
     if (!device.available()) GTEST_SKIP() << "no Metal device";
 
-    // DXGI_FORMAT_R11G11B10_FLOAT (26) had no case in pixel_format_from_dxgi,
-    // so it resolved to PixelFormat::Unknown and CreateTexture2D answered
-    // E_INVALIDARG. UE's SkyAtmosphere allocates its transmittance LUT in
-    // exactly this shape and treats the failure as fatal:
-    //
-    //   Size=256x64x1 PF=9 D3DFormat=0x1A NumMips=1
-    //   Flags=D3D11_BIND_SHADER_RESOURCE|D3D11_BIND_UNORDERED_ACCESS
-    //   Name:'SkyAtmosphere.TransmittanceLut'
+    // DXGI_FORMAT_R11G11B10_FLOAT (26) needs a case in pixel_format_from_dxgi:
+    // without one it resolves to PixelFormat::Unknown and CreateTexture2D
+    // answers E_INVALIDARG. A renderer may allocate a lookup table in exactly
+    // this shape and treat the failure as fatal: 256x64x1, one mip,
+    // D3D11_BIND_SHADER_RESOURCE | D3D11_BIND_UNORDERED_ACCESS.
     //
     // Learn (DXGI_FORMAT / Format Support): R11G11B10_FLOAT is a valid 2D
     // texture, shader-resource and unordered-access format. Metal's
     // RG11B10Float is the exact component match, so the whole descriptor has
     // to be creatable -- the UAV flag included, which is what makes this
     // different from merely naming the format.
-    // Start from the DXGI value the guest passes, not from the enum: the
-    // defect was the missing case in pixel_format_from_dxgi, and naming the
-    // enum directly would keep passing if that case were removed again.
+    // Start from the DXGI value the guest passes, not from the enum: naming the
+    // enum directly would pass even if pixel_format_from_dxgi had no case for
+    // this format.
     ASSERT_EQ(pixel_format_from_dxgi(26), PixelFormat::RG11B10Float);
 
     BackendTexture2DDesc desc{};
@@ -261,8 +257,8 @@ TEST(MetalReadback, R11G11B10FloatSupportsUnorderedAccess) {
     auto lut = device.create_texture_2d(desc, nullptr, 0);
     ASSERT_NE(lut, nullptr);
     EXPECT_TRUE(lut->valid())
-        << "R11G11B10_FLOAT with BIND_UNORDERED_ACCESS must create; UE treats "
-           "the failure as a fatal RHI error";
+        << "R11G11B10_FLOAT with BIND_UNORDERED_ACCESS must create; engines "
+           "treat the failure as fatal";
 }
 
 TEST(MetalReadback, DiscardBufferContentsSurvivePoolRecycling) {

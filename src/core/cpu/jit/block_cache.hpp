@@ -1,17 +1,19 @@
 #pragma once
 
 /// @file block_cache.hpp
-/// @brief JIT basic block cache (CPU-035)
+/// @brief JIT basic block cache
 
 #include <vitreo/common.hpp>
 
 #include <core/cpu/decode/decoder.hpp>
+#include <core/cpu/jit/packed_nodes.hpp>
 
 #include <chrono>
 #include <cstddef>
 #include <list>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <utility>
 #include <unordered_map>
 #include <unordered_set>
@@ -25,8 +27,7 @@ namespace vitreo::cpu::jit {
 
 /// A block's decoded instructions, in its own heap vector.
 ///
-/// Element addresses are stable for the array's lifetime: it is immutable once
-/// published, and the generated delegate stencils bake `&instructions[i]`.
+/// Immutable once published.
 class DecodedArray {
 public:
     [[nodiscard]] usize size() const noexcept { return m_insns.size(); }
@@ -43,31 +44,38 @@ public:
     [[nodiscard]] usize capacity() const noexcept { return m_insns.capacity(); }
 
     void push_back(const cpu::DecodedInstruction& insn) {
+        m_source_hash.reset();
         m_insns.push_back(insn);
     }
 
-    void resize(usize n) { m_insns.resize(n); }
+    void resize(usize n) {
+        m_source_hash.reset();
+        m_insns.resize(n);
+    }
 
     template <typename It>
     void assign(It first, It last) {
+        m_source_hash.reset();
         m_insns.assign(first, last);
     }
 
+    /// FNV-1a of exactly the guest bytes these instructions were decoded from
+    /// (the block's whole extent). Empty when the decoder does not know them.
+    [[nodiscard]] const std::optional<u64>& source_hash() const noexcept {
+        return m_source_hash;
+    }
+    void set_source_hash(u64 hash) noexcept { m_source_hash = hash; }
+
 private:
     std::vector<cpu::DecodedInstruction> m_insns;
+    std::optional<u64> m_source_hash;
 };
 
 /// Refcounted, copy-on-write handle to a block's decoded instruction array.
 ///
-/// `DecodedInstruction` is 144 bytes, so a block's IR dominates the cache's
-/// heap. Two things make sharing worthwhile:
-///
-///  - `BlockCache` is per guest thread, so every thread that executes a given
-///    address used to own its own copy of the same decode.
-///  - The JIT's interpreter-delegate path bakes `&instructions[i]` into
-///    generated code, so a delegating block's array must stay alive and at a
-///    stable address for as long as its compiled code can run. Refcounting
-///    expresses that lifetime directly.
+/// `DecodedInstruction` is 104 bytes, so a block's IR dominates the cache's
+/// heap, and `BlockCache` is per guest thread: without sharing, every thread
+/// that executes a given address would own its own copy of the same decode.
 ///
 /// Reads go straight through. The two mutators (`push_back` / `assign`) detach
 /// first, so a handle that is still shared is never modified in place.
@@ -102,8 +110,20 @@ public:
         return m_insns;
     }
 
-    /// Drop this block's reference. Other holders -- including generated code
-    /// that baked a pointer into the array -- keep theirs.
+    /// DecodedArray::source_hash. A translation of these instructions goes by
+    /// it: what is in memory by then may be other code already.
+    [[nodiscard]] std::optional<u64> source_hash() const noexcept {
+        return m_insns ? m_insns->source_hash() : std::nullopt;
+    }
+    /// For the decoder, before it shares the array.
+    void set_source_hash(u64 hash) noexcept {
+        // Every array is made as a non-const Storage (detach).
+        if (m_insns && m_insns.use_count() == 1) {
+            const_cast<Storage*>(m_insns.get())->set_source_hash(hash);
+        }
+    }
+
+    /// Drop this block's reference. Other holders keep theirs.
     void reset() noexcept { m_insns.reset(); }
 
     /// Allocated element slots, 0 when no array is held. Lets callers assert
@@ -134,8 +154,8 @@ private:
             return raw;
         }
         // Always copy. A shared array may already be referenced by another
-        // thread's block or by baked-in generated code, so what comes back
-        // must be privately owned to be safe to mutate.
+        // thread's block, so what comes back must be privately owned to be
+        // safe to mutate.
         auto fresh = std::make_shared<Storage>(*m_insns);
         Storage* raw = fresh.get();
         m_insns = std::move(fresh);
@@ -145,17 +165,23 @@ private:
     std::shared_ptr<const Storage> m_insns;
 };
 
-/// A basic block of decoded instructions
 class BlockCache;
 
+/// Whether a block lies in a BlockCache. A copy of a block does not, and what
+/// is assigned to a cached one leaves it where it is.
+struct InCache {
+    bool value{false};
+    InCache() = default;
+    InCache(const InCache&) noexcept {}
+    InCache& operator=(const InCache&) noexcept { return *this; }
+};
+
+/// A basic block of decoded instructions
 struct BasicBlock {
     // Layout: 8-byte fields first, then 4-byte, then the flags, so the
     // struct carries only tail padding. One BasicBlock lives in every thread's
-    // cache for every block that thread runs (a browser renderer holds ~250k
-    // across 23 threads), as a std::list node that malloc rounds up to the
-    // next 16 bytes, so 106 payload bytes cost 128. (They cost 144 while the
-    // dynamic-pin preference field existed, and 160 with the old 136-byte
-    // layout and its 21 bytes of padding.) JIT-emitted linked tails read the
+    // cache for every block that thread runs, over a million in a large
+    // process, in the slabs of a BlockTable. JIT-emitted linked tails read the
     // compiled_* fields at offsets taken with offsetof at emit time
     // (stage_b1_inline_block_link.cpp), so field ORDER is free to change;
     // only `start_addr` is pinned at offset 0 by a static_assert there.
@@ -170,13 +196,6 @@ struct BasicBlock {
     // JIT-to-JIT entry: after STR LR, GPR pin load, and linear-base load.
     // Linked hops keep pins in X23–X28 / X12 / X13 and share one LR frame.
     void* compiled_link_code{nullptr};
-    /// The BlockCache this entry lives in, or null while the block is still a
-    /// caller-owned temporary. Set by insert(). Exists so publish_compiled()
-    /// -- the one choke point every compile path goes through -- can refresh
-    /// this block's L1 slot, which caches compiled_link_code by value. Hooking
-    /// the individual publish call sites instead missed several: the whole
-    /// emitted fast path went silently dead in 22 tests.
-    BlockCache* cache_owner{nullptr};
     // Immutable ABI expected by compiled_link_code. Generated link tails read
     // this cache-owned field before bypassing the target prologue.
     u64 compiled_pin_layout{0};
@@ -231,24 +250,29 @@ struct BasicBlock {
     /// Kept after decoded instructions are released so a lazy memory exit
     /// can determine whether this block still has a promotion pending.
     bool short_dynamic_transfer{false};
+    /// Set while the block is an entry of a BlockCache, which
+    /// BlockTable::owner_of names. publish_compiled() -- the one choke point
+    /// every compile path goes through -- refreshes the entry's L1 slot, which
+    /// caches compiled_link_code by value.
+    InCache in_cache;
 };
-static_assert(sizeof(BasicBlock) == 112,
-              "BasicBlock is one std::list node per cached block per thread; "
+static_assert(sizeof(BasicBlock) == 104,
+              "one BasicBlock per cached block per thread; "
               "keep its layout tight (see the layout comment)");
 
 // ---------------------------------------------------------------------------
 // Decoded-IR retention policy
 //
-// `DecodedInstruction` is 144 bytes and a `BlockCache` is per guest thread, so
-// the decoded array dominates the emulator's own host heap. Measured on a
-// logged-in multi-process launcher: 136,178 live blocks / 957,731 compiled x86
-// instructions, and `vmmap` attributed ~400 MB of DIRTY MALLOC_SMALL per
-// process to Vitreo's heap rather than to guest memory.
+// `DecodedInstruction` is 104 bytes and a `BlockCache` is per guest thread, so
+// arrays that are kept dominate Vitreo's own host heap: a process with 136,178
+// live blocks holds 957,731 x86 instructions, about 100 MB of decoded IR, and
+// `vmmap` attributes about 400 MB of dirty MALLOC_SMALL memory to that heap
+// rather than to guest memory.
 //
-// Retention is only strictly REQUIRED for blocks whose generated code baked
-// raw `&instructions[i]` pointers for the interpreter-delegate path (see
-// instruction_compilation.cpp, `m_has_predecoded_delegate`). Everything else
-// can give the array back and re-decode on demand: `decode_basic_block` is a
+// No compiled block needs its array: generated code never points into it (an
+// interpreter delegate reads a copy of its one instruction behind the block's
+// own code, JitCompiler::write_delegate_records). Every compiled block gives
+// the array back and re-decodes on demand: `decode_basic_block` is a
 // pure function of (address, mode, guest bytes), and the process-wide
 // decode memo usually answers a re-decode without re-running the decoder.
 // ---------------------------------------------------------------------------
@@ -267,9 +291,6 @@ struct DecodedReleaseStats {
     /// decode memo or another thread's cache entry holds
     /// the same `Storage`.
     u64 released_bytes{0};
-    /// Blocks retained because their generated code baked pointers into the
-    /// array. The policy's fail-closed arm.
-    u64 retained_delegate{0};
     /// Re-decodes triggered because a released block needed its array again.
     u64 redecodes{0};
     /// Re-decodes that did not reproduce the cached block shape (guest bytes
@@ -283,14 +304,11 @@ void note_decoded_redecode(bool ok) noexcept;
 
 /// Drop @p block's decoded array when the policy permits it.
 ///
-/// @param has_baked_pointers  True when generated code embedded addresses of
-///        elements of this exact array. The caller must FAIL CLOSED: pass true
-///        whenever it cannot prove otherwise.
 /// @return true when the array was released.
 ///
 /// Safe to call on a block with no array, on a block whose array was already
 /// released, and on a block that was never compiled (it simply declines).
-bool release_block_decoded(BasicBlock& block, bool has_baked_pointers) noexcept;
+bool release_block_decoded(BasicBlock& block) noexcept;
 
 /// The former evict/re-entry path, kept as the tests' comparison
 /// arm: every cache node goes back to malloc, each insert rescans its pages'
@@ -303,10 +321,10 @@ void set_reentry_legacy_for_test(int policy) noexcept;
 /// Keeps a few freed single-object nodes per size for reuse.
 ///
 /// A cache over its capacity evicts one block for every block it inserts,
-/// so each re-entry used to free an LRU node, a hash node and (when a page
-/// emptied) a page node, then malloc the same three sizes back. Recycling
-/// turns that into free-list pops. The bins are bounded, so a mass
-/// invalidation or clear() hands everything past kMaxPerBin back to malloc.
+/// and each such pair frees and allocates nodes of the same sizes (code
+/// pages, the heat of evicted blocks). Recycling turns that into free-list
+/// pops. The bins are bounded, so a mass invalidation or clear() hands
+/// everything past kMaxPerBin back to malloc.
 class NodeRecycler {
 public:
     NodeRecycler() = default;
@@ -361,6 +379,74 @@ struct RecyclingAllocator {
     }
 };
 
+/// The blocks of one BlockCache: their storage, their order of use and their
+/// index by start address. A block stays where it is until it is removed.
+class BlockTable {
+public:
+    explicit BlockTable(BlockCache* owner) noexcept : m_nodes(owner) {}
+    ~BlockTable() { clear(); }
+
+    [[nodiscard]] usize size() const noexcept { return m_index.size(); }
+    [[nodiscard]] BasicBlock* find(GuestAddr addr) const noexcept {
+        const u32 number = m_index.find(addr, AddressOf{m_nodes});
+        return number == 0 ? nullptr : &m_nodes.at(number).block;
+    }
+    /// Adds @p block, whose start the table must not hold, as the newest.
+    BasicBlock* add(BasicBlock&& block);
+    void remove(BasicBlock* block) noexcept;
+    void make_newest(BasicBlock* block) noexcept {
+        const u32 number = number_of(block);
+        if (number == m_newest) return;
+        unlink(number);
+        link_newest(number);
+    }
+    /// Null when the table is empty.
+    [[nodiscard]] BasicBlock* oldest() const noexcept {
+        return m_oldest == 0 ? nullptr : &m_nodes.at(m_oldest).block;
+    }
+    /// From the newest to the oldest. @p fn must not add or remove blocks.
+    template <typename F>
+    void for_each(F&& fn) const {
+        for (u32 at = m_newest; at != 0; at = m_nodes.at(at).older) fn(m_nodes.at(at).block);
+    }
+    void clear() noexcept;
+
+    /// The cache @p block is an entry of (BasicBlock::in_cache).
+    [[nodiscard]] static BlockCache* owner_of(const BasicBlock& block) noexcept {
+        return static_cast<BlockCache*>(
+            NodePool<Node>::owner_of(reinterpret_cast<const Node*>(&block)));
+    }
+
+private:
+    struct Node {
+        BasicBlock block;
+        u32 newer{0};
+        u32 older{0};
+    };
+    static_assert(offsetof(Node, block) == 0 && sizeof(Node) == 112);
+    struct AddressOf {
+        const NodePool<Node>& nodes;
+        GuestAddr operator()(u32 number) const noexcept {
+            return nodes.at(number).block.start_addr;
+        }
+    };
+
+    [[nodiscard]] static u32 number_of(const BasicBlock* block) noexcept {
+        return NodePool<Node>::number_of(reinterpret_cast<const Node*>(block));
+    }
+    void link_newest(u32 number) noexcept;
+    void unlink(u32 number) noexcept;
+
+    NodePool<Node> m_nodes;
+    AddressIndex m_index;
+    u32 m_newest{0};
+    u32 m_oldest{0};
+
+public:
+    /// How many blocks a table can hold.
+    static constexpr usize kMostBlocks = NodePool<Node>::kMostNodes;
+};
+
 /// LRU block cache mapping guest addresses to pre-decoded blocks
 class BlockCache {
 public:
@@ -379,7 +465,7 @@ public:
 
     /// Chain re-entry lookup: same hit/miss semantics as lookup(), updates L1,
     /// but skips LRU splice on most hash hits. Hot dispatcher misses alias in
-    /// L1 and used to pay list surgery on every hash hit; promote every 64th
+    /// L1 and would pay list surgery on every hash hit; promote every 64th
     /// hash hit so eviction still tracks heat. Prefer lookup() for cold
     /// dispatcher entry so first touch still goes MRU.
     BasicBlock* lookup_fast(GuestAddr addr);
@@ -466,12 +552,10 @@ public:
 
     /// One direct-mapped L1 slot.
     ///
-    /// This used to be a bare `BasicBlock*`, which cost the JIT-emitted link
-    /// tail a THREE-DEEP dependent load chain on the hottest path there is:
-    /// ctx -> l1 base, base -> slot, slot -> {start_addr, compiled_link_code}.
-    /// `sc_blocksize` measured the resulting per-transition cost at ~49 cycles
-    /// on x64, 4.1x the 32-bit path, and that transition cost is essentially
-    /// the whole of the `branchy` gap against native Windows.
+    /// A bare `BasicBlock*` would cost the JIT-emitted link tail a THREE-DEEP
+    /// dependent load chain on the hottest path there is: ctx -> l1 base,
+    /// base -> slot, slot -> {start_addr, compiled_link_code} (`sc_blocksize`:
+    /// ~49 cycles per transition on x64, 4.1x the 32-bit path).
     ///
     /// Inlining the tag and the entry pointer into the slot lets the tail load
     /// both with ONE `LDP`, so the chain is base -> LDP. `tag`/`link_code`
@@ -503,12 +587,13 @@ public:
 
     /// Direct access to the L1 direct-mapped array base. Used by the JIT to
     /// emit inline block-link tail sequences that re-enter compiled code
-    /// without returning to the dispatcher (Stage B1).
+    /// without returning to the dispatcher.
     /// Returns a pointer to a contiguous array of `kL1Capacity()` L1Entry
     /// slots, indexed by l1_index().
     [[nodiscard]] L1Entry* l1_base() noexcept { return m_l1.get(); }
 
-    /// An L1 that is always empty (every tag 0): what JitContext::block_cache_l1 holds when no cache is attached, so an
+    /// An L1 that is always empty (every tag 0): what
+    /// JitContext::block_cache_l1 holds when no cache is attached, so an
     /// emitted probe needs no null test -- every probe of it misses (a tag
     /// of 0 never equals a guest target; target 0 meets a null link_code,
     /// which the probe already tests). Never written: its pages stay the
@@ -541,7 +626,7 @@ public:
     /// L1 addr mismatch" -- the slot held a DIFFERENT block, a conflict miss,
     /// with 880 K live blocks against 65,536 direct-mapped slots. A second
     /// way halves that at the same memory: the emitted probe checks way 0
-    /// exactly as before and only a way-0 miss pays a second LDP/EOR/CBNZ
+    /// first, and only a way-0 miss pays a second LDP/EOR/CBNZ
     /// before falling back. The index below names the SET; l1_index() returns
     /// way 0's entry index.
     [[nodiscard]] static constexpr u32 l1_index_bits() noexcept {
@@ -550,7 +635,7 @@ public:
     /// Lowest address bit of the index window: starts inside one 8-byte
     /// window share a set, and its two ways hold them.
     ///
-    /// Measured (V8, 3,000 generated functions): what counts is how many host
+    /// Measured on 3,000 generated functions: what counts is how many host
     /// lines the blocks of one function occupy. A set per guest BYTE put every
     /// linked transfer on another line; a set per 8 bytes took 12 % off the
     /// passes that run baseline code and a set per 16 bytes 25 %. But a
@@ -580,8 +665,8 @@ public:
     /// L1 slot, or 0 if none within 32 MiB of there.
     ///
     /// Tests and diagnostics need to construct a deliberate L1 collision.
-    /// They used to do it as `base + l1_capacity()`, which silently encoded
-    /// the assumption that the index is a bare mask -- under a mix there is no
+    /// `base + l1_capacity()` would silently encode the assumption that the
+    /// index is a bare mask -- under a mix there is no
     /// constant stride that aliases from every base, and such a test keeps
     /// compiling while testing nothing. Asking the formula lives here so it
     /// cannot drift from l1_index() above.
@@ -750,25 +835,17 @@ private:
     /// Refresh an already matched slot, including late code publication.
     void sync_l1_hit(usize idx, usize way, const BasicBlock& block) noexcept;
 
-    // LRU list: front = MRU, back = LRU
-    using LruList = std::list<BasicBlock, RecyclingAllocator<BasicBlock>>;
-    LruList m_lru{RecyclingAllocator<BasicBlock>{&m_recycler}};
-
-    // Hash map for O(1) lookup: addr -> iterator into LRU list
-    RecycledMap<GuestAddr, LruList::iterator> m_map{
-        0, std::hash<GuestAddr>{}, std::equal_to<GuestAddr>{},
-        RecyclingAllocator<std::pair<const GuestAddr, LruList::iterator>>{
-            &m_recycler}};
+    BlockTable m_blocks{this};
     /// Per guest page holding cached code: a refcount of the resident blocks
     /// and hotness spans touching it (the cheap invalidate_if_cached_page
     /// negative/positive filter), and the reverse index of their start
     /// addresses, which lets invalidate_range touch only candidate blocks
-    /// instead of walking the whole LRU (installer file-copy SMC was
-    /// O(cache) per write and got progressively slower as the cache filled).
+    /// instead of walking the whole LRU (O(cache) per write, so writes over
+    /// code would get slower as the cache fills).
     ///
     /// One map, not a refcount map plus a page->unordered_set map: the two
-    /// were keyed identically and the set cost a 32-byte node per block per
-    /// thread plus its own bucket array; a short vector of starts (a page
+    /// would have the same keys, and the set costs a 32-byte node per block
+    /// per thread plus its own bucket array; a short vector of starts (a page
     /// holds tens of blocks, so the linear erase is cheap) costs ~12.
     struct CodePage {
         usize refs{0};
@@ -796,11 +873,11 @@ private:
     u64 m_code_gen{0};
 
     // 1 MiB, one byte per guest page, and one per guest thread. A `new u8[]`
-    // here is value-initialized, so every thread creation memset a megabyte
-    // and handed the process a megabyte of dirty private memory whether or
-    // not that thread ever compiled anything. A launcher process tree runs 100+ guest
-    // threads per process, so that alone was ~100 MB of resident waste, plus
-    // the large-malloc regions the allocator kept after those threads exited.
+    // here is value-initialized, so every thread creation would memset a
+    // megabyte and hand the process a megabyte of dirty private memory whether
+    // or not that thread ever compiles anything. For a process with 100+ guest
+    // threads that alone is ~100 MB of resident waste, plus the large-malloc
+    // regions the allocator keeps after those threads exit.
     // Mapping it anonymously gives the same guaranteed-zero bytes but only
     // faults in the 4 KiB map pages covering images this thread actually
     // compiled from.

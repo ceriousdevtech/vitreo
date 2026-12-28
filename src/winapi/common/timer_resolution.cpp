@@ -17,6 +17,8 @@ struct ResolutionState {
     /// Mirror of the effective value so readers on hot paths (Sleep, waits)
     /// never take the lock.
     std::atomic<u32> effective{TIMER_PERIOD_DEFAULT};
+    TimerRequests policy{TimerRequests::SystemManaged};
+    bool out_of_sight{false};
 };
 
 ResolutionState& state() {
@@ -26,9 +28,15 @@ ResolutionState& state() {
 
 /// Caller must hold the lock.
 void republish_effective_locked(ResolutionState& s) {
-    s.effective.store(
-        s.requests.empty() ? TIMER_PERIOD_DEFAULT : s.requests.begin()->first,
-        std::memory_order_relaxed);
+    const u32 effective =
+        s.requests.empty() ? TIMER_PERIOD_DEFAULT : s.requests.begin()->first;
+    s.effective.store(effective, std::memory_order_relaxed);
+    const bool honored = s.policy == TimerRequests::Honored &&
+                         effective < TIMER_PERIOD_DEFAULT;
+    const bool on_tick = s.policy == TimerRequests::Ignored ||
+                         (s.out_of_sight && !honored);
+    g_timer_tick_ns.store(on_tick ? kSystemTimerTick.count() : 0,
+                          std::memory_order_relaxed);
 }
 
 } // namespace
@@ -61,6 +69,20 @@ bool timer_resolution_is_high() noexcept {
     return timer_resolution_effective() < TIMER_PERIOD_DEFAULT;
 }
 
+void timer_resolution_set_requests(TimerRequests requests) {
+    ResolutionState& s = state();
+    std::lock_guard<std::mutex> guard(s.mutex);
+    s.policy = requests;
+    republish_effective_locked(s);
+}
+
+void timer_resolution_set_out_of_sight(bool out_of_sight) {
+    ResolutionState& s = state();
+    std::lock_guard<std::mutex> guard(s.mutex);
+    s.out_of_sight = out_of_sight;
+    republish_effective_locked(s);
+}
+
 void sleep_until_deadline(std::chrono::steady_clock::time_point deadline) {
     suspend_until(deadline);
 }
@@ -69,6 +91,8 @@ void timer_resolution_reset_for_testing() noexcept {
     ResolutionState& s = state();
     std::lock_guard<std::mutex> guard(s.mutex);
     s.requests.clear();
+    s.policy = TimerRequests::SystemManaged;
+    s.out_of_sight = false;
     republish_effective_locked(s);
 }
 

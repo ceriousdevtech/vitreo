@@ -35,6 +35,21 @@ TEST(DxgiFormatTraits, BlockCompressedIsBc1ThroughBc7) {
     for (u32 f : {69u, 85u, 93u, 100u}) EXPECT_FALSE(dxgi_block_compressed(f)) << f;
 }
 
+TEST(DxgiFormatTraits, UnormSrgbTypelessFamiliesHaveNoOtherMember) {
+    // dxgiformat.h: B8G8R8A8 is 87, 90, 91 and B8G8R8X8 is 88, 92, 93.
+    for (u32 f = 0; f < 200; ++f) {
+        EXPECT_EQ(dxgi_typeless_unorm_srgb(f), f == 90u || f == 92u) << f;
+    }
+    for (const auto& [typeless, unorm, srgb] :
+         {std::array<u32, 3>{90, 87, 91}, std::array<u32, 3>{92, 88, 93}}) {
+        const auto* family = dxgi_typeless_family(typeless);
+        ASSERT_NE(family, nullptr);
+        EXPECT_EQ(family->typed_count, 2u);
+        EXPECT_EQ(family->typed[0], unorm);
+        EXPECT_EQ(family->typed[1], srgb);
+    }
+}
+
 TEST(DxgiFormatTraits, PackedDepthStencilIsTheTwoPlaneDepthFamilies) {
     for (u32 f = 0; f < 192; ++f) {
         const bool expected = (f >= 19 && f <= 22) || (f >= 44 && f <= 47);

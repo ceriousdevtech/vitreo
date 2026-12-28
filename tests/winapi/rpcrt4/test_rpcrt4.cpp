@@ -1,11 +1,10 @@
 /// @file test_rpcrt4.cpp
 /// @brief Tests for rpcrt4.dll UUID APIs (32-bit stdcall).
 ///
-/// These exports previously resolved to the generic missing-export stub, which
+/// The generic missing-export stub cannot stand in for these exports: it
 /// returns 0xFFFFFFFF -- a *non-zero* RPC_STATUS, i.e. an error -- without
-/// writing any out-parameter, and pops 0 stdcall bytes. Battle.net-Setup.exe
-/// builds its session hash from UuidCreate + UuidToStringA and its bootstrapper
-/// thread died silently when both "failed".
+/// writing any out-parameter, and pops 0 stdcall bytes. An installer that
+/// builds an identifier from UuidCreate + UuidToStringA stops when both fail.
 
 #include <gtest/gtest.h>
 #include <vitreo/common.hpp>
@@ -399,7 +398,7 @@ TEST_F(Rpcrt4Test, RpcStringFreeARejectsNullHandle) {
 }
 
 // -----------------------------------------------------------------------------
-// Round trip -- the sequence Battle.net-Setup.exe actually performs.
+// Round trip -- create a UUID, format it as a string, free the string.
 // -----------------------------------------------------------------------------
 
 TEST_F(Rpcrt4Test, CreateFormatFreeRoundTrip) {

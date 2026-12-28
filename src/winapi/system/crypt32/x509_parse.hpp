@@ -102,6 +102,16 @@ struct IndirectData {
 /// time value is CRYPT_E_BAD_ENCODE.
 [[nodiscard]] u32 certificate_decode_error(std::span<const u8> der);
 
+/// One BER element: its contents, and the element with its header.
+struct Element {
+    u8 tag{0};
+    std::span<const u8> content;
+    std::span<const u8> whole;
+};
+/// Take the first element off @p rest: 0, or CRYPT_E_ASN1_EOD when the data
+/// ends before the element does.
+[[nodiscard]] u32 next_element(std::span<const u8>& rest, Element& out);
+
 /// Dotted-decimal text of an OBJECT IDENTIFIER's contents octets.
 [[nodiscard]] std::string oid_to_string(std::span<const u8> oid);
 

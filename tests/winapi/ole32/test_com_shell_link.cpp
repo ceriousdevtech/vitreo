@@ -261,8 +261,9 @@ TEST_F(ShellLinkEncodingTest, AnsiAndUnicodeInterfacesMarshalTheirOwnStringABI) 
 }
 
 TEST(ShellLinkX64Test, CoCreateInstanceVtableUsesFull64BitPointers) {
-    // Chrome setup CoCreateInstance(CLSID_ShellLink) then QI IPersistFile via
-    // mov rax,[rcx]; mov rax,[rax]. 32-bit vtable slots splice object+QI.
+    // A 64-bit installer calls CoCreateInstance(CLSID_ShellLink), then QI for
+    // IPersistFile via mov rax,[rcx]; mov rax,[rax]. With 32-bit slots, one of
+    // these 8-byte loads would read two slots as one pointer.
     constexpr GuestAddr kData = 0x00100000;
     constexpr GuestAddr kStack = 0x00200000;
     constexpr GuestAddr kCom = ComCoreManager::COM_SCRATCH_BASE;

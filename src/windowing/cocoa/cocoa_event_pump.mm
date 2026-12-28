@@ -133,10 +133,9 @@ void CocoaBridge::post_client_mouse_message(MessageQueue& queue, HWND target,
         screen_point = {static_cast<i32>(fallback.x), static_cast<i32>(fallback.y)};
         (void)map_native_point_to_guest_surface(window, window_point,
             source->second.fullscreen, screen_point.x, screen_point.y);
-        if (!source->second.fullscreen) {
-            screen_point.x += source->second.frame.left;
-            screen_point.y += source->second.frame.top;
-        }
+        const Point origin = guest_client_origin(target);
+        screen_point.x += origin.x;
+        screen_point.y += origin.y;
     }
     // Mouse capture. Learn (SetCapture): "the window receives all mouse input
     // until the application calls ReleaseCapture", regardless of which window
@@ -151,8 +150,9 @@ void CocoaBridge::post_client_mouse_message(MessageQueue& queue, HWND target,
     if (capture != NULL_HWND) {
         const auto capture_it = m_windows.find(capture);
         if (capture_it != m_windows.end()) {
-            client_x = screen_point.x - capture_it->second.frame.left;
-            client_y = screen_point.y - capture_it->second.frame.top;
+            const Point origin = guest_client_origin(capture);
+            client_x = screen_point.x - origin.x;
+            client_y = screen_point.y - origin.y;
         } else if (source != m_windows.end() && source->second.ns_window) {
             // A child HWND holds the capture (a list box captures on
             // WM_LBUTTONDOWN): lParam is in ITS client coordinates, so map
@@ -244,10 +244,9 @@ void CocoaBridge::post_button_mouse_message(HWND button, u32 mouse_message, u64 
             screen_point = {static_cast<i32>(fallback.x), static_cast<i32>(fallback.y)};
             (void)map_native_point_to_guest_surface(window, [content convertPoint:content_point toView:nil],
                 source->second.fullscreen, screen_point.x, screen_point.y);
-            if (!source->second.fullscreen) {
-                screen_point.x += source->second.frame.left;
-                screen_point.y += source->second.frame.top;
-            }
+            const Point origin = guest_client_origin(top);
+            screen_point.x += origin.x;
+            screen_point.y += origin.y;
         }
     }
     if (mouse_message == WM::LBUTTONDOWN || mouse_message == WM::LBUTTONDBLCLK) {
@@ -1584,17 +1583,26 @@ void CocoaBridge::pump_flush_pending_activation(HWND pending_activation) {
         //
         // Except for the start grant: a process launched by the
         // foreground one (Learn SetForegroundWindow) asks again,
-        // because on macOS 14+ the launcher's cooperative yield can
-        // arrive after the first request. Activation there is a
-        // request the system grants only to a yielded-to app, so
-        // asking cannot steal focus; at most every 250 ms.
+        // because on macOS 14+ the launcher has to yield first, and it
+        // can only while it is active. Activation there is a request
+        // the system grants only to a yielded-to app, so asking cannot
+        // steal focus; at most every 250 ms. Windows decides a request
+        // once. The time here is for a launcher that is busy or closing; a
+        // refusal older than that must not turn into the foreground when
+        // the user goes back to the launcher.
         if (m_holds_start_grant.load(std::memory_order_acquire)) {
             if (@available(macOS 14.0, *)) {
+                constexpr CFAbsoluteTime kAskFor = 10;
                 static CFAbsoluteTime last_request = 0;
                 const CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
-                if (now - last_request >= 0.25) {
+                if (std::exchange(m_foreground_asked_for, pending_activation) !=
+                    pending_activation) {
+                    m_foreground_asked_since = now;
+                }
+                if (now - last_request >= 0.25 && now - m_foreground_asked_since < kAskFor) {
                     last_request = now;
                     [NSApp activate];
+                    request_foreground_yield();
                 }
             }
         }

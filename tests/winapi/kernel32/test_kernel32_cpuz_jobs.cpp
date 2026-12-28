@@ -173,8 +173,8 @@ TEST_F(Kernel32CpuzTest,
 // JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: when the job's LAST handle closes,
 // every member process ends with exit code 0; a duplicate keeps it open
 // (tools/oracle_probe/s4_job_probe.expected kill_on_close_first_handle
-// wait=102, kill_on_close_last_handle code=0). Before, the flag was stored
-// and ignored, so a Chromium child outlived its browser process.
+// wait=102, kill_on_close_last_handle code=0). A program with several processes
+// relies on this so that no child outlives its main process.
 TEST_F(Kernel32CpuzTest, KillOnJobCloseEndsMembersAtTheLastJobHandle) {
     const pid_t child = ::fork();
     ASSERT_GE(child, 0);

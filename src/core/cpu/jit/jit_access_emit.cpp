@@ -451,6 +451,16 @@ bool JitCompiler::linear32_store_is_nzcv_clean() const noexcept {
            !m_store_ring_stores && m_memory.is_linear();
 }
 
+bool JitCompiler::linear32_store_crosses_by_fault(int width) const noexcept {
+    // The handler finds the site by its shape: the host address formed from the
+    // pinned linear base right before a release store. A plain store has no
+    // alignment fault to stand in for the crossing test, and code in a signed
+    // image is never rewritten.
+    return width > 1 && !m_block_is_64bit && m_linear_base_pinned &&
+           tso_ordered() && m_cfg.tso_crossing_fault && !scalar_stack_plain() &&
+           (probe_plain_sides() & 2u) == 0 && !image_emit_thread();
+}
+
 bool JitCompiler::linear64_store_is_nzcv_clean() const noexcept {
     // The two conditions below are exactly the ones every caller uses to
     // choose `emit_linear64_store` over `emit_x64_region_store`; keeping the

@@ -47,6 +47,28 @@ if(EXISTS "${CMAKE_SOURCE_DIR}/tools/gen_crypt_oid_info.py")
         COMMAND python3 ${CMAKE_SOURCE_DIR}/tools/gen_crypt_oid_info.py --check)
 endif()
 
+if(EXISTS "${CMAKE_SOURCE_DIR}/tools/oracle_probe/check_guest_probe.py")
+    # The way programs show animated GIFs with Direct2D: the WIC GIF decoder,
+    # compatible render targets with bitmap copies, and clips, outlines and
+    # bitmaps with fractional edges. Compared with tests/oracle_data, x64 and
+    # x86. Skips without mingw-w64.
+    set(VITREO_GUEST_PROBE python3
+        ${CMAKE_SOURCE_DIR}/tools/oracle_probe/check_guest_probe.py
+        --vitreo $<TARGET_FILE:vitreo>)
+    add_test(NAME vitreo_wic_gif_probe
+        COMMAND ${VITREO_GUEST_PROBE} --probe wic_gif_probe
+                --libs "windowscodecs ole32 shlwapi oleaut32 uuid")
+    foreach(probe d2d1_compatible_target_probe d2d1_clip_probe)
+        add_test(NAME vitreo_${probe}
+            COMMAND ${VITREO_GUEST_PROBE} --probe ${probe}
+                    --libs "d2d1 ole32 gdi32 uuid" --tolerance 1
+                    --variant software: --variant hardware:)
+    endforeach()
+    set_tests_properties(vitreo_wic_gif_probe vitreo_d2d1_compatible_target_probe
+        vitreo_d2d1_clip_probe PROPERTIES
+        SKIP_RETURN_CODE 77 LABELS "ole32;d2d1" TIMEOUT 300)
+endif()
+
 if(EXISTS "${CMAKE_SOURCE_DIR}/tools/oracle_probe/check_syslink_dialog.py")
     # SetDlgItemText / SetWindowText / WM_SETTEXT on a dialog-template SysLink
     # (subclassed and not) must reproduce tests/oracle_data/syslink_dialog_probe*.
@@ -1190,6 +1212,7 @@ endif()
 
 vitreo_add_test(NAME vitreo_sync_tests
     SOURCES
+        core/sync/test_recursive_lock.cpp
         core/sync/test_striped_rwlock.cpp
         core/sync/test_timed_condition.cpp
         core/sync/test_wait_pace.cpp
@@ -1501,6 +1524,7 @@ vitreo_add_test(NAME vitreo_cpu_tests
         cpu/test_context64_record.cpp
         cpu/test_block_cache.cpp
         cpu/test_block_cache_reentry.cpp
+        cpu/test_packed_nodes.cpp
         cpu/test_block_decoder.cpp
         cpu/test_execute_only_fetch.cpp
         cpu/test_jit_codegen_dump.cpp
@@ -1591,6 +1615,8 @@ vitreo_add_test(NAME vitreo_cpu_tests
         cpu/test_jit_linear_tso.cpp
         cpu/test_jit_linear64_replay.cpp
         cpu/test_jit_linear_view.cpp
+        cpu/test_jit_linear32_view.cpp
+        cpu/test_jit_linear32_calls.cpp
         cpu/test_jit_linear_store_checkbyte.cpp
         cpu/test_jit_mmx64.cpp
         cpu/test_jit_crc32.cpp
@@ -1633,6 +1659,7 @@ vitreo_add_test(NAME vitreo_cpu_tests
         cpu/test_jit_cfg_dispatch.cpp
         cpu/test_hot_block_census.cpp
         cpu/test_ir_x64_flag_recovery.cpp
+        cpu/test_ir_x64_self_loop.cpp
         cpu/test_ir_x64_carry_chain.cpp
         cpu/test_ir_x64_alu_memory.cpp
         cpu/test_ir_x64_widen.cpp
@@ -1741,6 +1768,8 @@ vitreo_add_test(NAME vitreo_cpu_tests
         cpu/test_sse_nan_invalid.cpp
         cpu/test_host_fp_environment_scope.cpp
         cpu/test_hardware_differential.cpp
+        cpu/test_x64_corpus.cpp
+        cpu/test_x64_fault_records.cpp
         cpu/test_string_repeat_prefix.cpp
         cpu/test_advertised_isa_executes.cpp
     DEPS
@@ -1865,6 +1894,16 @@ add_test(
 )
 set_tests_properties(vitreo_cpu_tests_ir_gate_on PROPERTIES
     ENVIRONMENT "VITREO_JIT_IR=all"
+)
+
+# The 32-bit linear suites through the guest's JIT view, as 32-bit programs run.
+add_test(
+    NAME vitreo_cpu_tests_linear32_view
+    COMMAND $<TARGET_FILE:vitreo_cpu_tests>
+            --gtest_filter=JitLinearTest.*:JitLinearStoreCheckByteTest.*
+)
+set_tests_properties(vitreo_cpu_tests_linear32_view PROPERTIES
+    ENVIRONMENT "VITREO_TEST_LINEAR32_VIEW=1"
 )
 
 # ------------------------------------------------------------------------------
@@ -2062,6 +2101,8 @@ vitreo_add_test(NAME vitreo_jit_cold_lazy_tests
 vitreo_add_test(NAME vitreo_jit_hot_threshold_tests
     SOURCES
         cpu/test_jit_hot_threshold.cpp
+        cpu/test_ir_x64_self_loop_threads.cpp
+        cpu/test_jit_tier1_helpers.cpp
     DEPS
         vitreo_execution_runtime
         vitreo_winapi
@@ -2119,6 +2160,7 @@ vitreo_add_test(NAME vitreo_dxil_tests
     SOURCES
         graphics/test_dxil_reader.cpp
         graphics/test_dxil_lower.cpp
+        graphics/test_dxil_loops.cpp
         graphics/test_dxil_mesh.cpp
         graphics/test_soft_float.cpp
     DEPS
@@ -2130,10 +2172,12 @@ vitreo_add_test(NAME vitreo_dxil_tests
 
 vitreo_add_test(NAME vitreo_graphics_tests
     SOURCES
+        graphics/test_gpu_access.cpp
         gpu_device_test.cpp
         graphics/test_perf_diag.cpp
         graphics/test_present_rate.cpp
         graphics/test_frame_limit.cpp
+        graphics/test_frame_generation.cpp
         graphics/test_gpu_busy.cpp
         graphics/test_binding_layout.cpp
         graphics/test_read_only_resources.cpp
@@ -2166,6 +2210,7 @@ vitreo_add_test(NAME vitreo_graphics_tests
         graphics/test_soft_double.cpp
         graphics/test_block_recycler.cpp
         graphics/test_translation_cache.cpp
+        graphics/test_packed_bytes.cpp
         graphics/test_msl_minmax_fence.cpp
     DEPS
         vitreo_graphics_core
@@ -2184,15 +2229,22 @@ if(APPLE)
     set_source_files_properties(graphics/test_metal_vertex_bindings.mm graphics/test_metal_surface_texture.mm
         graphics/test_placed_texture_compression.mm graphics/test_discard_marker.mm
         graphics/test_pixel_format_view_usage.mm graphics/test_direct_display.mm
+        graphics/test_texture_bounds.mm graphics/test_frame_interpolator.mm
+        graphics/test_frame_pacer.mm graphics/test_frame_generation_presents.mm
         PROPERTIES COMPILE_OPTIONS -fobjc-arc)
     vitreo_add_test(NAME vitreo_graphics_metal_tests
         SOURCES
+            graphics/test_texture_bounds.mm
             graphics/test_generated_msl_compiles.cpp
+            graphics/test_msl_stage_links.cpp
             graphics/test_raster_emulation_metal.cpp
             graphics/test_ff_emulation_gl_metal.cpp
             graphics/test_ff_emulation_d3d_metal.cpp
             graphics/test_metal_readback.cpp
             graphics/test_metal_swapchain_layers.mm
+            graphics/test_frame_interpolator.mm
+            graphics/test_frame_pacer.mm
+            graphics/test_frame_generation_presents.mm
             graphics/test_direct_display.mm
             graphics/test_metal_shared_resource.cpp
             graphics/test_metal_surface_texture.mm
@@ -2236,6 +2288,8 @@ if(APPLE)
             graphics/test_pixel_format_view_usage.mm
             graphics/test_concurrent_compute.cpp
             graphics/test_depth_free_pass.mm
+            graphics/test_deferred_pipeline.cpp
+            graphics/test_library_store.cpp
             graphics/test_delta_record.cpp
             graphics/test_texture_view_memo.cpp
             graphics/test_texture1d.cpp
@@ -2251,6 +2305,7 @@ if(APPLE)
             graphics/test_fl111_gpu.cpp
             graphics/test_logic_op_targets_gpu.cpp
             graphics/test_ps_uav_msaa_gpu.cpp
+            graphics/test_centroid_inputs_gpu.cpp
             graphics/test_classlink_gpu.cpp
             graphics/test_pipeline_stats_gpu.cpp
             graphics/test_view_line_gpu.cpp
@@ -2263,6 +2318,8 @@ if(APPLE)
             graphics/test_d3d7_present_metal.cpp
             ../src/winapi/graphics/ddraw/d3d7_present.cpp
             graphics/test_sm51_gpu.cpp
+            # Last: once a process has independent queue work, it has it for good.
+            graphics/test_independent_queue_work.cpp
         DEPS
             vitreo_graphics_core
             vitreo_graphics_shader
@@ -2287,6 +2344,7 @@ if(APPLE)
             winapi/vulkan/test_vulkan_barriers.cpp
             winapi/vulkan/test_vulkan_tessellation.cpp
             winapi/vulkan/test_vulkan_vertex_fetch.cpp
+            winapi/vulkan/test_vulkan_frame_generation.mm
         DEPS
             vitreo_winapi
             vitreo_windowing
@@ -2298,6 +2356,8 @@ if(APPLE)
             vitreo_cpu_jit
         FRAMEWORKS CoreFoundation CFNetwork Security
     )
+    set_source_files_properties(winapi/vulkan/test_vulkan_frame_generation.mm
+        PROPERTIES COMPILE_OPTIONS -fobjc-arc)
 
     # D3D12 command lists executed on the GPU: the d3d12 front-end AND Metal.
     vitreo_add_test(NAME vitreo_d3d12_metal_tests
@@ -2312,6 +2372,8 @@ if(APPLE)
             winapi/d3d12/test_d3d12_in_chain.cpp
             winapi/d3d12/test_d3d12_recording_arena.cpp
             winapi/d3d12/test_d3d12_pso_replay.cpp
+            winapi/d3d12/test_d3d12_drawn_pipelines.cpp
+            winapi/d3d12/test_d3d12_pso_memory.cpp
         DEPS
             vitreo_winapi
             vitreo_windowing
@@ -2393,6 +2455,7 @@ if(APPLE)
             winapi/d3d11/test_d3d11_frame_bench.cpp
             winapi/d3d11/test_d3d11_metal_cs_thread.cpp
             winapi/d3d11/test_d3d11_metal_media.mm
+            winapi/d3d11/test_d3d11_frame_generation.mm
         DEPS
             vitreo_winapi
             vitreo_windowing
@@ -2404,7 +2467,8 @@ if(APPLE)
             vitreo_cpu_jit
         FRAMEWORKS CoreFoundation CFNetwork Security CoreVideo IOSurface Foundation
     )
-    set_source_files_properties(winapi/d3d11/test_d3d11_metal_media.mm PROPERTIES COMPILE_OPTIONS -fobjc-arc)
+    set_source_files_properties(winapi/d3d11/test_d3d11_metal_media.mm winapi/d3d11/test_d3d11_frame_generation.mm
+        PROPERTIES COMPILE_OPTIONS -fobjc-arc)
     # Expected files (Windows' own output) the scenes replay.
     target_compile_definitions(vitreo_d3d11_metal_tests PRIVATE
         VITREO_ORACLE_PROBE_DIR="${CMAKE_SOURCE_DIR}/tests/oracle_data")
@@ -2622,6 +2686,7 @@ vitreo_add_test(NAME vitreo_ipc_tests
         ipc/test_process_registry.cpp
         ipc/test_window_activity.cpp
         ipc/test_process_session.cpp
+        ipc/test_shared_job.cpp
         ntsync/test_ntsync.cpp
         ntsync/test_wait_attrib.cpp
     DEPS
@@ -2644,6 +2709,7 @@ vitreo_add_test(NAME vitreo_windowing_tests
     SOURCES
         windowing/test_hwnd.cpp
         windowing/test_message_queue.cpp
+        windowing/test_user_preferences.cpp
         windowing/test_message_box_layout.cpp
         windowing/test_cocoa_bridge.cpp
         windowing/test_cocoa_bridge_host_policy.cpp
@@ -2699,6 +2765,7 @@ vitreo_add_test(NAME vitreo_winapi_tests
     SOURCES
         # Session-child role before any test creates a window: no Dock tile.
         winapi/test_default_child_process_role.cpp
+        winapi/test_host_fp_environment.cpp
         # Diagnostic-output hygiene: this binary already links the execution
         # runtime that owns the hostcall ring, so the notice-rate contract is
         # checkable here without a second heavy link.
@@ -2721,6 +2788,7 @@ vitreo_add_test(NAME vitreo_winapi_tests
         winapi/kernel32/test_format_message.cpp
         winapi/test_critical_section_accel.cpp
         winapi/test_critical_section_x64_guest_stress.cpp
+        winapi/test_critical_section_x86_guest_stress.cpp
         # Test-build-only seam: the hooked instantiation of the accelerated
         # LeaveCriticalSection (never compiled into vitreo_winapi).
         winapi/critical_section_test_seam.cpp
@@ -2764,6 +2832,9 @@ vitreo_add_test(NAME vitreo_winapi_tests
         winapi/kernel32/test_file_overlapped_pipe_write_service.cpp
         winapi/kernel32/test_file_pipe_transact.cpp
         winapi/kernel32/test_named_pipe_exports.cpp
+        winapi/kernel32/test_pipe_name_forms.cpp
+        winapi/kernel32/test_read_split_buffer.cpp
+        winapi/kernel32/test_file_name_information.cpp
         winapi/kernel32/test_pipe_peer_close.cpp
         winapi/kernel32/test_file_information.cpp
         winapi/kernel32/test_disk_free_space.cpp
@@ -2806,6 +2877,7 @@ vitreo_add_test(NAME vitreo_winapi_tests
         winapi/kernel32/test_srw_word.cpp
         winapi/kernel32/test_thread.cpp
         winapi/kernel32/test_thread_suspend.cpp
+        winapi/kernel32/test_hidden_work.cpp
         winapi/kernel32/test_loader_lock.cpp
         winapi/kernel32/test_threadpool.cpp
         winapi/kernel32/test_critical_section.cpp
@@ -2819,6 +2891,7 @@ vitreo_add_test(NAME vitreo_winapi_tests
         winapi/kernel32/test_batch_and_links.cpp
         winapi/kernel32/test_fiber_fls.cpp
         winapi/kernel32/test_file_mapping.cpp
+        winapi/test_thread_local_size.cpp
         winapi/kernel32/test_section_generic_access.cpp
         winapi/kernel32/test_file_search.cpp
         winapi/kernel32/test_global_local.cpp
@@ -2930,6 +3003,10 @@ vitreo_add_test(NAME vitreo_winapi_tests
         winapi/advapi32/test_security_token_restricted.cpp
         winapi/advapi32/test_security_crypt.cpp
         winapi/advapi32/test_security_object_security.cpp
+        winapi/advapi32/test_kernel_object_security.cpp
+        winapi/advapi32/test_duplicate_handle_access.cpp
+        winapi/kernel32/test_bad_pointer.cpp
+        winapi/ntdll/test_rtl_create_user_thread.cpp
         winapi/advapi32/test_security_contract.cpp
         winapi/advapi32/test_file_security_contract.cpp
         winapi/advapi32/test_registry_key_security.cpp
@@ -2959,6 +3036,7 @@ vitreo_add_test(NAME vitreo_winapi_tests
         winapi/msvcrt/test_crt_stdio_ucrt_abi.cpp
         winapi/msvcrt/test_crt_stdio_buffered_read.cpp
         winapi/msvcrt/test_crt_stdio_stream_open.cpp
+        winapi/msvcrt/test_crt_stream_lock.cpp
         winapi/msvcrt/test_crt_stdio_osfhandle.cpp
         winapi/msvcrt/test_crt_stdio_inheritance.cpp
         winapi/msvcrt/test_crt_stdio_blocking.cpp
@@ -2993,6 +3071,7 @@ vitreo_add_test(NAME vitreo_winapi_tests
         winapi/gdiplus/test_gdiplus_codec.cpp
         winapi/gdiplus/test_gdiplus_codec_effects.cpp
         winapi/gdiplus/test_gdiplus_codec_metafile.cpp
+        winapi/ole32/test_wic_gif.cpp
         winapi/ole32/test_com_core.cpp
         winapi/ole32/test_com_wait_run.cpp
         winapi/ole32/test_com_core_guid_stream.cpp
@@ -3064,6 +3143,7 @@ vitreo_add_test(NAME vitreo_winapi_tests
         winapi/uxtheme/test_uxtheme.cpp
         winapi/uxtheme/test_uxtheme_oracle.cpp
         winapi/msctf/test_msctf.cpp
+        winapi/msctf/test_msctf_tsf.cpp
         winapi/shell32/test_shell_paths.cpp
         winapi/shell32/test_shcore_feature_staging.cpp
         winapi/shell32/test_shell_extract_icon.cpp
@@ -3177,6 +3257,10 @@ vitreo_add_test(NAME vitreo_winapi_tests
         winapi/kernel32/test_inbox_components.cpp
         winapi/crypt32/test_crypt32_contracts.cpp
         winapi/crypt32/test_crypt32_wine_staples.cpp
+        winapi/crypt32/test_crypt32_cert_functions.cpp
+        winapi/crypt32/test_crypt32_encode_signed.cpp
+        winapi/crypt32/test_crypt32_issuer_store.cpp
+        winapi/crypt32/test_crypt32_string_to_binary.cpp
         winapi/crypt32/test_oid_info.cpp
         winapi/bcrypt/test_bcrypt.cpp
         winapi/bcrypt/test_bcrypt_ecc.cpp
@@ -3243,7 +3327,10 @@ vitreo_add_test(NAME vitreo_winapi_tests
         winapi/d3d9/test_d3d9_texture_lock.cpp
         winapi/d3d9/test_d3d9_cube_volume_texture.cpp
         winapi/d3d9/test_d3d9_binding_query.cpp
+        winapi/d3d9/test_d3d9_in_chain.cpp
+        winapi/d3d9/test_d3d9_state_table.cpp
         winapi/d3d9/test_d3d9_surface_transfer.cpp
+        winapi/d3d9/test_d3d9_depth_stencil.cpp
         winapi/d3d9/test_d3d9_stretch_rect.cpp
         winapi/d3d9/test_d3d9_palette.cpp
         winapi/d3d11/test_d3d11_binding_rules.cpp
@@ -3597,12 +3684,14 @@ vitreo_add_test(NAME vitreo_platform_tests
     SOURCES
         platform/test_elevation_authorization.cpp
         platform/test_guest_app_bundle.cpp
+        platform/test_metal_cache_upkeep.cpp
         platform/test_host_bulk_mapping.cpp
         platform/test_host_computer_name.cpp
         platform/test_host_user_name.cpp
         platform/test_host_hardware.cpp
         platform/test_host_volume_space.cpp
         platform/test_large_stack.cpp
+        platform/test_process_sockets.cpp
         platform/test_scoped_environment.cpp
         platform/test_tcc_responsibility.cpp
     DEPS
@@ -3642,6 +3731,7 @@ vitreo_add_test(NAME vitreo_integration_tests
         cli/test_inchain_thunk.cpp
         cli/test_inchain_kernel32.cpp
         cli/test_inchain_vulkan.cpp
+        cli/test_inchain_d3d12.cpp
         cli/test_crossing_cost.cpp
         cli/test_crossing_thread.cpp
         cli/test_opengl32_registration.cpp

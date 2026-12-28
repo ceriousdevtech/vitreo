@@ -3,6 +3,11 @@
 
 #include "cocoa_bridge_test_fixture.hpp"
 
+#include <cstddef>
+#include <cstring>
+#include <memory>
+#include <new>
+
 TEST_F(CocoaBridgeTest, RestackDoesNotPresentOffMonitorOwnedWindow) {
     WindowData owner;
     owner.handle = 261;
@@ -98,6 +103,37 @@ TEST_F(CocoaBridgeTest, CoveringOwnerStaysHiddenAcrossAWizardPageChange) {
     // A hidden owned window does not keep the host off screen.
     bridge.set_visible(292, false);
     EXPECT_TRUE(pump_until([&] { return bridge.native_window_is_visible(290); }));
+}
+
+TEST_F(CocoaBridgeTest, AHoldThatEndsAfterItsBridgeTouchesNothing) {
+    // The program closes its windows and ends inside the hold.
+    auto memory = std::make_unique<std::byte[]>(sizeof(CocoaBridge) + alignof(CocoaBridge));
+    void* at = memory.get();
+    usize room = sizeof(CocoaBridge) + alignof(CocoaBridge);
+    ASSERT_NE(std::align(alignof(CocoaBridge), sizeof(CocoaBridge), at, room), nullptr);
+    auto* const other = new (at) CocoaBridge();
+
+    WindowData host;
+    host.handle = 295;
+    host.style = WS::POPUP;
+    host.rect = {80, 60, 80 + 500, 60 + 400};
+    host.client_rect = {0, 0, 500, 400};
+    host.visible = true;
+    EXPECT_TRUE(other->create_window(295, host).is_ok());
+    WindowData page;
+    page.handle = 296;
+    page.owner = 295;
+    page.is_dialog = true;
+    page.style = WS::POPUP | WS::CAPTION | WS::SYSMENU;
+    page.rect = {80, 60, 80 + 400, 60 + 300};
+    page.client_rect = {0, 0, 400, 300};
+    page.visible = true;
+    EXPECT_TRUE(other->create_window(296, page).is_ok());
+    other->set_visible(296, false);
+
+    std::destroy_at(other);
+    std::memset(at, 0xA5, sizeof(CocoaBridge));
+    EXPECT_FALSE(pump_until([] { return false; }, CocoaBridge::kOwnedHideHoldMs * 2));
 }
 
 TEST_F(CocoaBridgeTest, WizardSizedBorderlessOwnerWithOwnedDialogIsNotPresented) {

@@ -29,7 +29,7 @@ std::string JitConfig::describe() const {
     int n = std::snprintf(
         buf, sizeof(buf),
         "no_jitcache=%d linear_jit=%d linear64=%d linear64_address_bits=%u\n"
-        "linear32_check_map=%d linear32_check_index_bits=%u\n"
+        "linear32_check_map=%d linear32_check_index_bits=%u linear32_jit_view=%d\n"
         "linear64_hw_protect=%d linear64_perm_guard=%d "
         "linear64_vec128=%d linear64_range_by_fault=%d\n"
         "tso=%s strict_tso=%d tso_use_ldapr=%d tso_fault_patch=%d "
@@ -39,7 +39,7 @@ std::string JitConfig::describe() const {
         "jit_skip_addrs=%zu skip_above=0x%llx skip_below=0x%llx skip_ranges=%u",
         no_jitcache, linear_jit, linear64,
         static_cast<unsigned>(linear64_address_bits),
-        linear32_check_map, static_cast<unsigned>(linear32_check_index_bits),
+        linear32_check_map, static_cast<unsigned>(linear32_check_index_bits), linear32_jit_view,
         linear64_hw_protect, linear64_perm_guard,
         linear64_vec128, linear64_range_by_fault,
         tso_name(tso_mode), strict_tso, tso_use_ldapr, tso_fault_patch,

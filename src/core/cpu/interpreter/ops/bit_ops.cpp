@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// Bit manipulation instruction execution (BSF, BSR, BT, BTS, BTR, BTC, BSWAP) - CPU-025
+// Bit manipulation instruction execution (BSF, BSR, BT, BTS, BTR, BTC, BSWAP)
 
 #include "exec_ops.hpp"
 #include "helpers.hpp"
@@ -197,7 +197,7 @@ ExecResult exec_bt(ExecContext& ctx, const DecodedInstruction& instr) noexcept {
     u8 size = bt_op_size(instr.opcode);
     u8 bits = size * 8;
 
-    // Memory bit-base: the bit index addresses a bit *string*. Unlike the
+    // Memory bit-base: a REGISTER bit index addresses a bit *string*. Unlike the
     // register form, it is not reduced modulo the operand size -- a register
     // offset is signed and can select a bit far outside the addressed operand,
     // shifting which byte is touched (byte = addr + (index >> 3), bit =
@@ -213,10 +213,12 @@ ExecResult exec_bt(ExecContext& ctx, const DecodedInstruction& instr) noexcept {
             return ExecResult::Exception;
         }
         // Register offsets are signed at their operand width; an imm8 offset is
-        // an unsigned bit position (0..255).
+        // taken modulo the operand width, so it never leaves the operand (Intel
+        // SDM Vol. 2 BT: "the processor will ignore the high order bits"; only
+        // assemblers fold a larger one into the displacement).
         i64 idx;
         if (is_immediate_operand(instr.operands[1].type)) {
-            idx = static_cast<i64>(bit_idx.value() & 0xFF);
+            idx = static_cast<i64>(bit_idx.value() % bits);
         } else {
             const u64 raw = bit_idx.value();
             switch (operand_size(instr.operands[1].type)) {
@@ -225,12 +227,27 @@ ExecResult exec_bt(ExecContext& ctx, const DecodedInstruction& instr) noexcept {
                 default: idx = static_cast<i32>(raw); break;
             }
         }
-        const i64 byte_off = idx >> 3;             // arithmetic (floor) /8
+        // The processor accesses the whole word, dword or qword that holds the
+        // bit (SDM Vol. 2 BT: BitBase + size * (BitOffset DIV bits)), so that
+        // unit must be accessible. Only the bit's byte is read and written.
+        const i64 unit_index = idx >> (size == 2 ? 4 : size == 4 ? 5 : 6);
+        u64 unit = base.value() + static_cast<u64>(unit_index * i64{size});
+        if (!ctx.cpu.is_64bit()) unit = static_cast<u32>(unit);
+        const bool rewrites = opcode_rewrites_destination(instr.opcode);
+        if (rewrites ? !ctx.mem.guest_can_write(unit, size)
+                     : !read_memory(ctx, unit, size)) {
+            if (rewrites) record_write_access_violation(ctx, unit, size);
+            else record_read_access_violation(ctx, unit, size);
+            ctx.exception = CpuException::PageFault;
+            return ExecResult::Exception;
+        }
         const u32 bit_in_byte = static_cast<u32>(idx & 7);
-        const u64 addr = base.value() + static_cast<u64>(byte_off);
+        const u64 addr = unit + static_cast<u64>((idx >> 3) & (size - 1));
         auto byte = read_memory(ctx, addr, 1);
         if (!byte) {
-            ctx.exception = CpuException::GeneralProtection;
+            if (rewrites) record_write_access_violation(ctx, addr, 1);
+            else record_read_access_violation(ctx, addr, 1);
+            ctx.exception = CpuException::PageFault;
             return ExecResult::Exception;
         }
         u8 bv = static_cast<u8>(byte.value());

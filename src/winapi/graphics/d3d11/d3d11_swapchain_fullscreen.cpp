@@ -34,6 +34,7 @@ dxgi::ExclusiveWindowServices exclusive_services(
     services.application_active = window.application_active;
     services.window_occluded = window.window_occluded;
     services.has_keyboard_focus = window.has_keyboard_focus;
+    services.take_foreground = window.take_foreground;
     return services;
 }
 

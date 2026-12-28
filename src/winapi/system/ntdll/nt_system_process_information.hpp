@@ -56,6 +56,31 @@ struct NtSystemProcessHost {
 
 void set_nt_system_process_host(NtSystemProcessHost host);
 
+/// One process as the process classes list it, for host code that answers
+/// the same facts through another API (WMI's Win32_Process).
+struct NtSystemProcess {
+    u32 process_id = 0;
+    u32 parent_process_id = 0;
+    u32 session_id = 0;
+    u32 host_pid = 0;             ///< 0 for the Idle process and System
+    bool current = false;         ///< the calling process
+    std::string image_name;       ///< UTF-8; empty for the Idle process
+    std::string image_path;       ///< UTF-8 Win32 path; empty without an image
+    u64 creation_time = 0;        ///< FILETIME, UTC
+    u64 kernel_time = 0;
+    u64 user_time = 0;
+    u32 thread_count = 0;
+    std::optional<u32> handle_count;  ///< known for the calling process
+    i32 base_priority = 0;
+    u32 page_faults = 0;
+    u64 working_set = 0;          ///< bytes; no separate peak is kept
+    u64 page_file_usage = 0;
+    u64 peak_page_file_usage = 0;
+};
+
+/// The process list NtQuerySystemInformation reports, by process ID.
+[[nodiscard]] std::vector<NtSystemProcess> list_system_processes();
+
 /// SystemProcessInformation (5), SystemExtendedProcessInformation (57),
 /// SystemFullProcessInformation (148).
 void query_system_process_list(Marshaler& m, u32 info_class, GuestAddr buffer, u32 length,

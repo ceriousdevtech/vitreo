@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// Shift instruction execution (SHL, SHR, SAR) - CPU-017
+// Shift instruction execution (SHL, SHR, SAR)
 
 #include "exec_ops.hpp"
 #include "helpers.hpp"

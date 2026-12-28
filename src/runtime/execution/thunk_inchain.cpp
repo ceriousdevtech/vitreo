@@ -1,5 +1,6 @@
 #include "runtime/execution/thunk_inchain.hpp"
 
+#include "runtime/execution/guest_run_loop_internal.hpp"
 #include "runtime/execution/thunk_direct.hpp"
 #include "runtime/execution/thunk_fast_path.hpp"
 #include "runtime/execution/runtime_execution_switches.hpp"
@@ -104,23 +105,40 @@ bool decide_host_in_chain_allowed() noexcept {
     return decided >= 0 ? decided != 0 : decide_host_in_chain_allowed();
 }
 
-/// The entry stub at @p rip runs into its gateway unmodified -- its eight
-/// bytes are still the NOP sled register_dll wrote -- so a call to the stub
-/// is a call to the export, exactly as maybe_skip_thunk_nop_sled decides.
-/// A stub a guest patched (a hook engine, a guest accelerator's jmp) is
-/// ordinary guest code and stays the dispatcher's.
-[[nodiscard]] bool stub_sled_intact(GuestMemory& memory,
-                                    GuestAddr rip) noexcept {
+/// The entry stub runs from @p rip into its gateway, @p sled bytes further
+/// on, unmodified -- those bytes are still the NOP sled register_dll wrote --
+/// so a call there is a call to the export, exactly as
+/// maybe_skip_thunk_nop_sled decides. A hook engine's relay lands inside the
+/// stub, behind the jump it wrote over the first bytes; the start of a stub a
+/// guest patched is ordinary guest code (follow_thunk_sled_jump, or the
+/// dispatcher's).
+[[nodiscard]] bool stub_sled_intact(GuestMemory& memory, GuestAddr rip,
+                                    usize sled) noexcept {
     static_assert(winapi::ThunkRegistry::STUB_SIZE == sizeof(u64));
-    const u8* const stub =
-        memory.linear_backs(rip, winapi::ThunkRegistry::STUB_SIZE)
-            ? memory.linear_host(rip)
-            : memory.host_ptr(rip, winapi::ThunkRegistry::STUB_SIZE);
+    // The whole stub in one load; the bytes before rip are not run.
+    const GuestAddr start = rip - (sizeof(u64) - sled);
+    const u8* const stub = memory.linear_backs(start, sizeof(u64))
+                               ? memory.linear_host(start)
+                               : memory.host_ptr(start, sizeof(u64));
     if (stub == nullptr) return false;
     u64 live = 0;
     std::memcpy(&live, stub, sizeof(live));
     constexpr u64 kUnmodifiedNopSled = 0x9090909090909090ULL;
-    return live == kUnmodifiedNopSled;
+    return ((live ^ kUnmodifiedNopSled) >> ((sizeof(u64) - sled) * 8)) == 0;
+}
+
+/// The evidence line and the test counter of a direct entry served in-chain.
+inline void note_direct_in_chain(const winapi::DirectThunk& direct,
+                                 const cpu::CpuState& cpu, bool counting) noexcept {
+    if (!g_first_in_chain_noted.load(std::memory_order_relaxed) &&
+        !g_first_in_chain_noted.exchange(true, std::memory_order_relaxed)) {
+        std::fprintf(stderr,
+                     "[l3] in-chain API thunk calls on: first call T%u "
+                     "slot=%u x%d\n",
+                     winapi::ThreadManager::get_current_thread_id_static(),
+                     direct.handler.slot, cpu.is_64bit() ? 64 : 86);
+    }
+    if (counting) ++t_in_chain_crossings;
 }
 
 }  // namespace
@@ -167,19 +185,23 @@ InChainThunkResult serve_in_chain_thunk(cpu::CpuState& cpu, void* env_ptr) {
     }
     // A stub or its gateway, located by shift and mask (16-byte slots).
     const GuestAddr target = static_cast<GuestAddr>(cpu.rip);
-    bool is_stub = false;
+    usize sled = 0;
     const winapi::DirectThunk* direct =
-        env.registry->in_chain_candidate(target, is_stub);
-    if (direct == nullptr ||
-        (is_stub && !stub_sled_intact(*env.memory, target))) {
-        return InChainThunkResult::NotServed;
+        env.registry->in_chain_candidate(target, sled);
+    if (direct == nullptr) return InChainThunkResult::NotServed;
+    if (sled != 0 && !stub_sled_intact(*env.memory, target, sled)) {
+        // A hook's jump over the entry, the first instruction of every call
+        // to the export: the chain goes on where it leads.
+        return sled == winapi::ThunkRegistry::STUB_SIZE &&
+                       follow_thunk_sled_jump(cpu, *env.memory, *env.registry)
+                   ? InChainThunkResult::Jumped
+                   : InChainThunkResult::NotServed;
     }
     // Only an export whose contract class lets it resume in-chain.
     if (!winapi::in_chain_eligible(direct->in_chain)) {
         return InChainThunkResult::NotServed;
     }
-    const GuestAddr gateway =
-        is_stub ? target + winapi::ThunkRegistry::STUB_SIZE : target;
+    const GuestAddr gateway = target + sled;
     // Each lever's own switches. L3 IS the direct crossing, so it runs only
     // while that is on; L3-K (an in-chain-only entry) has its own.
     // In-process A/B (VITREO_AB_CYCLE_ONLY=l3 / l3k): the off arm declines.
@@ -199,6 +221,13 @@ InChainThunkResult serve_in_chain_thunk(cpu::CpuState& cpu, void* env_ptr) {
     // checkpoint before it starts another call, as it would today.
     if (env.suspend_guard->suspend_pending()) {
         return InChainThunkResult::NotServed;
+    }
+
+    if (direct->handler.leaf && !cpu.is_64bit() &&
+        try_leaf_direct_thunk(*direct, cpu, *env.memory, *env.marshaler,
+                              env.thread)) {
+        note_direct_in_chain(*direct, cpu, counting);
+        return InChainThunkResult::ReturnedLeaf;
     }
 
     // From here on this is try_chain_thunk_inline's crossing, exit for exit:
@@ -236,7 +265,9 @@ InChainThunkResult serve_in_chain_thunk(cpu::CpuState& cpu, void* env_ptr) {
             result = DirectThunkResult::Fatal;
         }
         (void)safepoint.unpark();
-    } else {
+    } else if (direct->handler.brief == nullptr ||
+               !try_brief_direct_thunk(*direct, cpu, *env.memory, *env.marshaler,
+                                       env.thread, result)) {
         result = run_direct_thunk(*direct, cpu, *env.memory, *env.marshaler,
                                   *env.suspend_guard, &safepoint, env.thread);
     }
@@ -255,17 +286,7 @@ InChainThunkResult serve_in_chain_thunk(cpu::CpuState& cpu, void* env_ptr) {
             ++t_in_chain_host_crossings;
         }
     } else {
-        if (!g_first_in_chain_noted.load(std::memory_order_relaxed) &&
-            !g_first_in_chain_noted.exchange(true, std::memory_order_relaxed)) {
-            std::fprintf(stderr,
-                         "[l3] in-chain API thunk calls on: first call T%u "
-                         "slot=%u x%d\n",
-                         winapi::ThreadManager::get_current_thread_id_static(),
-                         direct->handler.slot, cpu.is_64bit() ? 64 : 86);
-        }
-        if (counting) {
-            ++t_in_chain_crossings;
-        }
+        note_direct_in_chain(*direct, cpu, counting);
     }
     // The call took the lease back; its outcome stays in the safepoint. (A
     // brief one kept it.)

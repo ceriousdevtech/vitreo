@@ -40,4 +40,28 @@ bool audio_output_running() noexcept {
            running != 0;
 }
 
+bool audio_output_running(int pid) noexcept {
+    if (__builtin_available(macOS 14.2, *)) {
+        AudioObjectPropertyAddress address{
+            kAudioHardwarePropertyTranslatePIDToProcessObject,
+            kAudioObjectPropertyScopeGlobal, kAudioObjectPropertyElementMain};
+        const pid_t process = pid;
+        AudioObjectID object = kAudioObjectUnknown;
+        UInt32 size = sizeof(object);
+        if (AudioObjectGetPropertyData(kAudioObjectSystemObject, &address,
+                                       sizeof(process), &process, &size,
+                                       &object) != noErr ||
+            object == kAudioObjectUnknown) {
+            return false;  // it has no audio at all
+        }
+        address.mSelector = kAudioProcessPropertyIsRunningOutput;
+        UInt32 running = 0;
+        size = sizeof(running);
+        return AudioObjectGetPropertyData(object, &address, 0, nullptr, &size,
+                                          &running) == noErr &&
+               running != 0;
+    }
+    return true;
+}
+
 } // namespace vitreo::platform

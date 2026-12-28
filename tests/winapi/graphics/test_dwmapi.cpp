@@ -133,6 +133,9 @@ TEST(VerticalBlankTest, AProcessBehindAGameIsWokenForFewerBlanks) {
     EXPECT_EQ(until_vertical_blank(now, 100.0, WindowActivity::Background), 106ms);
     EXPECT_EQ(until_vertical_blank(1s, 100.0, WindowActivity::Background), 100ms);
     EXPECT_EQ(until_vertical_blank(1s + 1ms, 4.0, WindowActivity::Background), 249ms);
+    // The first one half a second away while nobody can wait for the frame.
+    EXPECT_EQ(until_vertical_blank(now, 100.0, WindowActivity::Background, true), 506ms);
+    EXPECT_EQ(until_vertical_blank(now, 100.0, WindowActivity::Low, true), 6ms);
     // No rate is 60 Hz.
     EXPECT_EQ(until_vertical_blank(0ns, 0.0, WindowActivity::High), 16666666ns);
 }

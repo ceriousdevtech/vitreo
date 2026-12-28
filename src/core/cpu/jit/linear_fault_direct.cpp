@@ -136,7 +136,7 @@ struct Variant {
 
 // A branch laid down before its target is known.
 struct Forward {
-    enum class Kind : u8 { CbnzW, CbnzX, Tbnz, Tbz, Locator } kind;
+    enum class Kind : u8 { CbnzW, CbnzX, CbzX, Tbnz, Tbz, Locator } kind;
     u8 reg;
     u8 bit;
     u32 at;
@@ -155,6 +155,7 @@ struct ForwardList {
             switch (f.kind) {
             case Forward::Kind::CbnzW: v.word[f.at] = arm64::cbnz_w(f.reg, d); break;
             case Forward::Kind::CbnzX: v.word[f.at] = arm64::cbnz_x(f.reg, d); break;
+            case Forward::Kind::CbzX: v.word[f.at] = arm64::cbz_x(f.reg, d); break;
             case Forward::Kind::Tbnz: v.word[f.at] = arm64::tbnz(f.reg, f.bit, d); break;
             case Forward::Kind::Tbz: v.word[f.at] = arm64::tbz(f.reg, f.bit, d); break;
             case Forward::Kind::Locator: v.word[f.at] = arm64::cbnz_x(31, d); break;
@@ -189,6 +190,56 @@ u32 plain_scalar(const DirectAccess& a, u8 base) noexcept {
 void build_variant(Variant& v, u32 word, const DirectAccess& a, GuestAddr rip,
                    u64 low, u64 high) {
     using FK = Forward::Kind;
+    const bool writes = a.writes();
+    const bool atomic = a.atomic();
+    const bool vector = a.vector();
+    const u8 low_bits = static_cast<u8>(std::countr_zero(low));
+    const u8 high_bits = static_cast<u8>(std::countr_zero(high));
+    // The address in @p into, or the base that holds it.
+    const auto address = [&](u8 into) -> u8 {
+        if (a.disp == 0) return a.base;
+        const bool down = a.disp < 0;
+        const u32 by = static_cast<u32>(down ? -a.disp : a.disp);
+        u8 from = a.base;
+        if (by >= 4096) {
+            v.emit(down ? arm64::sub_x_imm_lsl12(into, from, by >> 12)
+                        : arm64::add_x_imm_lsl12(into, from, by >> 12));
+            from = into;
+        }
+        if (by < 4096 || (by & 4095u) != 0) {
+            v.emit(down ? arm64::sub_x_imm(into, from, by & 4095u)
+                        : arm64::add_x_imm(into, from, by & 4095u));
+        }
+        return into;
+    };
+
+    // One refusal sends a site here for good, and nearly every later access of
+    // a hot one (a C library's memmove) is to a page the view allows. Those
+    // need no register but X30: the tests, and the access as it was.
+    ForwardList full;
+    ForwardList slow_unsaved;
+    v.emit(arm64::lsr_x_imm(30, address(30), low_bits));
+    full.add(v, FK::CbzX, 30);
+    v.emit(arm64::lsr_x_imm(30, 30, static_cast<u8>(high_bits - low_bits)));
+    full.add(v, FK::CbnzX, 30);
+    v.emit(arm64::lsr_x_imm(30, address(30), kLinearHostPageShift));
+    v.emit(arm64::ldrb_reg(30, 15, 30));
+    if (writes) {
+        full.add(v, FK::CbnzW, 30);
+    } else {
+        full.add(v, FK::Tbnz, 30, kLinearCheckMixedReadBit);
+    }
+    if (a.width > 1) {
+        const u8 unit = vector ? static_cast<u8>(kLinearHostPageShift) : u8{4};
+        v.emit(arm64::ubfx_x(30, address(30), 0, unit));
+        v.emit(arm64::add_x_imm(30, 30, a.width - 1u));
+        full.add(v, FK::Tbnz, 30, unit);
+    }
+    slow_unsaved.add(v, FK::Locator, 31);
+    v.emit(word);
+    v.emit_back();
+    full.land(v);
+
     // Two registers the access does not name, and X30 behind them.
     u8 s[2];
     u32 found = 0;
@@ -199,31 +250,13 @@ void build_variant(Variant& v, u32 word, const DirectAccess& a, GuestAddr rip,
     }
     const u8 ea = s[0];
     const u8 tmp = s[1];
-    const bool writes = a.writes();
-    const bool atomic = a.atomic();
-    const bool vector = a.vector();
     ForwardList slow;
     ForwardList mixed;
     ForwardList cross;
 
     v.emit(push_pair(ea, tmp));
-    if (a.disp == 0) {
-        v.emit(arm64::mov_x(ea, a.base));
-    } else {
-        const bool down = a.disp < 0;
-        const u32 by = static_cast<u32>(down ? -a.disp : a.disp);
-        u8 from = a.base;
-        if (by >= 4096) {
-            v.emit(down ? arm64::sub_x_imm_lsl12(ea, from, by >> 12)
-                        : arm64::add_x_imm_lsl12(ea, from, by >> 12));
-            from = ea;
-        }
-        if (by < 4096 || (by & 4095u) != 0) {
-            v.emit(down ? arm64::sub_x_imm(ea, from, by & 4095u)
-                        : arm64::add_x_imm(ea, from, by & 4095u));
-        }
-    }
-    v.emit(arm64::lsr_x_imm(tmp, ea, static_cast<u64>(std::countr_zero(high))));
+    if (address(ea) != ea) v.emit(arm64::mov_x(ea, a.base));
+    v.emit(arm64::lsr_x_imm(tmp, ea, high_bits));
     slow.add(v, FK::CbnzX, tmp);
     v.emit(arm64::lsr_x_imm(tmp, ea, kLinearHostPageShift));
     v.emit(arm64::ldrb_reg(tmp, 15, tmp));
@@ -233,7 +266,7 @@ void build_variant(Variant& v, u32 word, const DirectAccess& a, GuestAddr rip,
         mixed.add(v, FK::Tbnz, tmp, kLinearCheckMixedReadBit);
     }
     // Below the view the access goes through the host view.
-    v.emit(arm64::lsr_x_imm(tmp, ea, static_cast<u64>(std::countr_zero(low))));
+    v.emit(arm64::lsr_x_imm(tmp, ea, low_bits));
     v.emit(arm64::cbnz_x(tmp, 8));
     v.emit(arm64::add_x(ea, 14, ea));
     const u32 have = v.count;
@@ -287,6 +320,76 @@ void build_variant(Variant& v, u32 word, const DirectAccess& a, GuestAddr rip,
 
     slow.land(v);
     v.emit(pop_pair(ea, tmp));
+    slow_unsaved.land(v);
+    v.emit(arm64::ldr_x_uoff(30, 20, JIT_CTX_OFF_DIRECT_SLOW_ENTRY >> 3));
+    v.emit(0xD63F03C0u);  // BLR X30
+    v.emit(word);
+    v.emit(rip == 0 ? kNop : static_cast<u32>(rip));
+    v.emit(rip == 0 ? kNop : static_cast<u32>(static_cast<u64>(rip) >> 32));
+    v.emit_back();
+}
+
+// The variant of @p word in a 32-bit guest's code. Its view shows what the guest
+// has, less the stores somebody has to see, so there is one question for a
+// store, the check byte, and none for a load. Changes no register but X30.
+void build_variant32(Variant& v, u32 word, const DirectAccess& a, GuestAddr rip) {
+    using FK = Forward::Kind;
+    constexpr u8 kViewBase = 15;
+    const bool writes = a.writes();
+    const bool vector = a.vector();
+    const auto address = [&] {
+        const u32 by = static_cast<u32>(a.disp < 0 ? -a.disp : a.disp);
+        const auto add = [&](u8 from, u32 imm, bool high) {
+            if (a.disp < 0) {
+                v.emit(high ? arm64::sub_x_imm_lsl12(30, from, imm)
+                            : arm64::sub_x_imm(30, from, imm));
+            } else {
+                v.emit(high ? arm64::add_x_imm_lsl12(30, from, imm)
+                            : arm64::add_x_imm(30, from, imm));
+            }
+        };
+        const bool high = by >= 4096;
+        if (high) add(a.base, by >> 12, true);
+        if (!high || (by & 4095u) != 0) add(high ? u8{30} : a.base, by & 4095u, false);
+    };
+    ForwardList slow;
+    ForwardList cross;
+    if (writes) {
+        address();
+        v.emit(arm64::ubfx_x(30, 30, kLinearHostPageShift, 32 - kLinearHostPageShift));
+        v.emit(arm64::ldr_x_uoff(kViewBase, 20, JIT_CTX_OFF_LINEAR_CHECK_MAP >> 3));
+        v.emit(arm64::ldrb_reg(30, kViewBase, 30));
+        v.emit(arm64::ldr_x_uoff(kViewBase, 20, JIT_CTX_OFF_LINEAR32_VIEW_BASE >> 3));
+        slow.add(v, FK::CbnzW, 30);
+    }
+    if (a.width > 1 && (writes || !vector)) {
+        // A scalar that crosses 16 bytes has no ordered form; a store on two
+        // host pages has two check bytes.
+        const u8 unit = vector ? static_cast<u8>(kLinearHostPageShift) : u8{4};
+        address();
+        v.emit(arm64::ubfx_x(30, 30, 0, unit));
+        v.emit(arm64::add_x_imm(30, 30, a.width - 1u));
+        (vector ? slow : cross).add(v, FK::Tbnz, 30, unit);
+    }
+    slow.add(v, FK::Locator, 31);
+    v.emit(word);
+    v.emit_back();
+    if (cross.count != 0) {
+        cross.land(v);
+        if (writes) {
+            address();
+            v.emit(arm64::ubfx_x(30, 30, 0, static_cast<u8>(kLinearHostPageShift)));
+            v.emit(arm64::add_x_imm(30, 30, a.width - 1u));
+            slow.add(v, FK::Tbnz, 30, static_cast<u8>(kLinearHostPageShift));
+            v.emit(kDmbIsh);
+        }
+        address();
+        slow.add(v, FK::Locator, 31);
+        v.emit(plain_scalar(a, 30));
+        if (!writes) v.emit(kDmbIsh);
+        v.emit_back();
+    }
+    slow.land(v);
     v.emit(arm64::ldr_x_uoff(30, 20, JIT_CTX_OFF_DIRECT_SLOW_ENTRY >> 3));
     v.emit(0xD63F03C0u);  // BLR X30
     v.emit(word);
@@ -302,7 +405,8 @@ void build_variant(Variant& v, u32 word, const DirectAccess& a, GuestAddr rip,
 // RW/RW: a crossing of 16 bytes). -1 = not known. A rewritten site keeps a
 // checked path's cost, so the hot weight of these instructions is what is
 // left to gain.
-void log_direct_patch(const u32* site, GuestAddr rip, u64 ea) noexcept {
+void log_direct_patch(const u32* site, GuestAddr rip, u64 ea, const u32* variant,
+                      usize bytes, u32 word) noexcept {
     const char* path = switches::core_jit::jit_view_patch_log.read_now();
     if (path == nullptr || path[0] == '\0') return;
     const auto prot_at = [](u64 addr) -> int {
@@ -320,8 +424,9 @@ void log_direct_patch(const u32* site, GuestAddr rip, u64 ea) noexcept {
     };
     int view_prot = -1;
     int host_prot = -1;
-    if (jit_view_contains(ea)) {
-        view_prot = prot_at(ea);
+    const u64 view32 = jit_view32_base();
+    if (view32 != 0 || jit_view_contains(ea)) {
+        view_prot = prot_at(view32 + ea);
         for (int i = 0; i < kMaxWindows; ++i) {
             u8* const b = g_windows[i].base.load(std::memory_order_acquire);
             if (b != nullptr && ea < g_windows[i].size.load(std::memory_order_acquire)) {
@@ -333,11 +438,13 @@ void log_direct_patch(const u32* site, GuestAddr rip, u64 ea) noexcept {
     static std::mutex log_mutex;
     std::lock_guard<std::mutex> lock(log_mutex);
     if (FILE* f = std::fopen(path, "a")) {
-        std::fprintf(f, "direct-patch site=%p rip=0x%llx ea=0x%llx view=%d host=%d pid=%d\n",
+        std::fprintf(f, "direct-patch site=%p rip=0x%llx ea=0x%llx view=%d host=%d pid=%d "
+                        "variant=%p+%zu word=%08x\n",
                      static_cast<const void*>(site),
                      static_cast<unsigned long long>(rip),
                      static_cast<unsigned long long>(ea), view_prot, host_prot,
-                     static_cast<int>(::getpid()));
+                     static_cast<int>(::getpid()), static_cast<const void*>(variant),
+                     bytes, word);
         std::fclose(f);
     }
 }
@@ -357,6 +464,18 @@ struct Frame {
     }
 };
 static_assert(sizeof(Frame) == 768 && offsetof(Frame, q) == 256);
+
+// The access @p word names; a 32-bit guest's code has more registers for it.
+DirectAccess access_of(u32 word) noexcept {
+    return jit_view32_base() != 0 ? decode_direct32_access(word) : decode_direct_access(word);
+}
+
+// The guest address @p a reaches: the one in its base register, or its low half
+// in a 32-bit guest's view.
+GuestAddr guest_address_of(const Frame* f, const DirectAccess& a) noexcept {
+    const u64 at = f->reg(a.base) + static_cast<u64>(static_cast<i64>(a.disp));
+    return jit_view32_base() != 0 ? at & 0xFFFF'FFFFull : at;
+}
 
 // Where to go: @ref pc with every register as in the frame, or, when @ref sp
 // is not 0, out of the block with that stack pointer.
@@ -392,7 +511,7 @@ bool access_through_memory(Frame* f, u32 word, const DirectAccess& a) noexcept {
     using K = DirectAccess::Kind;
     auto* const cpu = reinterpret_cast<CpuState*>(f->x[19]);
     auto* const ctx = reinterpret_cast<JitContext*>(f->x[20]);
-    const GuestAddr ea = f->reg(a.base) + static_cast<u64>(static_cast<i64>(a.disp));
+    const GuestAddr ea = guest_address_of(f, a);
     const auto raised = [&] { return cpu->pending_raise.active; };
     switch (a.kind) {
     case K::Load: {
@@ -472,9 +591,13 @@ u32* place_variant(u32* site, u32 word, const DirectAccess& a, u64 ea) {
     JitFaultMetadata md{};
     const bool known = jit_fault_metadata_for_pc(at, md);
     Variant v;
-    build_variant(v, word, a, known && md.has_guest_rip ? md.guest_rip : 0,
-                  g_view_low.load(std::memory_order_acquire),
-                  g_view_high.load(std::memory_order_acquire));
+    const GuestAddr rip = known && md.has_guest_rip ? md.guest_rip : 0;
+    if (jit_view32_base() != 0) {
+        build_variant32(v, word, a, rip);
+    } else {
+        build_variant(v, word, a, rip, g_view_low.load(std::memory_order_acquire),
+                      g_view_high.load(std::memory_order_acquire));
+    }
 
     const u64 generation = JitCodeArena::arena_live_generation(site);
     if (!known || generation == 0) return nullptr;
@@ -522,7 +645,7 @@ u32* place_variant(u32* site, u32 word, const DirectAccess& a, u64 ea) {
     sys_icache_invalidate(site, 4);
     pthread_jit_write_protect_np(1);
     if (patched) {
-        log_direct_patch(site, md.has_guest_rip ? md.guest_rip : 0, ea);
+        log_direct_patch(site, md.has_guest_rip ? md.guest_rip : 0, ea, variant, bytes, word);
         const u64 n = g_direct_patches.fetch_add(1, std::memory_order_relaxed) + 1;
         // What the view cannot save; at powers of two.
         if (n >= 1024 && (n & (n - 1)) == 0) {
@@ -571,7 +694,7 @@ extern "C" __attribute__((used)) Resume vitreo_jit_direct_fault_take(Frame* f) n
     const auto is_branch = [](u32 w) { return (w & 0xFC000000u) == 0x14000000u; };
     u32 word = cell.load(std::memory_order_acquire);
     if (is_branch(word)) return branch_target(word);
-    const DirectAccess a = decode_direct_access(word);
+    const DirectAccess a = access_of(word);
     if (!a) return Resume{reinterpret_cast<uintptr_t>(site), 0};  // run what it is now
     if (a.kind == DirectAccess::Kind::Order) {
         // The store behind it meets the same page. What was asked for is order.
@@ -582,7 +705,7 @@ extern "C" __attribute__((used)) Resume vitreo_jit_direct_fault_take(Frame* f) n
         pthread_jit_write_protect_np(1);
         return Resume{reinterpret_cast<uintptr_t>(site + 1), 0};
     }
-    const u64 ea = f->reg(a.base) + static_cast<u64>(static_cast<i64>(a.disp));
+    const u64 ea = guest_address_of(f, a);
     {
         std::lock_guard<std::mutex> lock(direct_mutex());
         word = cell.load(std::memory_order_acquire);
@@ -621,7 +744,7 @@ extern "C" __attribute__((used)) Resume vitreo_jit_direct_slow_take(Frame* f) no
         rip = jit_fault_metadata_for_pc(pc, md) && md.has_guest_rip ? md.guest_rip : 0;
     }
     if (rip != 0) reinterpret_cast<CpuState*>(f->x[19])->rip = rip;
-    if (!access_through_memory(f, d[0], decode_direct_access(d[0]))) return leave(f, pc);
+    if (!access_through_memory(f, d[0], access_of(d[0]))) return leave(f, pc);
     return Resume{pc + 12, 0};
 }
 

@@ -193,7 +193,7 @@ private:
 std::atomic<bool> g_occlusion_reset_for_test{false};
 
 /// GpuOcclusionCounter on Metal. With MTLVisibilityResultTypeAccumulate
-/// (macOS 14) every pass counting into it adds to one slot; before that a pass
+/// (macOS 26) every pass counting into it adds to one slot; before that a pass
 /// replaces the value at its offset, so each pass gets a slot of its own and
 /// samples() sums them.
 class MetalOcclusionCounter final : public GpuOcclusionCounter {
@@ -230,13 +230,19 @@ public:
         m_retired.store(true, std::memory_order_relaxed);
     }
 
+    void list_submitted() noexcept override {
+        // The submission noted the generation its operations joined.
+        m_captured = false;
+        recorded();
+    }
+
     /// Point @p begin's draws at this counter, before its BeginPass is
     /// recorded.
     [[nodiscard]] bool bind(CsBeginPass& begin) {
         bool accumulate = false;
-        if (@available(macOS 14.0, *)) accumulate = true;
+        if (@available(macOS 26.0, *)) accumulate = true;
         if (g_occlusion_reset_for_test.load(std::memory_order_relaxed)) {
-            accumulate = false;  // the macOS 13 path, on any macOS
+            accumulate = false;  // the path before macOS 26, on any macOS
         }
         if (m_slots.empty() || !accumulate) {
             MetalVisibilityPool::Slot slot{};
@@ -272,7 +278,7 @@ public:
     }
 
 private:
-    /// Usually one slot: with accumulating visibility (macOS 14) a counter
+    /// Usually one slot: with accumulating visibility (macOS 26) a counter
     /// keeps a single slot however many passes it spans.
     std::vector<MetalVisibilityPool::Slot,
                 RecyclingAllocator<MetalVisibilityPool::Slot, 16>>
@@ -359,6 +365,7 @@ public:
         begin.clear_depth = desc.clear_depth;
         begin.depth_clear = desc.depth_clear_value;
         begin.center_samples = desc.center_sample_positions;
+        begin.access = desc.access;
 
         if (desc.depth_stencil_target != nullptr &&
             desc.depth_stencil_target->valid()) {

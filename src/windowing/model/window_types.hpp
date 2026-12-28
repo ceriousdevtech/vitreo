@@ -260,7 +260,7 @@ struct TaskDialogButton {
 /// (GuestOwnedFrame): either the whole window is client, or the window has
 /// WS_CAPTION but no caption band is left above the client -- its top inset is
 /// at most the frame border. The second is the Windows 10+ custom title bar
-/// (Chromium/Electron frameless windows): the client takes the caption and
+/// (a browser's frameless window, for one): the client takes the caption and
 /// keeps only the standard left/right/bottom resize borders, which DWM draws
 /// invisibly, and when maximized the top inset is just the off-screen border.
 /// The guest paints its own caption either way, so a native title bar on top

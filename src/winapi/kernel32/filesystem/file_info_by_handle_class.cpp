@@ -10,6 +10,7 @@
 #include "capsule/vfs/share_access.hpp"
 #include "vitreo/filetime.hpp"
 #include "winapi/kernel32/filesystem/file_ops.hpp"
+#include "winapi/system/ntdll/io/file_name_information.hpp"
 #include "winapi/system/ntdll/loader/module.hpp"
 #include "winapi/system/ntdll/error/error.hpp"
 #include "winapi/system/ntdll/io/file.hpp"
@@ -190,68 +191,36 @@ void encode_directory_entry(std::vector<Byte>& buffer,
 [[gnu::always_inline]] inline void
 get_file_name_info(Marshaler& m, GuestMemory& memory, FileManager& files,
                    Handle hFile, GuestAddr info_ptr, u32 buf_size) {
-    // Learn (FILE_NAME_INFO): the path relative to the volume root
-    // (no drive letter), e.g. `\oracle\fil\m\h.txt`. Named pipes keep
-    // their earlier spelling; every other open file uses the CreateFile
-    // path (files_meta_probe FileNameInfo / _dir / _root).
-    std::optional<std::string> name_utf8 =
-        files.named_pipe_file_name(hFile);
-    if (!name_utf8.has_value()) {
-        std::string full = files.path_for_handle(hFile);
-        if (full.empty()) {
-            set_last_error(error_codes::ERROR_INVALID_HANDLE);
-            m.set_return(0u);
-            return;
-        }
-        // Strip "X:" -- root `C:\` becomes `\`.
-        if (full.size() >= 2 && full[1] == ':') {
-            full.erase(0, 2);
-        }
-        if (full.empty() || full[0] != '\\') {
-            full.insert(full.begin(), '\\');
-        }
-        // Trailing separators other than a lone `\` are dropped so a
-        // directory handle opened as `C:\oracle\fil\m\` matches the
-        // path without the final slash.
-        while (full.size() > 1 && (full.back() == '\\' || full.back() == '/')) {
-            full.pop_back();
-        }
-        name_utf8 = std::move(full);
-    }
-    const std::vector<u16> wide_name = utf8_to_utf16(*name_utf8);
-    const u32 name_bytes =
-        static_cast<u32>(wide_name.size() * sizeof(u16));
-
-    // Tiny buffers (< sizeof(DWORD)) fail ERROR_BAD_LENGTH without
-    // writing anything (FileNameInfo_tiny). Larger but short buffers
-    // write FileNameLength and fail ERROR_MORE_DATA (FileNameInfo_small).
-    if (buf_size < sizeof(u32)) {
-        set_last_error(error_codes::ERROR_BAD_LENGTH);
+    // Learn (FILE_NAME_INFO): the path relative to the volume root (no drive
+    // letter), e.g. `\oracle\fil\m\h.txt` (files_meta_probe FileNameInfo /
+    // _dir / _root). A named pipe reports its name relative to the pipe file
+    // system, as its first instance spelled it.
+    const auto name = files.file_name_information(hFile);
+    if (!name) {
+        set_last_error(error_codes::ERROR_INVALID_HANDLE);
         m.set_return(0u);
         return;
     }
-    (void)memory.write_u32(info_ptr, name_bytes);
-    if (buf_size < sizeof(u32) + name_bytes) {
-        set_last_error(error_codes::ERROR_MORE_DATA);
+    // A short buffer gets the whole length and the start of the name.
+    const auto info = file_name_information_bytes(*name, buf_size);
+    u32 error = error_codes::ERROR_SUCCESS;
+    if (!info) {
+        error = error_codes::ERROR_BAD_LENGTH;
+    } else if (memory.write_bytes(info_ptr, info->bytes.data(), info->bytes.size()).is_err()) {
+        error = error_codes::ERROR_NOACCESS;
+    } else if (!info->complete) {
+        error = error_codes::ERROR_MORE_DATA;
+    }
+    if (error != error_codes::ERROR_SUCCESS) {
+        set_last_error(error);
         m.set_return(0u);
         return;
-    }
-    if (!wide_name.empty()) {
-        const auto write = memory.write_bytes(
-            info_ptr + sizeof(u32),
-            reinterpret_cast<const Byte*>(wide_name.data()),
-            name_bytes);
-        if (write.is_err()) {
-            set_last_error(error_codes::ERROR_NOACCESS);
-            m.set_return(0u);
-            return;
-        }
     }
     VITREO_TRACE(
         "[file_ops] GetFileInformationByHandleEx("
         "h=0x%llx, FileNameInfo) \"%s\" -> TRUE\n",
         static_cast<unsigned long long>(hFile),
-        name_utf8->c_str());
+        name->c_str());
     m.set_return(1u);
 }
 
@@ -617,7 +586,7 @@ void FileOpsManager::impl_GetFileInformationByHandleEx(Marshaler& m) {
             return;
         }
         if (pipe && info_class == FileNameInfo) {
-            if (buf_size < sizeof(u32)) return fail(error_codes::ERROR_BAD_LENGTH);
+            if (buf_size < 8) return fail(error_codes::ERROR_BAD_LENGTH);
             (void)m_memory.write_u32(info_ptr, 0u);
             m.set_return(1u);
             return;

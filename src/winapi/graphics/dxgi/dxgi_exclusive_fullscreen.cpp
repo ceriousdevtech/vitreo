@@ -1,9 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 /// @file dxgi_exclusive_fullscreen.cpp
-/// @brief DXGI swap-chain exclusive full-screen shared by the D3D11 and
-///        D3D12 swap chains (see the header for the sources). Moved out of
-///        d3d11_swapchain_fullscreen.cpp so both frontends run one state
-///        machine.
+/// @brief DXGI swap-chain exclusive full-screen: one state machine for the
+///        D3D11 and D3D12 swap chains (see the header for the sources).
 
 #include "winapi/graphics/dxgi/dxgi_exclusive_fullscreen.hpp"
 
@@ -81,12 +79,21 @@ u32 enter_exclusive(DxgiManager& dxgi, const ExclusiveWindowServices& window,
     }
     // Learn: "There are many reasons why a windowed-mode swap chain cannot
     // switch to full-screen mode": the output window is occluded (here, an
-    // HWND that is not a window), or "does not have keyboard focus"
-    // (measured a73: a window that is not foreground,
-    // DXGI_ERROR_NOT_CURRENTLY_AVAILABLE).
-    if (!state->fullscreen &&
-        (request.window_missing || !window.has_keyboard_focus(hwnd))) {
-        return kNotCurrentlyAvailable;
+    // HWND that is not a window), or "does not have keyboard focus".
+    if (!state->fullscreen && request.window_missing) return kNotCurrentlyAvailable;
+    const ExclusiveTransition transition(registry);
+    // A window without it first asks for the foreground, and goes full screen
+    // when Windows gives it. It is refused when another process keeps the
+    // foreground, as after a click of the user there (measured,
+    // dxgi_fullscreen_refused_probe). The activation sends messages, and a
+    // SetFullscreenState call from one of their handlers finds a transition
+    // in progress.
+    if (!state->fullscreen && !window.has_keyboard_focus(hwnd)) {
+        bool foreground = false;
+        if (const auto take = window.take_foreground) unlocked([&] { foreground = take(hwnd); });
+        state = lookup();
+        if (state == nullptr) return kInvalidCall;
+        if (!foreground) return kNotCurrentlyAvailable;
     }
     // "Another application is already in full-screen mode": the guest has
     // one desktop, so one chain of this process holds its display mode.
@@ -100,7 +107,6 @@ u32 enter_exclusive(DxgiManager& dxgi, const ExclusiveWindowServices& window,
 
     // The output: pTarget, else (Learn, "Choosing the DXGI Output and Size")
     // the one containing most of the window.
-    const ExclusiveTransition transition(registry);
     const GuestAddr previous = state->output;
     const auto rect = target == 0 ? window.window_rect(hwnd) : std::nullopt;
     std::optional<OutputInfo> info;

@@ -7,15 +7,17 @@
 namespace vitreo::cpu::jit {
 
 // Intel SDM Vol. 2A, DIV: a zero divisor or a quotient too large for the
-// destination raises #DE without committing EAX/EDX. The dispatcher consumes
-// this pending Windows exception exactly like an interpreter-raised #DE.
+// destination raises #DE without committing EAX/EDX. Windows looks at the
+// divisor and reports the first as STATUS_INTEGER_DIVIDE_BY_ZERO, the second as
+// STATUS_INTEGER_OVERFLOW (rmw_divide_fault_probe.expected). Nothing is
+// committed, so the interpreter runs the instruction and raises the right one.
 extern "C" void jit_raise_divide_error(CpuState* cpu, u64 instr_rip) {
     if (!cpu || cpu->pending_raise.active) return;
     cpu->rip = instr_rip;
     auto& pending = cpu->pending_raise;
     pending.active = true;
     pending.from_helper = true;
-    pending.code = STATUS_INTEGER_DIVIDE_BY_ZERO;
+    pending.code = CpuState::kPendingReinterpretInstruction;
     pending.flags = 0;
     pending.num_args = 0;
 }

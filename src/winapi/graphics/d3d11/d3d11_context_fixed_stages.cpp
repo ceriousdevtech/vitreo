@@ -129,8 +129,10 @@ void D3D11Manager::context_fixed_stage_method(Marshaler& m, usize slot,
         // It is the NumUAVs == 0 form of the call below: every UAV bound
         // through the output merger is unbound (measured: UAVs at u1-2, u0-1
         // and u3-4 all read back NULL after OMSetRenderTargets).
-        set_output_merger(self, static_cast<u32>(m.arg(1)), m.arg_ptr(2),
-                          m.arg_ptr(3), 0, 0, 0, 0);
+        set_output_merger(self,
+                          {static_cast<u32>(m.arg(1)), m.arg_ptr(2),
+                           m.arg_ptr(3), 0, 0, 0},
+                          0);
         m.set_return(0);
         return;
     }
@@ -147,8 +149,10 @@ void D3D11Manager::context_fixed_stage_method(Marshaler& m, usize slot,
         const u32 count = static_cast<u32>(m.arg(1));
         const u32 uav_start = static_cast<u32>(m.arg(4));
         const u32 uav_count = static_cast<u32>(m.arg(5));
-        set_output_merger(self, count, m.arg_ptr(2), m.arg_ptr(3), uav_start,
-                          uav_count, m.arg_ptr(6), m.arg_ptr(7));
+        set_output_merger(self,
+                          {count, m.arg_ptr(2), m.arg_ptr(3), uav_start,
+                           uav_count, m.arg_ptr(6)},
+                          m.arg_ptr(7));
         if (m_diag_transfer_log != nullptr) [[unlikely]] {
             diag_log_om_uavs(count, m.arg_ptr(3), uav_start, uav_count,
                              m.arg_ptr(6), m.arg_ptr(7));

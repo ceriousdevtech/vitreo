@@ -350,11 +350,11 @@ TEST_F(JitExecTest, HopsAfterAnInBlockLoopStayBounded) {
     }
 }
 
-// REGRESSION TEST: publishing a caller resolves only ITS edges. It used to
-// re-patch every recorded site into each of its targets -- quadratic in a
-// popular callee's caller count, two W^X flips and two icache flushes per
-// site -- which stalled compiling threads long enough to delay the Steam
-// client UI's first present by ~30 s once CALL rel sites were linked.
+// REGRESSION TEST: publishing a caller resolves only ITS edges. Re-patching
+// every recorded site into each of its targets is quadratic in a popular
+// callee's caller count, two W^X flips and two icache flushes per site. With
+// CALL rel sites linked, that stalls the compiling threads of a large program
+// long enough to delay its first present by ~30 s.
 TEST_F(JitExecTest, PublishingACallerPatchesOnlyItsOwnSites) {
     JitLinkGuard link_guard;
     BlockCache cache;
@@ -639,6 +639,12 @@ TEST_F(JitExecTest, ForwardTailMissPersistsLiveNzcv) {
 // target published; with a cache attached the same probe hops.
 TEST_F(JitExecTest, L1ProbesNeedNoNullTestAndMissWithoutACache) {
     JitLinkGuard link_guard;
+    // The tail alone: an inline cache in front of it leaves the probe to the
+    // process's shared code.
+    struct NoInlineCache {
+        NoInlineCache() { JitCompiler::set_ind_ic_for_test(0); }
+        ~NoInlineCache() { JitCompiler::set_ind_ic_for_test(-1); }
+    } no_inline_cache;
     const u32 l1_load = arm64::ldr_x_uoff(16, REG_JIT_CTX, JIT_CTX_OFF_L1_BASE >> 3);
     const u32 l1_load17 = arm64::ldr_x_uoff(17, REG_JIT_CTX, JIT_CTX_OFF_L1_BASE >> 3);
     // 0x1000: INC EAX ; JMP EBX

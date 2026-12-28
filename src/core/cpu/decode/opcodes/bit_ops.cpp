@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// Bit manipulation instruction decoding (BSF, BSR, BT, BTS, BTR, BTC, BSWAP) - CPU-025
+// Bit manipulation instruction decoding (BSF, BSR, BT, BTS, BTR, BTC, BSWAP)
 
 #include "decode_ops.hpp"
 

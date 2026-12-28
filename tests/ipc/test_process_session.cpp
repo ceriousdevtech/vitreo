@@ -303,12 +303,12 @@ TEST_F(ProcessSessionTest,
         << "a child waiting on its creator must not be recursively waited";
 }
 
-// A Windows child routinely exits before its creator (PyInstaller's stage 2,
-// every installer's helper). The creator's own exit then writes the release
-// byte into a death pipe nobody reads. That write must fail with EPIPE: with
-// SIGPIPE's default action the creator died before publishing its exit code,
-// so ITS parent saw 0xFFFFFFFF - Steam logged hardwareupdater "result: -1"
-// and relaunched it every 5 s forever.
+// A Windows child routinely exits before its creator (the second stage of a
+// self-extracting program, an installer's helper). The creator's own exit then
+// writes the release byte into a death pipe nobody reads. That write must fail
+// with EPIPE: with SIGPIPE's default action the creator dies before it publishes
+// its exit code, so its own parent sees 0xFFFFFFFF, and a launcher that starts a
+// failed helper again does so forever.
 TEST_F(ProcessSessionTest, CreatorOutlivingItsWorkerExitsNormally) {
     // The worker closes its read end and stays alive until told to go, so the
     // release byte always meets a reader-less pipe. Waiting for the worker to

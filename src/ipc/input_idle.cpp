@@ -63,18 +63,18 @@ void InputIdleBlock::publish(u32 bits) noexcept {
     if ((state() & bits) == bits) return;
     m_word->fetch_or(bits, std::memory_order_acq_rel);
     (void)platform::address_wake_all(m_word, sizeof(u32),
-                                     OS_SYNC_WAKE_BY_ADDRESS_SHARED);
+                                     ::vitreo::platform::kAddressWakeShared);
 }
 
 void InputIdleBlock::wait_while(u32 seen, u32 timeout_ms) noexcept {
     if (timeout_ms == kInfinite) {
         (void)platform::address_wait(m_word, seen, sizeof(u32),
-                                     OS_SYNC_WAIT_ON_ADDRESS_SHARED);
+                                     ::vitreo::platform::kAddressWaitShared);
         return;
     }
     if (timeout_ms == 0) return;
     (void)platform::address_wait_with_timeout(
-        m_word, seen, sizeof(u32), OS_SYNC_WAIT_ON_ADDRESS_SHARED,
+        m_word, seen, sizeof(u32), ::vitreo::platform::kAddressWaitShared,
         OS_CLOCK_MACH_ABSOLUTE_TIME, static_cast<u64>(timeout_ms) * 1000000ull);
 }
 

@@ -429,7 +429,7 @@ void MetalBackendTexture2D::zero_initialize(const FormatInfo& format) {
                     [command renderCommandEncoderWithDescriptor:pass];
                 [enc endEncoding];
             }
-            [command commit];
+            MetalSubmitQueue::instance().commit_unordered((__bridge void*)command);
         }
         return;
     }
@@ -484,7 +484,7 @@ void MetalBackendTexture2D::zero_initialize(const FormatInfo& format) {
             }
         }
         [blit endEncoding];
-        [command commit];
+        MetalSubmitQueue::instance().commit_unordered((__bridge void*)command);
     }
 }
 

@@ -395,6 +395,75 @@ inline bool record_fill_dispatch_with(void* pipeline, void* view_handle,
     return true;
 }
 
+/// A buffer of at least @p bytes repeating @p texel. Its contents never change
+/// once written, so later fills with the same texel share it while the GPU
+/// still reads it: a rectangle cleared every frame costs one copy, not a new
+/// allocation and a CPU fill of its whole size. The few last used are kept,
+/// up to 64 MB of them; a queued copy retains the one it reads.
+[[nodiscard]] inline id<MTLBuffer> fill_pattern_buffer(id<MTLDevice> device,
+                                                       const void* texel,
+                                                       unsigned texel_bytes,
+                                                       usize bytes) {
+    struct Entry {
+        id<MTLBuffer> buffer{nil};
+        std::array<u8, 16> texel{};
+        unsigned texel_bytes{0};
+        u64 used{0};
+    };
+    static constexpr usize kKeptBytes = 64u << 20;
+    static std::mutex mutex;
+    static auto* entries = new std::array<Entry, 8>();
+    static u64 clock = 0;
+    std::array<u8, 16> key{};
+    const bool keep = texel_bytes <= key.size() && bytes <= kKeptBytes / 2;
+    if (keep) std::memcpy(key.data(), texel, texel_bytes);
+    std::lock_guard<std::mutex> lock(mutex);
+    if (keep) {
+        for (Entry& entry : *entries) {
+            if (entry.buffer != nil && entry.texel_bytes == texel_bytes &&
+                entry.texel == key && entry.buffer.device == device &&
+                entry.buffer.length >= bytes) {
+                entry.used = ++clock;
+                return entry.buffer;
+            }
+        }
+    }
+    id<MTLBuffer> buffer =
+        [device newBufferWithLength:bytes options:MTLResourceStorageModeShared];
+    if (buffer == nil) return nil;
+    auto* out = static_cast<u8*>([buffer contents]);
+    for (usize at = 0; at < bytes; at += texel_bytes) {
+        std::memcpy(out + at, texel, texel_bytes);
+    }
+    if (!keep) return buffer;
+    // Replace a smaller buffer of the same texel, else the least recently
+    // used, and let go of old ones until the rest fits.
+    Entry* slot = nullptr;
+    for (Entry& entry : *entries) {
+        if (entry.buffer != nil && entry.texel_bytes == texel_bytes &&
+            entry.texel == key && entry.buffer.device == device) {
+            slot = &entry;
+            break;
+        }
+        if (slot == nullptr || entry.used < slot->used) slot = &entry;
+    }
+    *slot = Entry{buffer, key, texel_bytes, ++clock};
+    for (;;) {
+        usize held = 0;
+        Entry* oldest = nullptr;
+        for (Entry& entry : *entries) {
+            if (entry.buffer == nil) continue;
+            held += entry.buffer.length;
+            if (&entry != slot && (oldest == nullptr || entry.used < oldest->used)) {
+                oldest = &entry;
+            }
+        }
+        if (held <= kKeptBytes || oldest == nullptr) break;
+        *oldest = Entry{};
+    }
+    return buffer;
+}
+
 /// Fill by blitting a buffer of repeated texels into each slice (or W plane)
 /// of the box: for textures a kernel cannot write.
 [[nodiscard]] inline bool record_fill_blit(void* texture_handle, const void* texel,
@@ -411,13 +480,8 @@ inline bool record_fill_dispatch_with(void* pipeline, void* view_handle,
     @autoreleasepool {
         id<MTLTexture> texture = (__bridge id<MTLTexture>)texture_handle;
         id<MTLBuffer> pattern =
-            [texture.device newBufferWithLength:bytes
-                                        options:MTLResourceStorageModeShared];
+            fill_pattern_buffer(texture.device, texel, texel_bytes, bytes);
         if (pattern == nil) return false;
-        auto* out = static_cast<u8*>([pattern contents]);
-        for (usize at = 0; at < bytes; at += texel_bytes) {
-            std::memcpy(out + at, texel, texel_bytes);
-        }
         for (unsigned slice = first_slice; slice < first_slice + slices;
              ++slice) {
             for (unsigned z = first_z; z < first_z + depth; ++z) {

@@ -4,6 +4,7 @@
 
 #include "d3d9_test_fixture.hpp"
 
+#include <array>
 #include <vector>
 
 using namespace vitreo;
@@ -162,17 +163,18 @@ TEST_F(D3D9ManagerTest, VertexShaderTexldlBindsTextureToVertexBackendStage) {
               ::vitreo::graphics::BackendFilter::Linear);
 }
 
-TEST_F(D3D9ManagerTest, StreamSourceRequiresAStrideExactlyWhenABufferIsSet) {
+TEST_F(D3D9ManagerTest, StreamSourceTakesAStrideOfZero) {
     const auto [factory, device] = create_device();
     ASSERT_EQ(invoke(D3D9InterfaceId::Device, 26,
                      {device, 64, 0, 0, 0, static_cast<u32>(SCRATCH_ADDR), 0}),
               D3D_OK);
     const u32 buffer = memory_.read_u32(SCRATCH_ADDR).value();
 
+    // Learn (SetStreamSource): a zero stride gives every vertex the same data.
     EXPECT_EQ(invoke(D3D9InterfaceId::Device, 100, {device, 0, buffer, 0, 0}),
-              D3DERR_INVALIDCALL);
+              D3D_OK);
     EXPECT_EQ(invoke(D3D9InterfaceId::Device, 100, {device, 0, 0, 0, 16}),
-              D3DERR_INVALIDCALL);
+              D3D_OK);
     EXPECT_EQ(invoke(D3D9InterfaceId::Device, 100, {device, 0, buffer, 8, 16}),
               D3D_OK);
 
@@ -359,6 +361,154 @@ TEST_F(D3D9ManagerTest, OverlappingOcclusionQueriesEachSumTheirOwnIntervals) {
     EXPECT_EQ(invoke(D3D9InterfaceId::Query, 7, {outer, data, 4, D3DGETDATA_FLUSH}),
               D3D_OK);
     EXPECT_EQ(memory_.read_u32(data).value(), 3 * per_draw);
+}
+
+TEST_F(D3D9ManagerTest, OcclusionBracketsDoNotWaitForTheDrawsBeforeThem) {
+    // A renderer brackets every object it tests, so neither Issue may wait
+    // for the draws recorded so far; each query still counts its own draws.
+    const auto [factory, device] = create_device();
+    constexpr u32 kQueries = 8;
+    std::array<u32, kQueries> queries{};
+    for (u32& query : queries) {
+        ASSERT_EQ(invoke(D3D9InterfaceId::Device, 118,
+                         {device, D3DQUERYTYPE_OCCLUSION,
+                          static_cast<u32>(SCRATCH_ADDR)}),
+                  D3D_OK);
+        query = memory_.read_u32(SCRATCH_ADDR).value();
+    }
+    const auto data = static_cast<u32>(SCRATCH_ADDR + 0x10);
+    ASSERT_NE(bind_triangle_stream(device), 0u);
+    ASSERT_EQ(invoke(D3D9InterfaceId::Device, 41, {device}), D3D_OK);
+    backend_.record.draw_delay_ms = 5;
+    u32 draws = 0;
+    for (u32 i = 0; i < kQueries; ++i) {
+        ASSERT_EQ(invoke(D3D9InterfaceId::Query, 6, {queries[i], D3DISSUE_BEGIN}),
+                  D3D_OK);
+        for (u32 n = 0; n <= i % 3; ++n, ++draws) {
+            ASSERT_EQ(invoke_queued(D3D9InterfaceId::Device, 81,
+                                    {device, 4, 0, 1}),
+                      D3D_OK);
+        }
+        ASSERT_EQ(invoke(D3D9InterfaceId::Query, 6, {queries[i], D3DISSUE_END}),
+                  D3D_OK);
+    }
+    EXPECT_LT(backend_.record.draws_finished.load(), draws);
+
+    const u64 per_draw = backend_.record.samples_per_draw;
+    for (u32 i = 0; i < kQueries; ++i) {
+        EXPECT_EQ(invoke(D3D9InterfaceId::Query, 7,
+                         {queries[i], data, 4, D3DGETDATA_FLUSH}),
+                  D3D_OK);
+        EXPECT_EQ(memory_.read_u32(data).value(), (i % 3 + 1) * per_draw) << i;
+    }
+    backend_.record.draw_delay_ms = 0;
+    ASSERT_EQ(invoke(D3D9InterfaceId::Device, 42, {device}), D3D_OK);
+    EXPECT_EQ(backend_.record.render_passes_ended,
+              backend_.record.render_passes_begun);
+}
+
+TEST_F(D3D9ManagerTest, ACountedPassBegunAgainKeepsTheDepthItCleared) {
+    const auto [factory, device] = create_device(true);
+    ASSERT_EQ(invoke(D3D9InterfaceId::Device, 118,
+                     {device, D3DQUERYTYPE_OCCLUSION,
+                      static_cast<u32>(SCRATCH_ADDR)}),
+              D3D_OK);
+    const u32 query = memory_.read_u32(SCRATCH_ADDR).value();
+    ASSERT_NE(bind_triangle_stream(device), 0u);
+    ASSERT_EQ(invoke(D3D9InterfaceId::Device, 41, {device}), D3D_OK);
+    // D3DCLEAR_ZBUFFER: depth is cleared here, once.
+    ASSERT_EQ(invoke(D3D9InterfaceId::Device, 43,
+                     {device, 0, 0, 2, 0, 0x3F800000, 0}),
+              D3D_OK);
+    ASSERT_EQ(invoke_queued(D3D9InterfaceId::Device, 81, {device, 4, 0, 1}),
+              D3D_OK);
+    ASSERT_EQ(invoke(D3D9InterfaceId::Query, 6, {query, D3DISSUE_BEGIN}), D3D_OK);
+    ASSERT_EQ(invoke_queued(D3D9InterfaceId::Device, 81, {device, 4, 0, 1}),
+              D3D_OK);
+    ASSERT_EQ(invoke(D3D9InterfaceId::Query, 6, {query, D3DISSUE_END}), D3D_OK);
+    ASSERT_EQ(invoke_queued(D3D9InterfaceId::Device, 81, {device, 4, 0, 1}),
+              D3D_OK);
+    ASSERT_EQ(invoke(D3D9InterfaceId::Device, 42, {device}), D3D_OK);
+    mgr_.d3d9_cs_flush();
+    EXPECT_EQ(backend_.record.draws, 3u);
+    EXPECT_EQ(backend_.record.counted_passes, 1u);
+    EXPECT_EQ(backend_.record.depth_clears.size(), 1u);
+    EXPECT_EQ(backend_.record.depth_clearing_passes, 0u);
+}
+
+TEST_F(D3D9ManagerTest, PollingAnOcclusionQuerySubmitsItsDrawsOnce) {
+    // Learn, "Queries (Direct3D 9)": an application may spin on
+    // GetData(D3DGETDATA_FLUSH). The flush gets the query's commands to the
+    // GPU; the polls after it only look.
+    const auto [factory, device] = create_device();
+    ASSERT_EQ(invoke(D3D9InterfaceId::Device, 118,
+                     {device, D3DQUERYTYPE_OCCLUSION,
+                      static_cast<u32>(SCRATCH_ADDR)}),
+              D3D_OK);
+    const u32 query = memory_.read_u32(SCRATCH_ADDR).value();
+    const auto data = static_cast<u32>(SCRATCH_ADDR + 0x10);
+    backend_.record.recording_generation = 5;
+    backend_.record.completed_generation = 4;
+    ASSERT_NE(bind_triangle_stream(device), 0u);
+    ASSERT_EQ(invoke(D3D9InterfaceId::Device, 41, {device}), D3D_OK);
+    ASSERT_EQ(invoke(D3D9InterfaceId::Query, 6, {query, D3DISSUE_BEGIN}), D3D_OK);
+    ASSERT_EQ(invoke(D3D9InterfaceId::Device, 81, {device, 4, 0, 1}), D3D_OK);
+    ASSERT_EQ(invoke(D3D9InterfaceId::Query, 6, {query, D3DISSUE_END}), D3D_OK);
+
+    const unsigned before = backend_.record.flushes;
+    for (int poll = 0; poll < 5; ++poll) {
+        EXPECT_EQ(invoke(D3D9InterfaceId::Query, 7,
+                         {query, data, 4, D3DGETDATA_FLUSH}),
+                  S_FALSE_TEST);
+    }
+    EXPECT_EQ(backend_.record.flushes, before + 1);
+    backend_.record.completed_generation = 5;
+    EXPECT_EQ(invoke(D3D9InterfaceId::Query, 7, {query, data, 4, 0}), D3D_OK);
+    EXPECT_EQ(memory_.read_u32(data).value(), backend_.record.samples_per_draw);
+
+    // Draws something else submitted need no submission of the query's own.
+    ASSERT_EQ(invoke(D3D9InterfaceId::Query, 6, {query, D3DISSUE_BEGIN}), D3D_OK);
+    ASSERT_EQ(invoke(D3D9InterfaceId::Device, 81, {device, 4, 0, 1}), D3D_OK);
+    ASSERT_EQ(invoke(D3D9InterfaceId::Query, 6, {query, D3DISSUE_END}), D3D_OK);
+    ASSERT_EQ(invoke(D3D9InterfaceId::Device, 42, {device}), D3D_OK);
+    backend_.flush();
+    const unsigned submitted = backend_.record.flushes;
+    EXPECT_EQ(invoke(D3D9InterfaceId::Query, 7,
+                     {query, data, 4, D3DGETDATA_FLUSH}),
+              S_FALSE_TEST);
+    EXPECT_EQ(backend_.record.flushes, submitted);
+    backend_.record.completed_generation = 100;
+    EXPECT_EQ(invoke(D3D9InterfaceId::Query, 7, {query, data, 4, 0}), D3D_OK);
+}
+
+TEST_F(D3D9ManagerTest, AFinishedPassIsSubmittedToAnIdleGpuBeforePresent) {
+    // A renderer reads the occlusion queries of one frame at the start of the
+    // next: their pass must not wait for Present to reach the GPU.
+    const auto [factory, device] = create_device();
+    ASSERT_NE(bind_triangle_stream(device), 0u);
+    const auto pass_of = [&](u32 draws) {
+        ASSERT_EQ(invoke(D3D9InterfaceId::Device, 41, {device}), D3D_OK);
+        for (u32 i = 0; i < draws; ++i) {
+            ASSERT_EQ(invoke(D3D9InterfaceId::Device, 81, {device, 4, 0, 1}),
+                      D3D_OK);
+        }
+        ASSERT_EQ(invoke(D3D9InterfaceId::Device, 42, {device}), D3D_OK);
+    };
+    const auto submissions = [&](u32 draws) {
+        const unsigned before = backend_.record.flushes;
+        pass_of(draws);
+        return backend_.record.flushes - before;
+    };
+    const unsigned busy = submissions(200);
+    backend_.record.wants_early_submit = true;
+    const u32 passes = backend_.record.render_passes_ended;
+    EXPECT_EQ(submissions(200), busy + 1);
+    EXPECT_EQ(backend_.record.render_passes_ended, passes + 1)
+        << "submitted at the end of the pass, not inside it";
+    // A handful of draws is not worth a command buffer of its own; they add
+    // up over the passes.
+    EXPECT_EQ(submissions(20), busy);
+    EXPECT_EQ(submissions(60), busy + 1);
 }
 
 TEST_F(D3D9ManagerTest, OcclusionIsUnavailableWhenTheBackendCannotCount) {

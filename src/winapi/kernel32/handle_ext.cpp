@@ -33,6 +33,7 @@
 #include <unistd.h>
 #include "winapi/kernel32/memory/remote_memory.hpp"
 #include "winapi/system/ntdll/vm/file_mapping.hpp"
+#include "winapi/advapi32/security/object_security.hpp"
 #include "winapi/advapi32/security/security.hpp"
 
 #include <atomic>
@@ -78,13 +79,14 @@ constexpr u32 SYNCHRONIZE = 0x00100000;
 // PROCESS_QUERY_LIMITED_INFORMATION -- so a PROCESS_ALL_ACCESS duplicate
 // of GetCurrentProcess() succeeds on Windows (handles_waits_probe).
 constexpr u32 STANDARD_RIGHTS_REQUIRED = 0x000F0000;
+constexpr u32 ACCESS_SYSTEM_SECURITY = 0x01000000;
 constexpr u32 SUPPORTED_PROCESS_ACCESS =
     PROCESS_TERMINATE | PROCESS_CREATE_THREAD | PROCESS_VM_OPERATION |
     PROCESS_VM_READ | PROCESS_VM_WRITE | PROCESS_DUP_HANDLE |
     PROCESS_CREATE_PROCESS | PROCESS_SET_QUOTA | PROCESS_SET_INFORMATION |
     PROCESS_QUERY_INFORMATION | PROCESS_SUSPEND_RESUME |
     PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE |
-    STANDARD_RIGHTS_REQUIRED | 0xFFFFu;
+    STANDARD_RIGHTS_REQUIRED | ACCESS_SYSTEM_SECURITY | 0xFFFFu;
 }  // namespace duplicate_handle_constants
 
 }  // namespace
@@ -95,6 +97,8 @@ struct Kernel32ExtManager::DuplicateHandleRequest {
     Handle source;
     Handle target_process;
     GuestAddr target_handle_ptr;
+    /// As passed; for a source in this process, what the object grants for it
+    /// (object_security::duplicate_access).
     u32 desired_access;
     bool inherit;
     u32 options;
@@ -268,9 +272,6 @@ Handle Kernel32ExtManager::duplicate_handle_from_remote(
         set_last_error(error_codes::ERROR_INVALID_HANDLE);
     } else if (target_process != CURRENT_PROCESS_PSEUDO) {
         set_last_error(error_codes::ERROR_INVALID_PARAMETER);
-    } else if ((options & ~(DUPLICATE_CLOSE_SOURCE |
-                            DUPLICATE_SAME_ACCESS)) != 0) {
-        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
     } else {
         const bool same_access = (options & DUPLICATE_SAME_ACCESS) != 0;
         const bool close_source = (options & DUPLICATE_CLOSE_SOURCE) != 0;
@@ -286,9 +287,11 @@ Handle Kernel32ExtManager::duplicate_handle_from_remote(
         // Windows 11: last_error_on_success_probe.expected).
         const u32 entry_error = get_last_error();
         set_last_error(error_codes::ERROR_SUCCESS);
+        // The handle comes over with the source's access and its object's
+        // security; what this caller may have is decided here, with its token.
         auto descriptor = ipc::remote_export_handle(
             source_proc->pid, static_cast<u32>(source),
-            desired_access, same_access, /*close_source=*/false,
+            desired_access, /*same_access=*/true, /*close_source=*/false,
             &pipe_fd);
         if (!descriptor) {
             if (pipe_fd >= 0) ::close(pipe_fd);
@@ -337,7 +340,21 @@ Handle Kernel32ExtManager::duplicate_handle_from_remote(
             set_last_error(error_codes::ERROR_NOT_SUPPORTED);
         }
         if (pipe_fd >= 0) ::close(pipe_fd);
-        if (duplicate != NULL_HANDLE) {
+        u32 access_error = error_codes::ERROR_SUCCESS;
+        if (duplicate != NULL_HANDLE && !same_access) {
+            u32 granted = 0;
+            access_error = object_security::duplicate_access(
+                m_security_stubs, *m_handle_table, duplicate, desired_access, granted);
+            if (access_error == error_codes::ERROR_SUCCESS) {
+                (void)m_handle_table->set_access(duplicate, granted);
+            } else {
+                (void)m_handle_table->close(duplicate);
+                duplicate = NULL_HANDLE;
+            }
+        }
+        if (access_error != error_codes::ERROR_SUCCESS) {
+            set_last_error(access_error);
+        } else if (duplicate != NULL_HANDLE) {
             set_last_error(entry_error);
             ipc::ipc_log(
                 "DuplicateHandle FROM-remote source_process=0x%x "
@@ -605,7 +622,7 @@ Handle Kernel32ExtManager::duplicate_token_handle_local(
             source, access, inherit ? HandleFlags::Inherit : 0,
             duplicate)) {
         duplicate = NULL_HANDLE;
-        set_last_error(error_codes::ERROR_ACCESS_DENIED);
+        set_last_error(error_codes::ERROR_INVALID_HANDLE);
     }
     return duplicate;
 }
@@ -627,18 +644,15 @@ Handle Kernel32ExtManager::duplicate_job_handle_local(
     const u32 access = (options & DUPLICATE_SAME_ACCESS) != 0
         ? m_handle_table->get_access(source)
         : desired_access;
-    const u32 source_access = m_handle_table->get_access(source);
-    if (!job || (source_access != HandleAccess::All &&
-                 (access & ~source_access) != 0)) {
-        set_last_error(job ? error_codes::ERROR_ACCESS_DENIED
-                           : error_codes::ERROR_INVALID_HANDLE);
+    if (!job) {
+        set_last_error(error_codes::ERROR_INVALID_HANDLE);
     } else {
         if (job->shared && !job->shared->add_handle()) {
             set_last_error(error_codes::ERROR_INVALID_HANDLE);
             return NULL_HANDLE;
         }
         duplicate = m_handle_table->allocate(
-            HandleType::Job, nullptr,
+            HandleType::Job, job.get(),
             inherit ? HandleFlags::Inherit : 0, access);
         std::lock_guard lock(m_job_mutex);
         m_jobs[duplicate] = std::move(job);
@@ -663,11 +677,8 @@ Handle Kernel32ExtManager::duplicate_iocp_handle_local(
     const u32 access = (options & DUPLICATE_SAME_ACCESS) != 0
         ? m_handle_table->get_access(source)
         : desired_access;
-    const u32 source_access = m_handle_table->get_access(source);
-    if (!port || (source_access != HandleAccess::All &&
-                  (access & ~source_access) != 0)) {
-        set_last_error(port ? error_codes::ERROR_ACCESS_DENIED
-                            : error_codes::ERROR_INVALID_HANDLE);
+    if (!port) {
+        set_last_error(error_codes::ERROR_INVALID_HANDLE);
     } else {
         duplicate = m_handle_table->allocate(
             HandleType::IoCompletionPort, nullptr,
@@ -737,9 +748,8 @@ Handle Kernel32ExtManager::duplicate_current_thread_handle_local(
     // The runtime-attach pattern (Mono, .NET, ...):
     //   DuplicateHandle(GetCurrentProcess(), GetCurrentThread(),
     //                   GetCurrentProcess(), &h, THREAD_ALL_ACCESS, ...)
-    // Any requested access is granted on the caller's own thread
-    // (handles_waits_probe); SAME_ACCESS gives the pseudo handle's full
-    // access.
+    // The pseudo handle holds every right, so any request is granted;
+    // SAME_ACCESS gives all of them.
     const u32 access = (options & DUPLICATE_SAME_ACCESS) != 0
         ? HandleAccess::All
         : desired_access;
@@ -900,6 +910,8 @@ void Kernel32ExtManager::finish_duplicate_handle(
     }
 
     if (duplicate == NULL_HANDLE) {
+        // A refused duplicate leaves NULL behind (duplicate_handle_access_probe).
+        if (target_handle_ptr != 0) (void)m.write_ptr(target_handle_ptr, 0);
         m.set_return(0);
         return;
     }
@@ -944,9 +956,10 @@ void Kernel32ExtManager::impl_DuplicateHandle(Marshaler& m) {
             : handle_type_to_string(m_handle_table->get_type(source)));
 
 
-    using duplicate_handle_constants::DUPLICATE_CLOSE_SOURCE;
+    // Option bits Windows does not define are ignored
+    // (duplicate_handle_access_probe edges).
     using duplicate_handle_constants::DUPLICATE_SAME_ACCESS;
-    const DuplicateHandleRequest request{
+    DuplicateHandleRequest request{
         source_process, source, target_process, target_handle_ptr,
         desired_access, inherit, options};
     Handle duplicate = NULL_HANDLE;
@@ -957,11 +970,16 @@ void Kernel32ExtManager::impl_DuplicateHandle(Marshaler& m) {
         return;
     }
 
+    u32 access_error = error_codes::ERROR_SUCCESS;
+    if (source_process == CURRENT_PROCESS_PSEUDO && m_handle_table != nullptr &&
+        (options & DUPLICATE_SAME_ACCESS) == 0) {
+        access_error = object_security::duplicate_access(
+            m_security_stubs, *m_handle_table, source, desired_access, request.desired_access);
+    }
     if (source_process != CURRENT_PROCESS_PSEUDO) {
         duplicate = duplicate_handle_from_remote(request);
-    } else if ((options & ~(DUPLICATE_CLOSE_SOURCE |
-                            DUPLICATE_SAME_ACCESS)) != 0) {
-        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
+    } else if (access_error != error_codes::ERROR_SUCCESS) {
+        set_last_error(access_error);
     } else if (target_process != CURRENT_PROCESS_PSEUDO) {
         duplicate =
             duplicate_handle_into_remote(request, duplicate_is_remote);

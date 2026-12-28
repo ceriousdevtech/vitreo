@@ -100,7 +100,7 @@ static constexpr u32 CERT_CHAIN_CONTEXT_OFFSET_INFO_STATUS    = 8;
 static constexpr u32 CERT_CHAIN_CONTEXT_OFFSET_CCHAIN         = 12;
 static constexpr u32 CERT_CHAIN_CONTEXT_OFFSET_RGPCHAIN       = 16;
 
-// 64-bit chain layout offsets used by Steam's win64 verifier path
+// Certificate chain structure sizes and offsets (64-bit)
 static constexpr u32 CERT_CHAIN_ELEMENT64_SIZE                = 56;
 static constexpr u32 CERT_SIMPLE_CHAIN64_SIZE                 = 40;
 static constexpr u32 CERT_CHAIN_CONTEXT64_SIZE                = 72;
@@ -224,7 +224,7 @@ inline std::vector<u8> decode_hex(std::string_view hex) {
 class Crypt32FullTest : public ::testing::Test {
 protected:
     void SetUp() override {
-        // Regression: the former environment override must not bypass trust.
+        // This environment variable must have no effect: it must not bypass trust.
         setenv("VITREO_CERT_ALWAYS_TRUST", "1", 1);
 
 #ifdef __APPLE__
@@ -261,9 +261,9 @@ protected:
     }
 
     /// Write a well-formed certificate (kProbeLeafDer, CN=vitrum-probe.test,
-    /// valid 2021..2039) to guest memory. The former hand-made "minimal"
-    /// DER lacked the signature algorithm and value, which Windows rejects
-    /// with CRYPT_E_ASN1_BADTAG (crypt_prop_probe "create minimal" row).
+    /// valid 2021..2039) to guest memory. A shorter DER without the signature
+    /// algorithm and value would not do: Windows rejects it with
+    /// CRYPT_E_ASN1_BADTAG (crypt_prop_probe "create minimal" row).
     std::pair<GuestAddr, u32> write_minimal_der_cert(GuestAddr addr) {
         EXPECT_TRUE(m_memory.write_bytes(addr, kProbeLeafDer, sizeof(kProbeLeafDer)).is_ok());
         return {addr, static_cast<u32>(sizeof(kProbeLeafDer))};

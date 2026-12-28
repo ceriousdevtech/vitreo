@@ -310,7 +310,7 @@ u32 DxbcTranslator::relative_index_value(Sm4OperandType type, u32 reg,
                                          u32 component, u32 offset) {
     (void)type;  // callers accept r# only
     const u32 bits = m_builder.emit_bitcast(
-        m_type_uvec4, m_builder.emit_load(m_type_vec4, get_temp_variable(reg)));
+        m_type_uvec4, load_temp(reg));
     u32 value = m_builder.emit_composite_extract(m_type_uint, bits,
                                                  {component & 3u});
     if (offset != 0u) {

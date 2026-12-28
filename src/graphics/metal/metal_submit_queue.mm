@@ -14,6 +14,7 @@
 #include "graphics/metal/graphics_metal_switches.hpp"
 #include "core/base/profile_switches.hpp"
 #include "graphics/metal/metal_submit_queue.hpp"
+#include "graphics/common/frame_profile.hpp"
 #include "graphics/contracts/present_pacing.hpp"
 #include "graphics/metal/metal_submit_queue_internal.hpp"
 #include "graphics/metal/metal_tiled.hpp"
@@ -76,6 +77,8 @@ thread_local const char* MetalSubmitQueue::t_relocate_failure = nullptr;
 thread_local u32 MetalSubmitQueue::t_relocated_draws = 0;
 thread_local u64 MetalSubmitQueue::t_recorded_generation = 0;
 thread_local MetalSubmitQueue* MetalSubmitQueue::t_immediate = nullptr;
+thread_local MetalSubmitQueue::Work MetalSubmitQueue::t_work = MetalSubmitQueue::Work::None;
+thread_local u32 MetalSubmitQueue::t_unordered = 0;
 
 namespace {
 /// MetalSubmitQueue::set_append_hook_for_test.
@@ -128,7 +131,8 @@ void MetalSubmitQueue::append(Op&& op, bool pool_shared_access) {
     sync_shared();
     const OpKind kind = op.kind;
     {
-        std::lock_guard<std::mutex> lock(m_mu);
+        std::unique_lock<std::mutex> lock(m_mu);
+        join_work_locked(lock);
         // pass-fold: an op from outside the in-place path ends the candidate
         // (a reopened pass is split first, so the encoder sees the unfolded
         // stream). fold_settle_locked records an owed EndPass first
@@ -183,11 +187,11 @@ void MetalSubmitQueue::note_shared_access(const Op& op) {
         break;
     case OpKind::Draw:
         if (!op.draw) break;
-        // Fragment UAVs: textures at BACKEND_UAV_TEXTURE_BASE and up (below
-        // it are read-only SRVs), buffers in ps_uav_buffer; the stream-output
+        // Fragment UAVs: textures at uav_texture_base and up (below it are
+        // read-only SRVs), buffers in ps_uav_buffer; the stream-output
         // capture buffer; and whatever a descriptor table reaches (resident
         // resources say nothing about access, so they count as written).
-        for (u32 i = BACKEND_UAV_TEXTURE_BASE; i < op.draw->textures.size();
+        for (u32 i = op.draw->uav_texture_base; i < op.draw->textures.size();
              ++i) {
             shared.note_written_texture(op.draw->textures[i]);
         }
@@ -255,33 +259,54 @@ MetalSubmitQueue::~MetalSubmitQueue() {
     m_free_push_chunks.clear();
 }
 
+void MetalSubmitQueue::add_retired_locked(u64 gen) {
+    if (gen <= m_gpu_gen) return;
+    auto at = m_retired_ranges.end();
+    while (at != m_retired_ranges.begin() && std::prev(at)->first > gen) --at;
+    if (at != m_retired_ranges.begin() && std::prev(at)->last == gen - 1) {
+        std::prev(at)->last = gen;
+    } else {
+        m_retired_ranges.insert(at, RetiredRange{gen, gen});
+    }
+}
+
+bool MetalSubmitQueue::advance_gpu_gen_locked() {
+    u64 gen = m_gpu_gen;
+    for (;;) {
+        u64 next = std::max(gen, m_stream_done);
+        // The shared stream is done up to m_stream_done; the independent
+        // lists among those generations may not be.
+        if (!m_independent_open.empty()) {
+            next = std::max(gen, std::min(next, m_independent_open.front() - 1));
+        }
+        while (!m_retired_ranges.empty() && m_retired_ranges.front().first - 1 <= next) {
+            next = std::max(next, m_retired_ranges.front().last);
+            m_retired_ranges.pop_front();
+        }
+        if (next == gen) break;
+        gen = next;
+    }
+    if (gen == m_gpu_gen) return false;
+    m_gpu_gen = gen;
+    m_gpu_gen_published.store(gen, std::memory_order_release);
+    while (!m_independent_gens.empty() && m_independent_gens.front() <= gen) {
+        m_independent_gens.pop_front();
+    }
+    return true;
+}
+
 void MetalSubmitQueue::signal_gpu_gen(u64 gen) {
     std::lock_guard<std::mutex> lock(m_mu);
-    while (!m_host_only_ranges.empty() && m_host_only_ranges.front().first - 1 <= gen) {
-        gen = std::max(gen, m_host_only_ranges.front().last);
-        m_host_only_ranges.pop_front();
-    }
-    if (gen > m_gpu_gen) {
-        m_gpu_gen = gen;
-        m_gpu_gen_published.store(gen, std::memory_order_release);
-    }
+    m_stream_done = std::max(m_stream_done, gen);
+    (void)advance_gpu_gen_locked();
     if (trace::on()) [[unlikely]] trace::signalled(&m_gpu_gen);
     m_cv.notify_all();
 }
 
 void MetalSubmitQueue::retire_host_only_list(u64 gen) {
     std::lock_guard<std::mutex> lock(m_mu);
-    if (m_gpu_gen >= gen - 1) {
-        if (m_gpu_gen < gen) {
-            m_gpu_gen = gen;
-            m_gpu_gen_published.store(gen, std::memory_order_release);
-            m_cv.notify_all();
-        }
-    } else if (!m_host_only_ranges.empty() && m_host_only_ranges.back().last == gen - 1) {
-        m_host_only_ranges.back().last = gen;
-    } else {
-        m_host_only_ranges.push_back({gen, gen});
-    }
+    add_retired_locked(gen);
+    if (advance_gpu_gen_locked()) m_cv.notify_all();
 }
 
 u64 MetalSubmitQueue::recording_generation() {
@@ -297,12 +322,12 @@ u64 MetalSubmitQueue::completed_generation() {
 void MetalSubmitQueue::wait_until_idle_encode() {
     std::unique_lock<std::mutex> lock(m_mu);
     while (m_running.load(std::memory_order_acquire) &&
-           (!m_pending.empty() || m_encode_busy || m_immediate_active || m_gpu_gen < m_submit_gen)) {
+           (!encoders_idle_locked() || m_immediate_active || m_gpu_gen < m_submit_gen)) {
         if (pthread_main_np() != 0) {
             lock.unlock();
             CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.0, true);
             lock.lock();
-            if (m_pending.empty() && !m_encode_busy && !m_immediate_active &&
+            if (encoders_idle_locked() && !m_immediate_active &&
                 m_gpu_gen >= m_submit_gen) {
                 break;
             }
@@ -314,13 +339,13 @@ void MetalSubmitQueue::wait_until_idle_encode() {
 void MetalSubmitQueue::wait_until_present_idle() {
     std::unique_lock<std::mutex> lock(m_mu);
     while (m_running.load(std::memory_order_acquire) &&
-           (!m_pending.empty() || m_encode_busy || m_immediate_active || m_presents_inflight != 0 ||
+           (!encoders_idle_locked() || m_immediate_active || m_presents_inflight != 0 ||
             m_gpu_gen < m_submit_gen)) {
         if (pthread_main_np() != 0) {
             lock.unlock();
             CFRunLoopRunInMode(kCFRunLoopDefaultMode, 0.0, true);
             lock.lock();
-            if (m_pending.empty() && !m_encode_busy && !m_immediate_active &&
+            if (encoders_idle_locked() && !m_immediate_active &&
                 m_presents_inflight == 0 && m_gpu_gen >= m_submit_gen) {
                 break;
             }
@@ -334,14 +359,15 @@ void MetalSubmitQueue::wait_encoded() {
 }
 
 bool MetalSubmitQueue::submit_blocked_locked(bool present) const noexcept {
-    if (m_pending.size() >= kMaxPendingLists) return true;
+    const auto& pending = m_recording_independent ? m_independent_pending : m_pending;
+    if (pending.size() >= kMaxPendingLists) return true;
     if (m_submit_gen - m_gpu_gen >= kMaxListsInFlight) return true;
     if (!present) return false;
     const u64 latency =
         graphics::g_present_frame_latency.load(std::memory_order_relaxed);
     if (m_present_count < latency) return false;
-    return m_present_gens[(m_present_count - latency) % kMaxPresentLatency] >
-           m_gpu_gen;
+    const PresentGeneration& last = m_present_gens[(m_present_count - latency) % kMaxPresentLatency];
+    return last.independent ? !independent_complete(last.gen) : last.gen > m_gpu_gen;
 }
 
 bool MetalSubmitQueue::submit_would_block() {
@@ -420,6 +446,11 @@ u64 MetalSubmitQueue::submit() {
     if (throttled) {
         log_long_host_wait(present ? "metal-present-throttle" : "metal-submit-throttle",
                            throttle_t0);
+        if (present && frame_profile::enabled()) [[unlikely]] {
+            frame_profile::add(frame_profile::Time::PresentWait,
+                               static_cast<u64>(std::chrono::duration_cast<std::chrono::nanoseconds>(
+                                   std::chrono::steady_clock::now() - throttle_t0).count()));
+        }
     }
     const bool profile_submits = switches::graphics_metal::metal_submit_profile.enabled();
     if (throttled && profile_submits) {
@@ -458,6 +489,7 @@ u64 MetalSubmitQueue::submit() {
         m_recording.clear();
         recycle_push_arena_locked(m_recording_arena);
         m_recording_has_present = false;
+        m_recording_unordered = false;
         return m_submit_gen;
     }
     if (!m_prologue.empty()) {
@@ -471,6 +503,7 @@ u64 MetalSubmitQueue::submit() {
     if (m_recording.empty()) {
         return m_submit_gen;
     }
+    if (m_independent != nullptr) [[unlikely]] order_recording_locked();
     ++m_submit_gen;
     m_submit_gen_published.store(m_submit_gen, std::memory_order_release);
     // delta-record: the next recording starts from a keyframe (its RED test
@@ -480,16 +513,25 @@ u64 MetalSubmitQueue::submit() {
         break_delta_chain_locked();
     }
     // The push blocks go with the ops that point into them.
-    if (trace::on()) [[unlikely]] trace::signalled(&m_pending);
-    m_pending.push_back(PendingList{std::move(m_recording), m_submit_gen,
-                                    std::move(m_recording_arena)});
+    PendingList list{std::move(m_recording), m_submit_gen, std::move(m_recording_arena)};
     m_recording.clear();  // moved from: valid, now explicitly empty
     m_recording_arena = PushArena{};
     if (present) {
-        m_present_gens[m_present_count % kMaxPresentLatency] = m_submit_gen;
+        m_present_gens[m_present_count % kMaxPresentLatency] = {m_submit_gen, m_recording_independent};
         ++m_present_count;
         m_recording_has_present = false;
     }
+    if (m_recording_independent) {
+        m_independent_open.push_back(m_submit_gen);
+        m_independent_gens.push_back(m_submit_gen);
+        m_independent_submitted.store(m_submit_gen, std::memory_order_release);
+        if (trace::on()) [[unlikely]] trace::signalled(&m_independent_pending);
+        m_independent_pending.push_back(std::move(list));
+        m_independent_cv.notify_one();
+        return m_submit_gen;
+    }
+    if (trace::on()) [[unlikely]] trace::signalled(&m_pending);
+    m_pending.push_back(std::move(list));
     m_cv.notify_all();
     return m_submit_gen;
 }
@@ -549,10 +591,14 @@ void MetalSubmitQueue::shutdown() {
         if (!m_running.exchange(false, std::memory_order_acq_rel)) {
             return;
         }
-        m_cv.notify_one();
+        m_cv.notify_all();
+        m_independent_cv.notify_all();
     }
     if (m_thread.joinable()) {
         m_thread.join();
+    }
+    if (m_independent_thread.joinable()) {
+        m_independent_thread.join();
     }
 }
 
@@ -637,44 +683,50 @@ void MetalSubmitQueue::thread_main() {
             m_cv.notify_all();   // a submit() waiting for queue room
         }
 
-        encode_draws(ops, gpu_gen);
-        // delta-record: the references the list's DeltaDraws carry, released
-        // with the ops below, outside the lock.
-        std::vector<void*> releases = std::move(arena.releases);
-        arena.releases.clear();
-        // The same for the arenas of the command lists in it: the last one to
-        // let go of an arena releases every handle the list's draws used.
-        std::vector<std::shared_ptr<void>> kept = std::move(arena.keep);
-        arena.keep.clear();
-
-        {
-            std::lock_guard<std::mutex> lock(m_mu);
-            // The encoder copied every block where it bound it.
-            recycle_push_arena_locked(arena);
-            m_encode_busy = false;
-            m_cv.notify_all();
-        }
-
-        if (present_from_list(ops)) {
-            std::lock_guard<std::mutex> lock(m_mu);
-            if (m_presents_inflight > 0) {
-                --m_presents_inflight;
-            }
-            m_cv.notify_all();
-        }
-
-        {
-            // The list's own blocks too go back to the threads that record.
-            const BlockRecycler::GiveBatch batch;
-            OpList encoded = std::move(ops);
-            for (Op& op : encoded) {
-                release_op(op);
-            }
-            encoded.clear();
-            kept.clear();
-        }
-        for (void* handle : releases) release_draw_handle(handle);
+        encode_list(*this, ops, arena, gpu_gen, m_encode_busy);
     }
+}
+
+void MetalSubmitQueue::encode_list(MetalSubmitQueue& encoder, OpList& ops, PushArena& arena,
+                                   u64 gpu_gen, bool& busy) {
+    encoder.encode_draws(ops, gpu_gen);
+    // delta-record: the references the list's DeltaDraws carry, released
+    // with the ops below, outside the lock.
+    std::vector<void*> releases = std::move(arena.releases);
+    arena.releases.clear();
+    // The same for the arenas of the command lists in it: the last one to
+    // let go of an arena releases every handle the list's draws used.
+    std::vector<std::shared_ptr<void>> kept = std::move(arena.keep);
+    arena.keep.clear();
+
+    const Op* const present = present_of(ops);
+    {
+        std::lock_guard<std::mutex> lock(m_mu);
+        // The encoder copied every block where it bound it.
+        recycle_push_arena_locked(arena);
+        busy = false;
+        if (present != nullptr) ++m_presents_inflight;
+        m_cv.notify_all();
+    }
+
+    if (present != nullptr) {
+        encoder.show_present(present);
+        std::lock_guard<std::mutex> lock(m_mu);
+        --m_presents_inflight;
+        m_cv.notify_all();
+    }
+
+    {
+        // The list's own blocks too go back to the threads that record.
+        const BlockRecycler::GiveBatch batch;
+        OpList encoded = std::move(ops);
+        for (Op& op : encoded) {
+            release_op(op);
+        }
+        encoded.clear();
+        kept.clear();
+    }
+    for (void* handle : releases) release_draw_handle(handle);
 }
 
 } // namespace vitreo::graphics

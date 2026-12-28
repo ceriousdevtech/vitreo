@@ -160,6 +160,7 @@ struct ReturnPlan {
         }
         for (auto& plan : out.flag_recovery) {
             plan.def_rip += delta;
+            if (plan.first_rip == kInvalidRip) continue;   // covers no fault
             plan.first_rip += delta;
             plan.last_rip += delta;
         }
@@ -266,11 +267,22 @@ struct ReturnPlan {
                         ++uses;
                     }
                 if (uses != 1) return;
-                for (auto& plan : out.flag_recovery)
-                    if (plan.def_rip == rips[i] &&
-                        (in[i].opcode != Opcode::ADD_EAX_IMM32 || !plan.src_is_imm ||
-                         plan.src_imm != static_cast<u64>(a.imm) || plan.dst_is_imm))
+                for (auto& plan : out.flag_recovery) {
+                    if (plan.def_rip == rips[i]) {
+                        if (in[i].opcode != Opcode::ADD_EAX_IMM32 || !plan.src_is_imm ||
+                            plan.src_imm != static_cast<u64>(a.imm) || plan.dst_is_imm)
+                            return;
+                        continue;
+                    }
+                    // A later record may be made from the same literal, which
+                    // its plan then holds by value.
+                    const auto holds = [&](bool is_imm, u64 imm) {
+                        return is_imm && static_cast<u32>(imm) == static_cast<u32>(a.imm);
+                    };
+                    if (holds(plan.src_is_imm, plan.src_imm) ||
+                        holds(plan.dst_is_imm, plan.dst_imm))
                         return;
+                }
                 patches.push_back({i, k, found});
             }
         }

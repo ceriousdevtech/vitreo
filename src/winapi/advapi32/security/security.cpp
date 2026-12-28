@@ -4,6 +4,7 @@
 #include "platform/host_computer_name.hpp"
 #include "platform/host_user_name.hpp"
 #include "winapi/advapi32/security/security.hpp"
+#include "winapi/advapi32/security/object_security.hpp"
 #include "vitreo/case_fold.hpp"
 #include "winapi/advapi32/security/security_internal.hpp"
 #include "winapi/common/elevation.hpp"
@@ -788,6 +789,8 @@ std::wstring SecurityStubs::domain_name() {
 // Constructor
 // =============================================================================
 
+SecurityStubs::~SecurityStubs() { object_security::forget_all(m_handles); }
+
 SecurityStubs::SecurityStubs(HandleTable& handles,
                              GlobalLocalManager* local_memory,
                              const GuestElevationState* elevation)
@@ -1052,6 +1055,13 @@ u32 SecurityStubs::duplicate_token_ex(Handle existing, u32 access, u32 level,
     return error_codes::ERROR_SUCCESS;
 }
 
+std::shared_ptr<const void> SecurityStubs::token_object(Handle token) const {
+    if (m_handles.get_type(token) != HandleType::Token) return nullptr;
+    std::lock_guard lock(m_token_mutex);
+    const auto found = m_token_states.find(token);
+    return found == m_token_states.end() ? nullptr : found->second;
+}
+
 SecurityStubs::TokenIdentity SecurityStubs::token_identity(Handle token) {
     TokenIdentity id;
     const TokenState state = token_state(token);
@@ -1176,11 +1186,6 @@ bool SecurityStubs::duplicate_token_handle(
         state = found->second;
     }
 
-    const u32 source_access = m_handles.get_access(existing);
-    if (source_access != HandleAccess::All &&
-        (access & ~source_access) != 0) {
-        return false;
-    }
     token_out = m_handles.allocate(
         HandleType::Token, nullptr, flags, access);
     if (token_out == 0) return false;

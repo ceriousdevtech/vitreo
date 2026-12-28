@@ -23,8 +23,8 @@
 /// Each record is flushed when written, so a process that dies keeps its log.
 ///
 /// Every setting can also come from a capture file, so that every process in a
-/// capsule captures no matter which environment its parent handed it (Steam's
-/// -applaunch is served by the Steam already running, and launchers build
+/// capsule captures no matter which environment its parent handed it (a launch
+/// request can be served by a launcher already running, and launchers build
 /// their children's environment blocks): VITREO_CAPTURE_CONFIG=<file>, else
 /// <capsule>/vitreo-capture.conf. One `key = value` per line, `#` comments;
 /// keys dir, opens, pipe, process, apis, apis_hash, cpuid. An environment
@@ -61,7 +61,7 @@ void configure_from_text(std::string_view text, std::string_view guest_image_nam
 /// Diagnostic guest command-line append from the capture file: when
 /// `cmdline_append_match` is a substring of @p cmdline, returns @p cmdline with
 /// " " + `cmdline_append`; otherwise @p cmdline unchanged. Lets a capture pass
-/// engine switches (e.g. Chromium logging) to CreateProcess children whose
+/// switches (e.g. a browser engine's logging) to CreateProcess children whose
 /// parent builds their command line and environment.
 [[nodiscard]] std::string apply_cmdline_append(std::string cmdline);
 

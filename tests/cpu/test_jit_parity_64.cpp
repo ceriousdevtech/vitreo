@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT vs Interpreter parity tests -- 64-bit long mode (CPU-048)
+// JIT vs Interpreter parity tests -- 64-bit long mode
 //
 // Extends parity coverage to 64-bit mode with REX prefixes, RIP-relative
 // addressing, and 64-bit register operations.
@@ -9,10 +9,11 @@
 #include "jit_parity_64_fixture.hpp"
 
 // The 64-bit ADC/SBB r/m32, r32 chain fast path (an Add/Sub-kind flag
-// producer right before it) built its lazy record's source from the WHOLE
-// pinned register: RAX's upper half reached the record's CF field (bit 32),
-// so CF/AF/OF materialized from the record were wrong. Found by the tier-2
-// T14 flags-live sweep (a pooled R8-R15 source has the same shape).
+// producer right before it) must build its lazy record's source from the
+// zero-extended low half of the pinned register: with the WHOLE register,
+// RAX's upper half would reach the record's CF field (bit 32), and CF/AF/OF
+// materialized from the record would be wrong. A pooled R8-R15 source has the
+// same shape.
 TEST_F(JitParity64Test, AdcSbbR32ChainRecordTakesTheZeroExtendedSource) {
     for (const u8 op : {u8{0x11}, u8{0x19}}) {  // adc / sbb ecx, eax
         SCOPED_TRACE(op);
@@ -183,8 +184,7 @@ TEST_F(JitParity64Test, RepeatedPaddqXmm8ForwardsV0AndMatchesInterpreter) {
     // register holds the forwarded value is the tier's own choice. Tier 0
     // keeps it in V0, Tier 1 hands out registers in the order its frontend
     // reads operands -- so the Rt field is masked out and the SLOT is what is
-    // counted. Asserting the register number pinned a mechanism and failed the
-    // moment a second tier learned the same optimization.
+    // counted. Asserting the register number would pin one tier's mechanism.
     const u32 xmm8_reload = arm64::ldr_q_uoff(
         0, REG_CPU_STATE, xmm_u64_off(8, 0) >> 4);
     const auto reloads = std::count_if(
@@ -199,10 +199,10 @@ TEST_F(JitParity64Test, RepeatedPaddqXmm8ForwardsV0AndMatchesInterpreter) {
 // Real Intel processors write OF there by the by-CL rule -- the original
 // operand's MSB XOR its bit width-2 (ROL) / bit 0 (ROR) -- while a register
 // operand leaves OF alone (rotate_flags.hpp; tools/oracle_probe/
-// rotate_overflow_probe.expected). The JIT delegates these forms (routing
-// them natively broke a VMProtect unpacker, instruction_compilation.cpp);
-// whichever path runs them must write OF from the original operand and store
-// the result.
+// rotate_overflow_probe.expected). The JIT delegates these forms (run natively
+// they make the unpacker of a packed executable fail,
+// instruction_compilation.cpp); whichever path runs them must write OF from the
+// original operand and store the result.
 TEST_F(JitParity64Test, RotateMemoryByImmediateWritesOfFromTheOriginal) {
     m_compare_memory = true;
     struct Form { u8 width_bytes; bool rol; std::vector<u8> prefix; };
@@ -259,8 +259,8 @@ TEST_F(JitParity64Test, RotateMemoryByImmediateWritesOfFromTheOriginal) {
     }
 }
 
-// NOT r/m16 (66 F7 /2) had no native lowering, so every one ran on the
-// interpreter (18M in one game's frame loop). Intel SDM Vol. 2A NOT: all bits
+// NOT r/m16 (66 F7 /2) must have a native lowering: without one, a loop pays
+// an interpreter call for each of them. Intel SDM Vol. 2A NOT: all bits
 // inverted, no flag changes, a 16-bit register write keeps bits 63:16.
 TEST_F(JitParity64Test, NotRm16IsNativeForRegisterAndMemory) {
     m_compare_memory = true;

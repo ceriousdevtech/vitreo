@@ -2,7 +2,7 @@
 //
 // Device5/event queries, blend state, compute shader creation/binding and blend factors.
 //
-// Split from the former test_d3d11.cpp; shared fixtures live in d3d11_test_*.hpp.
+// Shared fixtures live in d3d11_test_*.hpp.
 
 #include <gtest/gtest.h>
 
@@ -136,8 +136,8 @@ TEST_F(D3D11ManagerTest, CreateBlendStateAndGeometryShaderHonestFail) {
     set_arg(3, 0);
     set_arg(4, BLEND_OUT);
     d3d11.impl_DeviceMethod(marshaler, 13); // CreateGeometryShader
-    // Geometry shaders are served since 11.16 (D3D11GeometryTest); a NULL
-    // bytecode is now the argument error it is for every Create*Shader.
+    // A NULL bytecode is the argument error it is for every Create*Shader
+    // (D3D11GeometryTest covers the shaders that are accepted).
     EXPECT_EQ(cpu.gpr.rax, d3d11::E_INVALIDARG);
 
     set_arg(0, device);
@@ -240,9 +240,8 @@ TEST_F(D3D11ManagerTest, DispatchBindsAVolumeUnorderedAccessView) {
     EXPECT_FALSE(backend.state.last_dispatch_has_uav);
 
     // A W-slice window binds the whole mip; the shader takes the window
-    // from the size table (corrected: it was not bound; Windows
-    // d3d11_view_line_probe [vol] "mip0 W{1,1} mark": z counts from
-    // FirstWSlice).
+    // from the size table (Windows, d3d11_view_line_probe [vol]
+    // "mip0 W{1,1} mark": z counts from FirstWSlice).
     create_uav({61, 8, 0, 1, 2});
     ASSERT_EQ(cpu.gpr.rax, d3d11::S_OK);
     const GuestAddr window = memory.read_u64(UAV_OUT).value();
@@ -492,7 +491,8 @@ TEST_F(D3D11ManagerTest, ComputeShaderCreationAndBindingOwnReferences) {
               1u);
 
     // A second Dispatch of the same shader and variant reuses the pipeline:
-    // building one per call was a Metal library and pipeline state each time.
+    // building one per call would cost a Metal library and pipeline state each
+    // time.
     set_arg(0, context);
     set_arg(1, 5);
     set_arg(2, 1);
@@ -709,15 +709,15 @@ TEST_F(D3D11ManagerTest, BlendFactorsMapAndOmSetStoresDynamicBlendColor) {
 // MTLReadWriteTextureTier2 enumerates, so it reports that group in both
 // directions.
 //
-// This reporting used to be a two-format allowlist (R32_FLOAT, R8G8B8A8_UNORM),
-// which told a guest the device could not random-write an R16_FLOAT or
-// R16G16B16A16_FLOAT surface even though CreateUnorderedAccessView accepts any
-// format the backend can express. An engine that asks before it allocates
-// believes that answer: a Unity title failed RenderTexture.Create for every
-// enableRandomWrite target, every frame, and rendered nothing.
+// A shorter list (only R32_FLOAT and R8G8B8A8_UNORM, say) would tell a guest
+// that the device cannot random-write an R16_FLOAT or R16G16B16A16_FLOAT
+// surface even though CreateUnorderedAccessView accepts any format the backend
+// can express. An engine that asks before it allocates believes that answer: it
+// creates none of its random-write targets and renders nothing.
+//
 // D3D11_RESOURCE_MISC_FLAG's Remarks claim the misc flags "cannot be used when
-// creating resources with D3D11_CPU_ACCESS flags". Taken literally that
-// refused UE5's dynamic byte-address buffer and killed start-up.
+// creating resources with D3D11_CPU_ACCESS flags". Taken literally that would
+// refuse a dynamic byte-address buffer, which engines create at start-up.
 //
 // The blanket Remark is wrong, and the same page contradicts it: HW_PROTECTED
 // separately lists "No CPU access flags can be specified" among ITS own
@@ -740,7 +740,7 @@ TEST_F(D3D11ManagerTest, BufferShapeMiscFlagsCoexistWithCpuWrite) {
         bool expect_ok;
     };
     for (const Case& c : {
-             // The exact descriptor UE5 creates.
+             // A dynamic byte-address buffer that is also a vertex buffer.
              Case{"DYNAMIC|WRITE|ALLOW_RAW_VIEWS SRV|VERTEX_BUFFER",
                   {1024, 2, 0x9, 0x10000, 0x20, 0}, true},
              Case{"DYNAMIC|WRITE|BUFFER_STRUCTURED SRV",

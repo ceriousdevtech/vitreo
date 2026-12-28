@@ -53,6 +53,9 @@ namespace vitreo::cpu::jit {
             if (!try_esp_disp_load32(alu_dst, op0.mem)) {                      \
                 mem_addr = emit_addr32(REG_CALL_TMP, op0.mem, next_rip);       \
                 emit_guest_load32(alu_dst, mem_addr);                          \
+                /* A direct access wants the address formed right before it:  */\
+                /* it goes into the access (jit_memory_emit_direct32.cpp).   */\
+                if (direct32_possible()) mem_addr = 0xFF;                      \
             }                                                                  \
             if (is_immediate_operand(op1.type))                                \
                 emit_mov_imm32(alu_src, static_cast<u32>(op1.imm));            \

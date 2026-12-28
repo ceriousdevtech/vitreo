@@ -23,6 +23,7 @@
 #include "core/base/diag_switches.hpp"
 #include "capsule/vfs/image_mount_store.hpp"
 #include "runtime/process/runtime_context.hpp"
+#include "runtime/execution/tier1_helpers.hpp"
 #include "runtime/execution/inherited_handles.hpp"
 #include "core/cpu/jit/linear_fault.hpp"
 #include "ipc/hwnd_registry.hpp"
@@ -1366,6 +1367,8 @@ RunResult execute_pe(const RunConfig& request) {
     struct TranslationImageWorkerScope {
         ~TranslationImageWorkerScope() { stop_translation_image_workers(); }
     } translation_image_workers;
+    // Ends before the context does, like the scope above.
+    const Tier1Helpers tier1_helpers(memory, ctx.thunk_registry);
 #endif
     install_gamepad_and_device_change(ctx);
     if (auto failure = configure_process_context(
@@ -1434,6 +1437,10 @@ RunResult execute_pe(const RunConfig& request) {
                     guest_cmdline, stack_bottom, deallocation_stack,
                     std::span<const u8>(pe_data));
     list_teb_loaded_modules(teb_config, ctx, image, il_only_exe);
+    // The image is mapped and nothing reads the file's bytes from here on.
+    // They are private memory of the file's size, and this frame lives as
+    // long as the guest.
+    std::vector<u8>().swap(pe_data);
 
     auto teb_result = pe::setup_teb(memory, cpu, teb_config);
     if (teb_result.is_err()) {

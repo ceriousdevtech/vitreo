@@ -6,6 +6,7 @@
 
 #include "crypt32.hpp"
 #include "winapi/system/crypt32/crypt32_internal.hpp"
+#include "winapi/system/crypt32/crypt_decode_structures.hpp"
 #include "x509_parse.hpp"
 #include "guest_block.hpp"
 #include "capsule/vfs/vfs.hpp"
@@ -43,14 +44,14 @@ namespace vitreo::winapi::inline crypt32 {
 //     const BYTE* pbEncoded, DWORD cbEncoded, DWORD dwFlags,
 //     PCRYPT_DECODE_PARA pDecodePara, void* pvStructInfo, DWORD* pcbStructInfo)
 // Microsoft Learn (wincrypt!CryptDecodeObjectEx). Implemented structure
-// types: X509_ALTERNATE_NAME (12) / szOID_SUBJECT_ALT_NAME(2) /
-// szOID_ISSUER_ALT_NAME(2), and X509_ENHANCED_KEY_USAGE (36) /
-// szOID_ENHANCED_KEY_USAGE. Layout measured by crypt_misc_probe on Windows:
-// the struct area and every out-of-line item are rounded to 8 bytes (x64
-// CERT_ALT_NAME_INFO for 5 entries = 0xe8, x86 = 0xa8); every success,
-// including the size query, sets last error 0; a short buffer reports
-// ERROR_MORE_DATA with the needed size; a non-SEQUENCE is
-// CRYPT_E_ASN1_BADTAG.
+// types: the certificate structures of crypt_decode_structures.hpp,
+// X509_ENHANCED_KEY_USAGE (36) / szOID_ENHANCED_KEY_USAGE,
+// PKCS7_SIGNER_INFO, PKCS_UTC_TIME and SPC_INDIRECT_DATA. Measured on Windows
+// (crypt_misc_probe, crypt_cert_functions_probe): every out-of-line item is
+// rounded to 8 bytes; a success, including the size query, sets last error 0;
+// a short buffer reports ERROR_MORE_DATA with the needed size; a wrong tag is
+// CRYPT_E_ASN1_BADTAG. CRYPT_DECODE_SHARE_OID_STRING_FLAG lets Windows point
+// at its own OID strings to save space; the strings are always copied here.
 namespace {
 
 /// PKCS_UTC_TIME / szOID_RSA_signingTime: a DER UTCTime -> FILETIME (UTC).
@@ -148,6 +149,10 @@ u32 Crypt32Manager::crypt_decode_object_core(Marshaler& m, u32 encoding, GuestAd
     const bool faulted = cpu != nullptr && cpu->pending_raise.active;
     if (ok == 0 && size_ptr != 0 && !faulted && get_last_error() != error_codes::ERROR_MORE_DATA) {
         (void)m.write_u32(size_ptr, 0);
+        // The pointer CRYPT_DECODE_ALLOC_FLAG would have returned is NULL
+        // (crypt_cert_functions_probe "decode_alloc_bad").
+        constexpr u32 CRYPT_DECODE_ALLOC_FLAG = 0x8000;
+        if ((flags & CRYPT_DECODE_ALLOC_FLAG) != 0 && struct_info != 0) (void)m.write_ptr(struct_info, 0);
     }
     return ok;
 }
@@ -160,7 +165,6 @@ u32 Crypt32Manager::crypt_decode_object_body(Marshaler& m, u32 encoding, GuestAd
     constexpr u32 PKCS_7_ASN_ENCODING = 0x00010000;
     constexpr u32 CRYPT_DECODE_ALLOC_FLAG = 0x8000;
     constexpr u32 CRYPT_DECODE_NOCOPY_FLAG = 1;
-    constexpr u32 kAlternateName = 12;      // X509_ALTERNATE_NAME
     constexpr u32 kEnhancedKeyUsage = 36;   // X509_ENHANCED_KEY_USAGE
     constexpr u32 kPkcs7SignerInfo = 500;   // PKCS7_SIGNER_INFO
     constexpr u32 kPkcsUtcTime = 17;        // PKCS_UTC_TIME
@@ -174,12 +178,14 @@ u32 Crypt32Manager::crypt_decode_object_body(Marshaler& m, u32 encoding, GuestAd
         return 0;
     }
 
-    enum class Kind { None, AltName, Eku, SignerInfo, UtcTime, IndirectData };
+    enum class Kind { None, Structure, Eku, SignerInfo, UtcTime, IndirectData };
     Kind kind = Kind::None;
+    std::optional<CertStructure> structure;
     std::string type_name;
     if ((struct_type >> 16) == 0) {
         const u32 id = static_cast<u32>(struct_type);
-        if (id == kAlternateName) kind = Kind::AltName;
+        structure = certificate_structure(id);
+        if (structure) kind = Kind::Structure;
         else if (id == kEnhancedKeyUsage) kind = Kind::Eku;
         else if (id == kPkcs7SignerInfo) kind = Kind::SignerInfo;
         else if (id == kPkcsUtcTime) kind = Kind::UtcTime;
@@ -188,9 +194,9 @@ u32 Crypt32Manager::crypt_decode_object_body(Marshaler& m, u32 encoding, GuestAd
         auto oid = m.read_ansi_string(struct_type, 128);
         if (oid.is_ok()) {
             type_name = oid.value();
-            if (type_name == "2.5.29.17" || type_name == "2.5.29.18" ||
-                type_name == "2.5.29.7" || type_name == "2.5.29.8") {
-                kind = Kind::AltName;
+            structure = certificate_structure(type_name);
+            if (structure) {
+                kind = Kind::Structure;
             } else if (type_name == "2.5.29.37") {
                 kind = Kind::Eku;
             } else if (type_name == "1.2.840.113549.1.9.5") {  // szOID_RSA_signingTime
@@ -206,11 +212,19 @@ u32 Crypt32Manager::crypt_decode_object_body(Marshaler& m, u32 encoding, GuestAd
         set_last_error(error_codes::ERROR_FILE_NOT_FOUND);
         return 0;
     }
+    // CRYPT_DECODE_PARA {cbSize, pfnAlloc, pfnFree}: a member cbSize does not
+    // cover, and a NULL one, mean LocalAlloc (measured "decode_alloc" rows).
+    GuestAddr caller_alloc = 0;
     if ((flags & CRYPT_DECODE_ALLOC_FLAG) != 0 && decode_para != 0) {
-        crypt32::report_unimplemented("CryptDecodeObjectEx",
-                                      "CRYPT_DECODE_PARA pfnAlloc/pfnFree");
-        set_last_error(error_codes::ERROR_CALL_NOT_IMPLEMENTED);
-        return 0;
+        const u32 width = m.cpu_is_64bit() ? 8u : 4u;
+        if (m.read_u32(decode_para).value_or(0) >= 2 * width) {
+            caller_alloc = static_cast<GuestAddr>(m.read_ptr(decode_para + width).value_or(0));
+        }
+        if (caller_alloc != 0 && !m_guest_caller) {
+            crypt32::report_unimplemented("CryptDecodeObjectEx", "pfnAlloc without a guest caller");
+            set_last_error(error_codes::ERROR_CALL_NOT_IMPLEMENTED);
+            return 0;
+        }
     }
 
     std::vector<u8> bytes(encoded_len);
@@ -220,53 +234,28 @@ u32 Crypt32Manager::crypt_decode_object_body(Marshaler& m, u32 encoding, GuestAd
         return 0;
     }
     // Outer SEQUENCE: tag then a length that fits the input.
-    if (bytes.empty()) {
+    if (kind != Kind::Structure && bytes.empty()) {
         set_last_error(x509::kCryptEAsn1Eod);
         return 0;
     }
-    if (bytes[0] != (kind == Kind::UtcTime ? 0x17 : 0x30)) {
+    if (kind != Kind::Structure && bytes[0] != (kind == Kind::UtcTime ? 0x17 : 0x30)) {
         set_last_error(x509::kCryptEAsn1BadTag);
         return 0;
     }
-    if (kind == Kind::AltName) {
-        // Every GeneralName must be a context-specific [0]..[8] TLV that
-        // fits inside the SEQUENCE.
-        const auto tlv_length = [&](usize at, usize& header, usize& length) {
-            if (at + 2 > bytes.size()) return false;
-            const u8 first = bytes[at + 1];
-            if (first < 0x80) { header = 2; length = first; }
-            else {
-                const usize n = first & 0x7f;
-                if (n == 0 || n > 4 || at + 2 + n > bytes.size()) return false;
-                length = 0;
-                for (usize k = 0; k < n; ++k) length = (length << 8) | bytes[at + 2 + k];
-                header = 2 + n;
-            }
-            return at + header + length <= bytes.size();
-        };
-        usize header = 0, length = 0;
-        if (!tlv_length(0, header, length)) {
-            set_last_error(x509::kCryptEAsn1Eod);
-            return 0;
-        }
-        for (usize at = header; at < header + length;) {
-            usize h = 0, l = 0;
-            if (!tlv_length(at, h, l) || at + h + l > header + length) {
-                set_last_error(x509::kCryptEAsn1Eod);
-                return 0;
-            }
-            if ((bytes[at] & 0xc0) != 0x80 || (bytes[at] & 0x1f) > 8) {
-                set_last_error(x509::kCryptEAsn1BadTag);
-                return 0;
-            }
-            at += h + l;
-        }
-    }
-
     crypt32::GuestBlock block(m.cpu_is_64bit());
     const bool is64 = block.is64();
     const u32 ps = block.pointer_size();
-    if (kind == Kind::IndirectData) {
+    u32 success_error = error_codes::ERROR_SUCCESS;
+    if (kind == Kind::Structure) {
+        const DecodeStatus status = decode_certificate_structure(
+            *structure, {bytes, encoded, (flags & CRYPT_DECODE_NOCOPY_FLAG) != 0}, block);
+        if (!status.ok) {
+            if (status.unimplemented != nullptr) crypt32::report_unimplemented("CryptDecodeObjectEx", status.unimplemented);
+            set_last_error(status.last_error);
+            return 0;
+        }
+        success_error = status.last_error;
+    } else if (kind == Kind::IndirectData) {
         x509::IndirectData data;
         if (const u32 error = x509::decode_indirect_data(bytes, data)) {
             set_last_error(error);
@@ -331,51 +320,6 @@ u32 Crypt32Manager::crypt_decode_object_body(Marshaler& m, u32 encoding, GuestAd
             return 0;
         }
         (void)crypt32::put_cmsg_signer_info(block, signer.value());
-    } else if (kind == Kind::AltName) {
-        const auto names = x509::decode_general_names(bytes);
-        const u32 entry_size = is64 ? 24u : 12u;    // CERT_ALT_NAME_ENTRY
-        const u32 header = block.reserve(is64 ? 16u : 8u, 1);
-        block.put_u32(header, static_cast<u32>(names.size()));
-        const u32 entries =
-            names.empty() ? crypt32::GuestBlock::kNull
-                          : block.reserve(static_cast<u32>(names.size()) * entry_size, 1);
-        if (entries != crypt32::GuestBlock::kNull) block.put_ptr(header + ps, entries);
-        // Union member sits after the DWORD choice, pointer-aligned.
-        const u32 member = ps;
-        for (usize i = 0; i < names.size(); ++i) {
-            const auto& name = names[i];
-            const u32 entry = entries + static_cast<u32>(i) * entry_size;
-            const u32 choice = static_cast<u32>(name.choice) + 1u;
-            block.put_u32(entry, choice);
-            switch (choice) {
-            case 2:    // CERT_ALT_NAME_RFC822_NAME  (IA5String)
-            case 3:    // CERT_ALT_NAME_DNS_NAME
-            case 7: {  // CERT_ALT_NAME_URL
-                std::vector<u16> wide(name.value.begin(), name.value.end());
-                block.put_ptr(entry + member, block.add_wstring(wide, 8));
-                break;
-            }
-            case 5:    // CERT_ALT_NAME_DIRECTORY_NAME: encoded Name blob
-            case 8:    // CERT_ALT_NAME_IP_ADDRESS: octets
-                block.put_u32(entry + member, static_cast<u32>(name.value.size()));
-                if (!name.value.empty()) {
-                    block.put_ptr(entry + member + ps, block.add_bytes(name.value, 8));
-                }
-                break;
-            case 9: {  // CERT_ALT_NAME_REGISTERED_ID: dotted OID
-                block.put_ptr(entry + member,
-                              block.add_cstring(x509::oid_to_string(name.value), 8));
-                break;
-            }
-            default: {
-                const std::string detail =
-                    "CERT_ALT_NAME choice " + std::to_string(choice);
-                crypt32::report_unimplemented("CryptDecodeObjectEx", detail.c_str());
-                set_last_error(error_codes::ERROR_CALL_NOT_IMPLEMENTED);
-                return 0;
-            }
-            }
-        }
     } else {
         std::vector<std::string> oids;
         if (const u32 error = x509::decode_enhanced_key_usage(bytes, oids); error != 0) {
@@ -393,7 +337,7 @@ u32 Crypt32Manager::crypt_decode_object_body(Marshaler& m, u32 encoding, GuestAd
             }
         }
     }
-    const u32 total = (block.size() + 7u) & ~7u;
+    const u32 total = kind == Kind::Structure ? block.size() : (block.size() + 7u) & ~7u;
 
     GuestAddr out = 0;
     if ((flags & CRYPT_DECODE_ALLOC_FLAG) != 0) {
@@ -401,7 +345,16 @@ u32 Crypt32Manager::crypt_decode_object_body(Marshaler& m, u32 encoding, GuestAd
             set_last_error(error_codes::ERROR_INVALID_PARAMETER);
             return 0;
         }
-        out = alloc_guest(total);
+        if (caller_alloc != 0) {
+            // LPVOID pfnAlloc(size_t): its NULL fails the call with the last
+            // error the function itself left.
+            const u64 size = total;
+            out = static_cast<GuestAddr>(m_guest_caller(caller_alloc, &size, 1));
+            if (!is64) out &= 0xFFFFFFFFu;
+            if (out == 0) return 0;
+        } else {
+            out = alloc_guest(total);
+        }
         if (out == 0) {
             set_last_error(error_codes::ERROR_NOT_ENOUGH_MEMORY);
             return 0;
@@ -411,7 +364,7 @@ u32 Crypt32Manager::crypt_decode_object_body(Marshaler& m, u32 encoding, GuestAd
         const u32 capacity = m.read_u32(size_ptr).value_or(0);
         (void)m.write_u32(size_ptr, total);
         if (struct_info == 0) {
-            set_last_error(error_codes::ERROR_SUCCESS);
+            set_last_error(success_error);
             return 1;
         }
         if (capacity < total) {
@@ -428,7 +381,7 @@ u32 Crypt32Manager::crypt_decode_object_body(Marshaler& m, u32 encoding, GuestAd
         return 0;
     }
     (void)m.write_u32(size_ptr, total);
-    set_last_error(error_codes::ERROR_SUCCESS);
+    set_last_error(success_error);
     return 1;
 }
 

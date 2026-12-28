@@ -253,8 +253,8 @@ TEST_F(Kernel32CpuzTest, QueryFullProcessImageNameWReturnsRegisteredPeerPath) {
 }
 
 TEST_F(Kernel32CpuzTest, K32GetModuleFileNameExWReturnsPeerMainImagePath) {
-    // hModule == NULL must return the process main executable path -- not the
-    // historical "unknown.exe" stub that broke Battle.net HelperSvc auth.
+    // hModule == NULL must return the process main executable path, not a
+    // placeholder name: a service may identify its peer by this path.
     constexpr u32 peer_pid = 424243;
     constexpr GuestAddr buffer = DATA_BASE + 0x2000;
     constexpr const char* expected =

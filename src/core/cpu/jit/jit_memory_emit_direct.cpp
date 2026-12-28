@@ -82,14 +82,19 @@ bool JitCompiler::direct_access_possible() const noexcept {
 
 // A constant address that is known not to be the view's, or whose access is
 // known to cross 16 bytes: the checked form has decided such a one already.
+// Only code of the executable itself counts on the part of the view that an
+// executable without relocations has: the stored translation of a library is
+// used by processes without that part, too.
 bool JitCompiler::direct_refuses_constant(u8 addr, int width) const noexcept {
     if (!m_const_ea.valid || m_const_ea.reg != addr || m_const_ea.pos != m_code_buf.size()) {
         return false;
     }
     const u64 first = m_const_ea.value;
     const u64 last = first + static_cast<u64>(width - 1);
-    return first < m_memory.linear_jit_view_low() || last < first ||
-           last >= m_memory.linear_size() || (width <= 8 && ((first ^ last) >> 4) != 0);
+    const GuestAddr low = m_memory.linear_jit_view_low();
+    return !m_memory.linear_jit_view_covers(first, last) ||
+           (first < low && m_block_start_addr >= low) ||
+           (width <= 8 && ((first ^ last) >> 4) != 0);
 }
 
 JitCompiler::DirectPlace JitCompiler::direct_place(u8 addr, int width, u8 store_value) {
@@ -251,7 +256,7 @@ bool JitCompiler::emit_direct_access256(u8 lo, u8 hi, u8 addr, bool store) {
         const DirectPlace at = direct_place(addr, 32, kNoStoreValue);
         m_const_ea.valid = false;
         emit(ldp_q_off(lo, hi, at.base, at.disp / 16));
-        emit_vector_tso_fence();
+        if (vector_access_fenced(false)) emit_vector_tso_fence();
         return true;
     }
     m_const_ea.valid = false;
@@ -264,7 +269,7 @@ bool JitCompiler::emit_direct_access256(u8 lo, u8 hi, u8 addr, bool store) {
     emit(ubfx_x(8, 8, kLinearHostPageShift, 1));
     const usize to_arm = m_code_buf.size();
     emit(0);  // CBNZ X8, .arm
-    emit_vector_tso_fence();
+    if (vector_access_fenced(true)) emit_vector_tso_fence();
     const u32 word = stp_q_off(lo, hi, ea, 0);
     emit(word);
     std::vector<ColdArmEntry> entries;

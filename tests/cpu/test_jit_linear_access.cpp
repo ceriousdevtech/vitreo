@@ -57,8 +57,8 @@ TEST_F(JitLinearTest, Store32WritesCorrectBytes) {
 }
 
 TEST_F(JitLinearTest, MsvcSehProloguePreservesStackAddressAcrossPushImmediate) {
-    // Battle.net uses this exact MSVC SEH setup at the start of a static
-    // initializer. Keep the block intact through its first conditional branch.
+    // The MSVC SEH setup at the start of a static initializer. Keep the block
+    // intact through its first conditional branch.
     std::vector<u8> code = {
         0x55,
         0x8B, 0xEC,

@@ -288,7 +288,8 @@ TEST_F(EnvironmentManagerTest, BuildEnvironmentBlockEndsWithDoubleNull) {
 }
 
 TEST_F(EnvironmentManagerTest, BuildEnvironmentBlockPreservesWindowsDisplayCasing) {
-    // Chromium sandbox FilterEnvironment matches these names exactly.
+    // A browser engine's sandbox filters the block by these names and matches
+    // their case exactly.
     const std::string block = em_.build_environment_block();
     for (const char* name : {"Path=", "SystemRoot=", "SystemDrive=",
                              "TEMP=", "TMP=", "LOCALAPPDATA="}) {
@@ -498,9 +499,8 @@ TEST_F(EnvironmentManagerTest, ExpandEnvironmentStringsAExpandsKnownVariable) {
 // Learn "Environment Variables": names are case-insensitive for lookup, and
 // the environment block keeps each name as it was written. A child that
 // inherits the block (CreateProcess lpEnvironment == NULL) and the CRT's
-// _environ/_wenviron see those spellings. Vitreo handed children the upper-
-// cased lookup keys, so Steam's "SteamAppId" reached a grandchild as
-// "STEAMAPPID".
+// _environ/_wenviron see those spellings, not the upper-cased lookup keys:
+// "SteamAppId" must not reach a child as "STEAMAPPID".
 TEST_F(EnvironmentManagerTest, NamedVariablesPreserveTheirSpellingInBlockOrder) {
     for (const auto& [key, value] : em_.get_all_variables()) {
         em_.delete_variable(key);

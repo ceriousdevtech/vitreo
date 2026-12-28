@@ -53,6 +53,13 @@ public:
     /// Before @p command_buffer (an id<MTLCommandBuffer>) commits: the
     /// removals queued so far are applied once it completes.
     void on_commit(void* command_buffer);
+    /// Attach the set to a second command queue. Its command buffers take no
+    /// removals (on_commit): a removal waits for the first queue's work, then
+    /// for what the second had been given by then (independent_completed).
+    void add_queue(void* command_queue);
+    /// The second queue's work up to @p generation has completed
+    /// (MetalSubmitQueue::independent_complete).
+    void independent_completed(u64 generation);
     /// An otherwise empty submission still needs a GPU completion to retire these.
     [[nodiscard]] bool has_pending_removals() const;
 
@@ -60,6 +67,7 @@ private:
     MetalResidency();
     void change_slots(std::span<const SlotChange> changes, bool batch);
     struct State;
+    static void remove_roots(State& state, void* set, const std::vector<void*>& roots);
     State* m_state{nullptr};
     void* m_set{nullptr};  ///< id<MTLResidencySet>, retained
 };

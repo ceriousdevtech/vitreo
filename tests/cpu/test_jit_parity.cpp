@@ -4,7 +4,7 @@
 //
 // Runs the same x86 machine code through both the interpreter and the JIT,
 // then diffs ALL CPU state (GPRs, flags, XMM, memory).  Any divergence is
-// a potential source of the Steam.exe crash.
+// a defect: a program must behave the same whichever engine runs a block.
 
 #include "jit_parity_fixture.hpp"
 
@@ -152,16 +152,16 @@ TEST_F(JitParityTest, IncDecJccFusionAllConditions) {
 // A CF/OF overlay installed OVER a live lazy FlagOp, then consumed by a Jcc.
 // -----------------------------------------------------------------------------
 //
-// This is the shape that shipped broken twice. The JIT's lazy-condition walk
-// tests cf_overlay/of_overlay before its per-FlagOp fast paths; when that gate
-// sat after the Sub32/And32/Add32 arms instead, `ADD; CLC; JB` recomputed CF
-// from the ADD and branched on the carry the CLC had just cleared.
+// The JIT's lazy-condition walk must test cf_overlay/of_overlay before its
+// per-FlagOp fast paths. With that gate after the Sub32/And32/Add32 arms,
+// `ADD; CLC; JB` would recompute CF from the ADD and branch on the carry the
+// CLC has just cleared.
 //
-// The existing coverage did not have this shape. `IncDoesNotFusePreservedCarryIntoJb`
+// Other tests do not have this shape. `IncDoesNotFusePreservedCarryIntoJb`
 // is `CLC; INC; JB` -- the overlay comes FIRST, so INC publishes its FlagOp
 // afterwards and the gate ordering never matters. The LAHF tests do install an
 // overlay over a live FlagOp, but they read it through AH, not through a
-// branch, and it is the branch that regressed.
+// branch, and the branch is what depends on the gate ordering.
 //
 // check_parity compares RIP, so a wrongly-taken Jcc fails here. require_jit is
 // set on every one: a JIT that quietly declined to compile these would pass by
@@ -256,28 +256,21 @@ TEST_F(JitParityTest, AddThenRorThenSetoReadsOfOverlay) {
     }, true, false, true);
 }
 
-// GAP CLOSED. This block previously recorded that the overlay gate in
-// emit_eval_lazy_condition_predicted had no coverage: every overlay writer
-// dropped the static kind prediction, so every consumer took the generic walk
-// and planting a defect in the predicted walk's gate failed nothing.
+// The overlay gate in emit_eval_lazy_condition_predicted is covered by the CLC/STC
+// tests above: CLC and STC leave the lazy record's kind byte alone, so the static
+// kind prediction survives them, those tests take the PREDICTED walk, and a defect
+// planted in its gate fails them.
 //
-// That conservatism was then measured and removed -- CLC and STC leave the
-// lazy record's kind byte alone, so the prediction now survives them. The
-// consequence for this file is that five of the tests above (the CLC/STC
-// ones) now exercise the PREDICTED walk instead of the generic one, and
-// planting a defect in its gate fails them. The gate matters and
-// covered.
-//
-// The remaining overlay writers -- CMC, BT/BTS/BTR/BTC, the rotates -- still
-// drop the prediction and still route to the generic walk. If any of those is
-// later exempted the same way, check that its lowering leaves flag_op alone
-// first, and re-plant the predicted gate to confirm coverage followed.
+// The other overlay writers -- CMC, BT/BTS/BTR/BTC, the rotates -- drop the
+// prediction and route to the generic walk. Before one of them may keep the
+// prediction, check that its lowering leaves flag_op alone, and plant a defect
+// in the predicted gate to confirm that its test covers it.
 
 TEST_F(JitParityTest, ClcOverlaySurvivesAFlagNeutralInstruction) {
     // 01 D8 ADD (CF=1) ; F8 CLC ; 89 CA MOV EDX,ECX ; 72 02 JB.
     // The MOV must not be treated as clearing the overlay: the gate has to
-    // still fire one instruction later. This is the same shape as the deferred
-    // lazy-flag store that a fused forward Jcc once dropped.
+    // still fire one instruction later. A deferred lazy-flag store that a fused
+    // forward Jcc must not drop has the same shape.
     check_parity({0x01, 0xD8, 0xF8, 0x89, 0xCA, 0x72, 0x02},
                  [](CpuState& cpu) {
         cpu.gpr.set32(EAX, 0xFFFFFFFFu);
@@ -337,7 +330,7 @@ TEST_F(JitParityTest, IncDoesNotFusePreservedCarryIntoJb) {
 }
 
 // Mid-trace forward Jcc (CMP; Jcc; MOV) must fuse from NZCV the same way a
-// terminal Jcc does. Genome-style traces keep the fall-through in the block;
+// terminal Jcc does. Such a trace keeps the fall-through in the block;
 // a wrong CSET would skip or execute the MOV when the interpreter does not.
 TEST_F(JitParityTest, CmpMidTraceJccFusionAllConditions) {
     const std::pair<u32, u32> pairs[] = {
@@ -421,7 +414,7 @@ TEST_F(JitParityTest, CmpThenNonJccThenReadsFlags) {
 // Measures the exact shape that makes flag handling dominate real guest CPU:
 // a flag-setting ALU op, an intervening instruction that invalidates the
 // CMP/TEST -> Jcc NZCV fusion, then a conditional branch. The branch has to go
-// through the cond helper, which used to materialize all six x86 flags to read
+// through the cond helper, which should not materialize all six x86 flags to read
 // one bit. Timing-based, so it is DISABLED_ and run explicitly:
 //
 //   ./build/tests/vitreo_cpu_tests --gtest_also_run_disabled_tests \

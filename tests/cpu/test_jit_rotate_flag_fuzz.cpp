@@ -745,7 +745,7 @@ TEST(JitRotateFlagFuzz, OverrideLowersMemoryRotateByImmediateNatively) {
                 const CompiledBlock* compiled = jit.compile(block);
                 ASSERT_NE(compiled, nullptr);
                 EXPECT_EQ(compiled->native_insns, 1u);
-                EXPECT_EQ(compiled->delegate_insns, nullptr);
+                EXPECT_FALSE(compiled->has_delegate);
             }
         }
     }

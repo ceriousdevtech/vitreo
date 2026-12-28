@@ -13,6 +13,7 @@
 #include "jit_compile_internal.hpp"
 #include "block_cache.hpp"
 #include "jit_split_layout.hpp"
+#include "jit_tier_queue.hpp"
 
 #include <algorithm>
 #include <atomic>
@@ -20,6 +21,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <mutex>
+#include <optional>
 #include <unordered_map>
 #include <sys/mman.h>
 #include <libkern/OSCacheControl.h>
@@ -169,6 +171,18 @@ void record_profile(GuestAddr start, u64 code_hash, u64 hot_mask, bool drop_proo
     if (drop_proof) bump(g_stats.proof_drops);
 }
 
+/// The code hash of the profile filed for @p start.
+std::optional<u64> profiled_identity(GuestAddr start) {
+    std::lock_guard<std::mutex> lock(g_profile_mu);
+    const auto it = g_profiles.find(start);
+    if (it == g_profiles.end()) return std::nullopt;
+    return it->second.code_hash;
+}
+
+bool has_profile(GuestAddr start, u64 code_hash) {
+    return profiled_identity(start) == code_hash;
+}
+
 u64 withdrawal_key(GuestAddr start, u64 code_hash) noexcept {
     return start ^ (code_hash * 0x9E3779B97F4A7C15ull);
 }
@@ -304,6 +318,13 @@ void JitCompiler::select_cold_residency(GuestAddr start, u64 code_hash,
             g_profile_count.store(g_profiles.size(), std::memory_order_release);
         }
     }
+    if (m_queued_tier1 != nullptr && m_queued_tier1->hot_mask != 0) {
+        // Not filed yet: until this translation exists, another thread's
+        // first compile of the block must stay the ordinary tier 0.
+        m_residency_variant = true;
+        m_residency_hot_mask = m_queued_tier1->hot_mask;
+        return;
+    }
     // A tier-1 compile is final: the tier-0 translation's counters already
     // decided its profile.
     m_residency_counters =
@@ -365,9 +386,12 @@ void JitCompiler::emit_cold_counter_tail_body() {
     // A residency request drains at the next counted hop under
     // VITREO_JIT_TIERUP_DRAIN, like a tier request.
     const bool drain = tierup_drain_enabled();
-    emit(cbnz_w(14, drain ? 16 : 8));
+    const usize not_due = m_code_buf.size();
+    emit(0);  // CBNZ W14, .out
     emit(str_x_uoff(17, REG_JIT_CTX, JIT_CTX_OFF_COLD_RESIDENCY_REQUEST >> 3));
     if (drain) emit_force_hop_exit();
+    m_code_buf[not_due] =
+        cbnz_w(14, static_cast<i32>(m_code_buf.size() - not_due) * 4);
     emit(ldr_x_uoff(14, REG_JIT_CTX, save + 2));
     emit(ldr_x_uoff(17, REG_JIT_CTX, save + 1));
     emit(ldr_x_uoff(16, REG_JIT_CTX, save));
@@ -469,31 +493,33 @@ void JitCompiler::service_cold_residency_slow() {
             for (u32 i = 0; i < h->n; ++i) {
                 if (counts[i] >= kColdHotPieceEntries) hot |= u64{1} << i;
             }
-            if (hot != 0) {
-                record_profile(h->start, h->code_hash, hot, false);
+            if (hot != 0 && !Tier1Queue::pending(m_memory, h->start, h->code_hash)) {
                 // A piece entered this often is hot code: if the block is
-                // tier 0, the residency recompile is its tier-1 compile.
-                mark_tier_hot(h->start, h->code_hash);
-                withdraw_for_residency(h->start);
+                // tier 0, the residency recompile is its tier-1 compile. One
+                // that a helper made meanwhile is final without a profile
+                // (select_cold_residency); this thread only goes over to it.
+                const bool final_code = tier_hot(h->start, h->code_hash) &&
+                                        !tier_declined(h->start, h->code_hash) &&
+                                        !has_profile(h->start, h->code_hash);
+                if (!final_code) {
+                    record_profile(h->start, h->code_hash, hot, false);
+                    mark_tier_hot(h->start, h->code_hash);
+                }
+                withdraw_for_residency(h->start, h->code_hash);
             }
         }
     }
     if (!cold_residency_enabled()) return;
     if (proof_rip != 0) {
         record_profile(proof_rip, 0, 0, true);
-        withdraw_for_residency(proof_rip);
+        if (const std::optional<u64> identity = profiled_identity(proof_rip)) {
+            withdraw_for_residency(proof_rip, *identity);
+        }
     }
 }
 
-void JitCompiler::withdraw_for_residency(GuestAddr start) {
+void JitCompiler::withdraw_for_residency(GuestAddr start, u64 identity) {
     if (m_block_cache == nullptr) return;
-    u64 identity = 0;
-    {
-        std::lock_guard<std::mutex> lock(g_profile_mu);
-        const auto it = g_profiles.find(start);
-        if (it == g_profiles.end()) return;
-        identity = it->second.code_hash;
-    }
     // Keyed apart from the tier-up withdrawal (VITREO_JIT_RESIDENCY_REWITHDRAW).
     // A block the IR declines at its tier-up was withdrawn once under its
     // plain identity, and its uncounted tier-0 retry still carries cold

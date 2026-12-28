@@ -418,7 +418,7 @@ void MetalSharedStore::finish_publish(u64 version) {
     }
     m_header->wake.fetch_add(1, std::memory_order_acq_rel);
     (void)::vitreo::platform::address_wake_all(&m_header->wake, sizeof(u32),
-                                      OS_SYNC_WAKE_BY_ADDRESS_SHARED);
+                                      ::vitreo::platform::kAddressWakeShared);
 }
 
 u64 MetalSharedStore::published() const noexcept {
@@ -451,7 +451,7 @@ void MetalSharedStore::wait_foreign_pending() {
         }
         (void)::vitreo::platform::address_wait_with_timeout(
             &m_header->wake, seen, sizeof(u32),
-            OS_SYNC_WAIT_ON_ADDRESS_SHARED, OS_CLOCK_MACH_ABSOLUTE_TIME,
+            ::vitreo::platform::kAddressWaitShared, OS_CLOCK_MACH_ABSOLUTE_TIME,
             10'000'000);
     }
 }

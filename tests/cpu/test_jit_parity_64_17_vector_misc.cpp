@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT vs Interpreter parity tests -- 64-bit long mode (CPU-048): IAT thunks,
+// JIT vs Interpreter parity tests -- 64-bit long mode: IAT thunks,
 // VMOVDQU, blends, SUBPD and UCOMISD.
 
 #include "jit_parity_64_fixture.hpp"
 
-// chrome_elf IAT thunks live at 0x18xxxxxxxx and load from 0x18xxxxxxxx.
+// A DLL's IAT thunks can live at 0x18xxxxxxxx and load from 0x18xxxxxxxx.
 // The Rosetta catalog plants FF 25 at kCodeVa64=0x05000000, which cannot
 // catch a >4GB RIP-relative EA or load truncation. Intel SDM Vol. 2 JMP
 // r/m64: EA := RIP(next) + disp32; RIP := [EA].
@@ -67,9 +67,10 @@ TEST_F(JitParity64Test, JmpRipRelIatThunkHighImage) {
         << " jit=0x" << jcpu.rip;
 }
 
-// Partition-alloc bucket index from Spotify.exe 0x14001bcae..0x14001bd1d:
-// size in RDX → CX, then `cmp cx, 0x6f; jae ud2`. JIT-on takes the UD2
-// with RCX=0x6f; interpreter does not. Intel SDM BSR/ROR/SBB/CMOVB r64.
+// Bucket index of a size-class allocator as a compiler emits it: size in RDX
+// → bucket in CX, then `cmp cx, 0x6f`, whose CF decides a `jae ud2` after it.
+// A wrong flag or CMOVB result makes a valid size trap. Intel SDM
+// BSR/ROR/SBB/CMOVB r64.
 TEST_F(JitParity64Test, PartitionBucketIndexBsrRorCmovb) {
     static const u8 kCode[] = {
         0x48, 0x8B, 0x53, 0x10, 0x48, 0x8D, 0x82, 0xFF, 0xFF, 0x0F, 0x00,
@@ -91,8 +92,8 @@ TEST_F(JitParity64Test, PartitionBucketIndexBsrRorCmovb) {
 }
 
 // VEX.256 VMOVDQU must move all 32 bytes (Intel SDM Vol. 2, VMOVDQU).
-// Native 128-bit MOVDQU lowering used to ignore VEX.L and leave dest[16:31]
-// untouched -- CRT AVX memcpy then left a stack pointer in a size field.
+// A 128-bit MOVDQU lowering that ignores VEX.L leaves dest[16:31] untouched,
+// and a CRT AVX memcpy then leaves stale bytes in the copy.
 TEST_F(JitParity64Test, VmovdquYmmCopiesAll32Bytes) {
     ScopedEnvironmentVariable no_delegate("VITREO_JIT_NO_DELEGATE", "1");
     static const u8 kCode[] = {
@@ -307,16 +308,14 @@ TEST_F(JitParity64Test, PblendwAlternatingMasksUseOneInstructionConstants) {
 }
 
 // VEX.256 VPMOVMSKB must concatenate the high-lane mask into bits [31:16]
-// (Intel SDM Vol. 2). Overwriting with the high 16 bits made AVX2 wcslen
+// (Intel SDM Vol. 2). Overwriting with the high 16 bits would make AVX2 wcslen
 // treat trailing zeros in ymm[255:128] as a NUL at the start of the block.
 TEST_F(JitParity64Test, VpmovmskbYmmConcatenatesHighLaneMask) {
     // Deliberately NOT VITREO_JIT_NO_DELEGATE: VEX.256 VPMOVMSKB is not
     // element-wise (it produces ONE 32-bit mask, not two 16-bit ones), so it
     // has no lane-split lowering and is correctly served by the interpreter
-    // bridge. This test asserts the SEMANTICS, not the lowering. It carried
-    // the no-delegate scope for a time and passed only because the
-    // delegate gate cached its getenv on first use, so the variable never
-    // took effect in a full-suite run.
+    // bridge. This test asserts the SEMANTICS, not the lowering: with that
+    // switch set the block would not compile.
     static const u8 kCode[] = {0xC5, 0xFD, 0xD7, 0xC1};  // vpmovmskb eax, ymm1
     BasicBlock block = build_block(kCode, sizeof(kCode));
     ASSERT_EQ(block.instruction_count, 1u);
@@ -346,8 +345,8 @@ TEST_F(JitParity64Test, VpmovmskbYmmConcatenatesHighLaneMask) {
 }
 
 // SUBPD xmm, m128 must read both qwords at EA and EA+8 (Intel SDM Vol. 2).
-// Native FINITE_FP used to add 8 to X4 after emit_x64_region_load clobbered
-// it with (addr-base), so the high qword came from a small offset.
+// emit_x64_region_load clobbers X4 with (addr-base), so a FINITE_FP lowering
+// that adds 8 to X4 after it reads the high qword from a small offset.
 TEST_F(JitParity64Test, SubpdRipRelMemLoadsBothQwords) {
     ScopedEnvironmentVariable no_delegate("VITREO_JIT_NO_DELEGATE", "1");
     // 66 0F 5C 05 F8 1F 00 00 -- SUBPD xmm0, [rip+0x1FF8] → 0x3000
@@ -378,9 +377,9 @@ TEST_F(JitParity64Test, SubpdRipRelMemLoadsBothQwords) {
     EXPECT_DOUBLE_EQ(icpu.sse.xmm[0].f64_[1], 13.0);
 }
 
-// Same contract above 4 GB. Native FINITE_FP used to overwrite the parked
-// EA with the first loaded qword, so an Inf/NaN helper reread that bit
-// pattern as the guest address (Spotify/CEF SUBPD jit-av at ~0x666628).
+// Same contract above 4 GB. Native FINITE_FP must keep the parked EA: if the
+// first loaded qword overwrites it, an Inf/NaN helper rereads that bit pattern
+// as the guest address.
 TEST_F(JitParity64Test, SubpdRipRelHighAddressLoadsBothQwords) {
     ScopedEnvironmentVariable no_delegate("VITREO_JIT_NO_DELEGATE", "1");
     constexpr GuestAddr kHighCode = 0x101400FAF42ull;
@@ -515,7 +514,7 @@ TEST_F(JitParity64Test, NativeUcomisdEqualStack) {
 }
 
 TEST_F(JitParity64Test, NativeUcomisdXmm5EqualStack) {
-    // PartitionBucket::Init: ucomisd xmm5, [rsp+0x78] / ja → 16 pages.
+    // The same compare with another register: `ja` after it must not be taken.
     // 66 0F 2E 6C 24 78 -- UCOMISD xmm5, qword [rsp+0x78]
     const double src = 0.0;
     ASSERT_TRUE(m_memory->write_bytes(0x10000 + 0x78,

@@ -305,6 +305,11 @@ public:
     /// @param flags New flag values
     /// @return true if handle was valid and flags were set
     [[nodiscard]] bool set_flags(Handle h, u32 mask, u32 flags);
+
+    /// Replace the access mask granted to a handle (a handle that came from
+    /// another process, once its access was decided here).
+    /// @return true if the handle was valid
+    [[nodiscard]] bool set_access(Handle h, u32 access);
     
     // -------------------------------------------------------------------------
     // Inspection

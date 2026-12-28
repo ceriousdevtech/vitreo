@@ -52,8 +52,8 @@ TEST_F(MemoryStreamTest, CoGetCallContextRejectsUnsupportedInterfaceCleanly) {
     ASSERT_NE(entry, exports.entries.end());
     EXPECT_EQ(entry->stdcall_bytes, 8u);
 
-    // Chromium's optional ICallingProcessInfo interface. A COM runtime that
-    // does not expose this interface must return E_NOINTERFACE, not an invalid
+    // The optional ICallingProcessInfo interface. A COM runtime that does not
+    // expose this interface must return E_NOINTERFACE, not an invalid
     // success-like fallback value.
     constexpr GuestAddr iid = DATA_BASE + 0x90;
     constexpr GuestAddr output = DATA_BASE + 0xA0;

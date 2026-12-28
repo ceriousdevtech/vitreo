@@ -40,12 +40,6 @@
 namespace vitreo::winapi::inline ntdll {
 
 namespace {
-/// A protected DLL that maps its own section over its live image needs the
-/// section's other views to alias that image. Honour it unless disabled.
-[[nodiscard]] bool section_image_alias_enabled() noexcept {
-    return !switches::kernel32::no_section_image_alias.enabled();
-}
-
 [[nodiscard]] u32 view_protection_from_access(u32 desired_access) noexcept {
     const bool executable = (desired_access & FILE_MAP_EXECUTE) != 0;
     if (is_copy_on_write_access(desired_access)) {
@@ -220,7 +214,7 @@ GuestAddr FileMappingManager::find_host_aligned_view_gap(
 GuestAddr FileMappingManager::pick_unfixed_view_base(GuestAddr search_start,
                                                      usize aligned_size,
                                                      GuestAddr base_align) {
-    if (m_memory.linear_jit_view_enabled()) {
+    if (m_memory.linear_jit_view_bounds_placement()) {
         return find_host_aligned_view_gap(m_memory.placement_floor(search_start),
                                           aligned_size, base_align);
     }
@@ -485,6 +479,7 @@ GuestAddr FileMappingManager::map_reserve_view(
         show_section_commits_in_view(view, begin, end);
     }
     m_views[base] = std::move(view);
+    link_code_views(base);
     if (fixed_base == 0) {
         m_next_view_addr = align_up(
             base + static_cast<GuestAddr>(plan.aligned_size), plan.base_align);
@@ -499,12 +494,12 @@ GuestAddr FileMappingManager::map_image_view(
     const std::shared_ptr<FileMappingObject>& mapping, u32 desired_access,
     u64 offset, u64 bytes_to_map, GuestAddr fixed_base) {
     FileMappingObject* obj = mapping.get();
-    if (obj->image_pe_bytes.empty() || offset != 0 ||
+    if (obj->image_pe_bytes.bytes().empty() || offset != 0 ||
         (bytes_to_map != 0 && bytes_to_map != obj->size)) {
         set_last_error(error_codes::ERROR_INVALID_PARAMETER);
         return 0;
     }
-    auto parsed = pe::parse_pe(obj->image_pe_bytes);
+    auto parsed = pe::parse_pe(obj->image_pe_bytes.bytes());
     if (parsed.is_err()) {
         set_last_error(error_codes::ERROR_BAD_EXE_FORMAT);
         return 0;
@@ -541,7 +536,7 @@ GuestAddr FileMappingManager::map_image_view(
         }
         load_at = gap;
     }
-    auto mapped = mapper.map(pe, obj->image_pe_bytes, load_at);
+    auto mapped = mapper.map(pe, obj->image_pe_bytes.bytes(), load_at);
     if (mapped.is_err()) {
         set_last_error(error_codes::ERROR_NOT_ENOUGH_MEMORY);
         return 0;
@@ -641,84 +636,39 @@ bool FileMappingManager::take_cow_host_snapshot(FileMappingObject* obj,
     return true;
 }
 
-// A protected DLL maps its own section over its live image so that
-// writes through the section's writable view land in the code it is
-// executing from. The image cannot be unmapped -- that would delete
-// the running code -- so establish the aliasing from the other
-// side: repoint this section's existing views at the image's host
-// pages. Vitreo maps a PE as one contiguous host block (per-section
-// region entries only carve up its protections), which is what
-// makes a single contiguous alias possible; verify that, never
-// assume it.
-bool FileMappingManager::alias_section_views_to_image(FileMappingObject* obj,
-                                                      u64 offset,
-                                                      GuestAddr fixed_base) {
-    const GuestAddr module_base =
-        fixed_base - static_cast<GuestAddr>(offset);
-    const usize image_span = static_cast<usize>(obj->size);
-    Byte* image_host =
-        m_memory.host_ptr_mut(module_base, GUEST_PAGE_SIZE);
-    Byte* image_tail =
-        image_span >= GUEST_PAGE_SIZE
-            ? m_memory.host_ptr_mut(
-                  module_base + static_cast<GuestAddr>(
-                                    image_span - GUEST_PAGE_SIZE),
-                  GUEST_PAGE_SIZE)
-            : nullptr;
-    if (image_host != nullptr && image_tail != nullptr &&
-        image_tail == image_host + image_span - GUEST_PAGE_SIZE) {
-        // Aliasing only means something when this section already has
-        // another view for the guest to write through. Without one there
-        // is nothing to alias, and an exact-base request over an
-        // occupied range must still fail (Learn MapViewOfFileEx).
-        usize aliased = 0;
-        for (auto& [vbase, view] : m_views) {
-            if (view.mapping.get() != obj || view.copy_on_write) {
-                continue;
-            }
-            // A view already repointed has no shm of its own left.
-            if (view.shared_host_ptr == nullptr) {
-                if (view.aliases_section) ++aliased;
-                continue;
-            }
-            if (view.offset + view.size > image_span) continue;
-            const usize vlen = align_up(static_cast<usize>(view.size),
-                                        host_mapping_page_size());
-            void* old_host = view.shared_host_ptr;
-            const usize old_len = view.shared_host_len;
-            (void)m_memory.unmap_region(vbase, vlen);
-            if (m_memory.map_region_backed(
-                    vbase, vlen,
-                    image_host + static_cast<usize>(view.offset),
-                    MemoryProtection::ReadWrite).is_ok()) {
-                ipc::SharedMemory::unmap_view(old_host, old_len);
-                view.shared_host_ptr = nullptr;
-                view.shared_host_len = 0;
-                view.aliases_section = true;
-                ++aliased;
-                // The view now writes straight into the image's host
-                // pages, including its executable sections. Compiled
-                // code is cached by guest address, so tell the memory
-                // system these stores rewrite code at the image
-                // address; without it the JIT keeps running
-                // translations of the still-encrypted bytes.
-                m_memory.add_code_alias(
-                    vbase,
-                    module_base + static_cast<GuestAddr>(view.offset),
-                    vlen);
-                VITREO_TRACE(
-                    "[file_mapping] section view 0x%llx now aliases "
-                    "image 0x%llx+0x%llx\n",
-                    static_cast<unsigned long long>(vbase),
-                    static_cast<unsigned long long>(module_base),
-                    static_cast<unsigned long long>(view.offset));
-            }
+void FileMappingManager::link_code_views(GuestAddr base) {
+    const auto it = m_views.find(base);
+    if (it == m_views.end()) return;
+    const MappedView& view = it->second;
+    const auto shares_section_pages = [](const MappedView& v) {
+        return v.mapping != nullptr && !v.copy_on_write && !v.guest_granular &&
+               !v.sec_image &&
+               (v.shared_host_ptr != nullptr || v.aliases_section);
+    };
+    if (!shares_section_pages(view)) return;
+    const auto link = [this](const MappedView& window, const MappedView& code,
+                             bool window_in_use) {
+        if ((window.desired_access & FILE_MAP_WRITE) == 0 ||
+            (code.desired_access & FILE_MAP_EXECUTE) == 0) {
+            return;
         }
-        if (aliased != 0) {
-            return true;
+        const u64 lo = std::max(window.offset, code.offset);
+        const u64 hi = std::min(window.offset + window.guest_mapped_size,
+                                code.offset + code.guest_mapped_size);
+        if (lo >= hi) return;
+        m_memory.add_code_alias(
+            window.base_addr + static_cast<GuestAddr>(lo - window.offset),
+            code.base_addr + static_cast<GuestAddr>(lo - code.offset),
+            static_cast<usize>(hi - lo), window_in_use);
+    };
+    for (const auto& [other_base, other] : m_views) {
+        if (other_base == base || other.mapping != view.mapping ||
+            !shares_section_pages(other)) {
+            continue;
         }
+        link(view, other, /*window_in_use=*/false);
+        link(other, view, /*window_in_use=*/true);
     }
-    return false;
 }
 
 bool FileMappingManager::bind_shared_host_view(
@@ -767,17 +717,6 @@ bool FileMappingManager::bind_shared_host_view(
                              plan.base_align);
                 plan.base = 0;
             }
-        }
-    }
-    if (!bound && !plan.cow && fixed_base != 0 &&
-        section_image_alias_enabled()) {
-        if (alias_section_views_to_image(obj, offset, fixed_base)) {
-            // The image is now the section's storage, so the mapping
-            // the caller asked for is in effect at the address it
-            // requested.
-            ipc::SharedMemory::unmap_view(plan.shared_host, plan.aligned_size);
-            early_result = fixed_base;
-            return true;
         }
     }
     if (!bound) {
@@ -1017,6 +956,7 @@ GuestAddr FileMappingManager::record_data_view(
             view.guest_mapped_size);
     }
     m_views[base] = view;
+    link_code_views(base);
     if (file_mapping_diag_enabled()) {
         std::fprintf(stderr,
             "[file_mapping] MapViewOfFile base=0x%llx size=0x%llx "

@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// JIT vs interpreter differential tests for the SSE forms a UE5 x64 session
-// (VITREO_JIT_FALLBACK_HIST, 125M delegations) sent to the interpreter:
+// JIT vs interpreter differential tests for SSE forms that x64 programs run
+// often, so that delegating them to the interpreter is costly
+// (VITREO_JIT_FALLBACK_HIST counts the delegations):
 // INSERTPS/EXTRACTPS/PEXTRD memory forms in long mode, VEX three-operand
 // forms whose r/m register is also the destination (`vdivsd x0,x1,x0`,
 // `vmovlhps x0,x1,x0`), VEX unary forms with dst == src
@@ -43,8 +44,8 @@ constexpr u64 kF64[] = {
     0x3FF0000000000000ull, 0x41E0000000000000ull, 0xC1E0000000200000ull,
 };
 
-// Default, FTZ+DAZ (Unreal), DAZ only, FTZ only, round down, round toward
-// zero. All exceptions masked.
+// Default, FTZ+DAZ, DAZ only, FTZ only, round down, round toward zero. All
+// exceptions masked.
 constexpr u32 kMaskedMxcsr[] = {0x1F80u, 0x9FC0u, 0x1FC0u, 0x9F80u,
                                 0x3F80u, 0x7F80u};
 

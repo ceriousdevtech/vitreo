@@ -113,6 +113,12 @@ public:
     [[nodiscard]] virtual bool supports_read_write_texture_tier2() const {
         return false;
     }
+    /// Whether the GPU itself gives a 2D, 2D array or 3D texture access past
+    /// its view D3D's result: a load reads 0 (a missing alpha 1), a store
+    /// writes nothing, through a null handle too. Shaders then need no size
+    /// check (DxbcTranslationOptions::uav_texture_bounds_in_hardware). May
+    /// run a short GPU test the first time.
+    [[nodiscard]] virtual bool texture_bounds_match_d3d() const { return false; }
     /// Whether push_debug_group / pop_debug_group / insert_debug_signpost
     /// reach the GPU command stream, where GPU capture and profiling tools
     /// show them (Metal debug groups and signposts).
@@ -957,6 +963,38 @@ public:
     virtual void set_present_gamma_ramp(const u16* rgb_256x3) {
         (void)rgb_256x3;
     }
+
+    /// Whose work a thread records. None: no guest queue's -- a resource's
+    /// initial contents, a copy the CPU asked for -- which no fence of the
+    /// guest orders, so it runs in the order of the calls. Shared: a guest
+    /// queue's, after everything submitted before it. Independent: that of a
+    /// guest queue which must not wait for the others
+    /// (D3D12_COMMAND_QUEUE_PRIORITY_HIGH): only fences order it with theirs.
+    enum class QueueWork : u8 { None, Shared, Independent };
+    /// Set it for the calling thread until the next call; returns what it was.
+    /// While it is Independent, flush_completion() waits for independent work
+    /// alone. A backend with one stream runs everything in it: that order is
+    /// allowed everywhere.
+    [[nodiscard]] virtual QueueWork set_queue_work(QueueWork work) {
+        (void)work;
+        return QueueWork::None;
+    }
+    /// Work recorded as None from here on runs after all independent work
+    /// recorded so far (what follows it there waits for it anyway).
+    virtual void join_independent_work() {}
+    /// QueueWork for a scope.
+    class QueueWorkScope {
+    public:
+        QueueWorkScope(GraphicsBackendDevice& device, QueueWork work)
+            : m_device(device), m_previous(device.set_queue_work(work)) {}
+        ~QueueWorkScope() { (void)m_device.set_queue_work(m_previous); }
+        QueueWorkScope(const QueueWorkScope&) = delete;
+        QueueWorkScope& operator=(const QueueWorkScope&) = delete;
+
+    private:
+        GraphicsBackendDevice& m_device;
+        QueueWork m_previous;
+    };
 
     /// Hand every recorded command to the GPU. Learn
     /// (ID3D11DeviceContext::Flush, and GetData without

@@ -1,0 +1,32 @@
+store	ROOT	user_has_machine	1	simple_is_user	1	machine_empty	0	registry_smaller	1
+store	CA	user_has_machine	1	simple_is_user	1	machine_empty	0	registry_smaller	1
+store	MY	user_has_machine	0	simple_is_user	1	machine_empty	0	registry_smaller	0
+store	Trust	user_has_machine	1	simple_is_user	1	machine_empty	1	registry_smaller	0
+store	Disallowed	user_has_machine	1	simple_is_user	1	machine_empty	1	registry_smaller	0
+store	TrustedPublisher	user_has_machine	1	simple_is_user	1	machine_empty	0	registry_smaller	1
+store	AuthRoot	user_has_machine	1	simple_is_user	1	machine_empty	0	registry_smaller	1
+store	TrustedPeople	user_has_machine	1	simple_is_user	1	machine_empty	1	registry_smaller	0
+issuer	own_store	1	0	0
+issuer	empty_store	0	80092004	0
+issuer	other_store	0	80092004	0
+issuer	empty_collection	0	80092004	0
+issuer	free_leaf_empty	0	80092004	0
+issuer	free_leaf_full	1	0	0
+issuer	middle_empty	0	80092004	0
+issuer	collection	1	0	0
+issuer	user_root	0	80092004	0
+issuer	new_user_store	0	80092004	0
+issuer	own_store_closed	1	0	0
+remote	0
+remote_position	1	is_leaf	1
+remote_position	2	is_leaf	0
+remote_position	3	is_leaf	0
+remote_store	count	3	self_signed	0	leaf	1
+store	ROOT	user_has_machine	1	simple_is_user	1	machine_empty	0	registry_smaller	1
+store	CA	user_has_machine	1	simple_is_user	1	machine_empty	0	registry_smaller	1
+store	MY	user_has_machine	0	simple_is_user	1	machine_empty	0	registry_smaller	0
+store	Trust	user_has_machine	1	simple_is_user	1	machine_empty	1	registry_smaller	0
+store	Disallowed	user_has_machine	1	simple_is_user	1	machine_empty	1	registry_smaller	0
+store	TrustedPublisher	user_has_machine	1	simple_is_user	1	machine_empty	0	registry_smaller	1
+store	AuthRoot	user_has_machine	1	simple_is_user	1	machine_empty	0	registry_smaller	1
+store	TrustedPeople	user_has_machine	1	simple_is_user	1	machine_empty	1	registry_smaller	0

@@ -887,9 +887,9 @@ void ws2::impl_WSASend(Marshaler& m, Ws2Manager& mgr) {
             static_cast<unsigned char>(first[4]) == 0x01 &&
             static_cast<unsigned char>(first[5]) == 0x01 &&
             static_cast<unsigned char>(first[6]) == 0x17;
-        if (terminal && t_thread_trace.active) {
+        if (terminal && t_thread_trace) {
             constexpr usize kRingBlocks = 4096;
-            const usize total = t_thread_trace.idx;
+            const usize total = t_thread_trace->idx;
             const usize count = std::min(total, kRingBlocks);
             std::fprintf(stderr,
                 "[tls-ring] terminal flight; %zu blocks executed in this "
@@ -897,7 +897,7 @@ void ws2::impl_WSASend(Marshaler& m, Ws2Manager& mgr) {
             for (usize i = total - count; i < total; ++i) {
                 std::fprintf(stderr, "[tls-ring] %zu 0x%08x\n", i,
                     static_cast<unsigned>(
-                        t_thread_trace.rips[i % THREAD_TRACE_SIZE]));
+                        t_thread_trace->rips[i % THREAD_TRACE_SIZE]));
             }
             std::fprintf(stderr, "[tls-ring] end\n");
         }
@@ -925,9 +925,9 @@ void ws2::impl_WSASend(Marshaler& m, Ws2Manager& mgr) {
             static_cast<unsigned char>(first[4]) == 0x01 &&
             static_cast<unsigned char>(first[5]) == 0x01 &&
             static_cast<unsigned char>(first[6]) == 0x17;
-        if (tls13_terminal_flight && t_thread_trace.active) {
+        if (tls13_terminal_flight && t_thread_trace) {
             constexpr usize kTerminalTraceBlocks = 4096;
-            const usize total = t_thread_trace.idx;
+            const usize total = t_thread_trace->idx;
             const usize count = std::min(total, kTerminalTraceBlocks);
             const usize start = total - count;
             VITREO_TRACE(
@@ -936,7 +936,7 @@ void ws2::impl_WSASend(Marshaler& m, Ws2Manager& mgr) {
             for (usize i = start; i < total; ++i) {
                 VITREO_TRACE("  [%zu] 0x%08x\n", i,
                     static_cast<unsigned>(
-                        t_thread_trace.rips[i % THREAD_TRACE_SIZE]));
+                        t_thread_trace->rips[i % THREAD_TRACE_SIZE]));
             }
             VITREO_TRACE(
                 "[ws2_32] End WSASend TLS terminal thread trace ring\n");

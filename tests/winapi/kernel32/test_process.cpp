@@ -410,7 +410,7 @@ TEST(ProcThreadAttributeListTest,
     EXPECT_EQ(static_cast<u32>(cpu.gpr.rax), 1u);
     EXPECT_EQ(get_last_error(), 0xDEADu);
 
-    // Chromium treats this optional hardening attribute as unavailable only
+    // A program may treat this optional hardening attribute as unavailable only
     // when UpdateProcThreadAttribute reports ERROR_NOT_SUPPORTED.
     ASSERT_TRUE(memory.write_u32(component_filter, 1).is_ok());
     set_args({static_cast<u32>(list), 0, 0x0002001A,
@@ -941,8 +941,9 @@ TEST(ProcessHandleTest, OpenProcessAcceptsRegisteredPeerWithoutSharedIpc) {
 }
 
 TEST(ProcessHandleTest, OpenProcessReopensTrackedExitedChild) {
-    // CEF opens the GPU pid again after TerminateProcess; the capsule snapshot
-    // no longer lists it, but CreateProcess already tracked the ProcessObject.
+    // A parent may open a child's pid again after TerminateProcess; the capsule
+    // snapshot no longer lists it, but CreateProcess already tracked the
+    // ProcessObject.
     const pid_t child = ::fork();
     ASSERT_GE(child, 0);
     if (child == 0) {
@@ -1240,11 +1241,21 @@ TEST(ProcessHandleTest, DuplicateCurrentProcessSupportsTimingQueriesX64) {
     cpu.gpr.r8 = exit_time;
     cpu.gpr.r9 = kernel_time;
     ASSERT_TRUE(memory.write_u64(stack + 0x28, user_time).is_ok());
+    const auto computed = [] {
+        return ::clock_gettime_nsec_np(CLOCK_PROCESS_CPUTIME_ID) / 100;
+    };
+    while (computed() < 500'000) {
+    }
+    const u64 before = computed();
     kernel32.impl_GetProcessTimes(marshaler);
 
     ASSERT_EQ(cpu.gpr.rax, 1u);
     EXPECT_NE(memory.read_u64(creation).value_or(0), 0u);
     EXPECT_EQ(memory.read_u64(exit_time).value_or(1), 0u);
+    const u64 total = memory.read_u64(kernel_time).value_or(0) +
+                      memory.read_u64(user_time).value_or(0);
+    EXPECT_GT(total, before / 10 * 9);
+    EXPECT_LE(total, computed());
     EXPECT_TRUE(handles.close(duplicate));
 }
 
@@ -1761,10 +1772,10 @@ TEST(ProcessHandleTest,
 // GetProcessId Contract Tests
 // =============================================================================
 
-// Chromium's base::GetProcId() executes `int3; ud2` when GetProcessId returns 0
-// and GetLastError() is ERROR_INVALID_HANDLE, because on Windows that pairing
-// can only mean the caller holds a dead or foreign handle. A handle Vitreo
-// really tracks must therefore report its real pid.
+// A program may stop itself when GetProcessId returns 0 and GetLastError() is
+// ERROR_INVALID_HANDLE, because on Windows that pairing can only mean the caller
+// holds a dead or foreign handle. A handle Vitreo really tracks must therefore
+// report its real pid.
 TEST(GetProcessIdTest, TrackedProcessHandleReportsRealPid) {
     GuestMemory memory;
     ASSERT_TRUE(memory.map_region(0x1000, 0x10000,

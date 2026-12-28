@@ -366,16 +366,6 @@ u64 Marshaler::guest_return_address() const {
     return result.is_ok() ? static_cast<u64>(result.value()) : 0;
 }
 
-void Marshaler::set_return(u64 value) noexcept {
-    if (cpu_) {
-        if (cpu_->is_64bit()) {
-            cpu_->gpr.rax = value;
-        } else {
-            cpu_->gpr.rax = value & 0xFFFFFFFF;
-        }
-    }
-}
-
 u64 Marshaler::return_value() const noexcept {
     if (!cpu_) return 0;
     return cpu_->is_64bit() ? cpu_->gpr.rax : (cpu_->gpr.rax & 0xFFFFFFFFull);

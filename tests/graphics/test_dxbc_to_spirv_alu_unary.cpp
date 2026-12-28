@@ -63,7 +63,7 @@ TEST(DxbcToSpirvTest, RsqUsesInverseSqrtWithModifiersSwizzleAndMask) {
     EXPECT_TRUE(compiled.valid());
 }
 
-TEST(DxbcToSpirvTest, SqrtUsesSqrtWithModifiersSwizzleAndMask) {
+TEST(DxbcToSpirvTest, SqrtUsesOneInverseSqrtWithModifiersSwizzleAndMask) {
     DxbcContainer container = create_unary_vertex_shader(/*SQRT=*/75u);
     const u32 total_words = 9u;
     const u32 instruction = 75u | (6u << 24);
@@ -85,8 +85,12 @@ TEST(DxbcToSpirvTest, SqrtUsesSqrtWithModifiersSwizzleAndMask) {
 
     const auto result = translate_dxbc_to_spirv(container);
     ASSERT_TRUE(result.valid()) << result.failure;
-    EXPECT_TRUE(spirv_contains_ext_inst_instruction(
+    // The root is the input times its reciprocal root, corrected with the
+    // same reciprocal root.
+    EXPECT_FALSE(spirv_contains_ext_inst_instruction(
         result.spirv, /*GLSL.std.450 Sqrt=*/31u));
+    EXPECT_TRUE(spirv_contains_ext_inst_instruction(
+        result.spirv, /*GLSL.std.450 InverseSqrt=*/32u));
     EXPECT_TRUE(spirv_contains_ext_inst_instruction(
         result.spirv, /*GLSL.std.450 FAbs=*/4u));
     EXPECT_TRUE(spirv_contains_opcode(result.spirv, /*OpFNegate=*/127u));
@@ -97,8 +101,10 @@ TEST(DxbcToSpirvTest, SqrtUsesSqrtWithModifiersSwizzleAndMask) {
     const auto compiled = compile_spirv_to_msl(
         result.spirv.data(), result.spirv.size(), ShaderStage::Vertex);
     ASSERT_TRUE(compiled.valid());
-    EXPECT_NE(std::string(compiled.msl_text()).find("sqrt"),
-              std::string::npos);
+    const std::string text(compiled.msl_text());
+    const usize first = text.find("rsqrt(");
+    ASSERT_NE(first, std::string::npos) << text;
+    EXPECT_EQ(text.find("sqrt(", first + 6u), std::string::npos) << text;
 }
 
 /// Learn "Instruction Return Type and Modifiers": OpcodeToken0 bit 13
@@ -325,8 +331,7 @@ TEST(DxbcToSpirvTest, DerivativesUsePixelGradientWithModifiersSwizzleAndMask) {
          std::initializer_list<std::tuple<u32, u32, const char*>>{
              {11u, 207u, "dfdx("},
              {12u, 208u, "dfdy("},
-             // Captured from Chromium's forced GPU-raster tile shader. The
-             // coarse forms are one pair per 2x2 quad (22.5.2/3): the fine
+             // The coarse forms are one pair per 2x2 quad (22.5.2/3): the fine
              // derivative (OpDPdxFine 210 / OpDPdyFine 211) broadcast from
              // the quad's first lane.
              {122u, 210u, "dfdx("},
@@ -389,7 +394,7 @@ TEST(DxbcToSpirvTest, CapturedGpuRasterCoarseDerivativePairCompilesToMsl) {
         0x02000068u, 1u,                         // dcl_temps 1
         0x05000036u, 0x001000F2u, 0u,            // mov r0.xyzw,
         0x001010E4u, 0u,                         //     v0.xyzw
-        // Exact operand shapes from Chromium's GPU-raster tile shader:
+        // A one-component write mask and a select_1 source:
         0x0500007Au, 0x00100022u, 0u,            // deriv_rtx_coarse r0.y,
         0x0010000Au, 0u,                         //     r0.x
         0x0500007Cu, 0x00100042u, 0u,            // deriv_rty_coarse r0.z,

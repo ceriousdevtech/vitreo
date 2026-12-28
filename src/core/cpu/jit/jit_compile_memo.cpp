@@ -138,7 +138,7 @@ usize JitCompileMemo::compile_waiters_for_test() noexcept {
     return g_compile_waiters.load(std::memory_order_relaxed);
 }
 
-// Process-wide compiled-block memo (Stage A2).
+// Process-wide compiled-block memo.
 std::array<JitCompileMemo::Shard, JitCompileMemo::kMemoShards> JitCompileMemo::s_shards;
 std::atomic<u64>                                               JitCompileMemo::s_max_span_pages{0};
 std::atomic<bool>                                              JitCompileMemo::s_compiled_memo_enabled{false};
@@ -180,6 +180,169 @@ void reset_shared_table_smc_purges() noexcept {
     g_shared_smc_purges.store(0, std::memory_order_relaxed);
 }
 
+// ---- CompiledTable ---------------------------------------------------------
+
+void JitCompileMemo::CompiledTable::unpack(u32 number,
+                                           CompiledEntry& out) const noexcept {
+    const PackedRecord& from = record(number);
+    const Common& common = m_common[from.common];
+    out.key = common.key;
+    out.number = number;
+    out.key.start_addr = from.start_addr;
+    out.key.code_hash = from.code_hash;
+    out.key.guest_size = from.guest_size;
+    out.record.code = from.code;
+    out.record.memory = common.memory;
+    out.record.arena_generation = from.arena_generation;
+    out.record.code_size = from.code_size;
+    out.record.native_insns = from.native_insns;
+    out.record.link_code_offset = from.link_code_offset;
+    out.record.call_code_offset = from.call_code_offset;
+    out.record.instruction_count = from.instruction_count;
+    out.record.terminal_opcode = from.terminal_opcode;
+    out.record.requires_protection_lease = from.requires_protection_lease != 0;
+    out.record.ends_with_branch = from.ends_with_branch != 0;
+    out.record.cold_offset = from.cold_offset;
+    out.record.cold_size = from.cold_size;
+    out.record.has_delegate = from.has_delegate != 0;
+}
+
+i32 JitCompileMemo::CompiledTable::common_number(const CompiledKey& key,
+                                                 GuestMemory* memory) {
+    const Common common{policy_of(key), memory};
+    const auto known = std::find(m_common.begin(), m_common.end(), common);
+    const auto number = static_cast<i32>(known - m_common.begin());
+    if (known == m_common.end()) {
+        if (m_common.size() > std::numeric_limits<u16>::max()) return -1;
+        m_common.push_back(common);
+    }
+    return number;
+}
+
+bool JitCompileMemo::CompiledTable::pack_links(
+    PackedRecord& into, const std::vector<DirectLinkMeta>& links) {
+    const auto fits = [&](const DirectLinkMeta& link) {
+        const auto far = static_cast<i64>(link.target - into.start_addr);
+        return static_cast<i32>(far) == far && link.patch_offset % 4 == 0 &&
+               link.gen_offset % 4 == 0 && link.patch_offset / 4 <= 0xFFFF &&
+               link.gen_offset / 4 <= 0xFFFF;
+    };
+    if (links.size() <= kLinksInside && std::all_of(links.begin(), links.end(), fits)) {
+        into.link_count = static_cast<u8>(links.size());
+        for (usize i = 0; i < links.size(); ++i) {
+            into.links[i] = {static_cast<i32>(links[i].target - into.start_addr),
+                             static_cast<u16>(links[i].patch_offset / 4),
+                             static_cast<u16>(links[i].gen_offset / 4)};
+        }
+        return true;
+    }
+    into.link_count = kLinksOutside;
+    into.first_link_node = 0;
+    u32 last = 0;
+    for (usize at = 0; at < links.size();) {
+        const u32 number = m_nodes.take();
+        if (number == 0) {
+            free_links(into);
+            return false;
+        }
+        const usize n = std::min(links.size() - at, std::size(LinkNode{}.links));
+        LinkNode node{0, static_cast<u32>(n), {}};
+        std::copy_n(links.begin() + static_cast<std::ptrdiff_t>(at), n, node.links);
+        new (m_nodes.storage(number)) Node{.links = node};
+        (last == 0 ? into.first_link_node : m_nodes.at(last).links.next) = number;
+        last = number;
+        at += n;
+    }
+    return true;
+}
+
+void JitCompileMemo::CompiledTable::free_links(const PackedRecord& of) noexcept {
+    if (of.link_count != kLinksOutside) return;
+    for (u32 at = of.first_link_node; at != 0;) {
+        const u32 next = m_nodes.at(at).links.next;
+        m_nodes.give_back(at);
+        at = next;
+    }
+}
+
+void JitCompileMemo::CompiledTable::copy_links(
+    const CompiledEntry& entry, std::vector<DirectLinkMeta>& out) const {
+    out.clear();
+    const PackedRecord& from = record(entry.number);
+    if (from.link_count != kLinksOutside) {
+        for (u32 i = 0; i < from.link_count; ++i) {
+            const PackedLink& link = from.links[i];
+            out.push_back({link.patch_words * 4u, link.gen_words * 4u,
+                           from.start_addr + static_cast<GuestAddr>(i64{link.target})});
+        }
+        return;
+    }
+    for (u32 at = from.first_link_node; at != 0; at = m_nodes.at(at).links.next) {
+        const LinkNode& node = m_nodes.at(at).links;
+        out.insert(out.end(), node.links, node.links + node.count);
+    }
+}
+
+bool JitCompileMemo::CompiledTable::add(const CompiledKey& key,
+                                        const CompiledRecord& added) {
+    const i32 common = common_number(key, added.memory);
+    if (common < 0) return false;
+    const u32 number = m_nodes.take();
+    if (number == 0) return false;
+    PackedRecord packed{};
+    packed.start_addr = key.start_addr;
+    packed.code_hash = key.code_hash;
+    packed.code = added.code;
+    packed.arena_generation = added.arena_generation;
+    packed.guest_size = key.guest_size;
+    packed.code_size = added.code_size;
+    packed.native_insns = added.native_insns;
+    packed.link_code_offset = added.link_code_offset;
+    packed.call_code_offset = added.call_code_offset;
+    packed.instruction_count = added.instruction_count;
+    packed.common = static_cast<u16>(common);
+    packed.terminal_opcode = added.terminal_opcode;
+    packed.cold_offset = added.cold_offset;
+    packed.cold_size = added.cold_size;
+    packed.requires_protection_lease = added.requires_protection_lease;
+    packed.ends_with_branch = added.ends_with_branch;
+    packed.has_delegate = added.has_delegate;
+    if (!pack_links(packed, added.links)) {
+        m_nodes.give_back(number);
+        return false;
+    }
+    new (m_nodes.storage(number)) Node{.record = packed};
+    u32 last = first(key.start_addr);
+    if (last == 0) {
+        m_index.add(key.start_addr, number, AddressOf{m_nodes});
+        return true;
+    }
+    while (record(last).next != 0) last = record(last).next;
+    record(last).next = number;
+    return true;
+}
+
+void JitCompileMemo::CompiledTable::unchain(GuestAddr addr, u32 previous,
+                                            u32 number) noexcept {
+    const u32 next = record(number).next;
+    if (previous != 0) {
+        record(previous).next = next;
+    } else if (next != 0) {
+        m_index.replace(addr, number, next);
+    } else {
+        m_index.remove(addr, number, AddressOf{m_nodes});
+    }
+    free_links(record(number));
+    m_nodes.give_back(number);
+    if (m_index.size() == 0) m_common.clear();
+}
+
+void JitCompileMemo::CompiledTable::clear() noexcept {
+    m_index.clear();
+    m_nodes.clear();
+    m_common.clear();
+}
+
 // ---------------------------------------------------------------------------
 // Shared compiled-block table maintenance.
 //
@@ -205,7 +368,7 @@ void JitCompileMemo::release_record_pages(const CompiledKey& key,
 
 void JitCompileMemo::index_compiled_record_locked(Shard& shard,
                                                   const JitCompileMemo::CompiledKey& key,
-                                                  JitCompileMemo::CompiledRecord& record,
+                                                  const JitCompileMemo::CompiledFacts& record,
                                                   bool pages_retained) noexcept {
     static std::once_flag teardown_hook_once;
     std::call_once(teardown_hook_once, [] {
@@ -247,7 +410,7 @@ void JitCompileMemo::index_compiled_record_locked(Shard& shard,
 }
 
 void JitCompileMemo::release_record_locked(Shard& shard, const CompiledKey& key,
-                                           CompiledRecord& record,
+                                           GuestMemory* memory,
                                            bool last_at_addr) noexcept {
     if (key.guest_size != 0) {
         const GuestAddr last = key.start_addr + key.guest_size - 1;
@@ -262,41 +425,32 @@ void JitCompileMemo::release_record_locked(Shard& shard, const CompiledKey& key,
                     if (starts.empty()) shard.pages.erase(pit);
                 }
             }
-            if (record.memory) record.memory->release_jit_code_page(page);
+            if (memory) memory->release_jit_code_page(page);
             if (page == (last & ~GuestAddr{0xFFF})) break;
         }
     }
-    if (record.ir_bytes != 0) memo_ir_release(record.ir_bytes);
     if (const usize n = shard.records.load(std::memory_order_relaxed); n != 0) {
         shard.records.store(n - 1, std::memory_order_relaxed);
     }
 }
 
 template <typename F>
-void JitCompileMemo::erase_records_locked(Shard& shard, F&& retire) noexcept {
-    for (auto it = shard.compiled.begin(); it != shard.compiled.end();) {
-        CompiledList& list = it->second;
-        // Decide first, then release: whether a record is the last at its
-        // address depends on how many of its siblings survive.
-        usize surviving = list.size();
-        list.for_each([&](CompiledEntry& e) {
-            if (retire(e)) --surviving;
-        });
-        if (surviving == list.size()) {
-            ++it;
-            continue;
-        }
-        list.erase_if([&](CompiledEntry& e) {
-            if (!retire(e)) return false;
-            release_record_locked(shard, e.key, e.record, surviving == 0);
-            return true;
-        });
-        if (list.empty()) {
-            it = shard.compiled.erase(it);
-        } else {
-            ++it;
-        }
-    }
+usize JitCompileMemo::erase_records_at_locked(Shard& shard, GuestAddr addr,
+                                              F&& retire) noexcept {
+    // Decide first, then release: whether a record is the last at its
+    // address depends on how many of its siblings survive.
+    usize surviving = 0;
+    usize erased = 0;
+    shard.compiled.for_each_at(addr, [&](const CompiledEntry& e) {
+        ++(retire(e) ? erased : surviving);
+    });
+    if (erased == 0) return 0;
+    shard.compiled.erase_if(addr, [&](const CompiledEntry& e) {
+        if (!retire(e)) return false;
+        release_record_locked(shard, e.key, e.record.memory, surviving == 0);
+        return true;
+    });
+    return erased;
 }
 
 void JitCompileMemo::queue_retired_generations(
@@ -341,23 +495,15 @@ bool JitCompileMemo::drain_retirement_front_locked(u64 generation,
                 --budget;
                 const GuestAddr addr = addresses.back();
                 addresses.pop_back();
-                const auto record = shard.compiled.find(addr);
-                if (record == shard.compiled.end()) continue;
-                CompiledList& list = record->second;
-                usize surviving = list.size();
-                list.for_each([&](const CompiledEntry& entry) {
-                    if (entry.record.arena_generation == generation) --surviving;
-                });
-                if (surviving == list.size()) continue;
-                list.erase_if([&](CompiledEntry& entry) {
-                    if (entry.record.arena_generation != generation) return false;
+                const auto retired = [&](const CompiledEntry& entry) {
+                    return entry.record.arena_generation == generation;
+                };
+                shard.compiled.for_each_at(addr, [&](const CompiledEntry& entry) {
+                    if (!retired(entry)) return;
                     JitCodeArena::note_retired_translation(entry.key.start_addr,
                                                            entry.key.code_hash);
-                    release_record_locked(shard, entry.key, entry.record,
-                                          surviving == 0);
-                    return true;
                 });
-                if (list.empty()) shard.compiled.erase(record);
+                (void)erase_records_at_locked(shard, addr, retired);
             }
             if (!addresses.empty()) return false;
             shard.arena_publications.erase(published);
@@ -373,7 +519,9 @@ void JitCompileMemo::clear_compile_memo() noexcept {
     std::lock_guard drain(g_memo_retirements.drain_lock);
     AllShardsExclusive all;
     for (Shard& shard : s_shards) {
-        erase_records_locked(shard, [](const CompiledEntry&) { return true; });
+        shard.compiled.for_each([](const CompiledEntry& e) {
+            release_record_pages(e.key, e.record.memory);
+        });
         shard.compiled.clear();
         shard.arena_publications.clear();
         shard.pages.clear();
@@ -390,9 +538,6 @@ void JitCompileMemo::clear_compile_memo() noexcept {
         g_memo_retirements.generations.clear();
     }
     JitCodeArena::complete_memo_retirements(discarded);
-    // Every record is gone, so the retained-IR budget is fully released even
-    // if some record's accounting drifted.
-    memo_ir_reset();
 }
 
 usize JitCompileMemo::compile_memo_size() noexcept {
@@ -410,27 +555,18 @@ void JitCompileMemo::forget_guest_memory(GuestMemory* memory) noexcept {
     // The normal case is process exit, where the dying address space owns
     // every record. Drop the tables wholesale then. Erasing record by record
     // costs O(blocks on the page) per record in the page index, which is
-    // quadratic: a launcher killed with SIGTERM spent minutes here
-    // (sampled inside std::remove in the per-record erase). The result is
+    // quadratic and can take minutes in a large process. The result is
     // the same as the loop below. The page table only ever holds entries
-    // for indexed records, the pages are unmapped with the address space so
-    // there is nothing to release into, and the IR budget is returned in one
-    // step.
-    usize owned_ir_bytes = 0;
+    // for indexed records, and the pages are unmapped with the address space
+    // so there is nothing to release into.
     bool owns_every_record = true;
     for (const Shard& shard : s_shards) {
-        for (const auto& [addr, list] : shard.compiled) {
-            (void)addr;
-            list.for_each([&](const CompiledEntry& e) {
-                if (e.record.memory != memory) owns_every_record = false;
-                owned_ir_bytes += e.record.ir_bytes;
-            });
-            if (!owns_every_record) break;
-        }
+        shard.compiled.for_each([&](const CompiledEntry& e) {
+            if (e.record.memory != memory) owns_every_record = false;
+        });
         if (!owns_every_record) break;
     }
     if (owns_every_record) {
-        if (owned_ir_bytes != 0) memo_ir_release(owned_ir_bytes);
         for (Shard& shard : s_shards) {
             shard.compiled.clear();
             shard.arena_publications.clear();
@@ -440,14 +576,27 @@ void JitCompileMemo::forget_guest_memory(GuestMemory* memory) noexcept {
         return;
     }
     for (Shard& shard : s_shards) {
-        erase_records_locked(shard, [&](CompiledEntry& e) {
-            if (e.record.memory != memory) return false;
-            // The pages are being unmapped with the address space; there is
-            // nothing to release into.
-            e.record.memory = nullptr;
-            return true;
+        std::vector<GuestAddr> addresses;
+        shard.compiled.for_each([&](const CompiledEntry& e) {
+            if (e.record.memory == memory) addresses.push_back(e.key.start_addr);
         });
+        for (const GuestAddr addr : addresses) {
+            (void)erase_records_at_locked(shard, addr, [&](const CompiledEntry& e) {
+                return e.record.memory == memory;
+            });
+        }
     }
+}
+
+bool JitCompileMemo::has_live_translation(GuestAddr address, bool is_64bit) noexcept {
+    Shard& shard = shard_for(address);
+    std::shared_lock<JitMemoLock> lock(shard.lock);
+    bool found = false;
+    shard.compiled.for_each_at(address, [&](const CompiledEntry& e) {
+        found = found || (e.key.is_64bit == is_64bit && !e.record.requires_protection_lease &&
+                          JitCodeArena::arena_code_live(e.record.code, e.record.arena_generation));
+    });
+    return found;
 }
 
 bool JitCompileMemo::shared_smc_demoted(GuestAddr addr) noexcept {
@@ -506,72 +655,51 @@ bool JitCompileMemo::accept_smc_compilation(
     return history.count < kChurnRecompileLimit;
 }
 
-bool JitCompileMemo::make_room_for_key_locked(Shard& shard, CompiledList& list,
-                                               const CompiledKey& key) noexcept {
-    const CompiledEntry* existing = list.find(key);
-    if (existing == nullptr) return true;
-    if (JitCodeArena::arena_code_live(existing->record.code,
-                                     existing->record.arena_generation)) return false;
-    const bool last_at_addr = list.size() == 1;
-    list.erase_if([&](CompiledEntry& entry) {
-        if (!(entry.key == key)) return false;
-        release_record_locked(shard, entry.key, entry.record, last_at_addr);
-        return true;
+bool JitCompileMemo::make_room_for_key_locked(Shard& shard,
+                                              const CompiledKey& key) noexcept {
+    CompiledEntry existing;
+    if (!shard.compiled.find(key, existing)) return true;
+    if (JitCodeArena::arena_code_live(existing.record.code,
+                                     existing.record.arena_generation)) return false;
+    (void)erase_records_at_locked(shard, key.start_addr, [&](const CompiledEntry& entry) {
+        return entry.key == key;
     });
     return true;
 }
 
 bool JitCompileMemo::publish_record_impl(const CompiledKey& key,
                                          const void* code, u64 generation,
-                                         usize ir_bytes, BuildRecordFn build,
-                                         void* ctx) {
+                                         BuildRecordFn build, void* ctx) {
     Shard& shard = shard_for(key.start_addr);
     if (legacy_memo_locking()) {
         std::unique_lock<JitMemoLock> wlock(shard.lock);
-        CompiledList& list = shard.compiled[key.start_addr];
         if (JitCodeArena::arena_code_live(code, generation) &&
-            make_room_for_key_locked(shard, list, key) &&
-            (ir_bytes == 0 || memo_ir_admit(ir_bytes))) {
+            make_room_for_key_locked(shard, key)) {
             CompiledRecord record{};
             build(ctx, record);
-            CompiledEntry& stored = list.push(key, std::move(record));
-            index_compiled_record_locked(shard, key, stored.record,
+            if (!shard.compiled.add(key, record)) return false;
+            index_compiled_record_locked(shard, key, record,
                                          /*pages_retained=*/false);
             shard.publication_sequence.store(
                 shard.publication_sequence.load(std::memory_order_relaxed) + 1,
                 std::memory_order_release);
             return true;
         }
-        // The probe above created the node; do not leave an empty list
-        // behind for the cold-path probe to find.
-        if (list.empty()) shard.compiled.erase(key.start_addr);
         return false;
     }
 
-    bool have_list = false;
     {
         std::shared_lock<JitMemoLock> rlock(shard.lock);
         if (!JitCodeArena::arena_code_live(code, generation)) return false;
-        if (const auto lit = shard.compiled.find(key.start_addr);
-            lit != shard.compiled.end()) {
-            const CompiledEntry* existing = lit->second.find(key);
-            if (existing != nullptr &&
-                JitCodeArena::arena_code_live(existing->record.code,
-                                             existing->record.arena_generation)) return false;
-            have_list = true;
-        }
+        CompiledEntry existing;
+        if (shard.compiled.find(key, existing) &&
+            JitCodeArena::arena_code_live(existing.record.code,
+                                         existing.record.arena_generation)) return false;
     }
 
-    // Declared before the lock so a refused record and an unused node are
-    // freed after it is released.
+    // Declared before the lock so the record is freed after it is released.
     CompiledRecord record{};
     build(ctx, record);
-    decltype(Shard::compiled)::node_type node;
-    if (!have_list) {
-        decltype(Shard::compiled) scratch;
-        scratch.try_emplace(key.start_addr);
-        node = scratch.extract(scratch.begin());
-    }
 
     // Mark the record's guest pages as holding code before taking the write
     // lock, so the code-page shards (and any JIT-view mprotect a first retain
@@ -594,25 +722,14 @@ bool JitCompileMemo::publish_record_impl(const CompiledKey& key,
         // The retirement observer write-locks this shard after the
         // chunk's generation moved: checked here, the insert either precedes
         // that purge (which erases it) or observes the retirement.
-        auto lit = shard.compiled.find(key.start_addr);
         if (JitCodeArena::arena_code_live(code, generation) &&
-            (lit == shard.compiled.end() ||
-             make_room_for_key_locked(shard, lit->second, key)) &&
-            (ir_bytes == 0 || memo_ir_admit(ir_bytes))) {
-            if (lit == shard.compiled.end()) {
-                lit = node.empty()
-                          ? shard.compiled.try_emplace(key.start_addr).first
-                          : shard.compiled.insert(std::move(node)).position;
-            }
-            CompiledEntry& stored = lit->second.push(key, std::move(record));
-            index_compiled_record_locked(shard, key, stored.record,
+            make_room_for_key_locked(shard, key) && shard.compiled.add(key, record)) {
+            index_compiled_record_locked(shard, key, record,
                                          /*pages_retained=*/true);
             shard.publication_sequence.store(
                 shard.publication_sequence.load(std::memory_order_relaxed) + 1,
                 std::memory_order_release);
             inserted = true;
-        } else if (lit != shard.compiled.end() && lit->second.empty()) {
-            shard.compiled.erase(lit);
         }
     }
     // The compiling thread's GuestMemory outlives its compile, so the pages
@@ -641,9 +758,7 @@ usize JitCompileMemo::purge_shard_overlapping(Shard& shard, GuestAddr addr,
             for (const PageStart& s : starts) {
                 const GuestAddr start = s.start(page);
                 if (start >= end || start + s.bytes <= addr) continue;
-                auto lit = shard.compiled.find(start);
-                if (lit == shard.compiled.end()) continue;
-                lit->second.for_each([&](const CompiledEntry& e) {
+                shard.compiled.for_each_at(start, [&](const CompiledEntry& e) {
                     const GuestAddr key_end = e.key.start_addr + e.key.guest_size;
                     if (e.key.start_addr < end && key_end > addr) {
                         if (!JitCodeArena::arena_code_live(e.record.code,
@@ -680,13 +795,10 @@ usize JitCompileMemo::purge_shard_overlapping(Shard& shard, GuestAddr addr,
     std::unique_lock<JitMemoLock> wlock(shard.lock);
     for (const Victim& victim : victims) {
         const CompiledKey& key = victim.key;
-        auto lit = shard.compiled.find(key.start_addr);
-        if (lit == shard.compiled.end()) continue;
-        CompiledList& list = lit->second;
-        const CompiledEntry* existing = list.find(key);
-        if (existing == nullptr ||
-            existing->record.arena_generation != victim.arena_generation ||
-            !JitCodeArena::arena_code_live(existing->record.code,
+        CompiledEntry existing;
+        if (!shard.compiled.find(key, existing) ||
+            existing.record.arena_generation != victim.arena_generation ||
+            !JitCodeArena::arena_code_live(existing.record.code,
                                           victim.arena_generation)) continue;
         auto [hit, inserted] = shard.smc_rewrites.try_emplace(key.start_addr);
         if (inserted) {
@@ -699,14 +811,8 @@ usize JitCompileMemo::purge_shard_overlapping(Shard& shard, GuestAddr addr,
             history.have_code_hash = true;
         }
         history.last_generation = std::max(history.last_generation, generation);
-        const bool last_at_addr = list.size() == 1;
-        list.erase_if([&](CompiledEntry& e) {
-            if (!(e.key == key)) return false;
-            release_record_locked(shard, e.key, e.record, last_at_addr);
-            return true;
-        });
-        if (list.empty()) shard.compiled.erase(lit);
-        ++erased;
+        erased += erase_records_at_locked(
+            shard, key.start_addr, [&](const CompiledEntry& e) { return e.key == key; });
     }
     return erased;
 }
@@ -780,10 +886,8 @@ bool JitCompileMemo::translation_matches_current_bytes(
     }
     Shard& shard = shard_for(block.start_addr);
     std::shared_lock<JitMemoLock> rlock(shard.lock);
-    const auto it = shard.compiled.find(block.start_addr);
-    if (it == shard.compiled.end()) return false;
     bool found = false;
-    it->second.for_each([&](const CompiledEntry& e) {
+    shard.compiled.for_each_at(block.start_addr, [&](const CompiledEntry& e) {
         if (!found && e.record.code == block.compiled_code &&
             e.record.arena_generation == block.compiled_arena_generation &&
             e.record.memory == &memory && e.key.code_hash == hash &&
@@ -868,16 +972,13 @@ void JitCompileMemo::dump_records(const char* path) noexcept {
     if (f == nullptr) return;
     for (Shard& shard : s_shards) {
         std::shared_lock<JitMemoLock> rlock(shard.lock);
-        for (const auto& [addr, list] : shard.compiled) {
-            (void)addr;
-            list.for_each([&](const CompiledEntry& e) {
-                std::fprintf(f, "%llx %llx %u %d %u %u\n",
-                             static_cast<unsigned long long>(e.key.start_addr),
-                             static_cast<unsigned long long>(e.key.code_hash),
-                             e.key.guest_size, e.key.is_64bit ? 1 : 0,
-                             e.record.code_size, e.record.native_insns);
-            });
-        }
+        shard.compiled.for_each([&](const CompiledEntry& e) {
+            std::fprintf(f, "%llx %llx %u %d %u %u\n",
+                         static_cast<unsigned long long>(e.key.start_addr),
+                         static_cast<unsigned long long>(e.key.code_hash),
+                         e.key.guest_size, e.key.is_64bit ? 1 : 0,
+                         e.record.code_size, e.record.native_insns);
+        });
     }
     std::fclose(f);
 }

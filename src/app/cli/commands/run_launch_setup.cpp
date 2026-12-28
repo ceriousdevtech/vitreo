@@ -159,12 +159,12 @@ std::optional<std::string> known_windows_exe_path(
     // The same file can be named through a symlink on either side: a capsule
     // root reached through a linked directory (~/.vitreo -> another folder),
     // a home on a linked volume, /tmp vs /private/tmp. A textual mismatch
-    // there made an executable INSIDE the capsule look external, so it was
-    // republished under C:\Vitreo\Apps and ran from the wrong Windows path
-    // (Steam then started from C:\Vitreo\Apps\Steam instead of its install
-    // directory). Compare the resolved forms too. A drive whose directory is
-    // itself a symlink (a letter mapped onto some host folder) is skipped:
-    // resolving it would claim every path under that folder for the drive.
+    // there would make an executable INSIDE the capsule look external, so it
+    // would be republished under C:\Vitreo\Apps and run from there instead of
+    // its install directory. Compare the resolved forms too. A drive whose
+    // directory is itself a symlink (a letter mapped onto some host folder) is
+    // skipped: resolving it would claim every path under that folder for the
+    // drive.
     const std::string canon_path =
         std::filesystem::weakly_canonical(abs_str, ec).string();
     if (ec) return std::nullopt;

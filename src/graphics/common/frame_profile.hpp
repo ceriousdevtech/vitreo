@@ -34,6 +34,10 @@ enum class Time : u8 {
     ApiOther,        ///< every other frontend method
     LockWait,        ///< time spent acquiring the frontend lock
     Replay,          ///< replay of recorded lists into backend work
+    ReplayWait,      ///< of it: waiting for a list's translation at Close
+    ReplayWindows,   ///< of it: checking a translation and syncing its heap windows
+    ReplaySubmit,    ///< of it: submitting translated operations
+    ReplaySerial,    ///< of it: lists replayed on the submission thread
     BackendFlush,    ///< the backend flush at the end of an Execute
     Encode,          ///< the Metal worker encoding one list
     CpuWait,         ///< CPU blocked on the GPU or a fence

@@ -1,0 +1,66 @@
+exports: psapi=1 kernel32=1 ordinal=1
+private[readonly]/untouched: ok=1 gle=dead same=1 valid=0 share=0 prot=000 shared=0 large=0 bad=0 node=0
+private[readonly]/touched: ok=1 gle=dead same=1 valid=1 share=0 prot=002 shared=0 large=0 bad=0 node=0
+private[readonly]/touched+123: ok=1 gle=dead same=1 valid=1 share=0 prot=002 shared=0 large=0 bad=0 node=0
+private[readonly]/next: ok=1 gle=dead same=1 valid=0 share=0 prot=000 shared=0 large=0 bad=0 node=0
+private[readwrite]/untouched: ok=1 gle=dead same=1 valid=0 share=0 prot=000 shared=0 large=0 bad=0 node=0
+private[readwrite]/touched: ok=1 gle=dead same=1 valid=1 share=0 prot=004 shared=0 large=0 bad=0 node=0
+private[readwrite]/touched+123: ok=1 gle=dead same=1 valid=1 share=0 prot=004 shared=0 large=0 bad=0 node=0
+private[readwrite]/next: ok=1 gle=dead same=1 valid=0 share=0 prot=000 shared=0 large=0 bad=0 node=0
+private[noaccess]/untouched: ok=1 gle=dead same=1 valid=0 share=0 prot=000 shared=0 large=0 bad=0 node=0
+private[noaccess]/touched: ok=1 gle=dead same=1 valid=0 share=0 prot=000 shared=0 large=1 bad=0 node=0
+private[noaccess]/touched+123: ok=1 gle=dead same=1 valid=0 share=0 prot=000 shared=0 large=1 bad=0 node=0
+private[noaccess]/next: ok=1 gle=dead same=1 valid=0 share=0 prot=000 shared=0 large=0 bad=0 node=0
+private[execute]/untouched: ok=1 gle=dead same=1 valid=0 share=0 prot=000 shared=0 large=0 bad=0 node=0
+private[execute]/touched: ok=1 gle=dead same=1 valid=1 share=0 prot=010 shared=0 large=0 bad=0 node=0
+private[execute]/touched+123: ok=1 gle=dead same=1 valid=1 share=0 prot=010 shared=0 large=0 bad=0 node=0
+private[execute]/next: ok=1 gle=dead same=1 valid=0 share=0 prot=000 shared=0 large=0 bad=0 node=0
+private[execute_read]/untouched: ok=1 gle=dead same=1 valid=0 share=0 prot=000 shared=0 large=0 bad=0 node=0
+private[execute_read]/touched: ok=1 gle=dead same=1 valid=1 share=0 prot=020 shared=0 large=0 bad=0 node=0
+private[execute_read]/touched+123: ok=1 gle=dead same=1 valid=1 share=0 prot=020 shared=0 large=0 bad=0 node=0
+private[execute_read]/next: ok=1 gle=dead same=1 valid=0 share=0 prot=000 shared=0 large=0 bad=0 node=0
+private[execute_readwrite]/untouched: ok=1 gle=dead same=1 valid=0 share=0 prot=000 shared=0 large=0 bad=0 node=0
+private[execute_readwrite]/touched: ok=1 gle=dead same=1 valid=1 share=0 prot=040 shared=0 large=0 bad=0 node=0
+private[execute_readwrite]/touched+123: ok=1 gle=dead same=1 valid=1 share=0 prot=040 shared=0 large=0 bad=0 node=0
+private[execute_readwrite]/next: ok=1 gle=dead same=1 valid=0 share=0 prot=000 shared=0 large=0 bad=0 node=0
+private[guard]/untouched: ok=1 gle=dead same=1 valid=0 share=0 prot=000 shared=0 large=0 bad=0 node=0
+private[guard]/touched: ok=1 gle=dead same=1 valid=0 share=0 prot=000 shared=0 large=1 bad=0 node=0
+private[guard]/touched+123: ok=1 gle=dead same=1 valid=0 share=0 prot=000 shared=0 large=1 bad=0 node=0
+private[guard]/next: ok=1 gle=dead same=1 valid=0 share=0 prot=000 shared=0 large=0 bad=0 node=0
+private[nocache]/untouched: ok=1 gle=dead same=1 valid=0 share=0 prot=000 shared=0 large=0 bad=0 node=0
+private[nocache]/touched: ok=1 gle=dead same=1 valid=1 share=0 prot=204 shared=0 large=0 bad=0 node=0
+private[nocache]/touched+123: ok=1 gle=dead same=1 valid=1 share=0 prot=204 shared=0 large=0 bad=0 node=0
+private[nocache]/next: ok=1 gle=dead same=1 valid=0 share=0 prot=000 shared=0 large=0 bad=0 node=0
+private[writecombine]/untouched: ok=1 gle=dead same=1 valid=0 share=0 prot=000 shared=0 large=0 bad=0 node=0
+private[writecombine]/touched: ok=1 gle=dead same=1 valid=1 share=0 prot=404 shared=0 large=0 bad=0 node=0
+private[writecombine]/touched+123: ok=1 gle=dead same=1 valid=1 share=0 prot=404 shared=0 large=0 bad=0 node=0
+private[writecombine]/next: ok=1 gle=dead same=1 valid=0 share=0 prot=000 shared=0 large=0 bad=0 node=0
+reserved: ok=1 gle=dead same=1 valid=0 share=0 prot=000 shared=0 large=0 bad=0 node=0
+free: ok=1 gle=dead same=1 valid=0 share=0 prot=000 shared=0 large=0 bad=0 node=0
+null: ok=1 gle=dead same=1 valid=0 share=0 prot=000 shared=0 large=0 bad=0 node=0
+kernel: ok=1 gle=dead same=1 valid=0 share=0 prot=000 shared=0 large=0 bad=0 node=0
+image-const: ok=1 gle=dead same=1 valid=1 share=1 prot=002 shared=1 large=0 bad=0 node=0
+image-code: ok=1 gle=dead same=1 valid=1 share=1 prot=020 shared=1 large=0 bad=0 node=0
+image-data-written: ok=1 gle=dead same=1 valid=1 share=0 prot=004 shared=0 large=0 bad=0 node=0
+section/untouched: ok=1 gle=dead same=1 valid=0 share=0 prot=000 shared=1 large=0 bad=0 node=0
+section/touched: ok=1 gle=dead same=1 valid=1 share=1 prot=004 shared=1 large=0 bad=0 node=0
+section/second-view: ok=1 gle=dead same=1 valid=1 share=2 prot=002 shared=1 large=0 bad=0 node=0
+section/first-view: ok=1 gle=dead same=1 valid=1 share=2 prot=004 shared=1 large=0 bad=0 node=0
+section/copy-read: ok=1 gle=dead same=1 valid=1 share=3 prot=008 shared=1 large=0 bad=0 node=0
+section/copy-written: ok=1 gle=dead same=1 valid=1 share=0 prot=004 shared=0 large=0 bad=0 node=0
+three: ok=1 gle=57005
+three-valid: 1 0 1
+cb-zero: ok=0 gle=24
+cb-short: ok=0 gle=24
+cb-odd: ok=1 gle=57005
+pv-null: ok=0 gle=998
+pv-null-zero: ok=0 gle=24
+pv-bad: ok=0 gle=998
+pv-readonly: ok=0 gle=998
+process-null: ok=0 gle=6
+process-bad: ok=0 gle=6
+process-event: ok=0 gle=6
+process-limited: ok=1 gle=57005
+process-vm-read: ok=0 gle=5
+process-query: ok=1 gle=57005
+process-bad+cb-zero: ok=0 gle=24

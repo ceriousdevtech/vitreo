@@ -49,6 +49,14 @@ inline constexpr u64 kX64HighArenaWindowHeadroom = 6 * kX64HighArenaStride;
 /// smallest window the x64 linear model ever reserves (2^39).
 inline constexpr u64 kX64HighArenaMinWindow = u64{1} << 39;
 
+/// End of the window the arenas are anchored below, however much larger the
+/// reservation is. Windows loads a system DLL at one address in every process
+/// of a session, and programs rely on it: an injected stub calls the
+/// LoadLibraryW of the process that wrote it. Processes with the JIT view
+/// reserve 2^45 bytes and the others 2^46 (guest_memory.hpp,
+/// kLinearJitViewMaxWindow), so both place the arenas by the smaller one.
+inline constexpr u64 kX64HighArenaSharedWindow = u64{1} << 45;
+
 /// Declare the x64 guest-base reservation as [0, window_bytes), so the arenas
 /// are anchored INSIDE it and every DLL, thunk and synthetic-module byte is
 /// reservation-backed (reachable by the JIT's direct access path). Zero, or
@@ -64,7 +72,8 @@ void set_x64_high_arena_window(u64 window_bytes) noexcept;
 
 /// The anchor x64_high_arena_base() returns for a reservation of
 /// `window_bytes` (0 = none): end-of-window minus the headroom when the
-/// window is large enough, otherwise the host-probed placement.
+/// window is large enough, otherwise the host-probed placement. A window
+/// beyond kX64HighArenaSharedWindow counts as that one.
 [[nodiscard]] u64 x64_high_arena_anchor_for(u64 window_bytes) noexcept;
 
 /// Anchor for the three high arenas, validated against the host address map.

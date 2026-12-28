@@ -57,7 +57,7 @@ TEST_F(D3D11ManagerTest, CreatesTextureUavOverATypelessResource) {
     // B8G8R8A8_UNORM (87). Not as B8G8R8A8_UNORM_SRGB (91): no sRGB format
     // is a typed UAV format, and the typeless format itself is no view format
     // at all (d3d11_a03_views_probe "uav TYPELESS res as UNORM_SRGB | as
-    // TYPELESS"; both expected S_OK here before the oracle measured them).
+    // TYPELESS").
     create_uav(87);
     EXPECT_EQ(cpu.gpr.rax, d3d11::S_OK) << "typed view of a typeless resource";
     EXPECT_NE(memory.read_u64(UAV_OUT).value(), 0u);
@@ -145,10 +145,9 @@ TEST_F(D3D11ManagerTest, CreatesBlockCompressedVolumeTextureFromInitialData) {
 
 // Learn D3D11_USAGE: a staging resource is how the CPU reads a GPU resource
 // back, through CopyResource; CopyResource requires two resources of the same
-// type and dimensions. A staging Texture3D was refused at creation and a
-// volume CopyResource declined as an "unsupported resource pair", so a
-// compute-filled volume (UE's distance fields, LUTs) could never be read
-// back -- the replay audit's 3D UAV outputs all read as zero.
+// type and dimensions. So a staging Texture3D must be created and a volume
+// CopyResource must be accepted: without them a program could never read back a
+// volume that a compute shader fills (distance fields, LUTs).
 TEST_F(D3D11ManagerTest, CopiesVolumeTexturesAndReadsThemBackThroughStaging) {
     create_default_device();
     const GuestAddr device = memory.read_u64(DEVICE_OUT).value();
@@ -339,7 +338,7 @@ TEST_F(D3D11ManagerTest, CreatesTexture3DRenderTargetViewOverWSlices) {
 
 // CreateBuffer's storage is a pure backend allocation. It is made with the
 // device lock released (DxgiManager::ApiUnlock), so another thread's draws do
-// not queue behind it; the buffer is then recorded under the lock as before.
+// not queue behind it; the buffer is then recorded under the lock.
 // The lock is taken here exactly as the guest-entry thunk takes it.
 TEST_F(D3D11ManagerTest, CreateBufferAllocatesItsStorageWithTheDeviceLockReleased) {
     create_default_device();
@@ -448,8 +447,8 @@ TEST_F(D3D11ManagerTest, ClearsAStructuredBufferUnorderedAccessView) {
     // The clear is a device-context command: it lands on the GPU timeline as
     // a 16-byte copy into elements 2..5 from a 16-byte pattern buffer, never
     // as a CPU write into the buffer's live storage (which would overtake the
-    // dispatches queued before it -- Satisfactory's FFT bloom read a counter
-    // "cleared" before the reduction that filled it).
+    // dispatches queued before it: a shader could read a counter "cleared"
+    // before the reduction that fills it).
     EXPECT_TRUE(backend.state.last_buffer_update.empty())
         << "the clear must not write the destination from the CPU";
     ASSERT_EQ(backend.state.buffer_region_copies.size(), 1u);
@@ -537,8 +536,8 @@ TEST_F(D3D11ManagerTest, CreatesStructuredBufferWithShaderResourceAndUav) {
         d3d11.impl_DeviceMethod(marshaler, 3);
     };
 
-    // The shape UE5's D3D11 RHI asks for: four 4-byte elements addressed as
-    // both a StructuredBuffer and an RWStructuredBuffer.
+    // Four 4-byte elements addressed as both a StructuredBuffer and an
+    // RWStructuredBuffer.
     // ByteWidth, Usage(DEFAULT), Bind(SRV|UAV), CPUAccess, Misc(STRUCTURED),
     // StructureByteStride.
     create_buffer_desc({16, 0, 0x88, 0, 0x40, 4});
@@ -551,8 +550,8 @@ TEST_F(D3D11ManagerTest, CreatesStructuredBufferWithShaderResourceAndUav) {
     // it Windows IGNORES the stride rather than refusing it. Measured on
     // Windows: stride 4, 3, and a non-tiling 5 on an SRV|UAV buffer, 16 on a
     // constant buffer and 12 on a vertex buffer all return S_OK with no
-    // STRUCTURED flag. This assertion used to expect E_INVALIDARG, which
-    // would refuse buffers real engines create.
+    // STRUCTURED flag. E_INVALIDARG here would refuse buffers that Windows
+    // creates.
     create_buffer_desc({16, 0, 0x88, 0, 0, 4});
     EXPECT_EQ(cpu.gpr.rax, d3d11::S_OK) << "stride without the flag";
     create_buffer_desc({16, 0, 0x88, 0, 0, 5});
@@ -605,9 +604,8 @@ TEST_F(D3D11ManagerTest, CreatesStructuredBufferWithShaderResourceAndUav) {
     d3d11.impl_DeviceMethod(marshaler, 8);
     EXPECT_EQ(cpu.gpr.rax, d3d11::E_INVALIDARG);
 
-    // A COUNTER UAV over a structured, UNKNOWN-format buffer is served now
-    // (11.6, oracle: S_OK), so this used to expect E_NOTIMPL from before the
-    // hidden counter existed.
+    // A COUNTER UAV over a structured, UNKNOWN-format buffer succeeds
+    // (oracle: S_OK).
     const std::array<u32, 5> counter{0, 1, 0, 4, 2};
     ASSERT_TRUE(memory.write_bytes(
         UAV_DESC, reinterpret_cast<const Byte*>(counter.data()),
@@ -627,8 +625,8 @@ TEST_F(D3D11ManagerTest, CreatesTypedBufferShaderResourceView) {
 
     Marshaler marshaler(memory);
     marshaler.attach_cpu(cpu);
-    // The shape UE5's RHI creates for its default typed buffer: no structure
-    // stride, no misc flags, viewed through a DXGI format instead.
+    // A typed buffer: no structure stride, no misc flags, viewed through a
+    // DXGI format instead.
     // ByteWidth, Usage(DEFAULT), Bind(VERTEX|SRV|UAV), CPUAccess, Misc, Stride.
     const std::array<u32, 6> desc{16, 0, 0x89, 0, 0, 0};
     ASSERT_TRUE(memory.write_bytes(
@@ -696,9 +694,7 @@ TEST_F(D3D11ManagerTest, CreatesTypedBufferShaderResourceView) {
     EXPECT_EQ(cpu.gpr.rax, d3d11::S_OK);
     // R11G11B10_FLOAT is packed the same way: three floats in 32 bits, decoded
     // by the sampler. It has a host equivalent (Metal RG11B10Float) and so is
-    // addressable as a buffer texel; it used to sit in the "no host
-    // equivalent" group below only because pixel_format_from_dxgi had no case
-    // for it at all.
+    // addressable as a buffer texel.
     create_srv({26, 1, 0, 4, 0});  // DXGI_FORMAT_R11G11B10_FLOAT
     EXPECT_EQ(cpu.gpr.rax, d3d11::S_OK);
     EXPECT_EQ(backend.state.texture_buffer_creations.back().pixel_format,
@@ -711,8 +707,7 @@ TEST_F(D3D11ManagerTest, CreatesTypedBufferShaderResourceView) {
 
     // A block-compressed, depth or video format is not a Buffer<> format
     // (no FORMAT_SUPPORT_BUFFER): Windows refuses each with E_INVALIDARG
-    // (d3d11_a03_views_probe "srv buf typed BC1_UNORM / D32_FLOAT"). These
-    // expectations said E_NOTIMPL until the oracle measured them.
+    // (d3d11_a03_views_probe "srv buf typed BC1_UNORM / D32_FLOAT").
     create_srv({71, 1, 0, 1, 0});  // DXGI_FORMAT_BC1_UNORM
     EXPECT_EQ(cpu.gpr.rax, d3d11::E_INVALIDARG);
     create_srv({40, 1, 0, 4, 0});  // DXGI_FORMAT_D32_FLOAT
@@ -759,20 +754,17 @@ TEST_F(D3D11ManagerTest, CreatesTypedBufferShaderResourceView) {
     create_uav({2, 1, 0, 1, 0});   // R32G32B32A32_FLOAT: one element fits
     EXPECT_EQ(cpu.gpr.rax, d3d11::S_OK);
     // Block-compressed: not a typed UAV format, E_INVALIDARG on Windows
-    // (d3d11_a03_views_probe; this said E_NOTIMPL before the measurement).
+    // (d3d11_a03_views_probe).
     create_uav({71, 1, 0, 1, 0});
     EXPECT_EQ(cpu.gpr.rax, d3d11::E_INVALIDARG);
     // RAW asks for a view this buffer cannot carry: a raw view needs
     // ALLOW_RAW_VIEWS and R32_TYPELESS, and format 42 is R32_UINT. Measured on
     // Windows as E_INVALIDARG -- Windows judges the combination before it
-    // judges support, so a malformed raw request never reaches the right gap.
-    // This expectation said E_NOTIMPL while Vitreo checked support first.
+    // judges support, so a malformed raw request is never answered E_NOTIMPL.
     create_uav({42, 1, 0, 4, 1});  // D3D11_BUFFER_UAV_FLAG_RAW
     EXPECT_EQ(cpu.gpr.rax, d3d11::E_INVALIDARG);
     // Learn (CopyStructureCount): the hidden counter belongs to "a UAV of a
-    // Structured Buffer resource". This buffer is typed, so APPEND is refused
-    // for that reason -- not because append is unserved, which is what this
-    // expectation said while it was.
+    // Structured Buffer resource". This buffer is typed, so APPEND is refused.
     create_uav({42, 1, 0, 4, 2});  // ..._APPEND on a typed buffer
     EXPECT_EQ(cpu.gpr.rax, d3d11::E_INVALIDARG);
 }

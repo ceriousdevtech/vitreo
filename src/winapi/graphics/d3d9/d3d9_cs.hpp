@@ -2,8 +2,9 @@
 #pragma once
 
 /// @file d3d9_cs.hpp
-/// @brief D3D9-level command stream: T1 records a draw/clear snapshot, a
-///        worker builds the BackendDrawCall or GPU clear. T1 opens the pass
+/// @brief D3D9-level command stream: the recording thread (the one that calls
+///        the device) records a draw/clear snapshot, a worker builds the
+///        BackendDrawCall or GPU clear. The recording thread opens the pass
 ///        (that may wait_encoded) before enqueueing a draw.
 ///
 /// This is not the Metal encode thread. The worker must never call
@@ -25,7 +26,6 @@
 namespace vitreo::graphics {
 class BackendBuffer;
 class BackendPipeline;
-class BackendRenderPass;
 class BackendSwapChain;
 class BackendTexture2D;
 class BackendTexture3D;
@@ -35,17 +35,24 @@ struct Sm3Shader;
 
 namespace vitreo::winapi::inline d3d9 {
 
-/// Copied D3D9 draw inputs plus backends resolved on T1. The worker must not
-/// find() COM objects or read live DeviceState.
+/// Copied D3D9 draw inputs plus backends resolved on the recording thread. The
+/// worker must not find() COM objects or read live DeviceState.
 struct D3d9DrawSnapshot {
     D3D9Manager* manager{nullptr};
     ::vitreo::graphics::GraphicsBackendDevice* backend{nullptr};
-    ::vitreo::graphics::BackendRenderPass* render_pass{nullptr};
+    D3d9RenderPass* render_pass{nullptr};
+    /// The interval of the open occlusion queries, if any: the draw counts
+    /// into it.
+    std::shared_ptr<::vitreo::graphics::GpuOcclusionCounter> occlusion_interval;
     ::vitreo::graphics::BackendTexture2D* white_texture{nullptr};
     ::vitreo::graphics::BackendTexture2D* rt_color{nullptr};
     std::array<::vitreo::graphics::BackendTexture2D*, 4> rt_colors{};
     std::array<unsigned, 4> rt_color_slices{};
     ::vitreo::graphics::BackendTexture2D* rt_depth{nullptr};
+    unsigned rt_depth_level{0};
+    unsigned rt_depth_slice{0};
+    /// The bound depth stencil surface's format has stencil bits.
+    bool depth_has_stencil{false};
 
     bool indexed{false};
     u32 primitive_type{0};
@@ -104,8 +111,13 @@ struct D3d9DrawSnapshot {
     /// Borrowed from retained IDirect3D*Shader9 objects. Worker reads only.
     const ::vitreo::graphics::Sm3Shader* vs_translated{nullptr};
     const ::vitreo::graphics::Sm3Shader* ps_translated{nullptr};
+    /// The draw's number in a frame capture, from 1; 0 outside one.
+    u32 capture_draw{0};
     const u32* ps_bytecode{nullptr};
     usize ps_bytecode_size{0};
+    /// ShaderState::code_hash of the two shaders.
+    u64 vs_code_hash{0};
+    u64 ps_code_hash{0};
 
     std::vector<D3D9Manager::FvfElement> elements;
     std::array<u32, D3D9_MAX_STREAMS> stream_layout_strides{};
@@ -138,8 +150,8 @@ struct D3d9DrawSnapshot {
     u64 diagnostic_frame{0};
 };
 
-/// Copied Clear inputs plus backends resolved on T1. Worker ends an open
-/// pass (EndPass only) then records the GPU clear. No wait_encoded.
+/// Copied Clear inputs plus backends resolved on the recording thread. Worker
+/// ends an open pass (EndPass only) then records the GPU clear. No wait_encoded.
 struct D3d9ClearSnapshot {
     D3D9Manager* manager{nullptr};
     ::vitreo::graphics::BackendSwapChain* swap_chain{nullptr};
@@ -153,13 +165,10 @@ struct D3d9ClearSnapshot {
     float depth{1.0f};
     u32 stencil{0};
     bool to_back_buffer{false};
-    /// A depth clear goes to the swap chain's depth (the automatic depth
-    /// stencil is bound) rather than to a surface's own.
-    bool swap_chain_depth{false};
 
     /// Clear only these rectangles (x, y, width, height in render-target
-    /// pixels): the viewport, clipped by pRects and the scissor rectangle.
-    /// Empty with `partial` false: the whole target.
+    /// pixels) of the colour targets: the viewport, clipped by pRects and the
+    /// scissor rectangle. Empty with `partial` false: the whole targets.
     bool partial{false};
     std::vector<std::array<u32, 4>> rects;
     /// Per colour slot, the clear colour in that target's storage layout
@@ -167,13 +176,20 @@ struct D3d9ClearSnapshot {
     std::array<std::array<u8, 16>, 4> color_texels{};
     std::array<unsigned, 4> color_texel_bytes{};
     std::array<unsigned, 4> rt_color_levels{};
-    /// Depth/stencil texture for a partial ZBUFFER/STENCIL clear.
+    /// The depth-stencil texture D3DCLEAR_ZBUFFER / D3DCLEAR_STENCIL clear,
+    /// and the rectangles of it (empty: all of it).
     ::vitreo::graphics::BackendTexture2D* depth_target{nullptr};
+    unsigned depth_level{0};
+    unsigned depth_slice{0};
+    bool clear_depth{false};
+    bool clear_stencil{false};
+    std::vector<std::array<u32, 4>> depth_rects;
 
     std::vector<u32> retained;
 };
 
-/// Full-rect GPU ColorFill. CPU ColorFill stays on T1 (guest pixels).
+/// Full-rect GPU ColorFill. CPU ColorFill stays on the recording thread (guest
+/// pixels).
 struct D3d9ColorFillSnapshot {
     D3D9Manager* manager{nullptr};
     ::vitreo::graphics::BackendTexture2D* backend{nullptr};
@@ -187,8 +203,9 @@ struct D3d9ColorFillSnapshot {
 using D3d9CsOp =
     std::variant<D3d9DrawSnapshot, D3d9ClearSnapshot, D3d9ColorFillSnapshot>;
 
-/// Serial D3D9 draw-build thread. One list in flight; T1 records, worker
-/// fills BackendDrawCall and calls draw() on a pass T1 already opened.
+/// Serial D3D9 draw-build thread. One list in flight; the recording thread
+/// records, the worker fills BackendDrawCall and calls draw() on a pass the
+/// recording thread already opened.
 class D3d9SubmitQueue {
 public:
     static D3d9SubmitQueue& instance();
@@ -198,22 +215,28 @@ public:
     void enqueue_color_fill(D3d9ColorFillSnapshot&& snap);
 
     /// Wait until recorded draws have been built into the Metal CS.
-    /// If T1 is the AppKit main thread, pump the run loop before waiting.
+    /// If the recording thread is the AppKit main thread, pump the run loop
+    /// before waiting.
     void flush();
+
+    /// Operations recorded so far, and whether the worker has executed the
+    /// first `position` of them.
+    [[nodiscard]] u64 position();
+    [[nodiscard]] bool executed(u64 position);
 
     /// Same wait as flush for this slice (no GPU wait -- that stays on Metal).
     void drain();
 
     void shutdown();
 
-    /// Worker-owned PSO cache. Call only after drain, from T1.
+    /// Worker-owned PSO cache. Call only after drain, from the recording thread.
     void clear_pipeline_cache();
 
     [[nodiscard]] ::vitreo::graphics::BackendPipeline* cached_pipeline(u64 key);
     void store_pipeline(u64 key,
                         std::unique_ptr<::vitreo::graphics::BackendPipeline> pipeline);
 
-    /// COM ids the worker finished with; T1 must Release them.
+    /// COM ids the worker finished with; the recording thread must Release them.
     std::vector<u32> take_completed_retains();
 
     D3d9SubmitQueue(const D3d9SubmitQueue&) = delete;

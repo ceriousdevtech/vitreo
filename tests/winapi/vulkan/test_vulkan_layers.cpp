@@ -760,8 +760,8 @@ void LoaderTest::build_layer() {
         next_gdpa_ = ptr(link + ll::LayerDeviceLink_pfnNextGetDeviceProcAddr(wide_));
         // LoaderLayerInterface.md: "older layer libraries may expect that
         // vkGetInstanceProcAddr ignore `instance` when `pName` is
-        // `vkCreateDevice`" -- the Social Club and Steam layers ask with
-        // NULL; and vkCreateInstance is answered whatever `instance` is.
+        // `vkCreateDevice`" -- the overlay layers of launchers ask with NULL;
+        // and vkCreateInstance is answered whatever `instance` is.
         const u64 create = call(static_cast<GuestAddr>(gipa), {0, text("vkCreateDevice")});
         EXPECT_NE(create, 0u);
         EXPECT_EQ(create, call(static_cast<GuestAddr>(gipa), {instance_, text("vkCreateDevice")}));

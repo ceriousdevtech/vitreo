@@ -281,6 +281,15 @@ FILE* std_host_file(CrtStdioManager& mgr, i32 index) {
     return index == 0 ? stdin : index == 1 ? stdout : stderr;
 }
 
+bool std_is_character_device(CrtStdioManager& mgr, i32 index) {
+    const StdDescriptor& desc = std_descriptor(mgr, index);
+    if (desc.kind == StdKind::Closed) return false;
+    if (desc.kind == StdKind::None) return true;
+    FileManager* files = mgr.file_manager();
+    if (desc.handle != 0) return files == nullptr || files->file_type(desc.handle) == 2;
+    return ::isatty(index) != 0;
+}
+
 /// ferror for a standard stream; Console streams keep reporting no error.
 bool std_stream_error(const StdDescriptor& d) {
     if (d.kind == StdKind::None || d.kind == StdKind::Closed) return d.stream_error;

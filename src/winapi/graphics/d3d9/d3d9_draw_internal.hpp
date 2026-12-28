@@ -12,11 +12,15 @@
 /// inside `namespace vitreo::winapi`, which gives the same lookup the
 /// anonymous namespace gave.
 
+#include "winapi/graphics/d3d9/d3d9_cs.hpp"
 #include "winapi/graphics/d3d9/d3d9_state.hpp"
 
 #include "graphics/shaders/ff_uniforms.hpp"
 
+#include <algorithm>
 #include <array>
+#include <bit>
+#include <cmath>
 #include <vector>
 
 namespace vitreo::winapi::d3d9_draw_detail {
@@ -31,6 +35,7 @@ inline constexpr u32 D3DPT_TRIANGLEFAN = 6;
 
 // Render states the draw path reads.
 inline constexpr u32 D3DRS_ZENABLE = 7;
+inline constexpr u32 D3DRS_FILLMODE = 8;
 inline constexpr u32 D3DRS_SHADEMODE = 9;
 inline constexpr u32 D3DRS_ZWRITEENABLE = 14;
 inline constexpr u32 D3DRS_ALPHATESTENABLE = 15;
@@ -77,6 +82,19 @@ inline constexpr u32 D3DRS_SRCBLENDALPHA = 207;
 inline constexpr u32 D3DRS_DESTBLENDALPHA = 208;
 inline constexpr u32 D3DRS_BLENDOPALPHA = 209;
 inline constexpr u32 D3DRS_SCISSORTESTENABLE = 174;
+inline constexpr u32 D3DRS_STENCILENABLE = 52;
+inline constexpr u32 D3DRS_STENCILFAIL = 53;
+inline constexpr u32 D3DRS_STENCILZFAIL = 54;
+inline constexpr u32 D3DRS_STENCILPASS = 55;
+inline constexpr u32 D3DRS_STENCILFUNC = 56;
+inline constexpr u32 D3DRS_STENCILREF = 57;
+inline constexpr u32 D3DRS_STENCILMASK = 58;
+inline constexpr u32 D3DRS_STENCILWRITEMASK = 59;
+inline constexpr u32 D3DRS_TWOSIDEDSTENCILMODE = 185;
+inline constexpr u32 D3DRS_CCW_STENCILFAIL = 186;
+inline constexpr u32 D3DRS_CCW_STENCILZFAIL = 187;
+inline constexpr u32 D3DRS_CCW_STENCILPASS = 188;
+inline constexpr u32 D3DRS_CCW_STENCILFUNC = 189;
 inline constexpr u32 D3DRS_TEXTUREFACTOR = 60;
 inline constexpr u32 D3DRS_CLIPPING = 136;
 inline constexpr u32 D3DRS_CLIPPLANEENABLE = 152;
@@ -144,6 +162,19 @@ using Matrix = ::vitreo::graphics::FFMatrix;
 
 inline constexpr Matrix IDENTITY = ::vitreo::graphics::FF_IDENTITY_MATRIX;
 
+/// The level-of-detail bias a D3DSAMP_MIPMAPLODBIAS value stands for.
+///
+/// The state is a float handed over as its bits, and SetSamplerState refuses
+/// no bit pattern: programs store integers there (-1 is a NaN). A NaN is no
+/// bias, the rule every Direct3D conversion of a float to a fixed-point field
+/// follows, and the rest is limited to +-16, which moves any sample past the
+/// last level of the longest mip chain and is the range Metal defines.
+[[nodiscard]] inline float sampler_lod_bias_value(u32 bits) {
+    const float value = std::bit_cast<float>(bits);
+    if (std::isnan(value)) return 0.0f;
+    return std::clamp(value, -16.0f, 16.0f);
+}
+
 /// Unpack a D3DCOLOR into the RGBA order the generated shaders expect.
 [[nodiscard]] inline std::array<float, 4> color_to_rgba(u32 color) {
     return ::vitreo::graphics::ff_color_to_rgba(color);
@@ -180,12 +211,36 @@ inline constexpr Matrix IDENTITY = ::vitreo::graphics::FF_IDENTITY_MATRIX;
     u32 mask = 0;
     for (u32 sampler = 0; sampler < D3D9_MAX_SAMPLERS && sampler < 32u;
          ++sampler) {
-        const auto& map = tables.sampler_states[sampler];
-        const auto found = map.find(D3DSAMP_SRGBTEXTURE);
-        const u32 value = found != map.end()
-            ? found->second
+        const u32* const found =
+            tables.sampler_states[sampler].find(D3DSAMP_SRGBTEXTURE);
+        const u32 value = found != nullptr
+            ? *found
             : d3d9_default_sampler_state(D3DSAMP_SRGBTEXTURE);
         if (value != 0) mask |= 1u << sampler;
+    }
+    return mask;
+}
+
+/// The pixel samplers, of those in @p used, whose read is a hardware shadow
+/// map comparison: a depth-stencil texture of format D16, D24X8 or D24S8 is
+/// bound there (see translate_sm3_to_msl's depth_compare_mask).
+[[nodiscard]] inline u32 d3d9_depth_compare_mask(const D3d9DrawSnapshot& snap, u32 used) {
+    u32 mask = 0;
+    for (u32 slot = 0; slot < snap.textures.size(); ++slot) {
+        const ::vitreo::graphics::BackendTexture2D* const texture = snap.textures[slot].tex2d;
+        if (((used >> slot) & 1u) == 0 || texture == nullptr || !texture->desc().depth_stencil) {
+            continue;
+        }
+        const auto format = texture->desc().pixel_format;
+        if (format == ::vitreo::graphics::PixelFormat::D16Unorm ||
+            format == ::vitreo::graphics::PixelFormat::D32Float_S8Uint) {
+            mask |= 1u << slot;
+        } else {
+            d3d9_log_unimplemented_once("d3d9!SetTexture",
+                                        "reading a D3DFMT_D32F_LOCKABLE depth texture: "
+                                        "what Windows returns is not measured; "
+                                        "the stored depth is returned");
+        }
     }
     return mask;
 }

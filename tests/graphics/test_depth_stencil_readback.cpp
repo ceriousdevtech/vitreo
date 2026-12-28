@@ -87,6 +87,96 @@ TEST(DepthStencilPlaneReadback, DepthCubeFacesAreSeparateSlices) {
     }
 }
 
+// IDirect3DDevice9::Clear of the stencil alone, inside a viewport that is part
+// of the surface: the draws after it that test for the value see it there.
+TEST(DepthStencilPlaneReadback, ADrawTestsAPartlyFilledStencil) {
+    auto& device = MetalDevice::instance();
+    if (!device.available()) GTEST_SKIP() << "no Metal device";
+    constexpr u32 kWidth = 1920, kHeight = 1080, kFilled = 900;
+    BackendTexture2DDesc desc{};
+    desc.width = kWidth;
+    desc.height = kHeight;
+    desc.mip_levels = desc.array_size = 1;
+    desc.pixel_format = PixelFormat::D24Unorm_S8Uint;
+    desc.depth_stencil = true;
+    auto depth = device.create_texture_2d(desc, nullptr, 0);
+    ASSERT_TRUE(depth && depth->valid());
+    BackendTexture2DDesc cd{};
+    cd.width = kWidth;
+    cd.height = kHeight;
+    cd.mip_levels = cd.array_size = 1;
+    cd.pixel_format = PixelFormat::RGBA8Unorm;
+    cd.render_target = true;
+    auto color = device.create_texture_2d(cd, nullptr, 0);
+    ASSERT_TRUE(color && color->valid());
+
+    BackendPipelineDesc pd{};
+    pd.vertex_shader_msl = R"(
+        #include <metal_stdlib>
+        using namespace metal;
+        vertex float4 whole(uint id [[vertex_id]]) {
+            return float4(float2(id & 1, id >> 1) * 4.0 - 1.0, 0.5, 1.0);
+        })";
+    pd.fragment_shader_msl = R"(
+        #include <metal_stdlib>
+        using namespace metal;
+        fragment float4 white() { return float4(1.0); }
+        fragment float4 clear() { return float4(0.0); })";
+    pd.vertex_entry_point = "whole";
+    pd.fragment_entry_point = "white";
+    pd.color_format = PixelFormat::RGBA8Unorm;
+    pd.depth_attachment = true;
+    pd.depth_format = PixelFormat::D24Unorm_S8Uint;
+    auto white = device.create_pipeline(pd);
+    pd.fragment_entry_point = "clear";
+    auto clear = device.create_pipeline(pd);
+    ASSERT_TRUE(white && white->valid() && clear && clear->valid());
+
+    ASSERT_TRUE(color->clear_render_target({0, 0, 0, 0}));
+    ASSERT_TRUE(depth->clear_depth_stencil_aspects(1.0f, 0, true, true, 0, 0, 1));
+    const auto draw = [&](std::initializer_list<bool> stencils) {
+        BackendRenderPassDesc rd{};
+        rd.color_targets[0] = color.get();
+        rd.preserve_color_contents = true;
+        rd.depth_stencil_target = depth.get();
+        auto pass = device.create_render_pass_standalone(rd);
+        ASSERT_TRUE(pass && pass->valid());
+        for (const bool stencil : stencils) {
+            BackendDrawCall call{};
+            call.pipeline = stencil ? white.get() : clear.get();
+            call.topology = BackendPrimitiveTopology::TriangleList;
+            call.vertex_count = 3;
+            call.viewport = {0.0f, 0.0f, kWidth, kHeight, 0.0f, 1.0f};
+            call.depth_test_enabled = true;
+            call.depth_write_enabled = true;
+            call.depth_compare = BackendCompare::LessEqual;
+            if (stencil) {
+                call.stencil_test_enabled = true;
+                call.stencil_read_mask = 0xFF;
+                call.stencil_write_mask = 0;
+                call.stencil_reference = 0x80;
+                call.front_stencil.compare = BackendCompare::Equal;
+                call.back_stencil.compare = BackendCompare::Equal;
+            }
+            EXPECT_TRUE(pass->draw(call));
+        }
+        EXPECT_TRUE(pass->end());
+    };
+    draw({false});
+    ASSERT_TRUE(depth->fill_depth_stencil(true, 0.0f, 0x80, 0, 0, 1, 0, 0, kWidth, kFilled));
+    // The pass that tests the stencil begins with draws that do not.
+    draw({false, false, true});
+    std::vector<u8> stencils(usize{kWidth} * kHeight, 0xAA);
+    ASSERT_TRUE(depth->readback_depth_stencil_plane(0, 0, true, stencils.data(), kWidth));
+    std::vector<u32> pixels(usize{kWidth} * kHeight, 0xAAAAAAAAu);
+    ASSERT_TRUE(color->readback(0, pixels.data(), kWidth * 4));
+    for (const u32 y : {0u, 450u, kFilled - 1, kFilled, kHeight - 1}) {
+        const usize at = usize{y} * kWidth + 977;
+        EXPECT_EQ(stencils[at], y < kFilled ? 0x80 : 0) << "row " << y;
+        EXPECT_EQ(pixels[at], y < kFilled ? 0xFFFFFFFFu : 0u) << "row " << y;
+    }
+}
+
 // D3D11 ClearView on a depth-stencil view (ClearViewAlsoSupportsDepthOnlyFormats;
 // tools/oracle_probe/d3d11_capsmall_probe.expected "clearview"): each plane
 // takes the given bits over a rectangle -- including depths a render-pass

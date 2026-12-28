@@ -9,9 +9,10 @@
 /// component, computed with the 32-bit instructions and truncated (signed
 /// operations sign-extend first); a half is the float32 that represents it,
 /// computed in float32 and rounded to half (VX_F16 Round) after every
-/// operation that produces one. For +, -, *, / and sqrt float32 carries more
-/// than twice half's 11 significant bits, so rounding the float32 result is
-/// the correctly rounded half result (no double-rounding error).
+/// operation whose result need not be one. For +, -, *, / and sqrt float32
+/// carries more than twice half's 11 significant bits, so rounding the
+/// float32 result is the correctly rounded half result (no double-rounding
+/// error).
 ///
 /// LLVM semantics (LLVM 3.7 Language Reference): integer arithmetic wraps;
 /// shifts by the operand's width or more are undefined (dxc masks the count
@@ -33,6 +34,15 @@ using namespace dxbc_vitreo_ext;
 namespace {
 
 constexpr u32 op(Sm4Opcode o) { return static_cast<u32>(o); }
+
+/// Whether dx.op @p opcode on halves gives a half as it stands: an operand
+/// with its sign cleared, one of the operands, 0 or 1, or an operand made
+/// integral.
+constexpr bool gives_exact_half(u32 opcode) {
+    return opcode == 6 || opcode == 7 ||      // FAbs, Saturate
+           (opcode >= 26 && opcode <= 29) ||  // Round_ne, _ni, _pi, _z
+           opcode == 35 || opcode == 36;      // FMax, FMin
+}
 
 /// The lowering of one wide instruction, with its emit helpers.
 class Wide {
@@ -98,6 +108,11 @@ private:
         if (c == nullptr || c->kind != DxilConstantKind::Float) return false;
         v = c->bits;
         return true;
+    }
+    bool is_negative_zero(u32 id) const {
+        const DxilConstant* c = m_.constant(fn_, id);
+        return c != nullptr && c->kind == DxilConstantKind::Float && kind(id) == WideKind::F16 &&
+               (c->bits & 0xFFFFu) == 0x8000u;
     }
     Operand lo(u32 id) {
         u64 v = 0;
@@ -241,6 +256,10 @@ bool Wide::binop(const DxilInstruction& inst) {
         case DxilBinop::Add: bin(Sm4Opcode::ADD, d, sa, sb); break;
         case DxilBinop::Sub: {
             const Operand nb = h_.src(b, 1);
+            if (is_negative_zero(a)) {  // LLVM's negation, fsub -0.0, x
+                e_.inst(op(Sm4Opcode::MOV), {&d, &nb});
+                return true;
+            }
             bin(Sm4Opcode::ADD, d, sa, nb);
             break;
         }
@@ -1389,7 +1408,7 @@ bool Wide::call(u32 opcode, const DxilInstruction& inst) {
     // Float math on halves: the float32 path, then the result rounded.
     if (ok == WideKind::F16) {
         if (!h_.emit_call_core(inst)) return false;
-        if (result_kind == WideKind::F16) round_half(h_.slot(inst.result));
+        if (result_kind == WideKind::F16 && !gives_exact_half(opcode)) round_half(h_.slot(inst.result));
         return true;
     }
     return unsupported();

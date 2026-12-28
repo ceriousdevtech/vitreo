@@ -274,7 +274,7 @@ TEST(StackDecode, PopEax32BitMode) {
 }
 
 TEST(StackDecode, PushfwOperandSizePrefix) {
-    // 66 9C -- PUSHF with 16-bit operand size (Petite and other PE32 packers).
+    // 66 9C -- PUSHF with 16-bit operand size (the stubs of some PE32 packers).
     auto inst = decode({0x66, 0x9C}, DecodeMode::Mode32);
     EXPECT_EQ(inst.opcode, Opcode::PUSHF);
     EXPECT_TRUE(inst.prefixes.operand_size);
@@ -749,9 +749,9 @@ TEST_F(StackInterp32Test, PushfdDecrementsEspBy4) {
 }
 
 TEST_F(StackInterp32Test, PushfwDecrementsEspBy2) {
-    // Petite installs SEH then executes `66 9C` before PUSHAD. Pushing 4 bytes
-    // instead of 2 shifts the saved frame so a later `mov [ecx+0x2e], esp`
-    // overwrites the SEH handler pointer.
+    // A packed executable's stub can install SEH and then execute `66 9C`
+    // before PUSHAD. Pushing 4 bytes instead of 2 shifts the saved frame so a
+    // later `mov [ecx+0x2e], esp` overwrites the SEH handler pointer.
     const u32 initial_sp = static_cast<u32>(cpu.sp());
     cpu.flags.rflags = 0x846;  // SF|ZF|PF|bit1
     auto result = execute({0x66, 0x9C});  // PUSHFW

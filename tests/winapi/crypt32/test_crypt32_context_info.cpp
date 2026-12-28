@@ -9,7 +9,7 @@
 // =============================================================================
 
 TEST_F(Crypt32FullTest, FullCertificateVerificationFlow) {
-    // Simulate the full flow Steam's OpenSSL callback uses:
+    // Simulate the full flow of a TLS library's certificate callback:
     // 1. CertOpenSystemStoreW("ROOT")
     // 2. CertCreateCertificateContext
     // 3. CertGetCertificateChain

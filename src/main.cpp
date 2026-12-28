@@ -24,6 +24,9 @@
 #include "core/memory/early_low_reservation.hpp"
 #include "core/base/runtime_shared_switches.hpp"
 #include "platform/macos/guest_app_bundle.hpp"
+#include "windowing/cocoa/app_icon_presentation.hpp"
+#include "graphics/shaders/translation_cache.hpp"
+#include "platform/macos/metal_cache_upkeep.hpp"
 #include "platform/macos/tcc_responsibility.hpp"
 #include <filesystem>
 #include <cstdio>
@@ -440,8 +443,27 @@ static std::filesystem::path prepare_guest_app_bundle(
         return {};
     }
 
-    const fs::path icon_path = resources / "AppIcon.ico";
-    if (!icon_data.empty()) {
+    // macOS 26 puts a Windows icon on a rounded tile like the Mac's own;
+    // before that the bundle carries it already on one.
+    std::string icon_file = "AppIcon.ico";
+    std::vector<vitreo::u8> plated_icon;
+    if (!icon_data.empty() && !vitreo::windowing::system_plates_app_icons()) {
+        // The bundle's path names the artwork: a finished file stays valid.
+        if (fs::exists(resources / "AppIcon.icns", ec)) {
+            icon_file = "AppIcon.icns";
+        } else if (plated_icon = vitreo::windowing::macos_presented_icon_file(icon_data);
+                   !plated_icon.empty()) {
+            icon_file = "AppIcon.icns";
+            icon_data = plated_icon;
+        }
+        ec.clear();
+    }
+    const bool has_icon = !icon_data.empty();
+    const bool icon_ready = icon_file == "AppIcon.icns" && plated_icon.empty();
+    const fs::path icon_path = resources / icon_file;
+    if (icon_ready) {
+        // Written by an earlier start.
+    } else if (has_icon) {
         fs::create_directories(resources, ec);
         if (ec) {
             error = "unable to create app bundle resource directory: " +
@@ -452,7 +474,7 @@ static std::filesystem::path prepare_guest_app_bundle(
         const fs::path temporary_icon =
             resources / ("AppIcon." +
                          std::to_string(static_cast<int>(::getpid())) +
-                         ".ico");
+                         icon_path.extension().string());
         {
             std::ofstream icon(temporary_icon,
                                std::ios::binary | std::ios::trunc);
@@ -490,7 +512,7 @@ static std::filesystem::path prepare_guest_app_bundle(
     plist_fields.display_name = std::string(app_name);
     plist_fields.executable = executable_name;
     plist_fields.identifier = "dev.vitreo.guest.v2." + hash_text.str();
-    plist_fields.has_icon = !icon_data.empty();
+    if (has_icon) plist_fields.icon_file = icon_file;
     plist_fields.accessory = accessory;
     plist_fields.game = game;
     const std::string plist_text =
@@ -572,6 +594,8 @@ static void maybe_reexec_with_guest_app_identity(
         if (!invoked_path.empty() &&
             invoked_path.lexically_normal() ==
                 std::filesystem::path(active_wrapper).lexically_normal()) {
+            vitreo::platform::drop_full_metal_cache(
+                vitreo::graphics::TranslationCache::translator_hash());
             return;
         }
     }

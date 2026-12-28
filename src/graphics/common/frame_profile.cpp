@@ -19,11 +19,34 @@ namespace vitreo::graphics::frame_profile {
 namespace {
 
 std::atomic<int> g_enabled{-1};
-thread_local CounterRecord* t_counter_record = nullptr;
 
 constexpr usize kTimes = static_cast<usize>(Time::Count);
 constexpr usize kCounters = static_cast<usize>(Counter::Count);
 constexpr usize kReasons = 48;
+
+/// Times and counters are kept in parts, a thread adding to its own: a dozen
+/// recording threads that added to the same few words for every call spent
+/// more on them than on the call, and that is what the profile then showed.
+struct alignas(128) Part {
+    std::array<std::atomic<u64>, kTimes> times{};
+    std::array<std::atomic<u64>, kCounters> counters{};
+};
+constexpr u32 kParts = 32;
+constinit std::array<Part, kParts> g_parts{};
+constinit std::atomic<u32> g_next_part{0};
+
+struct Thread {
+    CounterRecord* record{nullptr};
+    Part* part{nullptr};
+};
+constinit thread_local Thread t_thread{};
+
+Part& part_of(Thread& thread) noexcept {
+    if (thread.part == nullptr) [[unlikely]] {
+        thread.part = &g_parts[g_next_part.fetch_add(1, std::memory_order_relaxed) % kParts];
+    }
+    return *thread.part;
+}
 
 /// One reason table: a fixed array claimed slot by slot with a CAS on the
 /// label pointer, so recording never allocates or locks.
@@ -100,8 +123,6 @@ struct ReasonTable {
 };
 
 struct State {
-    std::array<std::atomic<u64>, kTimes> times{};
-    std::array<std::atomic<u64>, kCounters> counters{};
     ReasonTable breaks;
     ReasonTable waits;
     ReasonTable internal;
@@ -136,32 +157,33 @@ void set_enabled_for_testing(bool on) noexcept {
 }
 
 void add(Time time, u64 ns) noexcept {
-    state().times[static_cast<usize>(time)].fetch_add(ns, std::memory_order_relaxed);
+    part_of(t_thread).times[static_cast<usize>(time)].fetch_add(ns, std::memory_order_relaxed);
 }
 
 void add(Counter counter, u64 amount) noexcept {
-    if (t_counter_record != nullptr) [[unlikely]] {
-        t_counter_record->counters[static_cast<usize>(counter)] += amount;
+    Thread& thread = t_thread;
+    if (thread.record != nullptr) [[unlikely]] {
+        thread.record->counters[static_cast<usize>(counter)] += amount;
         return;
     }
-    state().counters[static_cast<usize>(counter)].fetch_add(
+    part_of(thread).counters[static_cast<usize>(counter)].fetch_add(
         amount, std::memory_order_relaxed);
 }
 
 void CounterRecord::apply() const noexcept {
     if (!enabled()) return;
-    State& s = state();
+    Part& part = part_of(t_thread);
     for (usize i = 0; i < kCounters; ++i) {
-        if (counters[i] != 0) s.counters[i].fetch_add(counters[i], std::memory_order_relaxed);
+        if (counters[i] != 0) part.counters[i].fetch_add(counters[i], std::memory_order_relaxed);
     }
-    for (const char* reason : internal) s.internal.note(reason, 0);
+    for (const char* reason : internal) state().internal.note(reason, 0);
 }
 
-CounterCapture::CounterCapture(CounterRecord& record) noexcept : m_previous(t_counter_record) {
-    t_counter_record = &record;
+CounterCapture::CounterCapture(CounterRecord& record) noexcept : m_previous(t_thread.record) {
+    t_thread.record = &record;
 }
 
-CounterCapture::~CounterCapture() { t_counter_record = m_previous; }
+CounterCapture::~CounterCapture() { t_thread.record = m_previous; }
 
 void note_break(const char* reason) noexcept {
     if (!enabled()) return;
@@ -170,8 +192,8 @@ void note_break(const char* reason) noexcept {
 
 void note_internal(const char* reason) noexcept {
     if (!enabled()) return;
-    if (t_counter_record != nullptr) [[unlikely]] {
-        t_counter_record->internal.push_back(reason);
+    if (CounterRecord* const record = t_thread.record; record != nullptr) [[unlikely]] {
+        record->internal.push_back(reason);
         return;
     }
     state().internal.note(reason, 0);
@@ -179,9 +201,8 @@ void note_internal(const char* reason) noexcept {
 
 void note_wait(const char* reason, u64 ns) noexcept {
     if (!enabled()) return;
-    State& s = state();
-    s.waits.note(reason, ns);
-    s.times[static_cast<usize>(Time::CpuWait)].fetch_add(ns, std::memory_order_relaxed);
+    state().waits.note(reason, ns);
+    add(Time::CpuWait, ns);
 }
 
 void note_exclusive_api(const char* reason, u64 ns) noexcept {
@@ -190,15 +211,16 @@ void note_exclusive_api(const char* reason, u64 ns) noexcept {
 }
 
 Snapshot take() noexcept {
-    State& s = state();
     Snapshot out{};
-    for (usize i = 0; i < kTimes; ++i) {
-        out.times[i] = s.times[i].exchange(0, std::memory_order_relaxed);
+    for (Part& part : g_parts) {
+        for (usize i = 0; i < kTimes; ++i) {
+            out.times[i] += part.times[i].exchange(0, std::memory_order_relaxed);
+        }
+        for (usize i = 0; i < kCounters; ++i) {
+            out.counters[i] += part.counters[i].exchange(0, std::memory_order_relaxed);
+        }
     }
-    for (usize i = 0; i < kCounters; ++i) {
-        out.counters[i] = s.counters[i].exchange(0, std::memory_order_relaxed);
-    }
-    out.frames = s.frames.exchange(0, std::memory_order_relaxed);
+    out.frames = state().frames.exchange(0, std::memory_order_relaxed);
     return out;
 }
 
@@ -314,7 +336,8 @@ void tick() noexcept {
         "[d3d12-profile] fps=%.1f frame=%.2fms worst=%.1fms gpu=%.1fms/s "
         "api{rec=%.2f exec=%.2f present=%.2f sync=%.2f pso=%.2f res=%.2f "
         "other=%.2f calls=%.0f} lock{wait=%.2fms contended=%.0f} "
-        "replay{%.2fms lists=%.1f execs=%.1f max-per-exec=%.2fms flush=%.2fms} "
+        "replay{%.2fms lists=%.1f execs=%.1f max-per-exec=%.2fms flush=%.2fms "
+        "wait=%.2fms windows=%.2fms submit=%.2fms serial=%.2fms} "
         "draws=%.0f disp=%.0f encode{%.2fms draws=%.0f disp=%.0f render=%.1f "
         "compute=%.1f blit=%.1f begun=%.1f merged=%.1f} breaks{%s} "
         "waits{%.2fms %s} variants{%.1f %.2fms} window{syncs=%.0f resolves=%.0f} view-memo=%.0f parallel{lists=%.0f aborts=%.0f} "
@@ -352,7 +375,9 @@ void tick() noexcept {
         executes != 0 ? static_cast<double>(snap.times[static_cast<usize>(Time::Replay)]) /
                             1e6 / static_cast<double>(executes)
                       : 0.0,
-        ms(Time::BackendFlush), per(Counter::Draws), per(Counter::Dispatches),
+        ms(Time::BackendFlush), ms(Time::ReplayWait), ms(Time::ReplayWindows),
+        ms(Time::ReplaySubmit), ms(Time::ReplaySerial),
+        per(Counter::Draws), per(Counter::Dispatches),
         ms(Time::Encode), per(Counter::EncodedDraws),
         per(Counter::EncodedDispatches), per(Counter::RenderEncoders),
         per(Counter::ComputeEncoders), per(Counter::BlitEncoders),

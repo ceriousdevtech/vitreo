@@ -13,6 +13,7 @@
 #include "capsule/vfs/vfs.hpp"
 #include "winapi/advapi32/security/named_security.hpp"
 #include "winapi/advapi32/security/sddl.hpp"
+#include "winapi/advapi32/security/object_security.hpp"
 #include "winapi/advapi32/security/security.hpp"
 #include "winapi/advapi32/security/security_exports.hpp"
 #include "winapi/advapi32/security/security_internal.hpp"
@@ -223,112 +224,37 @@ void advapi32_GetFileSecurityW(Marshaler& m, FileObjectSecurityCtx& c) { get_fil
 // with GetProcAddress; a missing export is fatal (intentional UD2,
 // STATUS_ILLEGAL_INSTRUCTION 0xc000001d).
 //
-// Capsule policy: NULL DACL grant-all for DACL queries. LABEL queries
-// (SECURITY_INFORMATION 0x10) must include a mandatory-label SACL.
-// Callers dereference the SACL after GetSecurityDescriptorSacl without
-// checking the present flag, so a NULL SACL faults at [sacl+4].
+// NtQuerySecurityObject on the handle (object_security.hpp), measured in
+// tools/oracle_probe/kernel_object_security_probe.c: a null lpnLengthNeeded,
+// or a null buffer with a length, is ERROR_NOACCESS before the handle is
+// looked at; a failure leaves *lpnLengthNeeded alone except for the buffer
+// size it asks for; success leaves the last error alone.
 void advapi32_GetKernelObjectSecurity(Marshaler& m, FileObjectSecurityCtx& c) {
     SecurityStubs& stubs = c.stubs;
-    const Handle handle = static_cast<Handle>(m.arg(0));
-    const u32 req_info = static_cast<u32>(m.arg(1));
-    const GuestAddr sd_ptr = m.arg_ptr(2);
-    const u32 n_length = static_cast<u32>(m.arg(3));
-    const GuestAddr needed_p = m.arg_ptr(4);
-
-    if (needed_p == 0) {
-        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
+    const u32 info = m.arg32(1);
+    const GuestAddr sd_out = m.arg_ptr(2);
+    const u32 length = m.arg32(3);
+    const GuestAddr needed_out = m.arg_ptr(4);
+    auto fail = [&m](u32 error) {
+        set_last_error(error);
         m.set_return(0);
-        return;
+    };
+    if (needed_out == 0 || (sd_out == 0 && length != 0)) {
+        return fail(error_codes::ERROR_NOACCESS);
     }
-
-    constexpr Handle CURRENT_PROCESS = static_cast<Handle>(-1);
-    constexpr Handle CURRENT_THREAD = static_cast<Handle>(-2);
-    const bool pseudo =
-        handle == CURRENT_PROCESS || handle == CURRENT_THREAD;
-    if (handle == NULL_HANDLE ||
-        (!pseudo && !stubs.handle_table().is_valid(handle))) {
-        set_last_error(error_codes::ERROR_INVALID_HANDLE);
-        m.set_return(0);
-        return;
+    std::vector<u8> sd;
+    if (const u32 e = object_security::query(stubs, m.arg(0), info, sd);
+        e != error_codes::ERROR_SUCCESS) {
+        return fail(e);
     }
-
-    constexpr u32 READ_CONTROL = 0x00020000;
-    if (!pseudo) {
-        const u32 access = stubs.handle_table().get_access(handle);
-        if (access != HandleAccess::All &&
-            (access & READ_CONTROL) == 0) {
-            set_last_error(error_codes::ERROR_ACCESS_DENIED);
-            m.set_return(0);
-            return;
-        }
-    }
-
-    constexpr u32 LABEL_SECURITY_INFORMATION = 0x00000010;
-    constexpr u16 SE_SELF_RELATIVE = 0x8000;
-    constexpr u16 SE_SACL_PRESENT = 0x0010;
-
-    std::vector<u8> descriptor;
-    if ((req_info & LABEL_SECURITY_INFORMATION) != 0) {
-        // Self-relative SD + SACL with one SYSTEM_MANDATORY_LABEL_ACE
-        // for Medium integrity (S-1-16-8192).
-        constexpr u32 kSdHeader = 20;
-        constexpr u32 kAclHeader = 8;
-        constexpr u32 kAceHeader = 4;
-        constexpr u32 kAceMask = 4;
-        constexpr u32 kSidSize = 12; // S-1-16-8192
-        constexpr u32 kAceSize = kAceHeader + kAceMask + kSidSize;
-        constexpr u32 kAclSize = kAclHeader + kAceSize;
-        constexpr u32 kTotal = kSdHeader + kAclSize;
-        descriptor.assign(kTotal, 0);
-
-        descriptor[0] = 1; // Revision
-        descriptor[2] = static_cast<u8>(SE_SELF_RELATIVE | SE_SACL_PRESENT);
-        descriptor[3] = static_cast<u8>(
-            (SE_SELF_RELATIVE | SE_SACL_PRESENT) >> 8);
-        // Owner/Group/Dacl offsets remain 0.
-        descriptor[12] = static_cast<u8>(kSdHeader); // Sacl offset
-        descriptor[13] = static_cast<u8>(kSdHeader >> 8);
-
-        // ACL
-        descriptor[kSdHeader + 0] = 2; // ACL_REVISION
-        descriptor[kSdHeader + 2] = static_cast<u8>(kAclSize);
-        descriptor[kSdHeader + 3] = static_cast<u8>(kAclSize >> 8);
-        descriptor[kSdHeader + 4] = 1; // AceCount
-        descriptor[kSdHeader + 5] = 0;
-
-        // SYSTEM_MANDATORY_LABEL_ACE
-        const u32 ace = kSdHeader + kAclHeader;
-        descriptor[ace + 0] = 0x11; // SYSTEM_MANDATORY_LABEL_ACE_TYPE
-        descriptor[ace + 2] = static_cast<u8>(kAceSize);
-        descriptor[ace + 3] = static_cast<u8>(kAceSize >> 8);
-        // Mask: SYSTEM_MANDATORY_LABEL_NO_WRITE_UP
-        descriptor[ace + 4] = 0x01;
-        // SID S-1-16-8192
-        const u32 sid = ace + kAceHeader + kAceMask;
-        descriptor[sid + 0] = 1; // Revision
-        descriptor[sid + 1] = 1; // SubAuthorityCount
-        descriptor[sid + 7] = 16; // SECURITY_MANDATORY_LABEL_AUTHORITY
-        descriptor[sid + 8] = 0x00; // RID 0x2000 little-endian
-        descriptor[sid + 9] = 0x20;
-    } else {
-        // NULL-DACL grant-all self-relative descriptor (same as files).
-        descriptor.assign(20, 0);
-        descriptor[0] = 1;
-        descriptor[3] = 0x80; // SE_SELF_RELATIVE
-    }
-
-    const u32 sd_size = static_cast<u32>(descriptor.size());
-    (void)m.write_u32(needed_p, sd_size);
-    if (sd_ptr == 0 || n_length < sd_size) {
-        set_last_error(error_codes::ERROR_INSUFFICIENT_BUFFER);
-        m.set_return(0);
-        return;
-    }
-    if (m.memory().write_bytes(sd_ptr, descriptor.data(),
-                               descriptor.size()).is_err()) {
-        set_last_error(error_codes::ERROR_NOACCESS);
-        m.set_return(0);
-        return;
+    const bool fits = length >= sd.size();
+    // The pipe file system reports no size once the descriptor fits.
+    const HandleType type = stubs.handle_table().get_type(static_cast<Handle>(m.arg(0)));
+    const u32 needed = fits && type == HandleType::Pipe ? 0u : static_cast<u32>(sd.size());
+    if (m.write_u32(needed_out, needed).is_err()) return fail(error_codes::ERROR_NOACCESS);
+    if (!fits) return fail(error_codes::ERROR_INSUFFICIENT_BUFFER);
+    if (m.memory().write_bytes(sd_out, sd.data(), sd.size()).is_err()) {
+        return fail(error_codes::ERROR_NOACCESS);
     }
     m.set_return(1);
 }
@@ -338,60 +264,12 @@ void advapi32_GetKernelObjectSecurity(Marshaler& m, FileObjectSecurityCtx& c) {
 //     PSECURITY_DESCRIPTOR SecurityDescriptor)
 // 3 args, stdcall_bytes=12.
 //
-// Resolved by GetProcAddress after GetKernelObjectSecurity. A
-// missing-export fail-thunk returns 0xFFFFFFFF, which callers treat as a
-// hard failure (intentional UD2).
-// Capsule: accept sets on valid handles and process/thread pseudos after
-// a basic self-relative SD sanity check. Descriptor contents are not
-// persisted yet (Get still returns the synthetic grant-all / Medium label).
+// NtSetSecurityObject on the handle (object_security.hpp). Success leaves the
+// last error alone.
 void advapi32_SetKernelObjectSecurity(Marshaler& m, FileObjectSecurityCtx& c) {
-    SecurityStubs& stubs = c.stubs;
-    const Handle handle = static_cast<Handle>(m.arg(0));
-    const u32 sec_info = static_cast<u32>(m.arg(1));
-    const GuestAddr sd_ptr = m.arg_ptr(2);
-    (void)sec_info;
-
-    constexpr Handle CURRENT_PROCESS = static_cast<Handle>(-1);
-    constexpr Handle CURRENT_THREAD = static_cast<Handle>(-2);
-    const bool pseudo =
-        handle == CURRENT_PROCESS || handle == CURRENT_THREAD;
-    if (handle == NULL_HANDLE ||
-        (!pseudo && !stubs.handle_table().is_valid(handle))) {
-        set_last_error(error_codes::ERROR_INVALID_HANDLE);
-        m.set_return(0);
-        return;
-    }
-    if (sd_ptr == 0) {
-        set_last_error(error_codes::ERROR_INVALID_PARAMETER);
-        m.set_return(0);
-        return;
-    }
-
-    constexpr u32 WRITE_DAC = 0x00040000;
-    constexpr u32 WRITE_OWNER = 0x00080000;
-    constexpr u32 ACCESS_SYSTEM_SECURITY = 0x01000000;
-    if (!pseudo) {
-        const u32 access = stubs.handle_table().get_access(handle);
-        if (access != HandleAccess::All &&
-            (access & (WRITE_DAC | WRITE_OWNER | ACCESS_SYSTEM_SECURITY)) == 0) {
-            set_last_error(error_codes::ERROR_ACCESS_DENIED);
-            m.set_return(0);
-            return;
-        }
-    }
-
-    // Minimal SECURITY_DESCRIPTOR header check (revision + self-relative).
-    auto rev = m.memory().read_u8(sd_ptr);
-    auto control_hi = m.memory().read_u8(sd_ptr + 3);
-    if (rev.is_err() || control_hi.is_err() ||
-        rev.value() != 1 ||
-        (control_hi.value() & 0x80) == 0) { // SE_SELF_RELATIVE
-        set_last_error(error_codes::ERROR_INVALID_SECURITY_DESCR);
-        m.set_return(0);
-        return;
-    }
-
-    m.set_return(1);
+    const u32 e = object_security::set(m, c.stubs, m.arg(0), m.arg32(1), m.arg_ptr(2));
+    if (e != error_codes::ERROR_SUCCESS) set_last_error(e);
+    m.set_return(e == error_codes::ERROR_SUCCESS ? 1 : 0);
 }
 
 constexpr ExportRow<FileObjectSecurityCtx> kFileObjectSecurityExports[] = {

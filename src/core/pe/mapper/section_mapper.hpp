@@ -52,9 +52,10 @@ struct MappedImage {
     u64 entry_point;            ///< Address of entry point
     u32 image_size;             ///< Total image size in memory
     /// Bytes from `base_address` that hold the PE headers. Windows maps this
-    /// span PAGE_READONLY (not copy-on-write writable). Packers such as Petite
-    /// intentionally store through the image base to raise ACCESS_VIOLATION and
-    /// enter their SEH unpack path -- so Vitreo must not leave headers writable.
+    /// span PAGE_READONLY (not copy-on-write writable). The stub of a packed
+    /// executable may store through the image base on purpose, to raise
+    /// ACCESS_VIOLATION and enter its SEH unpack path -- so Vitreo must not
+    /// leave headers writable.
     u32 header_size = 0;
     std::vector<MappedSection> sections; ///< Mapped sections
     

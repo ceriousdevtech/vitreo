@@ -14,6 +14,7 @@
 #include <vector>
 #include <string>
 #include <cstring>
+#include <mach/mach.h>
 
 using namespace vitreo;
 using namespace vitreo::winapi;
@@ -319,6 +320,41 @@ TEST_F(StringConvTest, ExportTableHasTwoEntries) {
     EXPECT_EQ(exports.entries[0].ordinal, 1u);
     EXPECT_EQ(exports.entries[1].name, "WideCharToMultiByte");
     EXPECT_EQ(exports.entries[1].ordinal, 2u);
+}
+
+// A caller that knows its buffer is large enough passes INT_MAX for its size.
+// The conversion must not set that much memory aside for a short text.
+TEST_F(StringConvTest, ABufferSizeOfIntMaxCostsNoMemory) {
+    GuestMemory memory;
+    constexpr GuestAddr kData = 0x20000, kStack = 0x30000, kOut = kData + 0x100;
+    ASSERT_TRUE(memory.map_region(kData, 0x1000, MemoryProtection::ReadWrite).is_ok());
+    ASSERT_TRUE(memory.map_region(kStack, 0x1000, MemoryProtection::ReadWrite).is_ok());
+    const auto peak = [] {
+        task_vm_info_data_t info{};
+        mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+        EXPECT_EQ(task_info(mach_task_self(), TASK_VM_INFO, reinterpret_cast<task_info_t>(&info), &count),
+                  KERN_SUCCESS);
+        return static_cast<u64>(info.ledger_phys_footprint_peak);
+    };
+    const auto call = [&](const ExportEntry& entry, std::vector<u32> args) {
+        cpu::CpuState cpu;
+        cpu.init_protected_mode();
+        cpu.set_sp(kStack);
+        for (usize i = 0; i < args.size(); ++i) EXPECT_TRUE(memory.write_u32(kStack + 4 + i * 4, args[i]).is_ok());
+        Marshaler m(memory);
+        m.attach_cpu(cpu);
+        entry.handler(m);
+        return static_cast<u32>(cpu.gpr.rax);
+    };
+    const auto exports = make_string_conv_exports();
+    const u64 before = peak();
+    ASSERT_TRUE(memory.write_bytes(kData, reinterpret_cast<const Byte*>("caf\xC3\xA9"), 6).is_ok());
+    EXPECT_EQ(call(exports.entries[0], {65001, 0, kData, 0xFFFFFFFFu, kOut, 0x7FFFFFFFu}), 5u);
+    EXPECT_EQ(memory.read_u16(kOut + 6).value(), 0xE9u);
+    EXPECT_EQ(memory.read_u16(kOut + 8).value(), 0u);
+    EXPECT_EQ(call(exports.entries[1], {65001, 0, kOut, 0xFFFFFFFFu, kData + 0x200, 0x7FFFFFFFu, 0, 0}), 6u);
+    EXPECT_EQ(memory.read_u8(kData + 0x203).value(), 0xC3u);
+    EXPECT_LT(peak() - before, u64{64} << 20);
 }
 
 // =============================================================================

@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 
 #import <Cocoa/Cocoa.h>
+#import <ImageIO/ImageIO.h>
 
 #include "windowing/cocoa/app_icon_presentation.hpp"
 
@@ -13,13 +14,13 @@ AppIconPresentationGeometry app_icon_presentation_geometry(
     if (width <= 0.0 || height <= 0.0) return {};
 
     const double edge = std::min(width, height);
-    const double plate_size = edge * 0.84;
-    const double artwork_size = edge * 0.62;
+    const double plate_size = edge * (824.0 / 1024.0);
+    const double artwork_size = edge * 0.68;
     return {
         .plate_x = (width - plate_size) * 0.5,
         .plate_y = (height - plate_size) * 0.5,
         .plate_size = plate_size,
-        .corner_radius = plate_size * 0.22,
+        .corner_radius = plate_size * 0.225,
         .artwork_x = (width - artwork_size) * 0.5,
         .artwork_y = (height - artwork_size) * 0.5,
         .artwork_size = artwork_size,
@@ -98,13 +99,13 @@ NSImage* create_macos_presented_app_icon(NSImage* source_icon) {
     [shadow setShadowOffset:NSMakeSize(0.0, -kRenderedIconSize * 0.012)];
     [shadow set];
     NSGradient* plate_gradient = [[[NSGradient alloc]
-        initWithStartingColor:[NSColor colorWithSRGBRed:1.0
-                                                 green:1.0
-                                                  blue:1.0
+        initWithStartingColor:[NSColor colorWithSRGBRed:0.89
+                                                 green:0.89
+                                                  blue:0.89
                                                  alpha:1.0]
-                  endingColor:[NSColor colorWithSRGBRed:0.91
-                                                 green:0.92
-                                                  blue:0.94
+                  endingColor:[NSColor colorWithSRGBRed:0.77
+                                                 green:0.77
+                                                  blue:0.77
                                                  alpha:1.0]] autorelease];
     [plate_gradient drawInBezierPath:plate angle:-90.0];
     [NSGraphicsContext restoreGraphicsState];
@@ -130,6 +131,80 @@ NSImage* create_macos_presented_app_icon(NSImage* source_icon) {
     [result addRepresentation:representation];
     [representation release];
     return result;
+}
+
+bool system_plates_app_icons() noexcept {
+    if (@available(macOS 26.0, *)) return true;
+    return false;
+}
+
+namespace {
+
+/// @p image drawn at @p pixels square, as a PNG file; nil on failure.
+NSData* scaled_png(CGImageRef image, size_t pixels) {
+    CGColorSpaceRef srgb = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+    CGContextRef context = CGBitmapContextCreate(
+        nullptr, pixels, pixels, 8, 0, srgb,
+        static_cast<uint32_t>(kCGImageAlphaPremultipliedLast));
+    CGColorSpaceRelease(srgb);
+    if (!context) return nil;
+    CGContextSetInterpolationQuality(context, kCGInterpolationHigh);
+    CGContextDrawImage(context, CGRectMake(0, 0, pixels, pixels), image);
+    CGImageRef scaled = CGBitmapContextCreateImage(context);
+    CGContextRelease(context);
+    if (!scaled) return nil;
+    NSMutableData* data = [NSMutableData data];
+    CGImageDestinationRef destination = CGImageDestinationCreateWithData(
+        static_cast<CFMutableDataRef>(data), CFSTR("public.png"), 1, nullptr);
+    bool written = false;
+    if (destination) {
+        CGImageDestinationAddImage(destination, scaled, nullptr);
+        written = CGImageDestinationFinalize(destination);
+        CFRelease(destination);
+    }
+    CGImageRelease(scaled);
+    return written ? data : nil;
+}
+
+void append_icns_header(std::vector<u8>& out, const char* type, size_t length) {
+    out.insert(out.end(), type, type + 4);
+    for (int shift = 24; shift >= 0; shift -= 8) out.push_back(static_cast<u8>(length >> shift));
+}
+
+} // namespace
+
+std::vector<u8> macos_presented_icon_file(std::span<const u8> ico) {
+    if (ico.empty()) return {};
+    std::vector<u8> file;
+    @autoreleasepool {
+        NSImage* source = [[[NSImage alloc]
+            initWithData:[NSData dataWithBytes:ico.data() length:ico.size()]] autorelease];
+        NSImage* plated = create_macos_presented_app_icon(source);
+        if (!plated) return {};
+        CGImageRef full = [static_cast<NSBitmapImageRep*>([[plated representations] firstObject])
+            CGImage];
+        if (!full) return {};
+
+        // An ICNS file is a list of elements: type, length with this header,
+        // picture. ImageIO's own writer drops the 1024 pixel picture, which
+        // exists only as 512 points at double resolution.
+        struct Element { const char* type; size_t pixels; };
+        constexpr Element kElements[] = {
+            {"icp4", 16},  {"ic11", 32},  {"icp5", 32},  {"ic12", 64},  {"ic07", 128},
+            {"ic13", 256}, {"ic08", 256}, {"ic14", 512}, {"ic09", 512}, {"ic10", 1024}};
+        constexpr size_t kHeaderBytes = 8;
+        std::vector<u8> elements;
+        for (const Element& element : kElements) {
+            NSData* png = scaled_png(full, element.pixels);
+            if (!png) return {};
+            append_icns_header(elements, element.type, kHeaderBytes + [png length]);
+            const auto* bytes = static_cast<const u8*>([png bytes]);
+            elements.insert(elements.end(), bytes, bytes + [png length]);
+        }
+        append_icns_header(file, "icns", kHeaderBytes + elements.size());
+        file.insert(file.end(), elements.begin(), elements.end());
+    }
+    return file;
 }
 
 } // namespace vitreo::windowing

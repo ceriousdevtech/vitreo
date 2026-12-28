@@ -105,10 +105,19 @@ struct Sm3Shader {
 /// @param stage_dims  Optional, @p stage_ttf_count long: ps_1_x has no sampler
 ///                    declarations, so each stage samples in the dimension of
 ///                    the texture bound to it (D3DSTT_2D 2, CUBE 3, VOLUME 4).
+/// @param depth_compare_mask Bit N: a depth-stencil texture of format D16,
+///                    D24X8 or D24S8 is bound to sampler N, and a read of it
+///                    is a comparison: 0 when the coordinate's z (projected
+///                    like x and y) is greater than the stored depth, else 1,
+///                    and with D3DTEXF_LINEAR the filtered result of four
+///                    comparisons (NVIDIA GPU Programming Guide 2.4, 6.2
+///                    "Hardware Shadow Maps"; "Hardware Shadow Mapping",
+///                    Direct3D API Details). The caller binds a comparison
+///                    sampler (LESSEQUAL) for these slots.
 [[nodiscard]] Sm3Shader translate_sm3_to_msl(
     const u32* tokens, usize token_count,
     const u32* stage_ttf = nullptr, usize stage_ttf_count = 0,
-    const u8* stage_dims = nullptr);
+    const u8* stage_dims = nullptr, u32 depth_compare_mask = 0);
 
 /// Fold D3DRS_ALPHATESTENABLE into a translated pixel shader. Alpha test is
 /// a render state, not an opcode, so a `vs+ps` pair otherwise ignores it and
@@ -162,13 +171,22 @@ struct Sm3Shader {
 /// programmable clip planes are already expressed in clip space.
 [[nodiscard]] std::string apply_sm3_clip_planes(std::string msl);
 
+/// Add D3DRS_DEPTHBIAS to a vertex shader of either pipeline (translated or
+/// fixed-function): `cb.depth_bias.x`, a float4 after every other uniform, is
+/// the offset in post-projection z. Metal's own constant bias counts steps of
+/// the depth format, whose size in a float format follows each triangle's
+/// depth; D3D9's is a depth. A vertex between the near and far planes stays
+/// there. Applied after apply_sm3_clip_planes, which reads the position.
+[[nodiscard]] std::string apply_vertex_depth_bias(std::string msl);
+
 constexpr u32 SM3_MAX_SAMPLERS = 16;
 
 /// Apply D3D9 sampler MIPMAPLODBIAS to every sample from the corresponding
-/// sampler. Explicit texldb/texldl instruction bias is additive.
-[[nodiscard]] std::string apply_sm3_sampler_lod_bias(
-    std::string msl,
-    const std::array<float, SM3_MAX_SAMPLERS>& lod_biases);
+/// sampler. Explicit texldb/texldl instruction bias is additive. The biases
+/// are read from `cb.sampler_lod_biases`, SM3_MAX_SAMPLERS floats after the
+/// shader's own constants: an application may change one for every draw (a
+/// texture that fades in its new mips does), which must not be a new shader.
+[[nodiscard]] std::string apply_sm3_sampler_lod_bias(std::string msl);
 
 /// The largest float constant file a D3D9 shader can address. The generated
 /// MSL declares only `float_constant_count` of these, because a full 256-entry

@@ -20,11 +20,10 @@
 #include <unistd.h>
 
 TEST_F(Kernel32CpuzTest, SetReparsePointCreatesDirectoryJunction) {
-    // libuv creates a Windows directory junction the way Windows does it:
-    // CreateDirectory, open the directory, then FSCTL_SET_REPARSE_POINT on
-    // that FILE handle. Rejecting a non-Device handle answered
-    // ERROR_INVALID_HANDLE, which Node surfaces as
-    // "EBADF: bad file descriptor, symlink ...".
+    // A program creates a directory junction in three steps: CreateDirectory,
+    // open the directory, then FSCTL_SET_REPARSE_POINT on that FILE handle.
+    // Rejecting a non-Device handle with ERROR_INVALID_HANDLE would make every
+    // such call fail.
     namespace fs = std::filesystem;
     const auto root = fs::temp_directory_path() /
         ("vitreo_junction_" + std::to_string(::getpid()));
@@ -458,9 +457,10 @@ TEST_F(Kernel32CpuzTest, FindFirstChangeNotificationSignalsOnFileCreate) {
 }
 
 TEST_F(Kernel32CpuzTest, FindFirstChangeNotificationOnFileReturnsErrorDirectory) {
-    // Chromium FilePathWatcher starts at the hosts *file* path and walks up
-    // only when GetLastError is a known non-fatal code. Windows ERROR_DIRECTORY
-    // is 267 -- a wrong constant aborts the walk and CEF DNS hosts watch fails.
+    // A browser engine that watches the DNS hosts file starts at the *file*
+    // path and walks up only when GetLastError is a known non-fatal code.
+    // Windows ERROR_DIRECTORY is 267 -- any other value aborts the walk and the
+    // watch fails.
     constexpr u32 FILE_NOTIFY_CHANGE_FILE_NAME = 0x00000001;
     constexpr u32 kErrorDirectory = 267;
     const auto root = std::filesystem::temp_directory_path() /
@@ -489,7 +489,7 @@ TEST_F(Kernel32CpuzTest, FindFirstChangeNotificationOnFileReturnsErrorDirectory)
     EXPECT_EQ(static_cast<Handle>(cpu.gpr.rax), INVALID_HANDLE);
     EXPECT_EQ(winapi::get_last_error(), kErrorDirectory);
 
-    // Parent directory watch must still succeed so Chromium can walk up.
+    // Parent directory watch must still succeed so the watcher can walk up.
     write_guest_wide_string(path, "C:\\watch");
     ASSERT_TRUE(memory.write_u32(stack + 4, path).is_ok());
     mgr.impl_FindFirstChangeNotificationW(marshaler);
@@ -638,9 +638,8 @@ TEST_F(Kernel32CpuzTest, GetSystemWow64DirectoryAReportsRequiredSizeAndPath) {
 // File / Directory
 // =============================================================================
 
-// CreateDirectoryA performs a real VFS create, as DeleteFileA does; it no
-// longer returns TRUE unconditionally. TRUE without a directory on disk is the
-// worse failure of the two -- the caller writes into a path that isn't there.
+// CreateDirectoryA performs a real VFS create. TRUE without a directory on disk
+// would be worse than a failure: the caller writes into a path that isn't there.
 TEST_F(Kernel32CpuzTest, CreateDirectoryA_CreatesRealDirectory) {
     const auto root =
         std::filesystem::temp_directory_path() /
@@ -672,9 +671,9 @@ TEST_F(Kernel32CpuzTest, CreateDirectoryA_CreatesRealDirectory) {
     std::filesystem::remove_all(root);
 }
 
-// DeleteFileA moved to FileOpsManager (file_ops.cpp) and now performs a real
-// VFS delete instead of returning TRUE unconditionally. Its contract -- including
-// the refusal to delete directories -- is covered by the file-ops tests.
+// DeleteFileA (FileOpsManager, file_ops.cpp) performs a real VFS delete. Its
+// contract -- including the refusal to delete directories -- is covered by the
+// file-ops tests.
 
 // =============================================================================
 // GetTempFileNameW / GetTempFileNameA

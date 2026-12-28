@@ -2,6 +2,7 @@
 // stale geometry into the live window. Guest WINDOWPOS corrections still apply.
 #import <Cocoa/Cocoa.h>
 #import <QuartzCore/QuartzCore.h>
+#import <objc/runtime.h>
 #include "user32_ext_thunk_harness.hpp"
 #include <future>
 #include "winapi/core/host_gui_pump.hpp"
@@ -260,6 +261,119 @@ TEST_F(User32ExtThunkTest, RetainedDcPresentsOnHostTickWithoutExplicitFlush) {
             EXPECT_EQ(presented_red(), expected_red); // No ReleaseDC, EndPaint, or GdiFlush.
         }
         (void)gdi.release_dc(hwnd, dc);
+        bridge_.destroy_window(hwnd);
+    }
+}
+
+namespace {
+IMP g_make_key_original = nullptr;
+// An active app's window becomes key as it is shown. A test program is not the
+// active app, so the notification is posted here in its place.
+void make_key_and_report(id self, SEL command, id sender) {
+    reinterpret_cast<void (*)(id, SEL, id)>(g_make_key_original)(self, command, sender);
+    [[NSNotificationCenter defaultCenter] postNotificationName:NSWindowDidBecomeKeyNotification
+                                                        object:self];
+}
+}
+
+// Windows, tools/oracle_probe s1win_msgseq2 showwindow_show_popup: a placement
+// that shows and activates a window sends the activation itself, before
+// WM_WINDOWPOSCHANGED. The host reports the same activation from its own
+// thread while the window is being shown; taking that report instead would
+// queue the messages until the placement had returned.
+TEST_F(User32ExtThunkTest, ShowingPlacementSendsItsActivationBeforeWindowPosChanged) {
+    @autoreleasepool {
+        const u32 previous_tid = ThreadManager::get_current_thread_id_static();
+        ThreadManager::set_current_thread_id(5);
+        WindowData data{};
+        data.parent = HWND_DESKTOP;
+        data.style = WS::POPUP;
+        data.enabled = true;
+        data.owner_thread_id = 5;
+        data.rect = {120, 120, 440, 360};
+        data.client_rect = {0, 0, 320, 240};
+        data.wndproc = 0x401000;
+        const HWND hwnd = hwnd_mgr_.create(data);
+        ASSERT_TRUE(bridge_.create_window(hwnd, *hwnd_mgr_.find(hwnd)).is_ok());
+        bridge_.set_message_queue(queue_);
+        MessageSendManager send(hwnd_mgr_, queue_, bridge_);
+        std::vector<u32> messages;
+        send.set_wndproc_callback([&](HWND, u32 message, u64, u64, u64) -> u64 {
+            if (message == WM::WINDOWPOSCHANGING || message == WM::ACTIVATEAPP ||
+                message == WM::NCACTIVATE || message == WM::ACTIVATE ||
+                message == WM::WINDOWPOSCHANGED) messages.push_back(message);
+            return 1;
+        });
+        mgr_->set_message_send_manager(&send);
+        unsigned reported = 0;
+        bridge_.set_native_application_activation_callback([&](HWND window, bool active, u32) -> u32 {
+            ++reported;
+            User32ExtManager::NativeDeliveryScope native;
+            ThreadManager::set_current_thread_id(9);
+            (void)mgr_->set_application_active(window, active);
+            ThreadManager::set_current_thread_id(5);
+            return 0;
+        });
+        const Method make_key = class_getInstanceMethod([NSWindow class], @selector(makeKeyAndOrderFront:));
+        g_make_key_original = method_setImplementation(make_key, reinterpret_cast<IMP>(make_key_and_report));
+        constexpr u32 kShow = 0x0001 | 0x0002 | 0x0040;  // NOSIZE | NOMOVE | SHOWWINDOW
+        EXPECT_TRUE(mgr_->apply_set_window_pos(hwnd, NULL_HWND, 0, 0, 0, 0, kShow, true));
+        method_setImplementation(make_key, g_make_key_original);
+        const std::vector<u32> expected{WM::WINDOWPOSCHANGING, WM::ACTIVATEAPP, WM::NCACTIVATE,
+                                        WM::ACTIVATE, WM::WINDOWPOSCHANGED};
+        EXPECT_GT(reported, 0u);
+        EXPECT_EQ(messages, expected);
+        (void)queue_.dispatch_sent_messages(5);
+        EXPECT_EQ(messages, expected) << "the host's report came as a second activation";
+
+        // Leaving and coming back is the host's to report again.
+        messages.clear();
+        {
+            User32ExtManager::NativeDeliveryScope native;
+            ThreadManager::set_current_thread_id(9);
+            EXPECT_TRUE(mgr_->set_application_active(hwnd, false));
+            EXPECT_TRUE(mgr_->set_application_active(hwnd, true));
+            ThreadManager::set_current_thread_id(5);
+        }
+        (void)queue_.dispatch_sent_messages(5);
+        EXPECT_EQ(messages, (std::vector<u32>{WM::NCACTIVATE, WM::ACTIVATE, WM::ACTIVATEAPP,
+                                              WM::ACTIVATEAPP, WM::NCACTIVATE, WM::ACTIVATE}));
+        bridge_.set_native_application_activation_callback(nullptr);
+        mgr_->set_message_send_manager(nullptr);
+        bridge_.destroy_window(hwnd);
+        (void)bridge_.exchange_app_active(false);
+        ThreadManager::set_current_thread_id(previous_tid);
+    }
+}
+
+// SetWindowLong(GWL_STYLE) and SetWindowPos(SWP_FRAMECHANGED) turn a game's
+// borderless window into one with a title bar: the host window follows.
+TEST_F(User32ExtThunkTest, FrameChangeGivesTheHostWindowTheNewStyle) {
+    @autoreleasepool {
+        WindowData data{};
+        data.parent = HWND_DESKTOP;
+        data.style = WS::POPUP;
+        data.title = L"Frame change test";
+        data.rect = {120, 120, 440, 360};
+        data.client_rect = {0, 0, 320, 240};
+        const HWND hwnd = hwnd_mgr_.create(data);
+        ASSERT_TRUE(bridge_.create_window(hwnd, *hwnd_mgr_.find(hwnd)).is_ok());
+        NSWindow* window = nil;
+        for (NSWindow* candidate in NSApp.windows)
+            if ([candidate.title isEqualToString:@"Frame change test"]) window = candidate;
+        ASSERT_NE(window, nil);
+        constexpr u32 kFrame = 0x0001 | 0x0002 | 0x0004 | 0x0010 | 0x0020;
+        hwnd_mgr_.find(hwnd)->style = WS::OVERLAPPEDWINDOW;
+        EXPECT_EQ(window.styleMask & NSWindowStyleMaskTitled, 0u) << "not before the placement";
+        ASSERT_TRUE(mgr_->apply_set_window_pos(hwnd, NULL_HWND, 0, 0, 0, 0, kFrame, false));
+        EXPECT_NE(window.styleMask & NSWindowStyleMaskTitled, 0u);
+        const windowing::Rect client = hwnd_mgr_.find(hwnd)->client_rect;
+        const NSRect content = [window contentRectForFrameRect:window.frame];
+        EXPECT_EQ(static_cast<int>(content.size.width), client.width());
+        EXPECT_EQ(static_cast<int>(content.size.height), client.height());
+        hwnd_mgr_.find(hwnd)->style = WS::POPUP;
+        ASSERT_TRUE(mgr_->apply_set_window_pos(hwnd, NULL_HWND, 0, 0, 0, 0, kFrame, false));
+        EXPECT_EQ(window.styleMask & NSWindowStyleMaskTitled, 0u);
         bridge_.destroy_window(hwnd);
     }
 }

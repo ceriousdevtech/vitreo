@@ -65,7 +65,8 @@ void apply_render_targets(MTLMeshRenderPipelineDescriptor* pipeline,
         target.alphaBlendOperation = metal_blend_operation(
             independent ? desc.blend_operations_alpha[slot] : desc.blend_operation_alpha);
         target.writeMask = metal_color_write_mask(
-            independent ? desc.color_write_masks[slot] : desc.color_write_mask);
+            independent || slot != 0 ? desc.color_write_masks[slot]
+                                     : desc.color_write_mask);
     }
     if (desc.depth_attachment) {
         const FormatInfo depth = format_table(desc.depth_format);
@@ -203,9 +204,9 @@ MetalMeshPipeline::MetalMeshPipeline(void* device, const BackendMeshPipelineDesc
             kept.render.vertex_shader_msl = std::string();
             kept.render.fragment_shader_msl = std::string();
             kept.object_shader_msl = std::string();
-            auto mesh = intern_msl_source(render.vertex_shader_msl);
-            auto fragment = intern_msl_source(render.fragment_shader_msl);
-            auto object = intern_msl_source(desc.object_shader_msl);
+            auto mesh = intern_packed(render.vertex_shader_msl);
+            auto fragment = intern_packed(render.fragment_shader_msl);
+            auto object = intern_packed(desc.object_shader_msl);
             m_sampler_features = std::make_unique<SamplerFeatureRebuild>(
                 source_features, compiled_features, [device, kept = std::move(kept), mesh, fragment, object]() mutable -> void* {
                     kept.render.vertex_shader_msl = mesh->str();

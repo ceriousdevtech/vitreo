@@ -39,9 +39,8 @@ protected:
     void SetUp() override {
         // The accelerated protocol reaches the guest's LockCount through
         // linear_host(), which is only meaningful when a linear model is
-        // active. Without this the manager silently falls back to the legacy
-        // host-mutex path and these tests validate the wrong implementation --
-        // which is exactly what happened the first time they were written.
+        // active. Without this the manager silently falls back to the
+        // host-mutex path and these tests validate the wrong implementation.
         ASSERT_TRUE(memory.enable_linear_reservation(0x1000000))
             << "accel path needs linear guest memory";
         ASSERT_TRUE(memory.map_region(kCsBase, 0x2000,
@@ -88,7 +87,7 @@ TEST_F(CriticalSectionAccelTest, RecursiveEnterNestsAndUnwinds) {
 }
 
 // The accelerated protocol requires InitializeCriticalSection, as Windows does.
-// It cannot lazily publish an unlocked word the way the legacy path did: with
+// It cannot lazily publish an unlocked word as the host-mutex path does: with
 // the guest fast path in play, the manager's first sight of a section may be
 // while a fast-path owner holds it, and "uninitialized garbage" is
 // indistinguishable from "held" by inspecting the word. Initializing clears
@@ -144,8 +143,7 @@ TEST_F(CriticalSectionAccelTest, ExcludesUnderContention) {
             // to 1 for all of them, and since the protocol decides recursion by
             // comparing OwningThread to the current TID, identical TIDs make
             // every thread believe it already owns the section and walk
-            // straight in. That is a broken TEST, not a broken lock -- it is
-            // what made this suite report five threads inside at once.
+            // straight in. That would be a broken TEST, not a broken lock.
             ThreadManager::set_current_thread_id(static_cast<u32>(100 + t));
             for (int i = 0; i < kIters; ++i) {
                 mgr->enter(kCsBase);
@@ -197,11 +195,11 @@ TEST_F(CriticalSectionAccelTest, ExcludesWithRecursionUnderContention) {
     EXPECT_EQ(memory.read_u32(kCsBase + 4).value_or(0u), cs_layout::UNLOCKED);
 }
 
-// Regression: with the emitted guest fast path enabled, an uncontended acquire
+// With the emitted guest fast path enabled, an uncontended acquire
 // never enters the host, so the FIRST time the manager sees a section can be
 // inside enter_slow -- while that section is already held. Creating host
-// bookkeeping must not disturb the live lock word. Getting this wrong reset a
-// held lock to unlocked, let two threads own it, and deadlocked the guest.
+// bookkeeping must not disturb the live lock word: a held lock would be reset
+// to unlocked, two threads would own it, and the guest would deadlock.
 TEST_F(CriticalSectionAccelTest, FirstHostSightOfHeldSectionDoesNotResetIt) {
     const GuestAddr cs = kCsBase + 0x200;   // never initialize()d here
 
@@ -223,14 +221,13 @@ TEST_F(CriticalSectionAccelTest, FirstHostSightOfHeldSectionDoesNotResetIt) {
     EXPECT_EQ(memory.read_u32(cs + 0x08).value_or(0u), 1u);
 }
 
-// Regression: linear_host() is pure arithmetic -- base + addr, with no
+// linear_host() is pure arithmetic -- base + addr, with no
 // rejection of any address. So the accel path's lock word is whatever pointer
 // the guest handed EnterCriticalSection, dereferenced by the HOST as a
 // std::atomic<u32>. Two ways that kills the runtime instead of the guest:
 //
 //  * an unaligned CRITICAL_SECTION -- ARM64 atomics require natural alignment
-//    and raise SIGBUS otherwise (observed under x64 guest-base memory, 34
-//    identical crashes in one Steam run, all at an unaligned lock word);
+//    and raise SIGBUS otherwise;
 //  * an address that is inside the reservation but not mapped -- present but
 //    inaccessible, so the deref is a host SIGSEGV rather than a translation
 //    failure.
@@ -359,7 +356,7 @@ TEST_F(CriticalSectionAccelTest, BeginShutdownUnparksEnterSlowWaiter) {
     mgr->leave(kCsBase);
 }
 
-// Review finding 10 (use after free): once LeaveCriticalSection's releasing
+// No use after free: once LeaveCriticalSection's releasing
 // store lands, a peer may legally acquire the section, leave it and
 // DeleteCriticalSection it. The releaser must then touch nothing that delete
 // freed. Section states are type-stable (recycled, never freed), so the late
@@ -502,7 +499,7 @@ TEST_F(CriticalSectionAccelTest, SectionDeletedWithAParkedWaiterIsRetired) {
     waiter.join();
 }
 
-// The hang dump's host_owner= (review nit): an x86 guest fast-path Leave
+// The hang dump's host_owner=: an x86 guest fast-path Leave
 // reaches the host only in leave_wake, after its releasing store. The
 // releaser retires the host owner enter_slow installed for it, and never a
 // newer owner's.

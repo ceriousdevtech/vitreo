@@ -30,12 +30,15 @@
 
 #include "winapi/graphics/d3d12/d3d12_replay_internal.hpp"
 
+#include "graphics/common/autorelease_scope.hpp"
 #include "graphics/common/frame_profile.hpp"
 
+#include "vitreo/wait_trace.hpp"
 #include <algorithm>
 #include <bit>
 #include <condition_variable>
 #include <deque>
+#include <optional>
 #include <string_view>
 #include <thread>
 #include <utility>
@@ -51,7 +54,6 @@ namespace fp = ::vitreo::graphics::frame_profile;
 /// The close-fallback literal of a parallel_replay_eligible refusal.
 [[nodiscard]] const char* close_fallback_reason(const char* serial) {
     static constexpr std::pair<std::string_view, const char*> kReasons[] = {
-        {"serial-list:geometry", "close-fallback:geometry"},
         {"serial-list:tessellation", "close-fallback:tessellation"},
         {"serial-list:mesh", "close-fallback:mesh"},
         {"serial-list:raster", "close-fallback:raster"},
@@ -71,18 +73,9 @@ namespace fp = ::vitreo::graphics::frame_profile;
 }
 
 /// Make @p rr's memory free for a new translation: the GPU has finished
-/// every submission of the translation that held it (@p done, complete),
-/// or there was none (@p done 0).
-void reclaim_close_resources(ReplayResources& rr, u64 done) {
+/// every submission of the translation that held it, or there was none.
+void reclaim_close_resources(ReplayResources& rr) {
     rr.current.used = 0;
-    rr.cull_index_current.used = 0;
-    if (done == 0) {
-        rr.retired.clear();
-        rr.cull_index_retired.clear();
-    } else {
-        for (auto& chunk : rr.retired) chunk.retire_generation = done;
-        for (auto& chunk : rr.cull_index_retired) chunk.retire_generation = done;
-    }
     rr.scratch_textures.clear();
     rr.scratch_heaps.clear();
     rr.transient_heaps.clear();
@@ -92,22 +85,15 @@ void reclaim_close_resources(ReplayResources& rr, u64 done) {
 
 [[nodiscard]] std::unique_ptr<ReplayResources> take_close_resources(
     ::vitreo::graphics::GraphicsBackendDevice& backend, CloseTranslatePool& pool) {
-    std::unique_ptr<ReplayResources> taken;
-    u64 done = 0;
+    std::vector<std::unique_ptr<ReplayResources>> surplus;
+    std::optional<std::unique_ptr<ReplayResources>> taken;
     {
         std::lock_guard lock(pool.mutex);
-        const auto free = std::find_if(pool.idle.begin(), pool.idle.end(), [&](const auto& idle) {
-            return idle.generation == 0 || backend.generation_complete(idle.generation);
-        });
-        if (free != pool.idle.end()) {
-            taken = std::move(free->resources);
-            done = free->generation;
-            pool.idle.erase(free);
-        }
+        taken = pool.idle.take(backend, [](const auto&) { return true; }, surplus);
     }
     if (!taken) return std::make_unique<ReplayResources>();
-    reclaim_close_resources(*taken, done);
-    return taken;
+    reclaim_close_resources(**taken);
+    return std::move(*taken);
 }
 
 }  // namespace
@@ -116,10 +102,44 @@ bool Frontend::close_translating() const {
     return !m_close_translate_off && switches::d3d12::d3d12_close_translate.enabled();
 }
 
+void CloseTranslatePool::give(std::unique_ptr<ReplayResources> resources, u64 generation) {
+    std::lock_guard lock(mutex);
+    for (auto& chunk : resources->retired) uploads.give(std::move(chunk), generation);
+    resources->retired.clear();
+    for (auto& chunk : resources->cull_index_retired) scratch.give(std::move(chunk), generation);
+    resources->cull_index_retired.clear();
+    if (resources->cull_index_current.heap) {
+        scratch.give(std::move(resources->cull_index_current), generation);
+        resources->cull_index_current = {};
+    }
+    idle.give(std::move(resources), generation);
+}
+
+ReplayResources::Chunk CloseTranslatePool::take_chunk(
+    ::vitreo::graphics::GraphicsBackendDevice& backend,
+    ReturnedByGeneration<ReplayResources::Chunk>& kept, u64 bytes) {
+    std::vector<ReplayResources::Chunk> surplus;
+    std::optional<ReplayResources::Chunk> taken;
+    {
+        std::lock_guard lock(mutex);
+        taken = kept.take(backend, [bytes](const auto& chunk) { return chunk.heap->size() == bytes; },
+                          surplus);
+    }
+    if (!taken) return {};
+    taken->used = 0;
+    return std::move(*taken);
+}
+
+void CloseTranslation::give_back_resources() {
+    if (resources && pool) pool->give(std::move(resources), submitted.load(std::memory_order_acquire));
+}
+
 CloseTranslation::~CloseTranslation() {
-    if (!resources || !pool) return;
-    std::lock_guard lock(pool->mutex);
-    pool->idle.push_back({std::move(resources), submitted.load(std::memory_order_acquire)});
+    // Never submitted, and its operations go with it: nothing counts.
+    if (submitted.load(std::memory_order_acquire) == 0) {
+        for (const auto& counter : occlusion_counters) counter->retire_completed();
+    }
+    give_back_resources();
 }
 
 /// Threads that translate closed lists.
@@ -163,17 +183,22 @@ private:
             queue.pop_front();
             ++busy;
             lock.unlock();
-            // Reset before it ran, and nothing else holds it: no one will ask.
-            if (recording.use_count() > 1) {
-                // The compiles its pipelines wait for end without any lock.
-                for (const auto& build : recording->pending_builds) f.wait_for_build(*build);
-                // The frontend lock comes before the claim: who waits for a
-                // claimed job may hold the lock shared itself, and an
-                // exclusive caller in between would stop this thread there.
-                FrontendLock held(f, FrontendRwLock::Mode::Shared);
-                (void)f.finish_close_job(recording, false);
+            {
+                // What Metal autoreleases on a thread lives until a pool of
+                // that thread ends: here with the job.
+                const ::vitreo::graphics::AutoreleaseScope pool;
+                // Reset before it ran, and nothing else holds it: no one will ask.
+                if (recording.use_count() > 1) {
+                    // The compiles its pipelines wait for end without any lock.
+                    for (const auto& build : recording->pending_builds) f.wait_for_build(*build);
+                    // The frontend lock comes before the claim: who waits for a
+                    // claimed job may hold the lock shared itself, and an
+                    // exclusive caller in between would stop this thread there.
+                    FrontendLock held(f, FrontendRwLock::Mode::Shared);
+                    (void)f.finish_close_job(recording, false);
+                }
+                recording.reset();
             }
-            recording.reset();
             lock.lock();
             --busy;
             if (busy == 0 && queue.empty()) idle.notify_all();
@@ -182,8 +207,10 @@ private:
 
     Frontend& f;
     std::mutex mutex;
-    std::condition_variable wake;
-    std::condition_variable idle;
+    diagnostics::wait_trace::Condition<std::condition_variable> wake{
+        diagnostics::wait_trace::Kind::D3d12Queue};
+    diagnostics::wait_trace::Condition<std::condition_variable> idle{
+        diagnostics::wait_trace::Kind::D3d12Queue};
     std::deque<std::shared_ptr<const Recording>> queue;
     unsigned busy{0};
     bool stopping{false};
@@ -206,8 +233,9 @@ void Frontend::drain_close_translations() {
 
 void Frontend::wait_for_build(DeferredPipelineBuild& build) {
     if (build.finished.load(std::memory_order_acquire) || !m_build_pool.running()) return;
+    const BuildPool::FrameWaits waits(m_build_pool);
     std::unique_lock lock(build.mutex);
-    build.done.wait(lock, [&] { return build.state == DeferredPipelineBuild::State::Done; });
+    build.wait_done(lock);
 }
 
 CloseTranslation* Frontend::finish_close_job(const std::shared_ptr<const Recording>& recording,
@@ -228,7 +256,8 @@ CloseTranslation* Frontend::finish_close_job(const std::shared_ptr<const Recordi
         job.result = std::move(result);
         job.state = CloseJob::State::Done;
         job.done.notify_all();
-    } else if (wait) {
+    } else if (wait && job.state != CloseJob::State::Done) {
+        const fp::Scope waiting(fp::Time::ReplayWait);
         job.done.wait(lock, [&] { return job.state == CloseJob::State::Done; });
     }
     return job.result.get();
@@ -287,13 +316,27 @@ std::shared_ptr<CloseTranslation> Frontend::make_close_translation(
         return fall_back(translation->refusal != nullptr ? translation->refusal
                                                          : "close-fallback:readback");
     }
+    // The views the operations read go to the window here, not on the thread
+    // that submits the lists. In D3D12 a view is in its heap once the call
+    // that writes it returns, so work submitted before reads none of these
+    // slots; the submission resolves what is written to them after this.
+    if (!translation->windows.empty()) {
+        Replayer replayer(*this, *translation->resources, *translation);
+        for (auto& window : translation->windows) {
+            window.order_reach();
+            auto* heap = find_serial<DescriptorHeap>(window.heap, window.serial, Kind::DescriptorHeap);
+            if (heap == nullptr || !replayer.sync_close_window(*heap, window)) {
+                return fall_back("close-fallback:window-regions");
+            }
+        }
+    }
     if (!translation->list->close()) return fall_back("close-fallback:backend");
+    (void)translation->list->join_passes();
     return translation;
 }
 
 namespace {
-/// The two records describe the same view (kDescriptorViewBytes; padding is
-/// not compared).
+/// The two records describe the same view.
 [[nodiscard]] bool same_record(const Descriptor& a, const Descriptor& b) {
     return a.type == b.type && a.default_view == b.default_view &&
            a.dimension == b.dimension && a.format == b.format && a.resource == b.resource &&
@@ -340,6 +383,9 @@ bool Frontend::submit_translated(CloseTranslation& translation, bool keep) {
         return false;
     };
     if (m_stage_capturing) return stale("close-stale:stage-capture");
+    // Nothing orders its scratch against the lists of the other stream.
+    if (translation.shared_scratch && m_independent_work) return stale("close-stale:own-stream");
+    std::optional<fp::Scope> phase(std::in_place, fp::Time::ReplayWindows);
     for (const auto& samplers : translation.sampler_heaps) {
         const auto* heap =
             find_serial<DescriptorHeap>(samplers.heap, samplers.serial, Kind::DescriptorHeap);
@@ -348,6 +394,8 @@ bool Frontend::submit_translated(CloseTranslation& translation, bool keep) {
         }
     }
     // Learn (DESCRIPTORS_VOLATILE): the views may have changed since Close.
+    // Other lists' slots stay as they are: threads write those of later lists
+    // all the time.
     const DescriptorHeap* views = nullptr;
     for (const auto& run : translation.plain_alpha) {
         if (views == nullptr || views->address != run.heap || views->serial != run.serial) {
@@ -366,30 +414,52 @@ bool Frontend::submit_translated(CloseTranslation& translation, bool keep) {
         for (const auto& window : translation.windows) {
             auto* heap = find_serial<DescriptorHeap>(window.heap, window.serial,
                                                      Kind::DescriptorHeap);
-            if (heap == nullptr || !replayer.sync_close_window(*heap, window)) {
-                return stale("close-stale:window");
+            if (heap == nullptr) return stale("close-stale:window");
+            if (std::any_of(window.textured.begin(), window.textured.end(), [heap](u32 view) {
+                    return heap->untextured_at(view / 4u, view % 4u);
+                })) {
+                return stale("close-stale:typed-view");
             }
+            for (const HeapWindowRange& range : window.array_reach) {
+                heap->reach_array_views(range.begin, range.end);
+            }
+            if (!replayer.sync_close_window(*heap, window)) return stale("close-stale:window");
         }
+    }
+    if (!translation.reach.empty()) {
+        if (!m_replay) m_replay = std::make_shared<ReplayResources>();
+        Replayer(*this, *m_replay).reach_again(translation);
     }
     for (const auto& [address, serial] : translation.readback_writes) {
         const Resource* r = find_serial<Resource>(address, serial, Kind::Resource);
         if (r != nullptr) order_after_resolves(r->buffer());
     }
-    const u64 generation = m_backend.recording_generation();
+    phase.emplace(fp::Time::ReplaySubmit);
     if (!(keep ? m_backend.submit_command_list(translation.list.get())
                : m_backend.submit_command_list_once(translation.list.get()))) {
         return stale("close-stale:submit");
     }
+    // Known only now: another thread can submit the stream just before the
+    // operations join it, and they run one generation later then. Never 0,
+    // which means not submitted: a list without operations left none.
+    const u64 generation = std::max<u64>(m_backend.last_recorded_generation(), 1u);
+    for (const auto& counter : translation.occlusion_counters) counter->list_submitted();
     for (const auto& op : translation.query_ops) {
-        if (op.timestamp == nullptr) {
+        if (op.kind == CloseTranslation::QueryOp::Kind::Resolve) {
             defer_resolve(op.resolve);
             continue;
         }
         QueryHeap* heap = find_serial<QueryHeap>(op.heap, op.serial, Kind::QueryHeap);
-        if (heap != nullptr && op.index < heap->slots.size()) {
-            heap->slots[op.index].timestamp = op.timestamp;
-        }
+        if (heap == nullptr || op.index >= heap->slots.size()) continue;
+        auto& slot = heap->slots[op.index];
+        slot.timestamp = op.timestamp;
+        if (op.timestamp == nullptr) slot.occlusion = op.occlusion;
     }
+    // Nothing recorded so far lands in a later generation than this.
+    for (const auto& resolved : translation.lowered_feedback) {
+        add_lowered_feedback(resolved, m_backend.recording_generation());
+    }
+    if (!translation.lowered_small.empty()) return_lowered_small(translation.lowered_small);
     translation.counters.apply();
     u64 seen = translation.submitted.load(std::memory_order_relaxed);
     while (seen < generation &&
@@ -407,10 +477,14 @@ bool Frontend::run_translated(const std::shared_ptr<const Recording>& recording)
     if (!first.ran) {
         // A refused submission leaves the operations where they are.
         first.ran = submit_translated(first, false);
+        // The list lives until the program resets it, and programs keep
+        // thousands: held that long, the scratch of its draws adds up to more
+        // memory than the program's own.
+        if (first.ran) first.give_back_resources();
         return first.ran;
     }
     // Its timestamps are one run's: each run ends the queries again.
-    if (!first.query_ops.empty()) return false;
+    if (!first.query_ops.empty() || first.once) return false;
     if (!first.again && !first.again_refused) {
         first.again = make_close_translation(recording);
         first.again_refused = !first.again;
@@ -424,6 +498,7 @@ void Frontend::execute_translated(CommandQueue& queue,
     const bool stream = lists.size() == 1 && !m_stage_capturing;
     for (const auto& recording : lists) {
         if (recording->translated && run_translated(recording)) continue;
+        const fp::Scope serial(fp::Time::ReplaySerial);
         replay_list(queue, *recording, stream ? early_flush_ns : nullptr);
     }
 }

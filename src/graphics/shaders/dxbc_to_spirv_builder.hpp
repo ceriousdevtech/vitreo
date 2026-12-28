@@ -464,6 +464,21 @@ public:
         return id;
     }
 
+    /// A constant of its own whose value set_open_constant gives later.
+    struct OpenConstant {
+        u32 id{0};
+        usize word{0};
+    };
+    [[nodiscard]] OpenConstant emit_open_constant(u32 type_id) {
+        set_section(Section::TypesGlobals);
+        const u32 id = allocate_id();
+        emit(SpvOp::OpConstant, {type_id, id, 1u});
+        return {id, m_types_globals.size() - 1u};
+    }
+    void set_open_constant(const OpenConstant& constant, u32 value) {
+        m_types_globals[constant.word] = value;
+    }
+
     /// The value of a uint constant emit_constant_int made; false for any
     /// other id.
     [[nodiscard]] bool uint_constant_value(u32 id, u32& value) const {
@@ -1503,6 +1518,12 @@ public:
     }
     void patch_function_word(usize index, u32 value) {
         m_functions[index] = value;
+    }
+    /// Puts the instructions emitted since the section had @p from words in
+    /// front of word @p to, an instruction's first.
+    void move_function_words(usize from, usize to) {
+        std::rotate(m_functions.begin() + static_cast<std::ptrdiff_t>(to),
+                    m_functions.begin() + static_cast<std::ptrdiff_t>(from), m_functions.end());
     }
 
     [[nodiscard]] std::vector<u32> finalize(u32 bound) {

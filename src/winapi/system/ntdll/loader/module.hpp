@@ -281,6 +281,11 @@ struct ModuleInfo {
     /// the module has no mapped_sections (synthetic / bare registration).
     std::map<u64, u32> protection_runs;
 
+    /// The program unmapped the image itself (UnmapViewOfFile of the module).
+    /// The loader still lists the module, but the memory at its addresses is
+    /// whatever was mapped there since (unmap_loaded_image_probe).
+    LoaderSharedField<bool> image_unmapped{false};
+
     /// AllocationProtect for MEM_IMAGE pages (PAGE_EXECUTE_WRITECOPY).
     static constexpr u32 kImageAllocationProtect = 0x80;
 
@@ -819,6 +824,19 @@ public:
     /// SYNTHETIC_MODULE_SLOT_SIZE range when image_end is 0.
     /// Returns {nullptr, 0} if no module covers @p addr.
     [[nodiscard]] ModuleAtAddr module_for_address(GuestAddr addr) const;
+    /// As module_for_address, but only while the module's image is what is
+    /// mapped there: for questions about the memory, not about the module.
+    [[nodiscard]] ModuleAtAddr module_image_for_address(GuestAddr addr) const;
+
+    /// UnmapViewOfFile / NtUnmapViewOfSection on an address of a loaded
+    /// module's image: the pages go, the module stays loaded.
+    /// @return false when no module's image is mapped there.
+    [[nodiscard]] bool unmap_module_image(GuestAddr address);
+    /// Unmaps the section view at a base, if there is one: FreeLibrary of a
+    /// module whose image the program replaced.
+    void set_view_unmapper(std::function<void(GuestAddr)> unmapper) {
+        m_unmap_view = std::move(unmapper);
+    }
 
     /// Rebuild protection_runs from mapped_sections (headers PAGE_READONLY,
     /// writable sections PAGE_*WRITECOPY). Call after sections are assigned.
@@ -1201,6 +1219,7 @@ private:
     std::unique_ptr<pe::PeLoader> m_pe_loader;
     bool m_is_64bit_process{false};
     GuestCall m_guest_call;
+    std::function<void(GuestAddr)> m_unmap_view;
 
     struct DllNotificationRegistration {
         GuestAddr cookie;

@@ -17,14 +17,16 @@
 /// What a worker replays with is its own (ReplayResources: descriptor tables,
 /// memos, the root-constant ring), except the heap windows (one replay thread
 /// at a time syncs a heap: DescriptorHeap::window_replay_mutex) and pipeline
-/// variants (Frontend::m_variant_mutex). A list that waits for the GPU (a
+/// variants (Frontend::variant_mutex). A list that waits for the GPU (a
 /// readback), keeps state across lists (a suspended render pass, stream
 /// output, predication) or draws through a lowered stage replays serially.
 
 #include "winapi/graphics/d3d12/d3d12_replay_internal.hpp"
 
+#include "graphics/common/autorelease_scope.hpp"
 #include "graphics/common/frame_profile.hpp"
 
+#include "vitreo/wait_trace.hpp"
 #include <algorithm>
 #include <cstdio>
 #include <atomic>
@@ -59,8 +61,10 @@ struct ParallelReplay {
     std::vector<std::unique_ptr<::vitreo::graphics::BackendCommandList>> lists;
 
     std::mutex mutex;
-    std::condition_variable wake;
-    std::condition_variable finished;
+    diagnostics::wait_trace::Condition<std::condition_variable> wake{
+        diagnostics::wait_trace::Kind::D3d12Queue};
+    diagnostics::wait_trace::Condition<std::condition_variable> finished{
+        diagnostics::wait_trace::Kind::D3d12Queue};
     bool stopping{false};
     u64 job{0};
     // The current job.
@@ -112,7 +116,10 @@ struct ParallelReplay {
                 if (stopping) return;
                 seen = job;
             }
-            replay_some(worker);
+            {
+                const ::vitreo::graphics::AutoreleaseScope pool;
+                replay_some(worker);
+            }
             std::lock_guard lock(mutex);
             if (--active == 0) finished.notify_all();
         }
@@ -132,10 +139,10 @@ bool Frontend::parallel_replay_eligible(const Recording& recording, usize* draws
         return false;
     };
     // The pipeline's reason to stay serial, or null.
-    const auto lowered_pso = [](const PipelineState* pso) -> const char* {
+    const auto lowered_pso = [refusal](const PipelineState* pso) -> const char* {
         if (pso == nullptr) return nullptr;
-        if (pso->geometry.active) return "serial-list:geometry";
-        if (pso->tessellation.active) return "serial-list:tessellation";
+        // Its passes share scratch, which a translation at Close has.
+        if (pso->tessellation.active && refusal == nullptr) return "serial-list:tessellation";
         if (pso->mesh.active) return "serial-list:mesh";
         if (pso->raster.active) return "serial-list:raster";
         if (pso->stream_output.active) return "serial-list:stream-output";
@@ -154,8 +161,8 @@ bool Frontend::parallel_replay_eligible(const Recording& recording, usize* draws
                                          Kind::PipelineState)
             : nullptr;
     const auto windowed = [](const PipelineState* pso) {
-        return pso != nullptr && (pso->vs.heap_window.present || pso->ps.heap_window.present ||
-                                  pso->cs.heap_window.present);
+        return pso != nullptr && (pso->vs->heap_window.present || pso->ps->heap_window.present ||
+                                  pso->cs->heap_window.present);
     };
     for (const Command& command : recording.commands) {
         const char* const why = std::visit(
@@ -172,11 +179,15 @@ bool Frontend::parallel_replay_eligible(const Recording& recording, usize* draws
                     if (windowed_draws != nullptr && windowed(current)) ++*windowed_draws;
                     return nullptr;
                 } else if constexpr (std::is_same_v<T, cmd::Query>) {
-                    // Timestamps only: an occlusion counter captured into a
-                    // list keeps its slots, statistics queries build lowered
-                    // variants.
-                    return c.type == D3D12_QUERY_TYPE_TIMESTAMP ? nullptr
-                                                                : "serial-list:query";
+                    // Statistics queries build lowered variants. An occlusion
+                    // counter's slots are free again only when a submitter
+                    // says where its list ran: a translation at Close.
+                    const bool occlusion = c.type == D3D12_QUERY_TYPE_OCCLUSION ||
+                                           c.type == D3D12_QUERY_TYPE_BINARY_OCCLUSION;
+                    return c.type == D3D12_QUERY_TYPE_TIMESTAMP ||
+                                   (occlusion && refusal != nullptr)
+                               ? nullptr
+                               : "serial-list:query";
                 } else if constexpr (std::is_same_v<T, cmd::SetStreamOutput>) {
                     return "serial-list:stream-output";
                 } else if constexpr (std::is_same_v<T, cmd::ResolveQuery>) {

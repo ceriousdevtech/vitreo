@@ -1,7 +1,6 @@
 /// @file test_input_contracts.cpp
 /// @brief Keyboard layout, key translation, injected input, hot keys, focus
-///        queues, clipboard, caret, raw input, character and IME contracts
-///        (Steam audit S2).
+///        queues, clipboard, caret, raw input, character and IME contracts.
 ///
 /// Every expected value is a line of tools/oracle_probe/s2msg_input_probe
 /// .expected (Windows 11, x64; the .x86.expected file is identical for these

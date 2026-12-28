@@ -26,6 +26,7 @@
 #include "d3d11_test_metal_typed_buffer.hpp"
 #include "winapi/graphics/d3d11/d3d11_switches.hpp"
 
+#include <algorithm>
 #include <array>
 #include <vector>
 
@@ -181,6 +182,185 @@ TEST_F(D3D11CsThreadTest, GettersAnswerTheLastSetters) {
     (void)memory.read_bytes(viewport + 8, reinterpret_cast<Byte*>(&width), 4);
     EXPECT_EQ(x, 3.0f);
     EXPECT_EQ(width, 5.0f);
+}
+
+// OMGetRenderTargets and OMGetRenderTargetsAndUnorderedAccessViews: after
+// every way the bound outputs change, the answer given while the calls are
+// still queued is the contract's, takes no wait, and is what the context
+// answers once they have run.
+class D3D11CsOutputsTest : public D3D11CsThreadTest {
+protected:
+    using Views = std::vector<GuestAddr>;
+    struct Outputs {
+        Views rtvs;
+        GuestAddr dsv{0};
+        Views uavs;
+        bool operator==(const Outputs&) const = default;
+    };
+
+    GuestAddr made(usize slot, std::initializer_list<u64> args) {
+        const GuestAddr out = out_slot();
+        std::vector<u64> all(args);
+        all.push_back(out);
+        EXPECT_EQ(all.size() == 3
+                      ? device_call(slot, {all[0], all[1], all[2]})
+                      : ~u64{0},
+                  d3d11::S_OK);
+        return memory.read_u64(out).value();
+    }
+    GuestAddr texture(u32 size, u32 format, u32 bind) {
+        const std::array<u32, 11> td{size, size, 1, 1, format, 1, 0,
+                                     D3D11_USAGE_DEFAULT, bind, 0, 0};
+        return made(5, {put(td), 0});
+    }
+    void SetUp() override {
+        D3D11CsThreadTest::SetUp();
+        if (IsSkipped() || HasFatalFailure()) return;
+        constexpr u32 kDepth = 40;  // DXGI_FORMAT_D32_FLOAT
+        constexpr u32 both =
+            D3D11_BIND_RENDER_TARGET | D3D11_BIND_UNORDERED_ACCESS;
+        for (GuestAddr& view : colour) {
+            const GuestAddr t = texture(64, kRgba8Unorm, both);
+            view = made(9, {t, 0});
+            storage[static_cast<usize>(&view - colour.data())] =
+                made(8, {t, 0});
+        }
+        small = made(9, {texture(32, kRgba8Unorm, both), 0});
+        depth = made(10, {texture(64, kDepth, D3D11_BIND_DEPTH_STENCIL), 0});
+    }
+
+    void set(const Views& rtvs, GuestAddr dsv) {
+        context_call_async(33, {rtvs.size(), list(rtvs), dsv});
+    }
+    void set_both(u32 num_rtvs, const Views& rtvs, GuestAddr dsv, u32 start,
+                  u32 num_uavs, const Views& uavs) {
+        context_call_async(34, {num_rtvs, list(rtvs), dsv, start, num_uavs,
+                                list(uavs), 0});
+    }
+    /// IUnknown::Release of a view this fixture made.
+    u64 release(GuestAddr view) {
+        set_arg(0, view);
+        if (view == depth) {
+            d3d11.impl_DepthStencilViewMethod(marshaler, 2);
+        } else if (std::ranges::find(storage, view) != storage.end()) {
+            d3d11.impl_UnorderedAccessViewMethod(marshaler, 2);
+        } else {
+            d3d11.impl_RenderTargetViewMethod(marshaler, 2);
+        }
+        return cpu.gpr.rax;
+    }
+    GuestAddr list(const Views& views) {
+        std::vector<u64> words(views.begin(), views.end());
+        words.push_back(0);
+        return put(words.data(), words.size() * 8);
+    }
+    /// Both calls' answers, their references dropped again.
+    Outputs read() {
+        const std::array<u64, 8> stale{9, 9, 9, 9, 9, 9, 9, 9};
+        const GuestAddr rtvs = put(stale), dsv = put(stale), uavs = put(stale);
+        context_call_async(90, {8, rtvs, dsv, 0, 8, uavs});
+        const GuestAddr rtvs_only = put(stale), dsv_only = put(stale);
+        context_call_async(89, {8, rtvs_only, dsv_only});
+        const auto taken = [&](GuestAddr at) {
+            const GuestAddr view = memory.read_u64(at).value();
+            if (view != 0) (void)release(view);
+            return view;
+        };
+        Outputs all;
+        for (usize i = 0; i < 8; ++i) {
+            all.rtvs.push_back(taken(rtvs + i * 8));
+            EXPECT_EQ(taken(rtvs_only + i * 8), all.rtvs.back()) << i;
+            all.uavs.push_back(taken(uavs + i * 8));
+        }
+        all.dsv = taken(dsv);
+        EXPECT_EQ(taken(dsv_only), all.dsv);
+        while (!all.rtvs.empty() && all.rtvs.back() == 0) all.rtvs.pop_back();
+        while (!all.uavs.empty() && all.uavs.back() == 0) all.uavs.pop_back();
+        return all;
+    }
+    void expect(const Outputs& want, bool waits, const char* what) {
+        const u64 before = d3d11.cs_waits_for_test(context);
+        EXPECT_TRUE(read() == want) << what << ", still queued";
+        if (cs_expected()) {
+            EXPECT_EQ(d3d11.cs_waits_for_test(context) != before, waits) << what;
+        }
+        d3d11.cs_drain_for_test(context);
+        EXPECT_TRUE(read() == want) << what << ", once run";
+    }
+
+    std::array<GuestAddr, 3> colour{};
+    std::array<GuestAddr, 3> storage{};
+    GuestAddr small{0};
+    GuestAddr depth{0};
+};
+
+TEST_F(D3D11CsOutputsTest, ReadBackBeforeTheSetHasRun) {
+    constexpr u32 kKeep = 0xFFFFFFFFu;
+    const auto [a, b, c] = colour;
+    const auto [ua, ub, uc] = storage;
+    // The first question of all finds nothing written down, and waits.
+    set({a}, 0);
+    expect({{a}, 0, {}}, true, "the first question");
+
+    set({a, 0, b}, depth);
+    expect({{a, 0, b}, depth, {}}, false, "two targets and depth");
+    set({c}, 0);
+    set({b}, depth);
+    expect({{b}, depth, {}}, false, "the later of two sets");
+    set({}, depth);
+    expect({{}, depth, {}}, false, "depth alone");
+
+    // Learn: a call whose views conflict, or differ in size, is dropped.
+    set({a}, depth);
+    set({b, b}, 0);
+    expect({{a}, depth, {}}, false, "one view twice is dropped");
+    set({a}, depth);
+    set({small}, depth);
+    expect({{a}, depth, {}}, false, "two sizes are dropped");
+    // Dropped with the bindings before it unknown: they still are.
+    set({small}, depth);
+    expect({{a}, depth, {}}, true, "dropped after a wait");
+
+    set_both(1, {a}, depth, 1, 2, {ub, uc});
+    expect({{a}, depth, {0, ub, uc}}, false, "targets and UAVs");
+    // Learn, D3D11_KEEP_*: the other half stays, but for what conflicts.
+    set({a, b}, depth);
+    set_both(kKeep, {}, 0, 1, 1, {uc});
+    expect({{a}, depth, {0, uc}}, false, "the targets kept");
+    set_both(1, {a}, 0, 1, 2, {ub, uc});
+    set_both(1, {b}, 0, 0, kKeep, {});
+    expect({{b}, 0, {0, 0, uc}}, false, "the UAVs kept");
+    set_both(1, {a}, 0, 0, kKeep, {});
+    expect({{a}, 0, {0, 0, uc}}, true, "kept after a wait");
+
+    // A compute UAV of a bound target unbinds the target; of another
+    // texture it does not.
+    set({a, b}, depth);
+    context_call_async(68, {0, 1, list({uc}), 0});
+    expect({{a, b}, depth, {}}, false, "an unrelated compute UAV");
+    set({a, b}, depth);
+    context_call_async(68, {0, 1, list({ua}), 0});
+    expect({{0, b}, depth, {}}, true, "a target's compute UAV");
+
+    set({a}, depth);
+    context_call_async(110, {});
+    expect({}, false, "ClearState");
+}
+
+// A view the application released while it is bound: Get hands out a new
+// reference, and the view lives until that one and the binding are gone.
+TEST_F(D3D11CsOutputsTest, ReadBackOfAReleasedViewIsAReference) {
+    set({colour[0]}, 0);
+    (void)read();
+    set({colour[1]}, 0);
+    EXPECT_EQ(release(colour[1]), 0u);
+    const GuestAddr out = put(std::array<u64, 1>{0});
+    context_call_async(89, {1, out, 0});
+    ASSERT_EQ(memory.read_u64(out).value(), colour[1]);
+    set({}, 0);
+    d3d11.cs_drain_for_test(context);
+    set({colour[1]}, 0);
+    expect({{colour[1]}, 0, {}}, false, "bound again");
 }
 
 }  // namespace

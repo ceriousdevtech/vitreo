@@ -44,8 +44,7 @@ TEST(SegmentOverrideRewrite, TranslatesTebReadInsideAPdataRange) {
 // a named function is code" is false. Decoding through the table
 // desynchronises: entry bytes 40 65 0A 00 read as REX + a GS prefix + a
 // memory operand, and rewriting that 0x65 changes the address the switch
-// jumps to. Steam's protobuf parsing died exactly that way, jumping into a
-// read-write data buffer.
+// jumps to, which can then lie in a read-write data buffer.
 TEST(SegmentOverrideRewrite, DoesNotRewriteAJumpTableInsideAPdataRange) {
     std::vector<u8> code;
     code.insert(code.end(), std::begin(kMovRaxGs30), std::end(kMovRaxGs30));
@@ -106,8 +105,8 @@ TEST(SegmentOverrideRewrite, FollowsABranchOverALiteralPool) {
 // An extent .pdata does not describe is still swept linearly. When it belongs
 // to a real MODULE its bytes are not a pure instruction stream, so the sweep
 // must accept only the TEB-access shape -- exactly the gate sweep_gaps() uses.
-// libcef.dll takes this path on every Steam process and access-violated on
-// Intel where ARM never faulted at all.
+// A data byte rewritten by mistake shows up as an access violation in the
+// guest, and only on Intel hosts, where guest code runs natively.
 TEST(SegmentOverrideRewrite, LinearSweepOfAModuleTakesOnlyTebShapes) {
     std::vector<u8> code(std::begin(kMovRaxGs30), std::end(kMovRaxGs30));
     const usize data_offset = code.size();

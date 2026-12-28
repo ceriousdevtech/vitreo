@@ -1322,13 +1322,11 @@ void scan_publisher_for_killer(const OmitScanContext& ctx, u32 i,
             // memory-publisher, and non-fused shapes remain cold exits, so
             // their taken edge leaves with this publisher's flags live.
             //
-            // Treating it as a rejoin is what broke trace formation:
-            // before traces a Jcc's target was never in-block, so this
-            // path never ran; with traces it runs constantly and omitted
-            // stores whose AF/PF the taken edge still needed. Measured as
-            // a 64-bit launcher dying 16,368 instructions in at RIP=0x14009ea3b, an
-            // SSO string test reading a corrupted pointer. The same
-            // mismatch is the recorded 32-bit trace hazard.
+            // It is not a rejoin. Inside a trace the target of a Jcc is
+            // often in the block, so this path runs constantly, and a store
+            // left out here loses the AF/PF that the taken edge still
+            // needs: a program then branches on stale flags and reads
+            // through a corrupted pointer.
             //
             // Fall through to the escaping rule: crossable only
             // immediately after the publisher, where the operands are

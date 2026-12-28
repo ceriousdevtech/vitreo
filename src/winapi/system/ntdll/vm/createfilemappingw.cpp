@@ -221,19 +221,24 @@ bool file_access_allows_protect(u32 access, u32 protect) {
 bool capture_image_layout(FileManager& file_mgr, FileMappingObject& obj,
                           capsule::FileHandle source_vfs, u64 file_size,
                           FileMappingManager::SectionCreateExtras* extras) {
-    obj.image_pe_bytes.assign(static_cast<usize>(file_size), 0);
-    if (file_size > 0) {
+    bool cloned = false;
+    if (source_vfs != capsule::INVALID_FILE_HANDLE) {
+        if (auto fd = file_mgr.vfs().duplicate_native_fd(source_vfs); fd.is_ok()) {
+            cloned = obj.image_pe_bytes.map_clone(fd.value(), static_cast<usize>(file_size));
+            ::close(fd.value());
+        }
+    }
+    if (!cloned) {
+        const std::span<u8> copy =
+            obj.image_pe_bytes.allocate(static_cast<usize>(file_size));
         capsule::FileHandle vfs_h = source_vfs;
-        if (vfs_h != capsule::INVALID_FILE_HANDLE) {
+        if (!copy.empty() && vfs_h != capsule::INVALID_FILE_HANDLE) {
             capsule::Vfs& vfs = file_mgr.vfs();
             auto cur = vfs.seek(vfs_h, 0, capsule::SeekOrigin::Current);
             (void)vfs.seek(vfs_h, 0, capsule::SeekOrigin::Begin);
             usize total = 0;
-            while (total < obj.image_pe_bytes.size()) {
-                auto rd = vfs.read(
-                    vfs_h,
-                    std::span<u8>(obj.image_pe_bytes.data() + total,
-                                  obj.image_pe_bytes.size() - total));
+            while (total < copy.size()) {
+                auto rd = vfs.read(vfs_h, copy.subspan(total));
                 if (rd.is_err() || rd.value() == 0) break;
                 total += rd.value();
             }
@@ -243,15 +248,14 @@ bool capture_image_layout(FileManager& file_mgr, FileMappingObject& obj,
             }
         }
     }
-    auto parsed = pe::parse_pe(obj.image_pe_bytes);
+    const std::span<const u8> file = obj.image_pe_bytes.bytes();
+    auto parsed = pe::parse_pe(file);
     if (parsed.is_err() || parsed.value().size_of_image == 0) {
         // NtCreateSection: no "MZ" is STATUS_INVALID_IMAGE_NOT_MZ
         // (nt_create_section_probe image_not_pe); any other
         // malformed image is STATUS_INVALID_IMAGE_FORMAT (Learn).
         if (extras != nullptr) {
-            const bool mz = obj.image_pe_bytes.size() >= 2 &&
-                            obj.image_pe_bytes[0] == 'M' &&
-                            obj.image_pe_bytes[1] == 'Z';
+            const bool mz = file.size() >= 2 && file[0] == 'M' && file[1] == 'Z';
             extras->image_status = mz ? 0xC000007Bu : 0xC000012Fu;
         }
         set_last_error(error_codes::ERROR_BAD_EXE_FORMAT);
@@ -514,6 +518,10 @@ Handle FileMappingManager::publish_new_mapping(
     // Windows returns a valid handle but sets ERROR_ALREADY_EXISTS when the
     // named object already existed (we attached rather than created the shm).
     const bool already_exists = obj->shared && !obj->shared->is_creator();
+    if (already_exists) {
+        obj->security = {};
+        obj->security.unknown = true;
+    }
 
     // Allocate a handle
     FileMappingObject* raw = obj.get();
@@ -561,7 +569,8 @@ Handle FileMappingManager::create_file_mapping(Handle h_file, u32 protect,
                                                 u64 max_size,
                                                 const std::string& name,
                                                 bool inheritable,
-                                                SectionCreateExtras* extras) {
+                                                SectionCreateExtras* extras,
+                                                const SecurityFactory& security) {
     ipc::ipc_log("create_file_mapping ENTER name='%s' h_file=0x%x size=%llu prot=0x%x",
                  name.c_str(), static_cast<unsigned>(h_file),
                  static_cast<unsigned long long>(max_size), protect);
@@ -608,6 +617,11 @@ Handle FileMappingManager::create_file_mapping(Handle h_file, u32 protect,
 
     // Build the mapping object
     auto obj = std::make_shared<FileMappingObject>();
+    if (m_security_capture) {
+        if (!m_security_capture(obj->security, security)) return NULL_HANDLE;
+    } else if (security && !security(obj->security)) {
+        return NULL_HANDLE;
+    }
     obj->protection = protect;
     obj->name       = norm_name;
     obj->writable   = is_writable_protect(protect) && !want_image;

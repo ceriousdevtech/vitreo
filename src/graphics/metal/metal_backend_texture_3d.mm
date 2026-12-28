@@ -266,7 +266,7 @@ void MetalBackendTexture3D::zero_initialize(const FormatInfo& format) {
                destinationOrigin:MTLOriginMake(0, 0, 0)];
         }
         [blit endEncoding];
-        [command commit];
+        MetalSubmitQueue::instance().commit_unordered((__bridge void*)command);
     }
 }
 

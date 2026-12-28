@@ -265,8 +265,8 @@ bool JitCompiler::compile_avx_fma3(
     // The EA is parked in X21 (REG_CALL_TMP), which is callee-saved and
     // survives the read helper's BLR, and is never narrowed: emit_compute_ea
     // forwards to emit_compute_ea64 in long mode and every marshal here is
-    // MOV Xd,Xn / ADD Xd,Xn,#imm. (The recorded jit64_ea_truncation_bug
-    // family is introduced by a MOV Wd,Wn on this path.)
+    // MOV Xd,Xn / ADD Xd,Xn,#imm. (A MOV Wd,Wn on this path would cut the
+    // address to 32 bits.)
     //
     // FMA3 memory operands carry no alignment requirement (Intel SDM Vol. 2,
     // "FMA Instruction Operand Encoding" -- VEX memory operands are unaligned

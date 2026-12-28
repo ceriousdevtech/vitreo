@@ -232,7 +232,8 @@ TEST_F(SectionMapperTest, MapPe_SectionProtection) {
                   static_cast<u32>(MemoryProtection::Write)) != 0);
 
     // .rdata is marked read-only in the PE. VirtualQuery must report
-    // PAGE_READONLY (Chromium ProtectedMemory / CEF "prot" section CHECK).
+    // PAGE_READONLY: a browser engine that keeps protected data in a read-only
+    // section checks this at startup and stops when it does not hold.
     // In-place COW stores without VirtualProtect are not emulated here.
     EXPECT_TRUE((static_cast<u32>(image.sections[2].protection) &
                  static_cast<u32>(MemoryProtection::Read)) != 0);
@@ -266,7 +267,7 @@ TEST_F(SectionMapperTest, MapPe_HeaderPagesReadOnly) {
     EXPECT_FALSE(memory.has_protection(
         image.base_address, 1, MemoryProtection::Write));
 
-    // A store through ImageBase must fault -- Petite (and similar packers)
+    // A store through ImageBase must fault: the stub of a packed executable may
     // install SEH and use that ACCESS_VIOLATION as control flow. Leaving the
     // header writable lets the store corrupt the packed bitstream instead.
     auto wr = memory.write_u8(image.base_address, 0x00);
@@ -477,7 +478,7 @@ TEST_F(SectionMapperTest, MapPe_CrossSectionAccess) {
 }
 
 TEST_F(SectionMapperTest, MapPe_RawSizeExceedsVirtualSize) {
-    // Packer stubs (Petite) often set SizeOfRawData > VirtualSize. The mapped
+    // Packed executables often have SizeOfRawData > VirtualSize. The mapped
     // image must still receive the full raw payload, not truncate to VS.
     auto pe_data = create_test_pe();
     auto parse_result = parse_pe(pe_data);

@@ -8,6 +8,7 @@
 /// supported classes from capsule VFS file information.
 
 #include "winapi/common/object_access.hpp"
+#include "winapi/system/ntdll/io/file_name_information.hpp"
 #include "winapi/system/ntdll/ntdll_ext.hpp"
 #include "winapi/system/ntdll/ntdll_internal.hpp"
 #include "winapi/system/ntdll/ntdll.hpp"
@@ -40,6 +41,7 @@ static constexpr u32 FileBasicInformation          = 4;
 static constexpr u32 FileStandardInformation       = 5;
 static constexpr u32 FileInternalInformation       = 6;
 static constexpr u32 FileAccessInformation         = 8;
+static constexpr u32 FileNameInformation           = 9;
 static constexpr u32 FileQueryPositionInformation  = 14;
 static constexpr u32 FileModeInformation           = 16;
 static constexpr u32 FileAllInformation            = 18;
@@ -124,6 +126,27 @@ u32 NtdllExtManager::nt_query_information_file(Handle handle, u32 info_class,
         VITREO_TRACE("[ntdll] NtQueryInformationFile(Access): handle=0x%x "
                      "access=0x%x\n", handle, granted);
         return nt_status::STATUS_SUCCESS;
+    }
+
+    // The name belongs to the file object, so pipes have one as well.
+    if (info_class == FileNameInformation) {
+        if (info_length < 8) return nt_status::STATUS_INFO_LENGTH_MISMATCH;
+        std::optional<std::string> name;
+        if (std::string path = nt_path_for_handle(handle); !path.empty()) {
+            name = volume_relative_name(std::move(path));
+        } else if (m_file_manager != nullptr) {
+            name = m_file_manager->file_name_information(handle);
+        }
+        if (!name) {
+            const HandleTable* handles = handle_table();
+            return handles == nullptr || handles->get_type(handle) == HandleType::Invalid
+                       ? nt_status::STATUS_INVALID_HANDLE
+                       : nt_status::STATUS_OBJECT_TYPE_MISMATCH;
+        }
+        const auto info = file_name_information_bytes(*name, info_length);
+        std::memcpy(info_buffer, info->bytes.data(), info->bytes.size());
+        if (bytes_written != nullptr) *bytes_written = static_cast<u32>(info->bytes.size());
+        return info->complete ? nt_status::STATUS_SUCCESS : nt_status::STATUS_BUFFER_OVERFLOW;
     }
 
     // A handle opened on a directory (or on a volume root such as "\\?\C:\")

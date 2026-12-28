@@ -11,20 +11,6 @@
 
 namespace vitreo::winapi::inline kernel32 {
 
-bool is_named_pipe_path(std::string_view p) {
-    static constexpr char kPrefix[] = "\\\\.\\pipe\\";
-    constexpr usize n = sizeof(kPrefix) - 1;
-    if (p.size() < n) return false;
-    for (usize i = 0; i < n; ++i) {
-        // The extended Win32 namespace also addresses the local pipe device.
-        if (i == 2 && p[i] == '?') continue;
-        char a = static_cast<char>(std::tolower(static_cast<unsigned char>(p[i])));
-        char b = static_cast<char>(std::tolower(static_cast<unsigned char>(kPrefix[i])));
-        if (a != b) return false;
-    }
-    return true;
-}
-
 std::optional<std::string> dos_device_name(std::string_view path) {
     static constexpr std::string_view kPrefix = "\\\\.\\";
     if (path.size() <= kPrefix.size()) return std::nullopt;

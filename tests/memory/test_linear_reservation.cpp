@@ -200,7 +200,8 @@ TEST_F(LinearParityTest, CommittedNoAccessCanBecomeWritableInsideSharedHostPage)
 }
 
 // PAGE_NOACCESS reserve-only mapping must not be readable/writable, in both
-// models (the lazy-commit contract that keeps PartitionAlloc from OOMing).
+// models (the lazy-commit contract: an allocator that reserves far more than it
+// commits must not run out of memory).
 TEST_F(LinearParityTest, ReserveOnlyIsInaccessible) {
     both([](GuestMemory& m) {
              return m.map_region(
@@ -220,7 +221,7 @@ TEST_F(LinearParityTest, ReserveOnlyIsInaccessible) {
     EXPECT_TRUE(linear.read_bytes(kA, &b, 1));
 }
 
-// Gap #3: a backed region (MapViewOfFile / shared memory) must be aliased into
+// A backed region (MapViewOfFile / shared memory) must be aliased into
 // the reservation so the guest reaches it at linear_base+addr AND writes stay
 // mutually visible through the original shared mapping (mach_vm_remap, no copy).
 TEST(LinearBackedMemory, RemapAliasesSharedPages) {
@@ -263,16 +264,16 @@ TEST(LinearBackedMemory, RemapAliasesSharedPages) {
 
 // Windows guarantees freshly-committed memory reads as zero. When a guest
 // address is released (unmap) and later re-mapped, the reused pages must read
-// back zero -- never the previous occupant's data. This is the fix for the
-// lazy-MADV_FREE stale-data corruption (garbage high bits in a reused pointer
-// slot). Exercised in the linear model, where the reservation is reused in place
-// rather than a fresh OS mmap.
+// back zero -- never the previous occupant's data. A lazy MADV_FREE alone does
+// not give that: the stale data shows up as garbage high bits in a reused
+// pointer slot. Exercised in the linear model, where the reservation is reused
+// in place rather than a fresh OS mmap.
 TEST(LinearReservationReuse, ReleasedRangeReadsZeroOnReserveCommitReuse) {
     GuestMemory m;
     ASSERT_TRUE(m.enable_linear_reservation(kReservation));
 
     // Commit a page and stamp it with a recognizable non-zero pattern,
-    // including the "garbage high bits" shape seen corrupting real pointers.
+    // with the "garbage high bits" shape that turns a pointer into a bad one.
     ASSERT_TRUE(m.map_region(kA, kSz, MemoryProtection::ReadWrite));
     for (usize off = 0; off < kSz; off += 8) {
         const u64 poison = 0x000065D8024889B4ull;
@@ -282,11 +283,11 @@ TEST(LinearReservationReuse, ReleasedRangeReadsZeroOnReserveCommitReuse) {
     // Release it (MEM_RELEASE path → linear reconcile drops the pages).
     ASSERT_TRUE(m.unmap_region(kA, kSz).is_ok());
 
-    // Reuse via the PartitionAlloc lifecycle: RESERVE the address as
+    // Reuse as a reserve-then-commit allocator does: RESERVE the address as
     // PROT_NONE (no memset -- the whole point of a cheap reservation), then
     // COMMIT it by flipping protection to RW (protect_region also does NOT
     // memset). Only guaranteed zero-on-reuse in unmap makes this read zero;
-    // with the old lazy MADV_FREE the stale poison reappears when the page is
+    // with a lazy MADV_FREE the stale poison reappears when the page is
     // reused before the kernel reclaims it.
     ASSERT_TRUE(m.map_region(
         kA, kSz, MemoryProtection::None, /*committed=*/false).is_ok());
@@ -315,12 +316,12 @@ TEST(LinearReservationLifecycle, RejectsEnableAfterMapping) {
 // kLinearCheckMixedRead -- the bit a LOAD gates on
 //
 // `kLinearCheckMixedProt` means the 4 KiB guest pages inside one 16 KiB host
-// page disagree, so no single hardware protection is exact. Loads used to gate
-// on it, which was far broader than reads need: the usual disagreement is about
+// page disagree, so no single hardware protection is exact. As the gate of a
+// load it is far broader than reads need: the usual disagreement is about
 // WRITABILITY (a PE's 4 KiB SectionAlignment puts .rdata beside .data in one
 // host page), and such a page is uniformly READABLE. Measured on sc_blocksize
-// rung 1, that sent 686,080,048 reads to the helper -- 100% of the workload's
-// helper reads -- and removing it took the rung from 13.85s to 8.83s.
+// rung 1, that gate sends 686,080,048 reads to the helper -- 100% of the
+// workload's helper reads -- and the rung takes 13.85s with it, 8.83s without.
 //
 // The bit must therefore be SET whenever hardware could admit a read the guest
 // denies, and only then. Under-reporting it is a silent wrong-execution bug:
@@ -362,9 +363,8 @@ TEST_F(LinearReadGateTest, MixedWritabilityDoesNotMakeAPageReadUnsafe) {
     //
     // The WHOLE host page is mapped on purpose. Leaving part of it unmapped
     // would make the page genuinely read-unsafe (the hardware page grants READ
-    // across all 16 KiB, so a read of the gap would wrongly succeed), and an
-    // earlier draft of this test did exactly that and "failed" on correct
-    // conservative behaviour.
+    // across all 16 KiB, so a read of the gap would wrongly succeed), and the
+    // test would fail on correct conservative behaviour.
     const usize hp = static_cast<usize>(::getpagesize());
     const GuestAddr ro = 0x00200000;
     const GuestAddr rw = ro + GUEST_PAGE_SIZE;
@@ -564,7 +564,7 @@ TEST(LinearExtensionTest, HighHalfRegionsAreBackedAtBasePlusAddress) {
     if (!m.linear_check_map_ends_at_va_limit()) {
         GTEST_SKIP() << "the VA limit is held by another reservation";
     }
-    // A Chromium-style hinted pool in the high half, above the core.
+    // A pool placed by an address hint in the high half, above the core.
     constexpr GuestAddr kHigh = 0x00005A1000000000ull;
     ASSERT_LT(kHigh + 0x10000, m.linear_size());
     EXPECT_TRUE(m.linear_backs(kHigh, 0x10000));
@@ -661,12 +661,12 @@ TEST(LinearExtensionTest, TeardownReleasesTheExtension) {
 // A reservation that starts inside the window and runs past linear_size()
 // cannot live at base + address (the reservation ends there), so it is backed
 // scattered as a whole -- and then nothing may reach any part of it through
-// the reservation: not a commit or protect of a piece below the top (which
-// used to mprotect the extension's never-materialized placeholder: EACCES,
-// the committed page stayed inaccessible, the guest faulted and the host
-// crashed copying into it), and not the JIT, whose check bytes for the
-// in-window part send every access to the helper. A Chromium renderer's
-// 16 GiB pool placed 8 GiB below the top killed Steam's UI this way.
+// the reservation: not a commit or protect of a piece below the top (an
+// mprotect of the extension's never-materialized placeholder fails with
+// EACCES and the committed page stays inaccessible, so the guest faults and
+// the host crashes copying into it), and not the JIT, whose check bytes for
+// the in-window part send every access to the helper. The region here is a
+// 16 GiB pool placed 8 GiB below the top.
 TEST(LinearExtensionTest, RegionStraddlingTheTopIsNeverReachedThroughTheWindow) {
     constexpr usize kCore = usize{1} << 40;
     GuestMemory m;

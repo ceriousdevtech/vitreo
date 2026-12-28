@@ -2,6 +2,7 @@
 /// @brief WaitOnAddress wake semantics and Sleep behaviour (THREAD-002)
 
 #include "sync_test_fixture.hpp"
+#include <winapi/common/timer_resolution.hpp>
 
 // =============================================================================
 // Sleep Tests
@@ -223,4 +224,48 @@ TEST_F(SyncTest, SleepCompletesIntervalDespiteSigchld) {
     stop.store(true, std::memory_order_relaxed);
     storm.join();
     EXPECT_GE(elapsed_ms, 50);
+}
+
+// tools/oracle_probe/hidden_timer_probe.c on Windows 11, ten 1 ms waits of
+// each kind with timeBeginPeriod(1). Requests ignored: 15.8 ms each, but
+// 1.6 ms for a high-resolution waitable timer. Honoured: all below 2 ms.
+TEST_F(SyncTest, IgnoredTimerRequestsPutEveryWaitButHighResolutionTimersOnTheTick) {
+    struct Restore {
+        ~Restore() { timer_resolution_reset_for_testing(); }
+    } restore;
+    ASSERT_TRUE(timer_resolution_acquire(1));
+    const Handle never = m_mgr->create_event(true, false, "");
+    const Handle plain = m_mgr->create_event(false, false, "", false, {}, true);
+    const Handle precise = m_mgr->create_event(false, false, "", false, {}, true);
+    m_mgr->set_high_resolution_timer(precise);
+    EXPECT_FALSE(m_mgr->is_high_resolution_timer(plain));
+    const auto fire = [&](Handle timer) {
+        const u64 gen = m_mgr->bump_waitable_timer_generation(timer);
+        m_mgr->arm_waitable_timer(timer, gen, std::chrono::milliseconds(1), 0, 0, 0, 0);
+        EXPECT_EQ(m_mgr->wait_for_single_object(timer, 5000), WAIT_OBJECT_0);
+    };
+    /// Milliseconds per wait, the mean of ten.
+    const auto each = [](auto&& wait) {
+        const auto start = std::chrono::steady_clock::now();
+        for (int i = 0; i < 10; ++i) wait();
+        return std::chrono::duration<double, std::milli>(
+                   std::chrono::steady_clock::now() - start).count() / 10;
+    };
+    u64 apc_generation = 0;
+    const auto object = [&] { EXPECT_EQ(m_mgr->wait_for_single_object(never, 1), WAIT_TIMEOUT); };
+    const auto apc = [&] { (void)m_mgr->alertable_sleep(1, apc_generation); };
+
+    EXPECT_LT(each(object), 10.0);
+    EXPECT_LT(each([&] { fire(plain); }), 10.0);
+
+    timer_resolution_set_requests(TimerRequests::Ignored);
+    EXPECT_GT(each(object), 13.0);
+    EXPECT_GT(each(apc), 13.0);
+    EXPECT_GT(each([&] { fire(plain); }), 13.0);
+    EXPECT_LT(each([&] { fire(precise); }), 10.0);
+    // A wait that is satisfied, or does not wait, has no tick to end on.
+    ASSERT_TRUE(m_mgr->set_event(never));
+    EXPECT_LT(each([&] { EXPECT_EQ(m_mgr->wait_for_single_object(never, 1), WAIT_OBJECT_0); }), 2.0);
+    ASSERT_TRUE(m_mgr->reset_event(never));
+    EXPECT_LT(each([&] { EXPECT_EQ(m_mgr->wait_for_single_object(never, 0), WAIT_TIMEOUT); }), 2.0);
 }

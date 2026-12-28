@@ -88,9 +88,8 @@ void Kernel32ExtManager::impl_InitializeSRWLock(Marshaler& m) {
         // SRWLOCK is pointer-sized; SRWLOCK_INIT is all zero.
         if (m.cpu_is_64bit()) (void)m_memory.write_u64(lock, 0);
         else (void)m_memory.write_u32(lock, 0);
-        if (m_sync_manager != nullptr) {
-            m_sync_manager->initialize_srw_lock(lock);
-        }
+        // The host side is made by the first call that needs it, as for a
+        // lock the guest sets to SRWLOCK_INIT itself.
     }
 }
 

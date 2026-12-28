@@ -157,23 +157,22 @@ GuestAddr Crypt32Manager::create_owned_cert_context(Marshaler& m, std::span<cons
                                                     u32 cert_encoding) {
     const std::vector<u8> der(der_span.begin(), der_span.end());
     const auto* parsed = &parsed_cert;
-    // The context gets a store of its own (Windows reports a non-NULL
-    // hCertStore; crypt_prop_probe "ctx" row) that holds just this cert.
-    const u32 store_handle = cert_open_store();
+    // The context is in no store, which Windows still reports as a non-NULL
+    // hCertStore (crypt_prop_probe "ctx" row): the same handle for every such
+    // context, with nothing in it (crypt_cert_functions_probe "null_*" rows).
+    const u32 store_handle = [this] {
+        std::lock_guard<std::mutex> lock(m_mutex);
+        return null_store_locked();
+    }();
     const GuestAddr context =
         build_cert_context_block(m, der, *parsed, cert_encoding, store_handle);
     std::lock_guard<std::mutex> lock(m_mutex);
     if (context == 0) {
-        m_store_certs.erase(store_handle);
         set_last_error(error_codes::ERROR_NOT_ENOUGH_MEMORY);
         return 0;
     }
-    m_store_certs[store_handle].push_back(der);
     CertEntry entry = make_cert_entry(der, *parsed, context);
-    entry.props = element_properties_locked(store_handle, der);
     entry.store_handle = store_handle;
-    entry.store_index = 0;
-    entry.owns_store_handle = true;
     // The context is the first structure in its block.
     if (m_local_memory != nullptr) entry.owned_allocations.push_back(context);
     m_cert_contexts[context] = std::move(entry);
@@ -206,6 +205,14 @@ GuestAddr Crypt32Manager::create_cert_context_from_der(
     return context;
 }
 
+u32 Crypt32Manager::null_store_locked() {
+    if (m_null_store == 0) {
+        m_null_store = m_next_store_handle++;
+        m_store_certs.emplace(m_null_store, std::vector<std::vector<u8>>{});
+    }
+    return m_null_store;
+}
+
 std::shared_ptr<Crypt32Manager::CertProperties> Crypt32Manager::element_properties_locked(
     u32 store, const std::vector<u8>& der) {
     auto& slot = m_element_properties[store][der];
@@ -217,15 +224,14 @@ GuestAddr Crypt32Manager::create_remote_cert_context(
     Marshaler& m, std::span<const std::vector<u8>> peer_chain_der) {
     if (peer_chain_der.empty() || peer_chain_der.front().empty()) return 0;
 
-    // Microsoft Learn (QueryContextAttributes, Schannel): the returned
-    // CERT_CONTEXT hCertStore contains the intermediate certificates, if any.
+    // The returned CERT_CONTEXT's hCertStore holds everything the peer sent,
+    // its own certificate first (measured: "remote_position").
     const u32 store_handle = cert_open_store();
     {
         std::lock_guard<std::mutex> lock(m_mutex);
         auto store = m_store_certs.find(store_handle);
         if (store == m_store_certs.end()) return 0;
-        store->second.assign(peer_chain_der.begin() + 1,
-                             peer_chain_der.end());
+        store->second.assign(peer_chain_der.begin(), peer_chain_der.end());
     }
 
     const GuestAddr context = create_cert_context_from_der(
@@ -243,7 +249,7 @@ GuestAddr Crypt32Manager::create_remote_cert_context(
         }
         entry->second.owns_store_handle = true;
         entry->second.originating_store_certificates.assign(
-            peer_chain_der.begin() + 1, peer_chain_der.end());
+            peer_chain_der.begin(), peer_chain_der.end());
     }
     return context;
 }

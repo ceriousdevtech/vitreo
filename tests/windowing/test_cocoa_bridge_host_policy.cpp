@@ -225,34 +225,6 @@ TEST_F(CocoaBridgeTest, FirstShowTakesKeyByForegroundRules) {
         true, false, false, true, false, true, true, false));
 }
 
-// The start grant travels down CreateProcess (explicitly 1 or 0, so a child
-// never inherits its parent's value), and the active application yields to
-// the whole tree it launched (Steam -> launcher -> game).
-TEST_F(CocoaBridgeTest, ForegroundGrantCoversTheLaunchedProcessTree) {
-    EXPECT_EQ(CocoaBridge::foreground_grant_env_entry(true),
-              "VITREO_FOREGROUND_GRANT=1");
-    EXPECT_EQ(CocoaBridge::foreground_grant_env_entry(false),
-              "VITREO_FOREGROUND_GRANT=0");
-    // steam(100) -> launcher(200) -> game(300); unrelated(400) under 1.
-    const auto parent_of = [](i32 pid) -> i32 {
-        switch (pid) {
-        case 300: return 200;
-        case 200: return 100;
-        case 100: return 1;
-        case 400: return 1;
-        case 500: return 500;  // a corrupt self-parent entry
-        default: return 0;
-        }
-    };
-    EXPECT_TRUE(CocoaBridge::pid_descends_from(300, 200, parent_of));
-    EXPECT_TRUE(CocoaBridge::pid_descends_from(200, 200, parent_of));
-    EXPECT_TRUE(CocoaBridge::pid_descends_from(300, 100, parent_of));
-    EXPECT_FALSE(CocoaBridge::pid_descends_from(400, 200, parent_of));
-    EXPECT_FALSE(CocoaBridge::pid_descends_from(100, 200, parent_of));
-    EXPECT_FALSE(CocoaBridge::pid_descends_from(500, 200, parent_of));
-    EXPECT_FALSE(CocoaBridge::pid_descends_from(0, 200, parent_of));
-}
-
 // A guest ClipCursor may only hold the host cursor while the app is active and
 // something is on screen. Minimising must free the cursor even though the
 // guest still believes its clip is installed (Learn: the cursor is a shared

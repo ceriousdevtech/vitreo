@@ -11,7 +11,6 @@
 /// each compile was served, sampled every 250 ms into
 /// $VITREO_LOG_DIR/tstore_<pid>.csv with wall-clock stamps and load-phase
 /// marks (first present ...) so an analyzer can cut any window of the run.
-/// tools/perf/rv/tstore_report.py reads it.
 ///
 /// Arch-neutral (no emitter): the runtime's decode path reports into it on
 /// both backends. Everything is a no-op while the mode is Off.

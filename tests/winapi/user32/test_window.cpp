@@ -1,5 +1,5 @@
 /// @file test_window.cpp
-/// @brief Tests for WindowManager / CreateWindowExW / DestroyWindow (WIN32-051)
+/// @brief Tests for WindowManager / CreateWindowExW / DestroyWindow
 
 #include <gtest/gtest.h>
 #include <vitreo/common.hpp>
@@ -43,7 +43,7 @@ protected:
     WindowManager make_wm() {
         WindowManager wm(hwnd_mgr, class_mgr, bridge, queue);
         // This fixture's TestClass procedure accepts creation. Individual
-        // callback regressions replace it with the behavior they exercise.
+        // callback tests replace it with the behavior they exercise.
         wm.set_wndproc_callback([](HWND, u32 message, u64, u64, u64) -> u64 {
             return message == WM::NCCREATE ? 1u : 0u;
         });
@@ -69,6 +69,70 @@ protected:
 // CreateWindowExW
 // ---------------------------------------------------------------------------
 
+// tools/oracle_probe/thread_exit_windows_probe, "children and owned windows of
+// both threads" (thread_exit_windows_probe{32,64}.expected).
+TEST_F(WindowManagerTest, AnEndedThreadsWindowsGoWithoutMessages) {
+    auto wm = make_wm();
+    std::vector<std::pair<HWND, u32>> messages;
+    std::vector<std::pair<u32, HWND>> events;
+    wm.set_wndproc_callback([&](HWND hwnd, u32 message, u64, u64, u64) -> u64 {
+        messages.emplace_back(hwnd, message);
+        return message == WM::NCCREATE ? 1u : 0u;
+    });
+    wm.set_win_event_callback(
+        [&](u32 event, HWND hwnd) { events.emplace_back(event, hwnd); });
+    const auto make = [&](u32 thread, u32 style, HWND parent) {
+        const HWND hwnd = wm.create_window(0, L"TestClass", L"", style, 0, 0, 100,
+                                           80, parent, 0, 0, 0);
+        EXPECT_NE(hwnd, NULL_HWND);
+        hwnd_mgr.find(hwnd)->owner_thread_id = thread;
+        return hwnd;
+    };
+    const HWND main = make(5, WS::OVERLAPPEDWINDOW, NULL_HWND);
+    const HWND top = make(7, WS::POPUP, NULL_HWND);
+    const HWND child = make(7, WS::CHILD, top);
+    const HWND foreign_child = make(5, WS::CHILD, top);
+    const HWND foreign_owned = make(5, WS::POPUP, top);
+    const HWND owned = make(7, WS::POPUP, main);
+    const HWND child_of_main = make(7, WS::CHILD, main);
+    ASSERT_EQ(hwnd_mgr.find(foreign_owned)->owner, top);
+    std::vector<HWND> announced;
+    wm.set_thread_windows_callback([&](const std::vector<HWND>& windows) {
+        for (const HWND hwnd : windows) EXPECT_TRUE(hwnd_mgr.is_valid(hwnd));
+        announced = windows;
+    });
+    messages.clear();
+    events.clear();
+
+    wm.destroy_thread_windows(7);
+
+    std::sort(announced.begin(), announced.end());
+    std::vector<HWND> theirs{top, child, owned, child_of_main};
+    std::sort(theirs.begin(), theirs.end());
+    EXPECT_EQ(announced, theirs);
+    for (const HWND hwnd : theirs) {
+        EXPECT_FALSE(hwnd_mgr.is_valid(hwnd));
+        EXPECT_EQ(std::count(events.begin(), events.end(),
+                             std::pair<u32, HWND>{0x8001u, hwnd}), 1);
+    }
+    EXPECT_TRUE(messages.empty());
+    EXPECT_TRUE(hwnd_mgr.is_valid(main));
+    EXPECT_TRUE(hwnd_mgr.enum_children(main).empty());
+    ASSERT_TRUE(hwnd_mgr.is_valid(foreign_owned));
+    EXPECT_EQ(hwnd_mgr.find(foreign_owned)->owner, NULL_HWND);
+
+    // The other thread's child goes when that thread handles messages.
+    EXPECT_TRUE(hwnd_mgr.is_valid(foreign_child));
+    EXPECT_TRUE(queue.dispatch_sent_messages(5));
+    EXPECT_FALSE(hwnd_mgr.is_valid(foreign_child));
+    EXPECT_EQ(messages, (std::vector<std::pair<HWND, u32>>{
+                            {foreign_child, WM::NCDESTROY}}));
+
+    messages.clear();
+    wm.destroy_thread_windows(7);
+    EXPECT_TRUE(messages.empty());
+}
+
 TEST_F(WindowManagerTest, CreateWithValidClassReturnsValidHwnd) {
     auto wm = make_wm();
     HWND hwnd = create_default(wm);
@@ -76,7 +140,7 @@ TEST_F(WindowManagerTest, CreateWithValidClassReturnsValidHwnd) {
 }
 
 TEST_F(WindowManagerTest, CreateMessageOnlyWindowKeepsZeroSizeAndNoDesktopParent) {
-    // Learn: CreateWindow(..., 0,0,0,0, HWND_MESSAGE) -- Chromium MessagePumpForUI.
+    // Learn: CreateWindow(..., 0,0,0,0, HWND_MESSAGE) creates a message-only window.
     auto wm = make_wm();
     HWND hwnd = wm.create_window(
         0, L"TestClass", L"", 0,
@@ -285,8 +349,8 @@ TEST_F(WindowManagerTest, ConcurrentCreateCannotClearOuterMarshaler) {
     bool calculated = false;
     wm.set_wndproc_callback([&](HWND, u32 message, u64, u64, u64) {
         if (message == static_cast<u32>(WM::NCCREATE)) {
-            // A concurrent failed call used to clear the manager's shared
-            // marshaler, dropping the outer call's remaining creation work.
+            // A concurrent failed call must not clear a marshaler shared by the
+            // manager: that would drop the outer call's remaining creation work.
             std::thread other([&] { impl_CreateWindowExW(inner, wm); });
             other.join();
             return 1u;
@@ -301,8 +365,8 @@ TEST_F(WindowManagerTest, ConcurrentCreateCannotClearOuterMarshaler) {
 }
 
 TEST_F(WindowManagerTest, GuestChromePopupKeepsFullClientRect) {
-    // SplashSkin / guest-owned frames paint their own chrome. Subtracting
-    // Cocoa caption or menu from the client clips guest pixels and text.
+    // A guest-owned frame paints its own chrome. Subtracting the Cocoa
+    // caption or menu from the client clips guest pixels and text.
     auto wm = make_wm();
     const HWND hwnd = wm.create_window(
         0, L"TestClass", L"Splash", WS::POPUP,
@@ -396,9 +460,9 @@ TEST_F(WindowManagerTest, CwUseDefaultResolvesToValidGeometry) {
 TEST_F(WindowManagerTest, CwUseDefaultWidthIgnoresExplicitHeight) {
     // Learn (CreateWindowExW): "If the nWidth parameter is set to
     // CW_USEDEFAULT, the system ignores nHeight" and selects a default width
-    // and height; a CW_USEDEFAULT x likewise ignores y. Battle.net's
-    // AgentDummyWindow passes (CW_USEDEFAULT, 0, CW_USEDEFAULT, 0), which must
-    // not produce a zero-height overlapped window.
+    // and height; a CW_USEDEFAULT x likewise ignores y. So
+    // (CW_USEDEFAULT, 0, CW_USEDEFAULT, 0) must not produce a zero-height
+    // overlapped window.
     auto wm = make_wm();
     HWND hwnd = wm.create_window(
         0, L"TestClass", L"Agent", WS::OVERLAPPEDWINDOW,
@@ -470,9 +534,9 @@ TEST_F(WindowManagerTest, ZeroSizedChildKeepsZeroExtent) {
     HWND parent = create_default(wm);
     ASSERT_NE(parent, NULL_HWND);
 
-    // Chromium creates Chrome Legacy Window with an explicit zero extent and
-    // sizes it from the view afterwards, so the extent must stay zero rather
-    // than becoming the overlapped default.
+    // A program may create a child with an explicit zero extent and size it
+    // afterwards, so the extent must stay zero rather than becoming the
+    // overlapped default.
     HWND child = wm.create_window(
         0, L"TestClass", L"Zero", WS::CHILD | WS::VISIBLE,
         0, 0, 0, 0, parent, 0, 0, 0
@@ -930,9 +994,9 @@ TEST_F(WindowManagerTest, SuperclassEditInitializesRealNativeControlAndKeepsIden
 
 // A window OF a system class (CreateWindowEx "Static") gets its native
 // control at creation. Its WM_NCCREATE through the class procedure must find
-// that control initialized, not rebind a second presentation: NSIS (Steam
-// setup) drew its page header twice, the stale copy in the creation font
-// under the WM_SETFONT one.
+// that control initialized, not rebind a second presentation: with two, the
+// text is drawn twice, the stale copy in the creation font under the
+// WM_SETFONT one.
 TEST_F(WindowManagerTest, SystemClassControlKeepsOneNativeViewThroughItsClassProc) {
     for (const auto mode : {cpu::CpuMode::Protected, cpu::CpuMode::Long}) {
         for (const bool ansi : {false, true}) {
@@ -982,12 +1046,12 @@ TEST_F(WindowManagerTest, SystemClassControlKeepsOneNativeViewThroughItsClassPro
     }
 }
 
-// VCL's TEdit.Text reads WM_GETTEXTLENGTH / WM_GETTEXT through
+// A subclassed EDIT control can answer WM_GETTEXTLENGTH / WM_GETTEXT through
 // CallWindowProc(EDIT class proc). Learn WM_GETTEXT: wParam = buffer size in
 // characters incl. the NUL; copies at most wParam-1 and NUL-terminates;
 // returns the count copied. WM_GETTEXTLENGTH: characters (bytes for A).
-// Regression: both fell through as "unhandled -> 0", so Inno Setup read an
-// empty install folder and refused it.
+// Answering both as "unhandled -> 0" would make an installer read an empty
+// install folder and refuse it.
 TEST_F(WindowManagerTest, SubclassedEditGetTextAnswersFromBaseProc) {
     auto wm = make_wm();
     const HWND parent = create_default(wm);
@@ -1447,7 +1511,7 @@ TEST_F(WindowManagerTest, SysLinkMatchesWindowsContractX64) {
     EXPECT_TRUE(wm.destroy_window(parent));
 }
 
-// A custom class that superclasses SysLink (VCL TNewLinkLabel) forwards
+// A custom class that superclasses SysLink forwards
 // WM_NCCREATE to the SysLink class procedure. Creation must succeed with a
 // real SysLink behind the guest procedure, and the class procedure must then
 // answer LM_* for the parsed markup.
@@ -1516,7 +1580,7 @@ TEST_F(WindowManagerTest, SuperclassSysLinkInitializesAndAnswersLinkMessages) {
     }
 }
 
-// A superclassed SysTabControl32 (ATL's "ATL:SysTabControl32", foobar2000)
+// A superclassed SysTabControl32 (ATL names it "ATL:SysTabControl32")
 // is created through the class procedure: the base class initializes and
 // answers TCM_* through the procedure GetClassInfoEx returned (Learn
 // TCM_INSERTITEM: the new tab's index; TCM_GETITEMCOUNT: the count).
@@ -1586,8 +1650,8 @@ TEST_F(WindowManagerTest, SuperclassTabControlInitializesAndAnswersTcm) {
     }
 }
 
-// A superclassed msctls_progress32 (VCL TNewProgressBar) is created through
-// the class procedure and answers every PBM_* (Learn PBM_* pages).
+// A superclassed msctls_progress32 is created through the class procedure
+// and answers every PBM_* (Learn PBM_* pages).
 TEST_F(WindowManagerTest, SuperclassProgressBarInitializesAndAnswersEveryPbm) {
     for (const auto mode : {cpu::CpuMode::Protected, cpu::CpuMode::Long}) {
         auto wm = make_wm();

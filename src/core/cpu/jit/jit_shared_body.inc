@@ -124,6 +124,17 @@ struct Body {
     u32 words[capacity + kBindings]{};
 };
 
+/// A thread's bodies, each allocated with the first use of its slot: most
+/// threads finalize few blocks.
+template <usize N>
+using Bodies = std::array<std::unique_ptr<Body>, N>;
+
+/// The body of @p slot, or nullptr when it cannot be allocated.
+Body* body_of(std::unique_ptr<Body>& slot) {
+    if (!slot) slot.reset(new (std::nothrow) Body);
+    return slot.get();
+}
+
 u32* publish(u32* caller, u64 generation, const u32* words, u32 count, u32 total, u32 prelude) {
     const auto index = JitCodeArena::arena_chunk_index(caller);
     if (index >= kChunks) return nullptr;
@@ -252,8 +263,11 @@ void place_transfer(u32* base, u32 head, u32 terminal, u64 ret, u64 target, u64 
     words[n++] = target >> 32;
     words[n++] = static_cast<u32>(pin);
     words[n++] = pin >> 32;
-    static thread_local Body cache[64];
-    auto& b = cache[(target ^ (target >> 9) ^ head ^ (words[0] >> 5)) % std::size(cache)];
+    static thread_local Bodies<64> cache;
+    Body* const body =
+        body_of(cache[(target ^ (target >> 9) ^ head ^ (words[0] >> 5)) % std::size(cache)]);
+    if (!body) return;
+    auto& b = *body;
     if (b.generation != generation || b.size != n + prelude ||
         std::memcmp(data, b.words, (n + prelude) * 4) != 0) {
         b.generation = generation;
@@ -301,8 +315,10 @@ void place(u32* code, u32 terminal, u32 limit, u64 generation, u64* direct) {
     auto* base = code + start;
     const u32 count = last - start + 1;
     if (count < 17) return;
-    static thread_local Body cache[32];
-    auto& b = cache[(count + base[0]) % std::size(cache)];
+    static thread_local Bodies<32> cache;
+    Body* const body = body_of(cache[(count + base[0]) % std::size(cache)]);
+    if (!body) return;
+    auto& b = *body;
     if (b.generation == generation && b.same(base, count)) {
         bind(b, base, start, b.address ? kBindings : 0, b.address, (base[b.add] >> 10) & 4095,
              direct);

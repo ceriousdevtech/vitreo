@@ -16,6 +16,8 @@
 namespace vitreo::graphics {
 
 struct BackendCompositionLayerDesc;
+class MetalFramePacer;
+class PictureScreen;
 
 struct SwapchainDesc {
     void* ns_view = nullptr;     // NSView* to attach CAMetalLayer to
@@ -73,8 +75,10 @@ public:
     /// inside nextDrawable.
     /// A waiting frame of an immediate present (interval 0) is replaced by
     /// the newer frame, so such presents never wait for the display.
+    /// @p queue is the id<MTLCommandQueue> that wrote `src`: the blit is
+    /// committed to it, behind that write.
     bool enqueue_layer_blit(void* src, u32 width, u32 height, u32 sync_interval,
-                            u8* held);
+                            u8* held, void* queue);
     /// Make the texture @p held stands for writable for a newer frame:
     /// waiting immediate frames give way, a synchronized one is waited for.
     void claim_staging(u8* held);
@@ -92,6 +96,16 @@ public:
     /// cmd_buf is id<MTLCommandBuffer>. A vsynced frame stays on screen for
     /// at least @p sync_interval refresh periods (DXGI SyncInterval 1..4).
     void present(void* cmd_buf, u32 sync_interval = 1);
+
+    /// What shows this chain's frames instead of present() while the user has
+    /// frame generation on (metal_frame_pacer.hpp); frames are then handed to
+    /// it, and nobody asks the layer for drawables. Null while it is off or
+    /// gets ready, and for content it does not handle: extended colours, a
+    /// composition or placed layer, frames in another format than the layer's
+    /// (@p pixel_format). For the thread that encodes presents.
+    [[nodiscard]] std::shared_ptr<MetalFramePacer> frame_pacer(u32 pixel_format);
+    /// A frame of the program's goes to the display: count it.
+    void note_frame(u32 width, u32 height);
 
     /// Tag the layer's content (BackendColorSpace numbering) and switch
     /// extended-dynamic-range on for the linear / PQ spaces.
@@ -139,6 +153,7 @@ private:
         u32 height{0};
         u32 sync_interval{0};
         u8* held{nullptr};
+        void* queue{nullptr};
     };
     std::vector<LayerBlit> m_blits;
     /// Take the waiting immediate frames out of m_blits (m_drawable_mu held);
@@ -153,7 +168,31 @@ private:
     /// enqueued after it, so the destructor's drain of m_acquire_queue
     /// waits for every block that names this object.
     bool m_closing = false;
-    bool m_vsync = true;
+    /// The layer is the pacer's: no acquire is started (m_drawable_mu).
+    std::atomic<bool> m_paced{false};
+    /// Written by the thread that encodes presents, under the mutex; the
+    /// destructor reads it there and lets no other one be put in its place.
+    std::shared_ptr<MetalFramePacer> m_pacer;
+    std::mutex m_pacer_mu;
+    bool m_pacer_closed = false;
+    struct PacerInTheMaking {
+        std::atomic<bool> done{false};
+        std::unique_ptr<PictureScreen> screen;
+        std::shared_ptr<MetalFramePacer> pacer;  ///< null: it cannot run here
+    };
+    std::shared_ptr<PacerInTheMaking> m_next_pacer;
+    void stop_pacing();
+    /// The layer waits for the display when the guest asked for that, but not
+    /// while it is the pacer's, which presents at the refreshes itself.
+    /// Applied on the main thread, later.
+    void apply_display_sync();
+    /// CALayer* under the paced layer of a window, main thread only: it moves
+    /// at every refresh, unseen, and so keeps macOS composing at even steps.
+    void* m_heartbeat = nullptr;
+    void update_heartbeat_on_main();
+    std::atomic<bool> m_standard_colors{true};
+    const bool m_opaque;
+    std::atomic<bool> m_vsync = true;
     u32 m_width = 0;
     u32 m_height = 0;
     u32 m_pixel_format = 80;

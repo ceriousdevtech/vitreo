@@ -525,8 +525,8 @@ void Frontend::release_swap_chain_buffers(SwapChain& chain) {
 // at the maximum latency, and Present does not wait for the backlog; the
 // application waits on the object. show() releases the object when the
 // frame's GPU work completes, on whichever thread shows it. Synchronous, a
-// waitable chain's Present waited for every list replayed before it, which a
-// UE4 RHI thread paid each frame on the critical path.
+// waitable chain's Present would wait for every list replayed before it, each
+// frame, on the thread an application submits its rendering from.
 //
 // An exclusive full-screen chain takes it while it is in the foreground;
 // a background one keeps present() (DXGI_STATUS_OCCLUDED).
@@ -535,17 +535,17 @@ void Frontend::release_swap_chain_buffers(SwapChain& chain) {
 // has not reached yet, and with any SyncInterval: Present never blocks for
 // frame latency there (the application waits on the object), and the
 // worker shows each frame after the work queued before it, at its own
-// SyncInterval. Refusing while one was still queued sent every Present that
-// arrived during a long replay to present()'s full drain, so the RHI thread
-// waited for the replay each frame (in game: 35% of the RHI thread, and the
-// interrupt thread's fence calls queued behind its exclusive hold).
+// SyncInterval. Refusing while one is still queued would send every Present
+// that arrives during a long replay to present()'s full drain, so the
+// submitting thread would wait for the replay each frame, with the fence calls
+// of the other threads queued behind the exclusive hold.
 //
 // A chain without the object keeps DXGI's blocking Present, at any
 // SyncInterval: it returns at once until three accepted frames are not
 // finished (PresentBacklog), then waits for the oldest, with no frontend lock
 // held. The interval paces the worker's show, not the call. Sent to present()
-// instead, every Present of an application with VSync on waited for the whole
-// replay behind it and then for the exclusive lock.
+// instead, every Present of an application with VSync on would wait for the
+// whole replay behind it and then for the exclusive lock.
 namespace {
 constexpr u32 kHostPresentQueueCap = 16;
 void note_sync_present(const char* reason) {
@@ -624,7 +624,26 @@ bool Frontend::try_async_present(GuestAddr address, u32 sync_interval, u32 flags
     op.present_frame = std::make_shared<PresentBacklog::Frame>(chain->backlog);
     chain->host_presents_unrun.fetch_add(1, std::memory_order_acq_rel);
     m_host_presents.fetch_add(1);
+    // Shown under the shared and the replay lock. The replay lock covers what
+    // show() changes: the backend's stream, the queues' held work, the query
+    // resolves and the chain's frames in flight. The shared lock keeps the
+    // chain, its presenter and its buffers, which only exclusive calls resize
+    // or release; the back buffer index and the present count changed at
+    // acceptance, under present_mutex. An exclusive hold would make each frame
+    // wait for every list translation in flight, and would shut out all other
+    // calls until the frame is handed over.
+    auto needs_exclusive = [this, address, serial = chain->serial] {
+        if (tidy_due() || dump_requested()) return true;
+        const auto* current = find_serial<SwapChain>(address, serial, Kind::SwapChain);
+        if (current == nullptr) return false;
+        // Making the presenter, or a composition's state, is the chain's own.
+        if (!current->backend || current->composition) return true;
+        // Behind a wait of its queue it becomes exclusive queue work.
+        const auto* queue = find<CommandQueue>(current->queue, Kind::CommandQueue);
+        return queue != nullptr && !queue->pending.empty();
+    };
     submit_async([this, op = std::move(op)]() mutable {
+        if (m_lock.mode() == FrontendRwLock::Mode::Exclusive) tidy();
         if (auto* current = find_serial<SwapChain>(op.chain, op.chain_serial, Kind::SwapChain)) {
             current->host_presents_unrun.fetch_sub(1, std::memory_order_acq_rel);
             auto* queue = find<CommandQueue>(current->queue, Kind::CommandQueue);
@@ -637,9 +656,10 @@ bool Frontend::try_async_present(GuestAddr address, u32 sync_interval, u32 flags
             }
         }
         m_host_presents.fetch_sub(1);
-    }, true);
+    }, std::move(needs_exclusive));
     chain->current = (chain->current + 1) % static_cast<u32>(chain->buffers.size());
     ++chain->present_count;
+    m_build_pool.note_present();
     chain->last_present_qpc = virtual_qpc_ticks();
     return true;
 }
@@ -778,6 +798,7 @@ u32 Frontend::present(SwapChain& chain, u32 sync_interval, u32 flags,
     }
     chain.current = (chain.current + 1) % static_cast<u32>(chain.buffers.size());
     ++chain.present_count;
+    m_build_pool.note_present();
     chain.last_present_qpc = virtual_qpc_ticks();
     return window_missing || background ? DXGI_STATUS_OCCLUDED : S_OK;
 }
@@ -884,6 +905,7 @@ bool Frontend::bind_composition_swap_chain(
         chain->deferred_present.reset();
         return true;
     }
+    const QueueWork work(*this, find<CommandQueue>(chain->queue, Kind::CommandQueue));
     if (!present_swap_chain_texture(*chain, resource->texture.get(),
                                     deferred.sync_interval, deferred.flags)) {
         d3d12_diag("Present: the presenter refused the deferred composition "
@@ -899,8 +921,10 @@ bool Frontend::bind_composition_swap_chain(
 void Frontend::show(SwapChain& chain, GuestAddr buffer, u64 buffer_serial,
                     u32 sync_interval, u32 flags, bool immediate_present,
                     std::shared_ptr<PresentBacklog::Frame> frame) {
-    maybe_rt_dump();
-    maybe_present_dump(buffer, buffer_serial);
+    if (m_lock.mode() == FrontendRwLock::Mode::Exclusive) {
+        maybe_rt_dump();
+        maybe_present_dump(buffer, buffer_serial);
+    }
     // A bound composition chain whose presenter cannot be created has not
     // accepted the frame (D3D11 returns DXGI_ERROR_INVALID_CALL and does not
     // count it). Check that before recording a frame in flight.
@@ -910,6 +934,14 @@ void Frontend::show(SwapChain& chain, GuestAddr buffer, u64 buffer_serial,
         chain.composition_present_failed = true;
         return;
     }
+    const auto* queue = find<CommandQueue>(chain.queue, Kind::CommandQueue);
+    const QueueWork work(*this, queue);
+    // Nothing of the shared stream holds back a frame of an independent queue,
+    // save query values that a signal it waited for follows: who sees the
+    // frame done may read them.
+    const auto order = queue != nullptr && queue->independent() && !signal_follows_resolves()
+                           ? GpuEventSignaler::Order::Independent
+                           : GpuEventSignaler::Order::Requests;
     // A program that paces itself on the chain alone never signals a fence.
     if (!m_deferred_resolves.empty()) finish_resolves(m_backend.flush_completion());
     // The frame is the GPU work queued before this present: a point after
@@ -935,7 +967,7 @@ void Frontend::show(SwapChain& chain, GuestAddr buffer, u64 buffer_serial,
     }
     if (frame && frame_done && !frame_done->ready()) {
         GpuEventSignaler::instance().run_after(
-            frame_done, [frame = std::move(frame)]() mutable { frame.reset(); });
+            frame_done, [frame = std::move(frame)]() mutable { frame.reset(); }, order);
     }
     // FRAME_LATENCY_WAITABLE_OBJECT: the object gains a frame once that work
     // has retired, never past the latency.
@@ -951,7 +983,8 @@ void Frontend::show(SwapChain& chain, GuestAddr buffer, u64 buffer_serial,
                     release_semaphore(latency->handle, 1,
                                       static_cast<i32>(latency->cap));
                 }
-            });
+            },
+            order);
     }
     // An HWND that is not a window shows nothing (Present reported
     // DXGI_STATUS_OCCLUDED).
@@ -1004,9 +1037,10 @@ void Frontend::show(SwapChain& chain, GuestAddr buffer, u64 buffer_serial,
         chain.backend = std::move(backend);
         apply_presentation_state(chain);
     }
-    // Keep the writer reservation: the chain, source resource, and backend
-    // cannot be resized or released while Present waits for GPU backpressure.
-    // Only independent command-list recording may overlap this call; replay
+    // Under the exclusive lock, keep the writer reservation: the chain, source
+    // resource, and backend cannot be resized or released while Present waits
+    // for GPU backpressure. (The shared lock keeps them too, and needs no
+    // window.) Only independent command-list recording may overlap this call; replay
     // remains excluded. Deferred/composition and main-run-loop paths retain
     // full exclusion, as do nested frontend calls.
     const bool allow_recording =

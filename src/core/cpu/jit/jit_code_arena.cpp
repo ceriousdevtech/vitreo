@@ -449,9 +449,9 @@ void JitCodeArena::init_shared_arena() {
     s_arena_chunk_size = chunk_size;
     s_arena_chunk_shift = shift;
     // 1/8 of a chunk (1 MiB of 8 MiB): far-branch veneers and materialized
-    // lazy slow paths. Measured on Steam, ~12% of x64 memory sites
-    // materialize (~85 B each); 1/64 filled within seconds and sent ~320k
-    // blocks to an eager recompile, 1/8 left ~1.8k. Island pages nothing
+    // lazy slow paths. In a large x64 program ~12% of the memory sites
+    // materialize (~85 B each); 1/64 fills within seconds and sends ~320k
+    // blocks to an eager recompile, 1/8 leaves ~1.8k. Island pages nothing
     // writes are never resident. VITREO_JIT_ARENA_ISLAND_DIV overrides.
     usize island_div = 8;
     if (const char* env = switches::core_jit::jit_arena_island_div.read_now()) {

@@ -867,10 +867,10 @@ TEST_F(DeviceThreadingTest, ConcurrentDeferredRecordingMatchesSerial) {
                                 rgba8(0x55, 0x66, 0x77)}));
 }
 
-/// The measured problem the split topology removes (Assassin's Creed Origins: deferred
-/// recording waited behind ExecuteCommandList's ~2 ms holds of the one
-/// lock). Learn L1/L2/L7: deferred contexts record concurrently and Enter
-/// does not block context methods, so recording needs no device lock; an
+/// The contention the split locks remove: with one lock, deferred recording
+/// waits behind ExecuteCommandList, which holds it for ~2 ms (measured).
+/// Learn: deferred contexts record concurrently and Enter does not block
+/// context methods, so recording needs no device lock; an
 /// ExecuteCommandList holds only the immediate context. With the immediate
 /// context parked inside ExecuteCommandList, three deferred contexts record
 /// and finish their lists on three threads; then every list executes and

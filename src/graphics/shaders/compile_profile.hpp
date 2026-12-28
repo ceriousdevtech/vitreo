@@ -40,6 +40,8 @@ enum CacheEvent : u8 {
     MetalRenderMiss,
     SamplerBufferHit,
     SamplerBufferMiss,
+    LibraryStoreHit,   ///< a compiled library read back from disk
+    LibraryStoreMiss,
     kCacheEventCount
 };
 

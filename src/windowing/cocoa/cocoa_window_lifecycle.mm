@@ -178,8 +178,7 @@ VoidResult CocoaBridge::create_window(HWND hwnd, const WindowData& data) {
                             backing:NSBackingStoreBuffered
                               defer:NO];
             doc.bridge = this;
-            doc.allowOffscreenFrame =
-                !guest_rect_intersects_any_monitor(data.rect);
+            doc.allowOffscreenFrame = keeps_guest_place(data.style, data.rect);
             window = doc;
         }
 

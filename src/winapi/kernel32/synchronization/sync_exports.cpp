@@ -154,6 +154,7 @@ bool capture_sync_security(Marshaler& m,GuestAddr attributes,object_access::Desc
     const auto revision=m.read_u8(pointer);
     if(revision.is_err()) {set_last_error(error_codes::ERROR_NOACCESS);return false;}
     if(revision.value()!=1) {set_last_error(sync_access::ERROR_UNKNOWN_REVISION);return false;} // Windows sync_security_probe: ERROR_UNKNOWN_REVISION.
+    out.supplied=true;
     const auto control=m.read_u16(pointer+2);
     if(control.is_err()){set_last_error(error_codes::ERROR_NOACCESS);return false;}
     const bool relative=(control.value()&sync_access::SE_SELF_RELATIVE)!=0;

@@ -359,10 +359,9 @@ void CocoaBridge::translate_scroll_wheel(void* ns_event, MessageQueue& queue) {
                 top->second.fullscreen, screen_x, screen_y)) {
             map_native_mouse_point(win, [event locationInWindow], screen_x, screen_y, false);
         }
-        if (!top->second.fullscreen) {
-            screen_x += top->second.frame.left;
-            screen_y += top->second.frame.top;
-        }
+        const Point origin = guest_client_origin(top_level);
+        screen_x += origin.x;
+        screen_y += origin.y;
 
         const u64 mk = static_cast<u64>(m_mouse_buttons & 0x3)
                      | mouse_modifier_flags(event);

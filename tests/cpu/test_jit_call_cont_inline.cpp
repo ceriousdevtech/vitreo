@@ -517,6 +517,55 @@ TEST_F(JitCallContInlineTest, WriteToContinuationBytesFailsItClosed) {
     EXPECT_EQ(cpu.gpr.rsp, kStack);
 }
 
+// A part that is one JMP begins with the slot of its direct link, and linking
+// rewrites that slot's first word. The part still fails closed when its bytes
+// change: a stub whose jump is patched in place goes to the new target.
+//   outer: call f ; jmp x     f: mov eax,7 ; ret     x: mov edx,1 ; jmp out
+TEST_F(JitCallContInlineTest, WriteToALoneLinkedJumpFailsItClosed) {
+    ContChain chain;
+    LinkOn link;
+    if (!native_call_links() || !JitCompiler::link_edge_enabled(JitCompiler::LinkEdge::JmpRel)) {
+        GTEST_SKIP() << "direct links are disabled";
+    }
+    const GuestAddr f = kCode64 + 0x200, x = kCode64 + 0x300, y = kCode64 + 0x380,
+                    out = kCode64 + 0x400;
+    const std::vector<std::vector<u8>> before_the_jump = {{}, {0x90}, {0x90, 0x66, 0x90}};
+    for (const std::vector<u8>& nops : before_the_jump) {
+        SCOPED_TRACE(nops.size());
+        JitCompiler jit(*m_memory);
+        jit.set_block_cache(m_cache.get());
+        place(jit, f, {0xB8, 0x07, 0x00, 0x00, 0x00, 0xC3});
+        const GuestAddr jump = kCode64 + 5 + nops.size();
+        place(jit, kCode64 + 5, cat({nops, rel5(0xE9, jump, x)}), /*compile=*/false);
+        const u64 parts = JitCompiler::inline_cont_registered_for_test();
+        CompiledBlock* const compiled = place(jit, kCode64, rel5(0xE8, kCode64, f));
+        ASSERT_NE(compiled, nullptr);
+        CompiledBlock outer = *compiled;  // the next compile reuses the object
+        ASSERT_EQ(JitCompiler::inline_cont_registered_for_test(), parts + 1);
+        const auto run = [&] {
+            jit.invalidate_return_predictors_for_test();
+            CpuState cpu = cpu64(0);
+            cpu.gpr.rsp = kStack;
+            cpu.gpr.rdx = 0x1234;
+            EXPECT_EQ(execute_like_dispatcher(jit, outer, cpu), JitExecResult::Continue);
+            return cpu;
+        };
+        EXPECT_EQ(run().rip, x);
+        place(jit, x, cat({{0xBA, 1, 0, 0, 0}, rel5(0xE9, x + 5, out)}));
+        CpuState cpu = run();
+        EXPECT_EQ(cpu.gpr.rdx, 1u) << "the jump was not linked to its target";
+        EXPECT_EQ(cpu.rip, out);
+
+        place(jit, jump, rel5(0xE9, jump, y), /*compile=*/false);
+        (void)JitCompiler::unlink_written_for_test(jump + 1, 4);
+        cpu = run();
+        EXPECT_EQ(cpu.gpr.rdx, 0x1234u) << "the stale jump ran";
+        EXPECT_EQ(cpu.rip, kCode64 + 5);
+        (void)JitCompiler::unlink_written_for_test(kCode64, 0x1000);
+        m_cache->invalidate_range(kCode64, 0x1000);
+    }
+}
+
 // A link-generation bump (lost write history) fails every inline
 // continuation closed.
 TEST_F(JitCallContInlineTest, LinkGenerationBumpFailsContinuationsClosed) {
@@ -559,12 +608,14 @@ TEST_F(JitCallContInlineTest, WriteToAPartKeepsJccEdgesIntoOtherCode) {
     jit.set_block_cache(m_cache.get());
     const GuestAddr written = kCode64 + 0x200, other = kCode64 + 0x300,
                     out = kCode64 + 0x400;
-    // test ecx,ecx ; jne target ; inc rdx ; jmp out
+    // test ecx,ecx ; jne target ; lea rdx,[rdx+1] ; jmp out: the flags live on
+    // past the block, so the taken edge has no record to make on the way.
     const auto branch_to = [&](GuestAddr at, GuestAddr target) {
         const u32 d = static_cast<u32>(target - (at + 8));
         return cat({{0x85, 0xC9, 0x0F, 0x85, static_cast<u8>(d), static_cast<u8>(d >> 8),
-                     static_cast<u8>(d >> 16), static_cast<u8>(d >> 24), 0x48, 0xFF, 0xC2},
-                    rel5(0xE9, at + 11, out)});
+                     static_cast<u8>(d >> 16), static_cast<u8>(d >> 24),
+                     0x48, 0x8D, 0x52, 0x01},
+                    rel5(0xE9, at + 12, out)});
     };
     const auto undos = [] { return JitCompiler::cold_residency_stats().retarget_undos; };
     place(jit, written, cat({{0xFF, 0xC3}, rel5(0xE9, written + 2, out)}));

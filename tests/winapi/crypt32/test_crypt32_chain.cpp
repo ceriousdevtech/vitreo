@@ -298,11 +298,11 @@ TEST_F(Crypt32FullTest, CertVerifyChainPolicyAuthenticodeReportsChainingForParti
 
 // Learn CertCloseStore: without CERT_CLOSE_STORE_FORCE_FLAG the store stays
 // open until the contexts taken from it are freed, and a context's hCertStore
-// stays usable. Chromium's Windows verifier closes its memory store right after
-// adding the server's certificates and passes the leaf's hCertStore as the
+// stays usable. A browser engine's verifier may close its memory store right
+// after adding the server's certificates and pass the leaf's hCertStore as the
 // additional store (crypt32_ssl_chain_probe CSC_CLOSE_STORE: Windows builds the
-// full chain). Erasing the store at the close left a partial chain, which
-// Battle.net's login page reported as ERR_CERT_AUTHORITY_INVALID.
+// full chain). Erasing the store at the close leaves a partial chain, which
+// such a verifier reports as an unknown certificate authority.
 TEST_F(Crypt32FullTest, ClosedStoreStaysReachableThroughItsCertificateContexts) {
     const GuestAddr stack = m_cpu.sp();
     const u32 roots = m_mgr->cert_open_store();

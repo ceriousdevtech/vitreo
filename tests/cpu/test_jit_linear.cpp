@@ -307,11 +307,34 @@ TEST(JitFlagRecoveryTest, PublicationRejectsDescriptorsTheHandlerCannotUse) {
     bad_op.flag_op = 0xFE;
     EXPECT_FALSE(publish_with(bad_op)) << "flag op byte out of range";
 
-    // Only 32 and 64 are meaningful widths; anything else would silently
-    // truncate the rebuilt record to the wrong operand size.
-    JitFlagRecovery bad_width = good;
-    bad_width.width = 16;
-    EXPECT_FALSE(publish_with(bad_width)) << "width neither 32 nor 64";
+    // The x86 operand sizes are the meaningful widths; anything else would
+    // silently truncate the rebuilt record to the wrong size.
+    for (const u8 width : {u8{0}, u8{1}, u8{24}, u8{63}, u8{65}}) {
+        JitFlagRecovery bad_width = good;
+        bad_width.width = width;
+        EXPECT_FALSE(publish_with(bad_width)) << "width " << unsigned(width);
+    }
+
+    // R9 has no high byte, and X29 is out of range with the modifier as well.
+    for (const u8 reg : {u8{JitFlagRecovery::kHighByte | (JitFlagRecovery::kCpuStateGpr + 9)},
+                         u8{JitFlagRecovery::kHighByte | 29}, u8{0x62}}) {
+        JitFlagRecovery bad_high = good;
+        bad_high.src_reg = reg;
+        EXPECT_FALSE(publish_with(bad_high)) << "register code " << unsigned(reg);
+    }
+
+    // The result goes where a stored first operand would be read from.
+    JitFlagRecovery bad_stored = good;
+    bad_stored.mode = JitFlagRecovery::RecomputeDst;
+    bad_stored.dst_reg = JitFlagRecovery::kStored;
+    bad_stored.dst_imm = 0;
+    EXPECT_FALSE(publish_with(bad_stored)) << "recompute from a stored operand";
+
+    // And redoing an operation is defined for a few of them only.
+    JitFlagRecovery bad_redo = good;
+    bad_redo.mode = JitFlagRecovery::RecomputeDst;
+    bad_redo.flag_op = static_cast<u8>(CpuState::FlagOp::Shl32);
+    EXPECT_FALSE(publish_with(bad_redo)) << "recompute a shift";
 
     ASSERT_TRUE(publish_with(good));
 
@@ -326,6 +349,58 @@ TEST(JitFlagRecoveryTest, PublicationRejectsDescriptorsTheHandlerCannotUse) {
     EXPECT_EQ(recovered.flags.width, 32u);
 
     retire_jit_rip_range(base, base + size);
+}
+
+// The record a descriptor makes, for every way to name an operand: the one the
+// definition would have published, whatever else is in the registers.
+TEST(JitFlagRecoveryTest, RebuildTakesOperandsFromEveryHome) {
+    using F = CpuState::FlagOp;
+    constexpr u64 kSrcSlot = 0x1122334455667788ull, kDstSlot = 0x99AABBCCDDEEFF00ull;
+    const auto rebuilt = [&](JitFlagRecovery fr, u64 src, u64 dst) {
+        CpuState cpu;
+        cpu.flag_src = kSrcSlot;
+        cpu.flag_dst = kDstSlot;
+        cpu.cf_overlay = cpu.of_overlay = 1;
+        EXPECT_TRUE(jit_rebuild_flag_record(fr, src, dst, cpu));
+        EXPECT_EQ(static_cast<u8>(cpu.flag_op), fr.flag_op);
+        EXPECT_EQ(cpu.cf_overlay, 0);
+        EXPECT_EQ(cpu.of_overlay, 0);
+        return std::pair<u64, u64>{cpu.flag_src, cpu.flag_dst};
+    };
+    const auto make = [](F op, u8 width, u8 src, u8 dst,
+                         u8 mode = JitFlagRecovery::DirectDst) {
+        JitFlagRecovery fr{};
+        fr.flag_op = static_cast<u8>(op);
+        fr.width = width;
+        fr.src_reg = src;
+        fr.dst_reg = dst;
+        fr.mode = mode;
+        return fr;
+    };
+    using P = std::pair<u64, u64>;
+    constexpr u8 kStored = JitFlagRecovery::kStored;
+    constexpr u8 kHigh = JitFlagRecovery::kHighByte;
+    // Registers at the record's width, and the high byte of one.
+    EXPECT_EQ(rebuilt(make(F::Add8, 8, 23, 24), 0xABCD, 0x1234), P(0xCD, 0x34));
+    EXPECT_EQ(rebuilt(make(F::Add8, 8, kHigh | 23, 24), 0xABCD, 0x1234), P(0xAB, 0x34));
+    EXPECT_EQ(rebuilt(make(F::Sub16, 16, 23, 24), 0xF1234, 0xF5678), P(0x1234, 0x5678));
+    // Stored operands, at the width and whole.
+    EXPECT_EQ(rebuilt(make(F::Add16, 16, kStored, 24), 0, 0x5678), P(0x7788, 0x5678));
+    EXPECT_EQ(rebuilt(make(F::Add64, 64, kStored, kStored), 1, 2), P(kSrcSlot, kDstSlot));
+    EXPECT_EQ(rebuilt(make(F::Sbb32, 32, JitFlagRecovery::kStoredWhole, 24), 0,
+                      0xF00000005ull), P(kSrcSlot, 5));
+    // A shift's count above the result.
+    JitFlagRecovery shift = make(F::Shl8, 8, 23, 24);
+    shift.dst_imm = u64{3} << 32;
+    EXPECT_EQ(rebuilt(shift, 0xF81, 0xF08), P(0x81, 0x300000008ull));
+    // A redone operation, with a stored source and with both at hand.
+    constexpr u8 kRedo = JitFlagRecovery::RecomputeDst;
+    EXPECT_EQ(rebuilt(make(F::Sub8, 8, kStored, 24, kRedo), 0, 0x5587), P(0x88, 0xFF));
+    EXPECT_EQ(rebuilt(make(F::Xor16, 16, 23, 24, kRedo), 0xF0F0F, 0xA00FF), P(0x0F0F, 0x0FF0));
+    EXPECT_EQ(rebuilt(make(F::Imul32, 32, 23, 24, kRedo), 0xFFFFFFFFull, 7),
+              P(static_cast<u64>(-7), static_cast<u64>(-7) & 0xFFFFFFFFull));
+    EXPECT_EQ(rebuilt(make(F::Imul64, 64, 23, 24, kRedo), static_cast<u64>(-3), u64{1} << 63),
+              P(1, u64{1} << 63));
 }
 
 // An ordinary site carries no descriptor, and `active()` must be false for it.

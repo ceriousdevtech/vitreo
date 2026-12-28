@@ -498,6 +498,10 @@ void User32ExtManager::window_destroyed(windowing::HWND hwnd) {
         m_window_regions.erase(hwnd);
         m_touch_windows.erase(hwnd);
     }
+    {
+        std::lock_guard lock(m_activation_mutex);
+        m_activation_delivered.erase(hwnd);
+    }
     drop_window_props(hwnd);
     window_menus_destroyed(hwnd);
     if (m_msgsend_mgr != nullptr) m_msgsend_mgr->control_destroyed(hwnd);

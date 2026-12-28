@@ -26,6 +26,7 @@
 #include "winapi/kernel32/process/process.hpp"
 #include "winapi/kernel32/memory/virtual_query.hpp"
 #include "winapi/system/ntdll/thread/thread.hpp"
+#include "winapi/common/timer_resolution.hpp"
 #include "winapi/core/marshaler.hpp"
 #include "core/memory/guest_memory.hpp"
 #include "ipc/ipc_gate.hpp"
@@ -1119,9 +1120,8 @@ void Kernel32ExtManager::impl_GetProcessWorkingSetSizeEx(Marshaler& m) {
     //        nf-memoryapi-getprocessworkingsetsizeex
     // Windows documents default limits of 50 and 345 guest pages. They are
     // soft limits unless the corresponding HARDWS enable flag is selected.
-    constexpr u64 guest_page_size = 4096;
-    constexpr u64 default_minimum = 50 * guest_page_size;
-    constexpr u64 default_maximum = 345 * guest_page_size;
+    constexpr u64 default_minimum = kDefaultMinimumWorkingSet;
+    constexpr u64 default_maximum = kDefaultMaximumWorkingSet;
     constexpr u32 QUOTA_LIMITS_HARDWS_MIN_DISABLE = 0x00000002;
     constexpr u32 QUOTA_LIMITS_HARDWS_MAX_DISABLE = 0x00000008;
     constexpr u32 PROCESS_QUERY_INFORMATION = 0x00000400;
@@ -1186,9 +1186,8 @@ void Kernel32ExtManager::impl_GetProcessWorkingSetSizeEx(Marshaler& m) {
 void Kernel32ExtManager::impl_GetProcessWorkingSetSize(Marshaler& m) {
     // BOOL GetProcessWorkingSetSize(HANDLE, PSIZE_T, PSIZE_T)
     // Same contract as Ex without the flags out-parameter.
-    constexpr u64 guest_page_size = 4096;
-    constexpr u64 default_minimum = 50 * guest_page_size;
-    constexpr u64 default_maximum = 345 * guest_page_size;
+    constexpr u64 default_minimum = kDefaultMinimumWorkingSet;
+    constexpr u64 default_maximum = kDefaultMaximumWorkingSet;
     constexpr u32 PROCESS_QUERY_INFORMATION = 0x00000400;
     constexpr u32 PROCESS_QUERY_LIMITED_INFORMATION = 0x00001000;
 
@@ -1496,9 +1495,13 @@ void Kernel32ExtManager::impl_SetProcessInformation(Marshaler& m) {
         if (!self || m_thread_manager == nullptr) {
             return remote_unimplemented("ProcessPowerThrottling");
         }
-        // IGNORE_TIMER_RESOLUTION only releases the system from honouring
-        // timer-resolution requests ("no longer guaranteed"); keeping them
-        // honoured is within it. The SDK names no flag for 0x2.
+        timer_resolution_set_requests(
+            (control & PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION) == 0
+                ? TimerRequests::SystemManaged
+            : (state & PROCESS_POWER_THROTTLING_IGNORE_TIMER_RESOLUTION) != 0
+                ? TimerRequests::Ignored
+                : TimerRequests::Honored);
+        // The SDK names no flag for 0x2.
         if ((control & 0x2u) != 0) {
             static std::atomic<bool> reported{false};
             if (!reported.exchange(true)) {

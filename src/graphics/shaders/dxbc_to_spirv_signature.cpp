@@ -842,7 +842,7 @@ bool DxbcTranslator::declare_signature_output(
         // its own (fused multiply-adds, reassociation under Relaxed), so
         // without [[invariant]] + preserveInvariance the two passes
         // round differently and the second pass loses whole 32x32 tiles
-        // and rows of pixels (UE4 base pass after its depth prepass).
+        // and rows of pixels.
         // The frontends compile every rasterizing vertex function with
         // preserveInvariance.
         m_builder.emit_decorate(var_id, SpvDecoration::Invariant);

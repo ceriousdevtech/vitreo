@@ -2,8 +2,7 @@
 /// @file d3d11_object_storage.cpp
 /// @brief The guest storage arena the D3D11 interfaces live in: the vtable
 ///        layout and its compile-time disjointness check, ensure_storage, and
-///        the object arena's growth, allocation and free list. Split out of
-///        d3d11.cpp as verbatim code motion.
+///        the object arena's growth, allocation and free list.
 #include "winapi/graphics/d3d11/d3d11.hpp"
 #include "winapi/core/guest_com.hpp"
 #include "winapi/graphics/d3d11/d3d11_caps_log.hpp"
@@ -51,7 +50,7 @@ namespace {
 // slots it holds. A vtable written past the next one's offset overwrites that
 // neighbour's first slots with its own thunks: the guest then calls, say,
 // ID3D11Fence::QueryInterface and lands in a query method. Raising a count
-// (as the `1` interfaces did) must therefore move the table, and this check
+// (for a newer interface version) must therefore move the table, and this check
 // says so at compile time instead of at the first guest call. Slots are sized
 // for a 64-bit guest, the larger pointer.
 struct VtableSpan {
@@ -76,14 +75,12 @@ constexpr usize kVtableDevice = 0x0, kVtableContext = 0x300,
                 kVtableGeometryShader = 0x1880, kVtableDxgiSurface = 0x1900,
                 kVtableDeviceContextState = 0x1980,
                 kVtableHullShader = 0x1A00, kVtableDomainShader = 0x1A80,
-                // The command list used to sit where a 64-bit table ran into
-                // its neighbour (0x10E0, 8 slots, into the swap chain at
-                // 0x1100), as did a video-device table at 0x1680 (20 slots,
-                // into the compute shader at 0x1700). Whichever was written
-                // second replaced the other's slots.
+                // A table must not run into its neighbour: whichever is written
+                // second would replace the other's slots. A 64-bit table takes
+                // 8 bytes a slot.
                 kVtableCommandList = 0x1B00,
-                // IDXGISwapChain4 is 41 slots (0x148 bytes), which no longer
-                // fits the 0x1100..0x1200 gap the IDXGISwapChain1 table had.
+                // IDXGISwapChain4 is 41 slots (0x148 bytes), which does not
+                // fit a gap of 0x100 bytes.
                 kVtableSwapChain = 0x1C80,
                 kVtableSwapChainMedia = 0x1E00,
                 kVtableMultithread = 0x1E80, kVtableClassLinkage = 0x1F00,
@@ -353,9 +350,9 @@ bool D3D11Manager::ensure_storage() {
 bool D3D11Manager::grow_object_storage() {
     // A D3D11 interface pointer is just an address holding a vtable pointer,
     // and nothing keys off which chunk it came from, so the arena does not
-    // have to be contiguous. One fixed chunk caps the process at a few
-    // thousand live objects; UE5 allocates a uniform buffer per material
-    // per frame-graph pass and blows through that during start-up, which
+    // have to be contiguous. One fixed chunk would cap the process at a few
+    // thousand live objects; a renderer that allocates a uniform buffer per
+    // material per frame-graph pass exceeds that during start-up, which
     // surfaces to the guest as E_OUTOFMEMORY from CreateBuffer.
     for (GuestAddr minimum = m_region_end; minimum != 0;) {
         const GuestAddr base = m_memory.find_free_gap(minimum, STORAGE_SIZE);
@@ -407,10 +404,9 @@ GuestAddr D3D11Manager::allocate_object(GuestAddr vtable) {
     // Objects are created and freed on any thread; the arena's free list and
     // bump pointer are one leaf section.
     std::unique_lock arena(m_arena_lock);
-    // A slot is freed by more than one path. A second free used to push the
-    // same address again, so the next two creations both received it and the
-    // second one's descriptor never replaced the first. Skip those duplicates,
-    // and never revive an address that still names a live object.
+    // A slot is freed by more than one path. With one address on the list twice,
+    // the next two creations would both receive it, so free_object files an
+    // address once and this loop skips one that still names a live object.
     while (!m_free_objects.empty()) {
         address = m_free_objects.back();
         m_free_objects.pop_back();

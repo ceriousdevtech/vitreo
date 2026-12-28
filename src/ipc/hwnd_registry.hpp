@@ -217,6 +217,8 @@ struct HwndRegistryAttributes {
     bool unicode{true};
     /// The owner declares itself a game to macOS (platform::guest_is_game).
     bool game{false};
+    /// The owner hides the pointer over its windows (pointer_told_hidden).
+    bool pointer_hidden{false};
 };
 
 /// Publish @p hwnd's attributes (owner process). No-op when the HWND has no
@@ -225,6 +227,8 @@ void hwnd_registry_set_attributes(u32 hwnd, const HwndRegistryAttributes& attrib
 /// The attributes the owner last published; nullopt when the window is not
 /// published, its owner is dead, or it never published any.
 [[nodiscard]] std::optional<HwndRegistryAttributes> hwnd_registry_attributes(u32 hwnd);
+/// Changes pointer_hidden alone and tells every process that watches the scene.
+void hwnd_registry_set_pointer_hidden(u32 hwnd, bool hidden);
 
 /// A published window's class name and title (UTF-8), which GetClassName and
 /// GetWindowText answer for a window of another process.

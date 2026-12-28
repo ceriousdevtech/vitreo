@@ -288,7 +288,7 @@ public:
                                                     desc.size))
                            value:0];
                 [blit endEncoding];
-                [commands commit];
+                MetalSubmitQueue::instance().commit_unordered((__bridge void*)commands);
             }
         }
         if (heap != nil) m_heap = (__bridge_retained void*)heap;
@@ -335,6 +335,8 @@ private:
     /// Untracked: no command buffer committed apart would be waited for, so
     /// the fill is recorded on the submit stream between two barriers.
     void record_zero_fill(void* buffer, bool stages) const {
+        // No fence of the guest orders the fill before the heap's first use.
+        const MetalSubmitQueue::UnorderedScope unordered;
         auto& stream = MetalSubmitQueue::instance();
         const usize bytes = static_cast<usize>(m_size);
         if (stages) {

@@ -63,6 +63,9 @@ u32 FileManager::nt_read_file_impl(Handle handle, GuestAddr buffer_addr, u32 len
         if (!ep || !ep->state || !ep->readable) {
             return 0xC0000008; // STATUS_INVALID_HANDLE
         }
+        if (!read_buffer_writable(buffer_addr, length)) {
+            return 0xC0000005; // STATUS_ACCESS_VIOLATION
+        }
 
         std::lock_guard<std::mutex> lock(ep->state->mutex);
         usize avail = pipe_available_locked(*ep->state);
@@ -115,7 +118,7 @@ u32 FileManager::nt_read_file_impl(Handle handle, GuestAddr buffer_addr, u32 len
     };
 
     // Zero-copy path: read directly into guest memory via host pointer
-    Byte* guest_host_ptr = m_memory->host_ptr_mut(buffer_addr, length);
+    Byte* guest_host_ptr = m_memory->host_ptr_store(buffer_addr, length);
     if (guest_host_ptr) {
         auto result = read(std::span<u8>(reinterpret_cast<u8*>(guest_host_ptr), length),
                            move_pointer);
@@ -130,9 +133,16 @@ u32 FileManager::nt_read_file_impl(Handle handle, GuestAddr buffer_addr, u32 len
         return 0x00000000; // STATUS_SUCCESS
     }
 
-    // Fallback for cross-region buffers
-    std::vector<u8> host_buf(length);
-    auto result = read(std::span<u8>(host_buf), move_pointer);
+    if (!read_buffer_writable(buffer_addr, length)) {
+        // An empty read tells whether the handle may read at all.
+        return m_vfs.read(vfs_handle, std::span<u8>{}).is_err()
+            ? 0xC0000022u  // STATUS_ACCESS_DENIED
+            : 0xC0000005u; // STATUS_ACCESS_VIOLATION
+    }
+
+    // The buffer runs over several mappings (see read_file_impl).
+    const auto host_buf = std::make_unique_for_overwrite<u8[]>(length);
+    auto result = read(std::span<u8>(host_buf.get(), length), move_pointer);
     if (result.is_err()) {
         return 0xC0000022; // STATUS_ACCESS_DENIED
     }
@@ -140,12 +150,12 @@ u32 FileManager::nt_read_file_impl(Handle handle, GuestAddr buffer_addr, u32 len
     usize n = result.value();
     if (n > 0) {
         auto wr = m_memory->write_bytes(buffer_addr,
-                                        reinterpret_cast<const Byte*>(host_buf.data()), n);
+                                        reinterpret_cast<const Byte*>(host_buf.get()), n);
         if (wr.is_err()) {
-            return 0xC0000022; // STATUS_ACCESS_DENIED
+            return 0xC0000005; // STATUS_ACCESS_VIOLATION
         }
     }
-    debug::read_sha1_update(handle, host_buf.data(), n);
+    debug::read_sha1_update(handle, host_buf.get(), n);
 
     bytes_read = static_cast<u32>(n);
     if (bytes_read == 0 && length > 0) {

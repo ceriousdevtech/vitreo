@@ -74,9 +74,15 @@ TEST_F(D3D9ManagerTest, ClipStatusRejectsNullPointer) {
               D3DERR_INVALIDCALL);
 }
 
-TEST_F(D3D9ManagerTest, GetLightNeverSetReturnsLearnDefaults) {
+TEST_F(D3D9ManagerTest, LightEnableGivesTheLightLearnsDefaults) {
     // Learn LightEnable table: directional, Diffuse=(1,1,1,0), Direction=(0,0,1).
+    // Before it, the index has no light (measured,
+    // tools/oracle_probe/d3d9_state_block_contract_probe.expected).
     const auto [factory, device] = create_device();
+    EXPECT_EQ(invoke(D3D9InterfaceId::Device, 52,
+                     {device, 0, static_cast<u32>(SCRATCH_ADDR)}),
+              D3DERR_INVALIDCALL);
+    EXPECT_EQ(invoke(D3D9InterfaceId::Device, 53, {device, 0, 1}), D3D_OK);
     EXPECT_EQ(invoke(D3D9InterfaceId::Device, 52,
                      {device, 0, static_cast<u32>(SCRATCH_ADDR)}),
               D3D_OK);
@@ -152,7 +158,7 @@ TEST_F(D3D9ManagerTest, LightEnableNeverSetCreatesLearnDefault) {
     EXPECT_EQ(invoke(D3D9InterfaceId::Device, 54,
                      {device, 3, static_cast<u32>(SCRATCH_ADDR)}),
               D3D_OK);
-    EXPECT_EQ(memory_.read_u32(SCRATCH_ADDR).value(), 1u);
+    EXPECT_EQ(memory_.read_u32(SCRATCH_ADDR).value(), 128u);  // Measured.
 
     EXPECT_EQ(invoke(D3D9InterfaceId::Device, 52,
                      {device, 3, static_cast<u32>(SCRATCH_ADDR + 0x100)}),

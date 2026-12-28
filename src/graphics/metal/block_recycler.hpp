@@ -40,6 +40,7 @@
 #include <array>
 #include <atomic>
 #include <cstddef>
+#include <memory>
 #include <mutex>
 #include <new>
 #include <vector>
@@ -170,16 +171,24 @@ private:
             State& s = stripes()[stripe_of_this_thread()];
             std::lock_guard<SpinRwLock> lock(s.mu);
             s.reused += reused;
+            t_stash = nullptr;
             stash_ended() = true;
         }
     };
     /// Null once the thread's destructors have run it down: a container they
     /// destroy later still frees its blocks.
     static Stash* own_stash() noexcept {
-        if (stash_ended()) return nullptr;
-        thread_local Stash stash;
-        return &stash;
+        Stash* const stash = t_stash;
+        return stash != nullptr ? stash : make_stash();
     }
+    [[gnu::noinline]] static Stash* make_stash() noexcept {
+        if (stash_ended()) return nullptr;
+        thread_local const std::unique_ptr<Stash> stash{new (std::nothrow) Stash};
+        return t_stash = stash.get();
+    }
+    /// The thread's stash once made. Only a pointer: each file that includes
+    /// this header adds the storage of a thread-local to every thread.
+    static inline constinit thread_local Stash* t_stash = nullptr;
     static bool& stash_ended() noexcept {
         thread_local bool ended = false;
         return ended;

@@ -23,6 +23,7 @@
 
 #include <gtest/gtest.h>
 
+#include <mach/mach.h>
 #include <algorithm>
 #include <array>
 #include <atomic>
@@ -175,6 +176,60 @@ TEST(D3D12FrontendLock, NestedOwnerRestoresExclusionAndUnsupportedHoldsStayClose
     lock.unlock(); lock.unlock();
     EXPECT_EQ(recorder.wait_for(2s), std::future_status::ready);
     recorder.get();
+}
+
+TEST(D3D12FrontendLock, ATriedHoldIsRefusedRatherThanWaitedFor) {
+    using namespace std::chrono_literals;
+    using Mode = FrontendRwLock::Mode;
+    FrontendRwLock lock;
+    for (const Mode mode : {Mode::Recording, Mode::Shared}) {
+        const FrontendRwLock::Brief hold = lock.try_lock_shared(mode);
+        ASSERT_TRUE(hold);
+        EXPECT_EQ(lock.depth(), 1u);
+        EXPECT_EQ(lock.mode(), mode);
+        EXPECT_FALSE(lock.try_lock_shared(mode)) << "a thread with a hold";
+        // It keeps a writer out until it is given up.
+        auto writer = std::async(std::launch::async, [&] {
+            (void)lock.lock(Mode::Exclusive);
+            lock.unlock();
+        });
+        EXPECT_EQ(writer.wait_for(20ms), std::future_status::timeout);
+        lock.unlock_shared(hold);
+        EXPECT_EQ(lock.depth(), 0u);
+        EXPECT_EQ(writer.wait_for(2s), std::future_status::ready);
+    }
+    // With a writer in, only its recording window admits, and only recorders.
+    (void)lock.lock(Mode::Exclusive);
+    const auto admitted = [&](Mode mode) {
+        return std::async(std::launch::async, [&lock, mode] {
+            const FrontendRwLock::Brief hold = lock.try_lock_shared(mode);
+            if (hold) lock.unlock_shared(hold);
+            return static_cast<bool>(hold);
+        }).get();
+    };
+    EXPECT_FALSE(admitted(Mode::Recording));
+    EXPECT_FALSE(admitted(Mode::Shared));
+    EXPECT_TRUE(lock.begin_recording_window());
+    EXPECT_TRUE(admitted(Mode::Recording));
+    EXPECT_FALSE(admitted(Mode::Shared));
+    lock.end_recording_window();
+    EXPECT_FALSE(admitted(Mode::Recording));
+    lock.unlock();
+    EXPECT_TRUE(admitted(Mode::Shared));
+    // A thread inside one frontend goes the way that waits into another.
+    FrontendRwLock other;
+    (void)other.lock(Mode::Shared);
+    EXPECT_FALSE(lock.try_lock_shared(Mode::Shared));
+    other.unlock();
+    // A nested exclusive request upgrades the hold; giving it up still works.
+    const FrontendRwLock::Brief hold = lock.try_lock_shared(Mode::Recording);
+    ASSERT_TRUE(hold);
+    (void)lock.lock(Mode::Exclusive);
+    lock.unlock();
+    EXPECT_EQ(lock.mode(), Mode::Exclusive);
+    lock.unlock_shared(hold);
+    EXPECT_EQ(lock.depth(), 0u);
+    EXPECT_TRUE(admitted(Mode::Shared));
 }
 
 constexpr GuestAddr kRegion = 0x100000;
@@ -593,12 +648,12 @@ protected:
                                                pso->compute_pipeline->valid()
                                          : true;
         out.digest = pso->cache_digest;
-        out.vs = pso->vs.msl;
-        out.ps = pso->ps.msl;
-        out.cs = pso->cs.msl;
-        out.threads[0] = pso->cs.threads_x;
-        out.threads[1] = pso->cs.threads_y;
-        out.threads[2] = pso->cs.threads_z;
+        out.vs = pso->vs->msl;
+        out.ps = pso->ps->msl;
+        out.cs = pso->cs->msl;
+        out.threads[0] = pso->cs->threads_x;
+        out.threads[1] = pso->cs->threads_y;
+        out.threads[2] = pso->cs->threads_z;
         return out;
     }
 
@@ -678,6 +733,79 @@ TEST_F(D3D12ConcurrentPsoTest, ConcurrentBuildsMatchSerialBuilds) {
     all.insert(all.end(), serial_graphics.begin(), serial_graphics.end());
     std::sort(all.begin(), all.end());
     EXPECT_EQ(std::adjacent_find(all.begin(), all.end()), all.end());
+}
+
+// A pipeline creation, and every call of a pipeline library, runs beside what
+// records and replays: none of them waits for a shared hold to end. Two threads
+// that load one name get one object.
+TEST_F(D3D12ConcurrentPsoTest, CreationsAndLibraryCallsRunBesideASharedHold) {
+    using namespace std::chrono_literals;
+    Frame main = h->frame(0);
+    const GuestAddr library =
+        h->made(main, h->com(main, h->device, DeviceSlot::CreatePipelineLibrary,
+                             {0, 0, h->iid(main, IID_ID3D12PIPELINELIBRARY), main.out()}));
+    ASSERT_NE(library, 0u);
+    const Groups groups{static_cast<u32>(std::random_device{}())};
+    std::vector<std::vector<u8>> shaders;
+    for (u32 i = 0; i <= kThreads; ++i) {
+        const auto [x, y] = groups.of(i);
+        shaders.push_back(cs_with_group(x, y));
+        ASSERT_FALSE(shaders.back().empty());
+    }
+    const auto put_name = [&](Frame& f, u16 unit) {
+        (void)h->memory.write_u16(f.names() + 0x80, unit);
+        (void)h->memory.write_u16(f.names() + 0x82, 0);
+        return f.names() + 0x80;
+    };
+    // One all threads load, whose pipeline is gone: its first load makes one.
+    const GuestAddr stored = create_compute(main, shaders[kThreads]);
+    ASSERT_NE(stored, 0u);
+    ASSERT_EQ(h->com(main, library, PipelineLibrarySlot::StorePipeline,
+                     {put_name(main, u'!'), stored}),
+              S_OK);
+    ASSERT_EQ(h->com(main, stored, PipelineStateSlot::Release, {}), 0u);
+
+    std::array<GuestAddr, kThreads> made{}, loaded{}, common{};
+    std::array<std::future<void>, kThreads> work;
+    auto shared = std::make_unique<FrontendLock>(h->manager->frontend(),
+                                                 FrontendRwLock::Mode::Shared);
+    for (usize t = 0; t < kThreads; ++t) {
+        work[t] = std::async(std::launch::async, [&, t] {
+            Frame f = h->frame(1 + t);
+            const auto load = [&](u16 name) {
+                return h->made(f, h->com(f, library, PipelineLibrarySlot::LoadComputePipeline,
+                                         {put_name(f, name), f.desc(),
+                                          h->iid(f, IID_ID3D12PIPELINESTATE), f.out()}));
+            };
+            const u16 own = static_cast<u16>(u'a' + t);
+            made[t] = create_compute(f, shaders[t]);
+            EXPECT_EQ(h->com(f, library, PipelineLibrarySlot::StorePipeline,
+                             {put_name(f, own), made[t]}),
+                      S_OK);
+            loaded[t] = load(own);
+            EXPECT_NE(create_graphics(f, static_cast<u32>(t)), 0u);
+            EXPECT_GT(h->com(f, library, PipelineLibrarySlot::GetSerializedSize, {}), 0u);
+            (void)create_compute(f, shaders[kThreads]);  // leaves its description
+            common[t] = load(u'!');
+        });
+    }
+    const auto deadline = std::chrono::steady_clock::now() + 60s;
+    bool beside = true;
+    for (auto& one : work) beside &= one.wait_until(deadline) == std::future_status::ready;
+    EXPECT_TRUE(beside) << "a call waited for the shared hold";
+    shared.reset();
+    for (auto& one : work) one.get();
+    for (usize t = 0; t < kThreads; ++t) {
+        EXPECT_NE(made[t], 0u) << t;
+        EXPECT_EQ(loaded[t], made[t]) << t;
+        EXPECT_NE(common[t], 0u) << t;
+        EXPECT_EQ(common[t], common[0]) << t;
+        const Built b = built(made[t]);
+        EXPECT_TRUE(b.live && b.backend_valid) << t;
+        const auto [x, y] = groups.of(static_cast<u32>(t));
+        EXPECT_EQ(b.threads[0], x) << t;
+        EXPECT_EQ(b.threads[1], y) << t;
+    }
 }
 
 // Builds outside the frontend lock overlap: kThreads distinct compute
@@ -863,7 +991,7 @@ TEST_F(D3D12ConcurrentPsoTest, ReentrantHolderBuildsUnderTheLock) {
 }
 
 // Pipelines keep their MSL compressed and shared: identical text is one
-// block, every read gives the exact text back, and text LZ4 cannot shrink
+// block, every read gives the exact text back, and text that does not shrink
 // round-trips too.
 TEST(D3D12SharedText, CompressedTextRoundTripsAndIsShared) {
     std::string msl;
@@ -1047,6 +1175,41 @@ TEST_F(D3D12DescriptorHeap, ASyncBesideWritersCopiesWholeRecordsAndMissesNone) {
     for (u32 slot = 0; slot < kSlots; ++slot) {
         ASSERT_EQ(seen[slot].resource_serial, kRounds - 1) << slot;
     }
+}
+
+// Programs make one heap of a million slots and write some of them.
+TEST(D3D12DescriptorRecords, SlotsOfAHeapTakeMemoryOnceTheyAreWritten) {
+    const auto footprint = [] {
+        task_vm_info_data_t info{};
+        mach_msg_type_number_t count = TASK_VM_INFO_COUNT;
+        EXPECT_EQ(task_info(mach_task_self(), TASK_VM_INFO, reinterpret_cast<task_info_t>(&info), &count),
+                  KERN_SUCCESS);
+        return static_cast<double>(info.phys_footprint) / 1e6;
+    };
+    constexpr usize kSlots = 1000000;
+    const double before = footprint();
+    DescriptorHeap heap;
+    heap.set_slot_count(kSlots);
+    const double made = footprint();
+    ASSERT_EQ(heap.records.size(), kSlots);
+    Descriptor view;
+    view.type = DescriptorType::Srv;
+    view.resource = 0x1000;
+    for (usize slot = 0; slot < 1000; ++slot) heap.write(&heap.records[slot], view);
+    heap.write(&heap.records[kSlots - 1], view);
+    const double some = footprint();
+    std::printf("[descriptors] %zu slots: %.1f MB, with 1001 written %.1f MB, all would be %.1f MB\n",
+                kSlots, made - before, some - before, kSlots * sizeof(Descriptor) / 1e6);
+    EXPECT_LT(some - before, 10.0);
+    // An unwritten record reads as an empty one.
+    const Descriptor& unwritten = heap.records[5000];
+    EXPECT_EQ(unwritten.type, DescriptorType::None);
+    EXPECT_EQ(unwritten.resource, 0u);
+    EXPECT_FALSE(static_cast<bool>(unwritten.prepared_texture));
+    static const Descriptor empty{};
+    EXPECT_EQ(std::memcmp(&unwritten, &empty, sizeof(Descriptor)), 0);
+    EXPECT_EQ(heap.slot_group(0).writes.load(), 64u);
+    EXPECT_EQ(heap.slot_group(5000).writes.load(), 0u);
 }
 
 TEST_F(D3D12DescriptorHeap, AWatchEndsWithTheNextWriteOnly) {

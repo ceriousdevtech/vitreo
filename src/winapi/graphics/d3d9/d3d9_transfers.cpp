@@ -88,6 +88,30 @@ struct GuestPoint {
     return static_cast<u32>(r.bottom - r.top);
 }
 
+/// The D3D formats whose texels the backend stores as D3DFORMAT lays them
+/// out, so a read-back is a copy (d3d9_backend_format).
+[[nodiscard]] bool backend_stores_guest_layout(u32 format) {
+    switch (format) {
+    case 28:  // D3DFMT_A8
+    case 31:  // D3DFMT_A2B10G10R10
+    case 32:  // D3DFMT_A8B8G8R8
+    case 33:  // D3DFMT_X8B8G8R8
+    case 34:  // D3DFMT_G16R16
+    case 36:  // D3DFMT_A16B16G16R16
+    case 50:  // D3DFMT_L8
+    case 81:  // D3DFMT_L16
+    case 111: // D3DFMT_R16F
+    case 112: // D3DFMT_G16R16F
+    case 113: // D3DFMT_A16B16G16R16F
+    case 114: // D3DFMT_R32F
+    case 115: // D3DFMT_G32R32F
+    case 116: // D3DFMT_A32B32G32R32F
+        return true;
+    default:
+        return false;
+    }
+}
+
 [[nodiscard]] bool is_depth_format(u32 format) {
     switch (format) {
     case 71:
@@ -429,6 +453,10 @@ D3D9Manager::resolve_surface_color_backend(SurfaceState& surface) {
         surface.swap_chain_color->valid()) {
         return surface.swap_chain_color;
     }
+    if (surface.swap_chain_depth != nullptr &&
+        surface.swap_chain_depth->valid()) {
+        return surface.swap_chain_depth;
+    }
     if (surface.kind != SurfaceState::Kind::TextureLevel ||
         surface.container == 0) {
         return nullptr;
@@ -762,6 +790,30 @@ void D3D9Manager::get_render_target_data(Marshaler& m, u32 device) {
         }
     }
 
+    if (backend != nullptr && backend->valid() && dst.pixels != 0 &&
+        backend_stores_guest_layout(dst.format)) {
+        const u32 row_bytes =
+            src.width *
+            ::vitreo::graphics::format_table(backend->desc().pixel_format).bytes_per_pixel;
+        std::vector<u8> texels(static_cast<usize>(row_bytes) * src.height);
+        const bool sliced = backend->desc().cube || backend->desc().array_size > 1;
+        if (row_bytes <= dst.pitch &&
+            (sliced ? backend->readback_slice(src.level, src.face, texels.data(), row_bytes)
+                    : backend->readback(src.level, texels.data(), row_bytes))) {
+            for (u32 y = 0; y < dst.height; ++y) {
+                if (m.memory()
+                        .write_bytes(dst.pixels + static_cast<GuestAddr>(y) * dst.pitch,
+                                     texels.data() + static_cast<usize>(y) * row_bytes, row_bytes)
+                        .is_err()) {
+                    m.set_return(D3DERR_INVALIDCALL);
+                    return;
+                }
+            }
+            m.set_return(D3D_OK);
+            return;
+        }
+    }
+
     // The swap chain's back buffer lives on the GPU and has no standalone
     // BackendTexture2D, so the readback above cannot reach it. Take it from
     // the swap chain *before* falling back to guest memory: the guest-side
@@ -800,7 +852,7 @@ void D3D9Manager::get_render_target_data(Marshaler& m, u32 device) {
 
     // Last resort: a surface with no GPU backing at all (for example one the
     // guest filled through Lock). Its guest pixels are then the only copy.
-    if (src.pixels != 0 && dst.pixels != 0) {
+    if ((backend == nullptr || !backend->valid()) && src.pixels != 0 && dst.pixels != 0) {
         GuestRect full{0, 0, static_cast<i32>(src.width),
                        static_cast<i32>(src.height)};
         if (copy_guest_rect(m, src, full, dst, 0, 0)) {

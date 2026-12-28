@@ -30,9 +30,10 @@
 
 #include <vitreo/wait_trace.hpp>
 
+#include "core/sync/timer_tick.hpp"
+
 #if defined(__APPLE__)
-#include <os/clock.h>
-#include <os/os_sync_wait_on_address.h>
+#include "platform/host_address_wait.hpp"
 #endif
 
 namespace vitreo {
@@ -41,12 +42,10 @@ namespace vitreo {
 inline void timed_address_wait(std::atomic<std::uint32_t>& word, std::uint32_t seen,
                                std::chrono::nanoseconds timeout) noexcept {
     if (timeout.count() <= 0) return;
-    diagnostics::wait_trace::Span span(diagnostics::wait_trace::Kind::Address,
-                                       reinterpret_cast<std::uintptr_t>(&word));
 #if defined(__APPLE__)
-    (void)span.waited_with(::os_sync_wait_on_address_with_timeout(
-        &word, seen, sizeof(seen), OS_SYNC_WAIT_ON_ADDRESS_NONE, OS_CLOCK_MACH_ABSOLUTE_TIME,
-        static_cast<std::uint64_t>(timeout.count())));
+    (void)platform::address_wait_with_timeout(
+        &word, seen, sizeof(seen), platform::kAddressWaitNone, OS_CLOCK_MACH_ABSOLUTE_TIME,
+        static_cast<std::uint64_t>(timeout.count()));
 #else
     (void)word;
     (void)seen;
@@ -63,7 +62,7 @@ constexpr std::chrono::nanoseconds first_part_of_wait(std::chrono::nanoseconds l
 
 /// Suspends the calling thread until @p deadline, never less, and about
 /// 0.1 ms more.
-inline void suspend_until(std::chrono::steady_clock::time_point deadline) noexcept {
+inline void suspend_on_time(std::chrono::steady_clock::time_point deadline) noexcept {
     using namespace std::chrono_literals;
     std::atomic<std::uint32_t> nobody{0};
     namespace trace = ::vitreo::diagnostics::wait_trace;
@@ -74,6 +73,25 @@ inline void suspend_until(std::chrono::steady_clock::time_point deadline) noexce
         const auto left = deadline - std::chrono::steady_clock::now();
         if (left <= 0ns) return;
         timed_address_wait(nobody, 0, first_part_of_wait(left));
+    }
+}
+
+/// suspend_on_time for a timeout of the guest's: until the next timer tick
+/// where that applies (timer_tick.hpp).
+inline void suspend_until(std::chrono::steady_clock::time_point deadline) noexcept {
+    using namespace std::chrono_literals;
+    const auto end = end_on_timer_tick(deadline);
+    if (end == deadline) {
+        suspend_on_time(deadline);
+        return;
+    }
+    if (std::chrono::steady_clock::now() >= deadline) return;
+    std::atomic<std::uint32_t> nobody{0};
+    for (;;) {
+        const auto left = end - std::chrono::steady_clock::now();
+        if (left <= 0ns) return;
+        // In one piece: the host may group this wake-up with others.
+        timed_address_wait(nobody, 0, left);
     }
 }
 
@@ -92,9 +110,25 @@ public:
         while (!ready()) wait(lock);
     }
 
+    /// The timeout ends on a timer tick where that applies (timer_tick.hpp).
     template <typename Duration>
     std::cv_status wait_until(std::unique_lock<std::mutex>& lock,
                               const std::chrono::time_point<std::chrono::steady_clock, Duration>& deadline) {
+        const auto now = std::chrono::steady_clock::now();
+        if (now >= deadline) return std::cv_status::timeout;
+        if (g_timer_tick_ns.load(std::memory_order_relaxed) == 0 ||
+            deadline - now >= std::chrono::hours(24)) {
+            return wait_on_time(lock, deadline);
+        }
+        // In one piece: the host may group this wake-up with others.
+        park(lock, end_on_timer_tick(std::chrono::time_point_cast<std::chrono::steady_clock::duration>(
+                       deadline)) - now);
+        return std::chrono::steady_clock::now() >= deadline ? std::cv_status::timeout : std::cv_status::no_timeout;
+    }
+    /// The timeout ends at @p deadline whatever the timer resolution.
+    template <typename Duration>
+    std::cv_status wait_on_time(std::unique_lock<std::mutex>& lock,
+                                const std::chrono::time_point<std::chrono::steady_clock, Duration>& deadline) {
         const auto left = deadline - std::chrono::steady_clock::now();
         if (left > left.zero()) {
             // Returns early, as any wait may; the caller then waits for the rest.
@@ -147,10 +181,9 @@ private:
     void notify(bool all) noexcept {
         m_sequence.fetch_add(1, std::memory_order_seq_cst);
         if (m_waiters.load(std::memory_order_seq_cst) == 0) return;
-        if (diagnostics::wait_trace::on()) [[unlikely]] diagnostics::wait_trace::signalled(&m_sequence);
 #if defined(__APPLE__)
-        if (all) (void)::os_sync_wake_by_address_all(&m_sequence, sizeof(m_sequence), OS_SYNC_WAKE_BY_ADDRESS_NONE);
-        else (void)::os_sync_wake_by_address_any(&m_sequence, sizeof(m_sequence), OS_SYNC_WAKE_BY_ADDRESS_NONE);
+        if (all) (void)platform::address_wake_all(&m_sequence, sizeof(m_sequence), platform::kAddressWakeNone);
+        else (void)platform::address_wake_any(&m_sequence, sizeof(m_sequence), platform::kAddressWakeNone);
 #else
         (void)all;
 #endif

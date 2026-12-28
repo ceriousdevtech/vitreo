@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: LGPL-2.1-only
 // Vitreo - Windows Runtime Engine for macOS ARM64
-// ADC/SBB/Group4 instruction decoding (CPU-020)
+// ADC/SBB/Group4 instruction decoding
 
 #include "decode_ops.hpp"
 

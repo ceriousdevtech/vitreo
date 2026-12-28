@@ -57,7 +57,7 @@ void math_gap(const ::vitreo::graphics::PathMathFailure &f, bool stroke) {
 } // namespace
 void D2DManager::draw_geometry(Marshaler &m, Resource &resource, bool stroke) {
   auto &t = *resource.target;
-  if (!t.drawing || !t.dc) {
+  if (!t.drawing || !t.ready()) {
     t.latch(D2DERR_WRONG_STATE);
     return;
   }
@@ -78,7 +78,7 @@ void D2DManager::draw_geometry(Marshaler &m, Resource &resource, bool stroke) {
     t.latch(D2DERR_WRONG_FACTORY);
     return;
   }
-  if (brush->second.target != resource.target) {
+  if (brush->second.target->family != t.family) {
     t.latch(D2DERR_WRONG_RESOURCE_DOMAIN);
     return;
   }
@@ -236,15 +236,7 @@ void D2DManager::fill_device_edges(Target &t, const std::vector<::vitreo::graphi
                                    const std::array<float, 4> &premultiplied,
                                    bool alternate, bool aa) {
   const float alpha = premultiplied[3];
-  std::array<i32, 4> clip{0, 0, i32(t.width), i32(t.height)};
-  if (!t.clips.empty()) {
-    const auto &c = t.clips.back();
-    const auto edge = [](float x, u32 size) {
-      return i32(std::ceil(std::clamp(x - .5f, 0.f, float(size))));
-    };
-    clip = {edge(c[0], t.width), edge(c[1], t.height), edge(c[2], t.width),
-            edge(c[3], t.height)};
-  }
+  const auto clip = t.clip_box();
   if (t.gpu) {
     if (!t.gpu->draw_edges(edges, premultiplied, alternate, aa, clip)) {
       t.latch(D2DERR_RECREATE_TARGET);

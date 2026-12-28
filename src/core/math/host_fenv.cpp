@@ -65,6 +65,8 @@ struct FpEnvironmentState {
     u64 installed_sse_key{~u64{0}};
     // Advances whenever the installed environment or its memo changes.
     u32 environment_epoch{0};
+    // See installed_x87_rounding.
+    u32 installed_x87_rc{kNoInstalledX87Rounding};
     int applied_rc{-1};
     u32 applied_flush{0xFFFFFFFFu};
     FpOwner owner{FpOwner::None};
@@ -344,12 +346,14 @@ void apply_x87_rounding(u16 control_word) noexcept {
         attribute_to_owner();
         g_environment.owner = FpOwner::X87;
     }
-    install_class(static_cast<int>((control_word >> 10) & 3u), false, false,
-                  /*sse=*/false);
+    const u32 rc = (control_word >> 10) & 3u;
+    install_class(static_cast<int>(rc), false, false, /*sse=*/false);
+    g_environment.installed_x87_rc = rc;
 }
 
 void apply_sse_rounding(u32 mxcsr) noexcept {
     g_environment.host_installed = false;
+    g_environment.installed_x87_rc = kNoInstalledX87Rounding;
     if (!environment_serves(g_environment.installed_sse_key, mxcsr)) {
         mark_sse_environment_dirty();
     }
@@ -376,6 +380,8 @@ const u64* installed_sse_environment_key() noexcept {
     return &g_environment.installed_sse_key;
 }
 
+const u32* installed_x87_rounding() noexcept { return &g_environment.installed_x87_rc; }
+
 u32** sse_dirty_binding() noexcept { return &g_environment.sse_dirty; }
 
 void mark_sse_environment_dirty() noexcept {
@@ -390,6 +396,7 @@ namespace {
 void forget_rounding(FpEnvironmentState& thread) noexcept {
     ++thread.environment_epoch;
     thread.installed_sse_key = ~u64{0};
+    thread.installed_x87_rc = kNoInstalledX87Rounding;
     if (thread.sse_dirty != nullptr) *thread.sse_dirty = 1;
     thread.applied_rc = -1;
     thread.applied_flush = 0xFFFFFFFFu;
@@ -484,6 +491,7 @@ HostFpEnvironmentScope::HostFpEnvironmentScope(FpEnvironmentState& thread,
     m_saved_rc = m_thread.applied_rc;
     m_saved_flush = m_thread.applied_flush;
     m_saved_sse_key = m_thread.installed_sse_key;
+    m_saved_x87_rounding = m_thread.installed_x87_rc;
     m_saved_sse_dirty = m_thread.sse_dirty != nullptr ? *m_thread.sse_dirty : u32{1};
     m_saved_owner = static_cast<u8>(m_thread.owner);
     m_saved_host = m_thread.host_installed;
@@ -531,6 +539,7 @@ HostFpEnvironmentScope::~HostFpEnvironmentScope() {
         m_thread.applied_rc = m_saved_rc;
         m_thread.applied_flush = m_saved_flush;
         m_thread.installed_sse_key = m_saved_sse_key;
+        m_thread.installed_x87_rc = m_saved_x87_rounding;
         m_thread.owner = owner;
         m_thread.host_installed = m_saved_host;
         // The exact environment is back, and so is the chain's trust in it,

@@ -84,6 +84,41 @@ TEST(JitBranchReachDecline, BlockWithAnUnreachableBranchIsDeclinedAndCounted) {
     EXPECT_GT(vitreo::cpu::jit::stats::branch_reach_declines(), before);
 }
 
+// So is a block whose interpreter delegate cannot reach its record behind the
+// block's code. CPUID alone has no other deferred branch that is this long.
+TEST(JitBranchReachDecline, BlockWithAnUnreachableDelegateRecordIsDeclined) {
+    (void)kBranchReachFatalUnderTest;
+    GuestMemory memory;
+    ASSERT_TRUE(memory.map_region(0x1000, 0x10000, MemoryProtection::ReadWrite));
+    static const u8 code[] = {0x0F, 0xA2};
+    ASSERT_TRUE(memory.write_bytes(0x1000, code, sizeof(code)));
+    BasicBlock block;
+    block.start_addr = 0x1000;
+    MemoryByteReader reader(code, sizeof(code));
+    DecodedInstruction inst;
+    ASSERT_EQ(decode_instruction(reader, DecodeMode::Mode32, inst),
+              DecodeError::Success);
+    block.instructions.push_back(inst);
+    block.byte_length = sizeof(code);
+    block.instruction_count = 1;
+    u32 words = 0;
+    {
+        JitCompiler jit(memory);
+        const CompiledBlock* compiled = jit.compile(block);
+        ASSERT_NE(compiled, nullptr);
+        ASSERT_TRUE(compiled->has_delegate);
+        words = (compiled->code_size + compiled->cold_size) / sizeof(u32);
+    }
+    // The record is 26 words, so the code in front of it is shorter than this.
+    const std::string reach = std::to_string(words - 26);
+    ScopedJitTestEnv fatal("VITREO_JIT_TEST_BRANCH_REACH_FATAL", "0");
+    ScopedJitTestEnv cap("VITREO_JIT_TEST_BRANCH_REACH_WORDS", reach.c_str());
+    const u64 before = vitreo::cpu::jit::stats::branch_reach_declines();
+    JitCompiler jit(memory);
+    EXPECT_EQ(jit.compile(block), nullptr);
+    EXPECT_GT(vitreo::cpu::jit::stats::branch_reach_declines(), before);
+}
+
 // With the test switch on (this binary's default), the same decline aborts.
 TEST(JitBranchReachDeclineDeathTest, TestSwitchTurnsADeclineIntoAnAbort) {
     // Threadsafe style, scoped to this test (see Arm64Imm12Encoding).

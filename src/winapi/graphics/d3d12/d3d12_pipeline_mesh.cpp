@@ -112,7 +112,7 @@ u32 Frontend::compile_mesh_stages(const PipelineSource& src, PipelineState& pso,
     bool invalid = false;
     if (!::vitreo::graphics::build_mesh_stage_layout(
             ms, ps_bytes.empty() ? nullptr : &ps.input_signature,
-            pso.mesh.ms_layout, why, invalid)) {
+            pso.mesh.ms_layout.own(), why, invalid)) {
         if (invalid) {
             d3d12_diag("%s: %s", api, why.c_str());
         } else {
@@ -124,7 +124,7 @@ u32 Frontend::compile_mesh_stages(const PipelineSource& src, PipelineState& pso,
     // appends its surviving primitives to a capture that the raster pass C
     // draws (finish_mesh_pipeline, Replayer::dispatch_mesh_view).
     if (pso.raster.active &&
-        !::vitreo::graphics::mesh_stage_capture_layout(pso.mesh.ms_layout, why)) {
+        !::vitreo::graphics::mesh_stage_capture_layout(pso.mesh.ms_layout.own(), why)) {
         unimplemented(api, why.c_str());
         return E_INVALIDARG;
     }
@@ -141,7 +141,7 @@ u32 Frontend::compile_mesh_stages(const PipelineSource& src, PipelineState& pso,
     if (::vitreo::graphics::mesh_stage_threadgroup_bytes(pso.mesh.ms_layout, !as_bytes.empty()) +
             ms.mesh.groupshared_bytes >
         kThreadgroupMemoryBytes) {
-        pso.mesh.ms_layout.device_staging = true;
+        pso.mesh.ms_layout.own().device_staging = true;
         if (::vitreo::graphics::mesh_stage_threadgroup_bytes(pso.mesh.ms_layout, !as_bytes.empty()) +
                 ms.mesh.groupshared_bytes >
             kThreadgroupMemoryBytes) {
@@ -153,26 +153,30 @@ u32 Frontend::compile_mesh_stages(const PipelineSource& src, PipelineState& pso,
     // The payload the object function writes; without an amplification
     // shader a declared payload is undefined and reads 0.
     const u32 payload_words = as_bytes.empty() ? 0u : as.mesh.payload_words;
+    CompiledShader ms_shader;
     if (u32 error = compile_shader(std::move(ms_bytes), ::vitreo::graphics::ShaderStage::Mesh,
-                                   pso.mesh.ms, api, pso.root.get(),
+                                   ms_shader, api, pso.root.get(),
                                    D3D12_SHADER_VISIBILITY_MESH, nullptr, nullptr,
-                                   nullptr, &pso.mesh.ms_layout, payload_words);
+                                   nullptr, &*pso.mesh.ms_layout, payload_words);
         error != S_OK) {
         return error;
     }
+    pso.mesh.ms = std::move(ms_shader);
     if (!as_bytes.empty()) {
-        pso.mesh.as_layout = ::vitreo::graphics::amplification_stage_layout(as);
-        pso.mesh.as_layout.device_staging = pso.mesh.ms_layout.device_staging;
+        pso.mesh.as_layout.own() = ::vitreo::graphics::amplification_stage_layout(as);
+        pso.mesh.as_layout.own().device_staging = pso.mesh.ms_layout->device_staging;
+        CompiledShader as_shader;
         if (u32 error = compile_shader(std::move(as_bytes),
                                        ::vitreo::graphics::ShaderStage::Amplification,
-                                       pso.mesh.as, api, pso.root.get(),
+                                       as_shader, api, pso.root.get(),
                                        D3D12_SHADER_VISIBILITY_AMPLIFICATION,
                                        nullptr, nullptr, nullptr,
-                                       &pso.mesh.as_layout,
+                                       &*pso.mesh.as_layout,
                                        payload_words);
             error != S_OK) {
             return error;
         }
+        pso.mesh.as = std::move(as_shader);
     }
     pso.mesh.payload_words = payload_words;
     pso.mesh.active = true;
@@ -182,8 +186,9 @@ u32 Frontend::compile_mesh_stages(const PipelineSource& src, PipelineState& pso,
 ::vitreo::graphics::BackendPipeline* Frontend::mesh_view_pipeline(PipelineState& pso, u32 kind,
                                                        bool statistics) {
     if (kind > kMeshViewReplay) return nullptr;
-    auto& slot = pso.mesh.view_pipelines[kind][statistics ? 1 : 0];
-    bool& tried = pso.mesh.view_tried[kind][statistics ? 1 : 0];
+    auto& views = pso.mesh.view_pipelines.own();
+    auto& slot = views.made[kind][statistics ? 1 : 0];
+    bool& tried = views.tried[kind][statistics ? 1 : 0];
     if (tried) return slot.get();
     tried = true;
     constexpr const char* api = "ExecuteCommandLists";
@@ -215,7 +220,7 @@ u32 Frontend::compile_mesh_stages(const PipelineSource& src, PipelineState& pso,
     u32 payload_bytes = 0;
     const auto translate_ms = [&](u32 payload) -> bool {
         CompiledShader ms;
-        if (compile_shader(pso.mesh.ms.bytecode, ::vitreo::graphics::ShaderStage::Mesh, ms, api,
+        if (compile_shader(pso.mesh.ms->bytecode, ::vitreo::graphics::ShaderStage::Mesh, ms, api,
                            pso.root.get(), D3D12_SHADER_VISIBILITY_MESH, nullptr, nullptr,
                            nullptr, &ms_layout, payload) != S_OK) {
             return false;
@@ -227,8 +232,8 @@ u32 Frontend::compile_mesh_stages(const PipelineSource& src, PipelineState& pso,
     case kMeshViewAsCapture: {
         as_layout.vi_capture = ::vitreo::graphics::kMeshViCaptureAmplification;
         CompiledShader as;
-        if (!pso.mesh.as.present ||
-            compile_shader(pso.mesh.as.bytecode, ::vitreo::graphics::ShaderStage::Amplification, as,
+        if (!pso.mesh.as->present ||
+            compile_shader(pso.mesh.as->bytecode, ::vitreo::graphics::ShaderStage::Amplification, as,
                            api, pso.root.get(), D3D12_SHADER_VISIBILITY_AMPLIFICATION,
                            nullptr, nullptr, nullptr, &as_layout, words) != S_OK) {
             return nullptr;
@@ -240,7 +245,7 @@ u32 Frontend::compile_mesh_stages(const PipelineSource& src, PipelineState& pso,
     }
     case kMeshViewStub:
     case kMeshViewStubCapture:
-        if (!pso.mesh.as.present) return nullptr;
+        if (!pso.mesh.as->present) return nullptr;
         as_msl = ::vitreo::graphics::mesh_vi_object_replay_msl(pso.mesh.as_layout, words, base);
         if (base) {
             ms_layout.vi_capture = ::vitreo::graphics::kMeshViCaptureMesh;
@@ -266,7 +271,7 @@ u32 Frontend::compile_mesh_stages(const PipelineSource& src, PipelineState& pso,
         return nullptr;
     }
     const std::string fragment =
-        !pso.ps.present ? std::string() : statistics ? statistics_fragment(pso) : pso.ps.msl.str();
+        !pso.ps->present ? std::string() : statistics ? statistics_fragment(pso) : pso.ps->msl.str();
     slot = make_mesh_pipeline(pso, ms_msl, as_msl, fragment,
                               pso.serial ^ (0x71E30000ull + kind * 2u + (statistics ? 1u : 0u)),
                               object, payload_bytes);
@@ -292,20 +297,20 @@ u32 Frontend::compile_mesh_stages(const PipelineSource& src, PipelineState& pso,
     ms_layout.depth_clip = pso.graphics.depth_clip;
     CompiledShader ms;
     CompiledShader as;
-    if (compile_shader(pso.mesh.ms.bytecode, ::vitreo::graphics::ShaderStage::Mesh, ms, api,
+    if (compile_shader(pso.mesh.ms->bytecode, ::vitreo::graphics::ShaderStage::Mesh, ms, api,
                        pso.root.get(), D3D12_SHADER_VISIBILITY_MESH, nullptr, nullptr,
                        nullptr, &ms_layout, pso.mesh.payload_words) != S_OK) {
         return nullptr;
     }
-    if (pso.mesh.as.present &&
-        compile_shader(pso.mesh.as.bytecode, ::vitreo::graphics::ShaderStage::Amplification, as,
+    if (pso.mesh.as->present &&
+        compile_shader(pso.mesh.as->bytecode, ::vitreo::graphics::ShaderStage::Amplification, as,
                        api, pso.root.get(), D3D12_SHADER_VISIBILITY_AMPLIFICATION,
                        nullptr, nullptr, nullptr, &as_layout,
                        pso.mesh.payload_words) != S_OK) {
         return nullptr;
     }
-    const std::string fragment = pso.ps.present ? statistics_fragment(pso) : std::string();
-    if (pso.ps.present && fragment.empty()) return nullptr;
+    const std::string fragment = pso.ps->present ? statistics_fragment(pso) : std::string();
+    if (pso.ps->present && fragment.empty()) return nullptr;
     pso.mesh.statistics_pipeline =
         make_mesh_pipeline(pso, ms.msl, as.msl, fragment, pso.serial ^ 0x57A7C0ull);
     return pso.mesh.statistics_pipeline.get();

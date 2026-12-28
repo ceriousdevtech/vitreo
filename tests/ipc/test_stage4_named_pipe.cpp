@@ -146,13 +146,13 @@ TEST(Stage4NamedPipe, SynchronousLargeWriteWaitsAndTransfersEveryByte) {
 }
 
 // Learn CreateNamedPipe: every instance of a pipe name is reachable, and a
-// client connects to whichever instance is waiting. A second instance used to
-// unlink and re-bind the name's socket, stranding the first instance's
-// ConnectNamedPipe; closing the second then removed the name altogether.
-// Crashpad's handler is exactly this: its first instance is created by the
-// client process and inherited, the handler adds more, and at shutdown it
-// connects to itself once per instance to wake each listening thread. The
-// stranded one never woke, so every crash handler outlived Steam.
+// client connects to whichever instance is waiting. So a second instance must
+// not unlink and re-bind the name's socket: that would strand the first
+// instance's ConnectNamedPipe, and closing the second would remove the name
+// altogether. A crash handler process can work like this: its first instance is
+// created by the client process and inherited, the handler adds more, and at
+// shutdown it connects to itself once per instance to wake each listening
+// thread. A stranded one would never wake, and the handler would never exit.
 TEST(Stage4NamedPipe, InstancesOfOneNameShareTheNameAcrossInheritance) {
     const std::string name =
         "\\\\.\\pipe\\vtm_multi_" + std::to_string(::getpid());

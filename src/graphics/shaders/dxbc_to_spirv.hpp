@@ -93,6 +93,25 @@ struct DxbcResolvedBinding {
 // Translation Result
 // =============================================================================
 
+/// One input-layout element a vertex shader fetches through its draw's record
+/// (DxbcTranslationOptions::vertex_direct).
+struct VertexDirectStream {
+    u32 slot{0};    ///< D3D input slot
+    u32 offset{0};  ///< AlignedByteOffset, resolved
+    u32 bytes{0};   ///< The element's size
+    bool operator==(const VertexDirectStream&) const = default;
+};
+
+/// One typed buffer view it reads through that record: element `element` of
+/// the heap-window segment with this base word, whose format class is this
+/// kTypedBufferTexture* bit.
+struct VertexDirectView {
+    u32 base_word{0};
+    u32 element{0};
+    u32 texture_class{0};
+    bool operator==(const VertexDirectView&) const = default;
+};
+
 struct DxbcToSpirvResult {
     bool ok{false};
     /// Proven when all cull values in a corner shader are instance-invariant.
@@ -239,12 +258,15 @@ struct DxbcToSpirvResult {
     std::vector<u32> uav_counter_spaces;
     /// The shader reads a heap window's auxiliary region
     /// (kDescriptorHeapWindowAuxBinding): its window table must have
-    /// at least 2 * (limit + 1) slots, slot limit + 1 + k holding heap slot k's
+    /// at least 2 * (limit + 2) slots, slot limit + 2 + k holding heap slot k's
     /// residency companion or UAV counter.
     bool heap_window_aux{false};
     /// The shader's float typed UAV atomics read the R32_UINT view from the
-    /// heap window's third region (kDescriptorHeapWindowUintAliasRegion).
+    /// heap window's region for them (kDescriptorHeapWindowUintAliasRegion).
     bool heap_window_uint_alias{false};
+    /// The shader declares an array of array textures in the heap window: it
+    /// reads their views from kDescriptorHeapWindowArrayRegion.
+    bool heap_window_array_views{false};
     /// Exhaustive literal ResourceDescriptorHeap indices for this shader.
     /// Unknown for dynamic indexing or a direct declaration whose accesses
     /// could not all be established by the heap-window lowering.
@@ -261,6 +283,26 @@ struct DxbcToSpirvResult {
         u32 largest_literal{0};
     };
     std::vector<HeapWindowOffsetProof> table_heap_offset_proofs;
+    /// The side buffers declared for a descriptor-table translation
+    /// (DxbcTranslationOptions::view_size_buffer, constant_buffer_limits,
+    /// null_descriptors, typed_buffer_bias_buffer) that the code reads. A heap
+    /// window's views have these words in the heap's side buffer instead, so a
+    /// program whose views are all windows reads none: such a buffer need
+    /// not be bound.
+    struct SideBufferReads {
+        bool srv_view_sizes{false};
+        bool uav_view_sizes{false};
+        bool cbv_limits{false};
+        bool srv_null{false};
+        bool uav_null{false};
+        bool srv_typed_bias{false};
+        bool uav_typed_bias{false};
+    };
+    SideBufferReads side_buffer_reads;
+    /// DxbcTranslationOptions::vertex_direct: what the shader reads through
+    /// the draw's record, in the record's order. Both empty: it reads none.
+    std::vector<VertexDirectStream> vertex_direct_streams;
+    std::vector<VertexDirectView> vertex_direct_views;
 
     [[nodiscard]] bool valid() const {
         return ok && !spirv.empty();
@@ -341,6 +383,22 @@ inline constexpr u32 VERTEX_PULL_TABLE_DRAW = VERTEX_PULL_TABLE_SLOTS + 2;
 inline constexpr u32 VERTEX_PULL_TABLE_ENTRIES = VERTEX_PULL_TABLE_SLOTS + 3;
 /// Descriptor set 4 binding of the table in a vertex shader.
 inline constexpr u32 VERTEX_PULL_TABLE_BINDING = 1;
+
+/// The record of one draw (DxbcTranslationOptions::vertex_direct), uint words
+/// the CPU writes: per vertex_direct_streams entry {address lo, address hi,
+/// stride in dwords, last index inside the slot's view}; per
+/// vertex_direct_views entry where its heap slot (the window's null sentinel
+/// for one outside the heap) has its texture in the window's table. An element
+/// no index has inside the view gets the address of 16 zeros, stride 0 and last
+/// index ~0. Nothing else is in it: what a program reads past the first 64
+/// bytes costs a second fetch from memory for each draw.
+inline constexpr u32 VERTEX_RECORD_STREAM_WORDS = 4;
+/// Descriptor set 4 bindings of the record, and of the heap's typed views: at
+/// the index of a slot's texture {NumElements, the view's element bias |
+/// kTypedBufferAlphaMissing}, both 0 without a texture.
+inline constexpr u32 VERTEX_RECORD_BINDING = 2;
+inline constexpr u32 VERTEX_RECORD_VIEWS_BINDING = 3;
+inline constexpr u32 kTypedViewWords = 2;
 
 /// Optional host-interface specialization for a concrete D3D input layout.
 /// Entries use D3D_REGISTER_COMPONENT_TYPE values (1=UINT, 2=SINT, 3=FLOAT);
@@ -432,6 +490,16 @@ struct DxbcTranslationOptions {
     /// an input layout reads more slots than Metal has vertex buffer indices.
     bool vertex_pulling{false};
     std::array<VertexPullElement, 32> vertex_pull{};
+
+    /// Fetch the pulled elements, and every typed buffer view of a heap window
+    /// at a literal index, through a record the CPU fills for the draw
+    /// (VERTEX_RECORD_*) instead of the pull table and the window's side
+    /// records. The program has no other way to read them, so a draw uses it
+    /// only while each element lies on whole dwords (address, stride) and
+    /// each view is empty or has a texture buffer of the declared class in
+    /// the window's auxiliary region; the result lists both. For draws
+    /// without the pull table's header, index buffer or draw entries.
+    bool vertex_direct{false};
 
     /// Lower a geometry shader to a COMPUTE shader that expands primitives
     /// into a buffer, because Metal has no geometry stage.
@@ -798,6 +866,13 @@ struct DxbcTranslationOptions {
     /// (DxbcToSpirvResult::typed_uav_uint_view_registers). Off, an atomic on
     /// a float typed UAV is refused, as before.
     bool typed_uav_uint_views = false;
+    /// ld_uav_typed and store_uav_typed of a texture carry no size check:
+    /// the GPU itself returns 0 (a missing alpha 1) for a load past the
+    /// view and drops such a store, through a null handle too
+    /// (IGraphicsDevice::texture_bounds_match_d3d). Buffer views, texture
+    /// atomics and a Texture3D's W-slice window keep their checks. Off (the
+    /// default): every access compares its coordinate with the size.
+    bool uav_texture_bounds_in_hardware{false};
 
     /// D3D11 on Metal without texture atomics: keep every access through
     /// each R32 integer RWBuffer that takes atomics in one storage buffer.
@@ -896,7 +971,8 @@ struct DxbcTranslationOptions {
     /// each such array as a run of register_count kDescriptorHeapWindowLength
     /// at its own first_slot (binding) of that set, and keeps one argument
     /// buffer per heap whose slot k is heap descriptor k, plus one sentinel
-    /// null slot at the heap's end. Every window array of a shader aliases
+    /// null slot and one slot with a buffer of zeros at the heap's end
+    /// (kDescriptorHeapWindowExtraSlots). Every window array of a shader aliases
     /// that one argument buffer (spirv_to_msl: Metal 3 argument-buffer
     /// aliasing), so a shader may have any number of them, of any type.
     ///
@@ -1005,8 +1081,11 @@ struct DxbcMathContract {
     bool refactoring_allowed{false};
     /// Any instruction (not a declaration) carries a precise mask.
     bool uses_precise{false};
+    /// A float32 denormal need not be flushed (a DXIL program without
+    /// "fp32-denorm-mode"="ftz", dxbc_vitreo_ext::kGlobalFlagDenormalsOptional).
+    bool denormals_optional{false};
     /// The library must be MTLMathModeSafe; otherwise it may be Relaxed.
-    /// The translation relies on it (DxbcTranslator::source_nan_lanes), so
+    /// The translation relies on it (DxbcTranslator::float_compare_result), so
     /// whoever compiles the MSL chooses the mode by this.
     [[nodiscard]] bool requires_safe_math() const noexcept {
         return !refactoring_allowed || uses_precise;
@@ -1042,8 +1121,19 @@ inline constexpr u32 kTiledResidencyMinWords = 8;
 
 /// DxbcTranslationOptions::heap_window: the declared length of a heap
 /// window array -- D3D12_MAX_SHADER_VISIBLE_DESCRIPTOR_HEAP_SIZE_TIER_2
-/// (1,000,000, d3d12.h) descriptors plus the sentinel null slot.
-inline constexpr u32 kDescriptorHeapWindowLength = 1000000u + 1u;
+/// (1,000,000, d3d12.h) descriptors plus kDescriptorHeapWindowExtraSlots.
+inline constexpr u32 kDescriptorHeapWindowLength = 1000000u + 2u;
+/// Slots a region of a heap window's table has after the heap's `limit`
+/// descriptors: slot limit, the null sentinel, and slot limit + 1, a buffer of
+/// kDescriptorHeapWindowZeroBytes of zeros. A raw or structured read outside
+/// its view loads from that buffer, so the load needs no branch around it: the
+/// Metal compiler moves a load at an address constant for the draw out of the
+/// shader's main program, but never one it cannot prove is executed.
+inline constexpr u32 kDescriptorHeapWindowExtraSlots = 2u;
+/// A read at a literal address below this finds zeros at that address too, so
+/// only its slot is chosen by the bounds test. Holds the first structure of
+/// any stride (D3D12_REQ_MULTI_ELEMENT_STRUCTURE_SIZE_IN_BYTES, 2048).
+inline constexpr u32 kDescriptorHeapWindowZeroBytes = 4096u;
 /// Shader model 6.6 dynamic resources (HLSL ResourceDescriptorHeap[] /
 /// SamplerDescriptorHeap[], DXIL createHandleFromHeap) in the SM 5.1 token
 /// stream the DXIL lowering writes: an ordinary dcl_* declaration of an
@@ -1082,15 +1172,39 @@ inline constexpr u32 kDescriptorHeapWindowUintAliasNullBit = 2u;
 inline constexpr u32 kDescriptorHeapWindowResidencyWord = 9;
 /// A heap window's auxiliary region: when a shader reads it
 /// (DxbcToSpirvResult::heap_window_aux) its window table has 2 * (limit +
-/// 1) slots and slot limit + 1 + k holds heap slot k's auxiliary
+/// kDescriptorHeapWindowExtraSlots) slots and slot limit +
+/// kDescriptorHeapWindowExtraSlots + k holds heap slot k's auxiliary
 /// descriptor -- a texture view's residency companion (tiled status, in
 /// the view's own dimension; a 1.0 texture for one that is not tiled) or a
 /// UAV's counter buffer at its CounterOffsetInBytes. The shader declares
 /// each window array's companion or counter array at this binding plus the
 /// array's own, aliasing the same argument buffer at its full length.
+///
+/// The region also holds a typed buffer SRV's texture buffer. Slot k itself
+/// holds the view's memory, which a raw or structured declaration of the
+/// slot reads; `ld` of a typed declaration takes the texture instead when the
+/// slot's entry names its format class (kTypedBufferTexture*), and the
+/// hardware converts the element. A shader that declares a typed buffer SRV
+/// therefore reads a table of at least two regions.
 inline constexpr u32 kDescriptorHeapWindowAuxBinding = 0x8000u;
-/// Region N starts at N * (limit + 1), including the null sentinel.
-inline constexpr u32 kDescriptorHeapWindowUintAliasRegion = 2u;
+/// Region N starts at N * (limit + kDescriptorHeapWindowExtraSlots).
+///
+/// D3D12 lets a shader read a view through a declaration of another shape:
+/// the descriptor says which slices there are, TEXTURE2D being slice 0 of an
+/// array of one, and a declaration without an array index reads the first
+/// (measured on an RTX 4080 SUPER and WARP, SRVs and UAVs alike). A Metal
+/// texture handle has one type, and an access through a declaration of the
+/// other type is lost. So slot k itself holds the view as Texture1D,
+/// Texture2D, Texture2DMS and TextureCube declarations read it, and slot k of
+/// this region as the array forms of those do.
+inline constexpr u32 kDescriptorHeapWindowArrayRegion = 2u;
+inline constexpr u32 kDescriptorHeapWindowUintAliasRegion = 3u;
+/// The regions of a window whose table holds the given views.
+[[nodiscard]] constexpr u32 descriptor_heap_window_regions(bool array_views, bool uint_alias) {
+    return uint_alias    ? kDescriptorHeapWindowUintAliasRegion + 1u
+           : array_views ? kDescriptorHeapWindowArrayRegion + 1u
+                         : 2u;
+}
 /// The uint image's SPIR-V binding is this plus its primary binding.
 inline constexpr u32 kDescriptorHeapWindowUintAliasBinding = 0x10000u;
 
@@ -1204,6 +1318,13 @@ inline constexpr u32 kTypedBufferAlphaMissing = 0x80000000u;
 /// bits are 0 for such a view. Bit 17 marks a contiguous R-through-A layout
 /// with 1–4 full-width 32-bit FLOAT, UINT or SINT channels.
 inline constexpr u32 kTypedBufferRaw = 0x40000000u;
+/// A heap window's typed SRV read as raw memory that has a texture buffer in
+/// the auxiliary region as well (kDescriptorHeapWindowAuxBinding), by what
+/// its format's components are: the class a declaration must have to read it.
+/// The bias bits are that texture's.
+inline constexpr u32 kTypedBufferTextureFloat = 0x20000000u;
+inline constexpr u32 kTypedBufferTextureUint = 0x10000000u;
+inline constexpr u32 kTypedBufferTextureSint = 0x08000000u;
 inline constexpr u32 kTypedBufferEntryWords = 8;
 // A heap window's side record carries the same words at the same offsets
 // (typed_raw_word), with the null flag in the word after them.
@@ -1362,6 +1483,13 @@ static_assert(kFixedFunctionOffset >= kPointMipNudgeMaskOffset + 4);
 
 /// Whether all vertex cull-distance lanes have proven in-range literal values.
 [[nodiscard]] bool vertex_cull_distances_never_reject(const DxbcContainer& container);
+
+/// Whether every vertex of an instance writes the same cull distances: they
+/// are computed only from constants, resources read at instance-constant
+/// addresses and the input registers in @p instance_inputs (a bit per
+/// register), which hold per-instance elements or SV_InstanceID.
+[[nodiscard]] bool vertex_cull_distances_constant_per_instance(const DxbcContainer& container,
+                                                               u32 instance_inputs);
 
 [[nodiscard]] DxbcToSpirvResult translate_dxbc_to_spirv(
     const DxbcContainer& container,
